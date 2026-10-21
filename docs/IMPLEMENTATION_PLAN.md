@@ -1,6 +1,6 @@
 # Syami Retrieval Implementation Plan
 
-## 1. Purpose
+# 1. Purpose
 
 This document is the implementation contract for building Syami V1 retrieval/search.
 
@@ -62,6 +62,28 @@ all-MiniLM-L6-v2
 
 Current LanceDB tables:
 
+```mermaid
+erDiagram
+    documents {
+        string document_id PK
+        string title "FTS indexed"
+        vector title_vector "384-dim"
+        string source_path
+        string document_type
+    }
+    chunks {
+        string document_id FK
+        int chunk_index
+        string text "FTS indexed"
+        vector vector "384-dim"
+        string title
+        string source_path
+        string document_type
+        string unit_type
+    }
+    documents ||--o{ chunks : "contains"
+```
+
 ### documents
 
 ```text
@@ -107,14 +129,11 @@ Flat vector search is acceptable for the current local MVP scale.
 
 Use the existing layered architecture:
 
-```text
-interface / command boundary
-        ↓
-application orchestration
-        ↓
-domain/core logic
-        ↓
-infrastructure
+```mermaid
+flowchart TD
+    A["interface / command boundary"] --> B["application orchestration"]
+    B --> C["domain / core logic"]
+    C --> D["infrastructure"]
 ```
 
 Search responsibilities:
@@ -182,7 +201,7 @@ Create the stable contracts before implementing retrieval behavior.
 
 ## Tasks
 
-### 0.1 Create `domain/search.py`
+## 0.1 Create `domain/search.py`
 
 Define pure value objects needed by the retrieval system.
 
@@ -205,7 +224,7 @@ Do not put database calls or LanceDB code here.
 
 Do not implement retrieval algorithms here.
 
-### 0.2 Establish result/evidence contracts
+## 0.2 Establish result/evidence contracts
 
 The result contract must be capable of representing:
 
@@ -218,7 +237,7 @@ The result contract must be capable of representing:
 - passages
 - diagnostics/degradation
 
-### 0.3 Add initial test fixtures
+## 0.3 Add initial test fixtures
 
 Create the test structure:
 
@@ -245,7 +264,7 @@ Do not build the full evaluation corpus yet.
 
 Make SQLite capable of authoritative identity lookup and metadata candidate retrieval.
 
-### 1.1 Add identity keys
+## 1.1 Add identity keys
 
 Add to `documents`:
 
@@ -265,7 +284,7 @@ Normalization:
 - path separator normalization
 - appropriate stem normalization
 
-### 1.2 Backward-compatible local schema evolution
+## 1.2 Backward-compatible local schema evolution
 
 `CREATE TABLE IF NOT EXISTS` does not alter an existing table.
 
@@ -281,7 +300,7 @@ idx_documents_stem_key
 idx_documents_path_key
 ```
 
-### 1.3 Update indexing
+## 1.3 Update indexing
 
 When a document is inserted or its metadata changes:
 
@@ -291,7 +310,7 @@ When a document is inserted or its metadata changes:
 
 Identity key generation should be centralized rather than duplicated across multiple functions.
 
-### 1.4 Add identity lookup functions
+## 1.4 Add identity lookup functions
 
 Infrastructure should expose parameterized operations for:
 
@@ -304,7 +323,7 @@ Infrastructure should expose parameterized operations for:
 
 Keep arbitrary substring scanning out of identity lookup.
 
-### 1.5 Metadata-only synchronization
+## 1.5 Metadata-only synchronization
 
 When a file is renamed/moved without content change:
 
@@ -314,7 +333,7 @@ When a file is renamed/moved without content change:
 
 This synchronization is completed in Phase 3 when LanceDB infrastructure is changed.
 
-### 1.6 Deletion synchronization contract
+## 1.6 Deletion synchronization contract
 
 When scan reconciliation removes a document from SQLite:
 
@@ -661,14 +680,11 @@ Raw scores are diagnostics/evidence, not directly summed across channels.
 
 For content channels:
 
-```text
-chunks
-  ↓
-group by document_id
-  ↓
-best chunk per document
-  ↓
-document-level ranked list
+```mermaid
+flowchart TD
+    A["chunks"] --> B["group by document_id"]
+    B --> C["best chunk per document"]
+    C --> D["document-level ranked list"]
 ```
 
 Preserve:
@@ -763,7 +779,7 @@ Create:
 src/syami/application/search/execution.py
 ```
 
-## 10.1 SearchCoordinator responsibilities
+## 5.1 SearchCoordinator responsibilities
 
 It should:
 
@@ -783,24 +799,24 @@ It should:
 
 It should not contain low-level SQL or LanceDB API details.
 
-## 10.2 Candidate budgets
+## 5.2 Candidate budgets
 
 Initial configuration:
 
-```text
-Identity: 25
-Metadata: 100
-Title BM25: 50
-Content BM25: 200 → 400 if document diversity is insufficient
-Title vector: 50
-Content vector: 200 → 400 if document diversity is insufficient
-```
+| Channel / Scope | Initial Budget | Expansion / Fallback |
+| :--- | :--- | :--- |
+| Identity | 25 | Bounded exact identity lookup |
+| Metadata | 100 | Filtered candidate pool |
+| Title BM25 | 50 | Lexical title search |
+| Content BM25 | 200 | 400 if document diversity is insufficient |
+| Title vector | 50 | Semantic title search |
+| Content vector | 200 | 400 if document diversity is insufficient |
 
 These are starting values.
 
 Do not hard-code them throughout the codebase.
 
-## 10.3 Metadata lanes
+## 5.3 Metadata lanes
 
 Always run the relaxed lane.
 
@@ -815,7 +831,7 @@ Do not make relaxed retrieval merely a zero-result fallback.
 
 Do not create an additional RRF vote for the strict lane.
 
-## 10.4 Identity
+## 5.4 Identity
 
 Identity is evaluated separately.
 
@@ -823,7 +839,7 @@ Do not let identity candidates receive a second topical vote simply because they
 
 Identity priority is applied during final ordering.
 
-## 10.5 Hydration
+## 5.5 Hydration
 
 After ranking:
 
@@ -838,16 +854,16 @@ SQLite is the source of truth.
 
 Integration test demonstrates:
 
-```text
-query
- → planner
- → SQLite identity/metadata
- → LanceDB retrieval
- → MaxP
- → RRF
- → metadata adjustment
- → hydration
- → SearchResult
+```mermaid
+flowchart TD
+    A["query"] --> B["planner"]
+    B --> C["SQLite identity/metadata"]
+    C --> D["LanceDB retrieval"]
+    D --> E["MaxP"]
+    E --> F["RRF"]
+    F --> G["metadata adjustment"]
+    G --> H["hydration"]
+    H --> I["SearchResult"]
 ```
 
 The result order is deterministic.
@@ -860,7 +876,7 @@ The result order is deterministic.
 
 Make retrieval understandable and robust.
 
-## 11.1 Evidence assembly
+## 6.1 Evidence assembly
 
 Generate deterministic evidence for:
 
@@ -875,7 +891,7 @@ Results should eventually be able to explicitly show which remembered clues matc
 
 Keep evidence tied to actual retrieved data.
 
-## 11.2 Passage selection
+## 6.2 Passage selection
 
 Retain at most two useful passages per final document.
 
@@ -888,28 +904,18 @@ The second passage should ideally be non-adjacent and add distinct evidence.
 
 Do not implement MMR in V1.
 
-## 11.3 Failure isolation
+## 6.3 Failure isolation
 
 Implement channel-level degradation:
 
-```text
-embedding failure
-    → semantic channels skipped
-
-FTS failure
-    → remaining channels continue
-
-vector failure
-    → lexical channels continue
-
-strict filter failure
-    → relaxed lane continues
-
-LanceDB unavailable
-    → SQLite-only partial retrieval where safe
-
-SQLite unavailable
-    → authoritative search cannot proceed safely
+```mermaid
+flowchart TD
+    EF["embedding failure"] -->|"degrades to"| SC["semantic channels skipped"]
+    FF["FTS failure"] -->|"degrades to"| RC["remaining channels continue"]
+    VF["vector failure"] -->|"degrades to"| LC["lexical channels continue"]
+    SF["strict filter failure"] -->|"degrades to"| RL["relaxed lane continues"]
+    LU["LanceDB unavailable"] -->|"degrades to"| SO["SQLite-only partial retrieval where safe"]
+    SU["SQLite unavailable"] -->|"stops"| AU["authoritative search cannot proceed safely"]
 ```
 
 Diagnostics must explain degradation without pretending the failed channel produced results.
@@ -925,6 +931,8 @@ Tests verify each major failure mode produces safe partial behavior where possib
 ## Goal
 
 Expose the search application service through the existing interface/command boundary.
+
+## 7.1 Search interface boundary
 
 The interface layer should:
 
@@ -948,6 +956,8 @@ If no search command/interface currently exists, add the smallest appropriate bo
 ## Goal
 
 Evaluate the actual retrieval system before tuning parameters.
+
+## 8.1 Fixed evaluation dataset
 
 Create a fixed evaluation dataset of at least 60 queries.
 
@@ -1138,33 +1148,16 @@ Do not create a huge test framework before retrieval behavior exists.
 
 Execute in exactly this dependency order:
 
-```text
-Phase 0
-Contracts
-  ↓
-Phase 1
-SQLite identity + metadata
-  ↓
-Phase 2
-Query planning
-  ↓
-Phase 3
-LanceDB retrieval infrastructure
-  ↓
-Phase 4
-Pure ranking
-  ↓
-Phase 5
-Search orchestration
-  ↓
-Phase 6
-Evidence + degradation
-  ↓
-Phase 7
-Interface integration
-  ↓
-Phase 8
-Evaluation
+```mermaid
+flowchart TD
+    P0["Phase 0<br/>Contracts"] --> P1["Phase 1<br/>SQLite identity + metadata"]
+    P1 --> P2["Phase 2<br/>Query planning"]
+    P2 --> P3["Phase 3<br/>LanceDB retrieval infrastructure"]
+    P3 --> P4["Phase 4<br/>Pure ranking"]
+    P4 --> P5["Phase 5<br/>Search orchestration"]
+    P5 --> P6["Phase 6<br/>Evidence + degradation"]
+    P6 --> P7["Phase 7<br/>Interface integration"]
+    P7 --> P8["Phase 8<br/>Evaluation"]
 ```
 
 Do not skip directly to `SearchCoordinator`.
@@ -1229,18 +1222,13 @@ If the current code conflicts with this plan, **stop and report the conflict bef
 
 The implementation must preserve this separation:
 
-```text
-User memory
-    ↓
-Query planning
-    ↓
-Evidence retrieval
-    ↓
-Document-level ranking
-    ↓
-Authoritative hydration
-    ↓
-Evidence explanation
+```mermaid
+flowchart TD
+    A["User memory"] --> B["Query planning"]
+    B --> C["Evidence retrieval"]
+    C --> D["Document-level ranking"]
+    D --> E["Authoritative hydration"]
+    E --> F["Evidence explanation"]
 ```
 
 The system should use the user's reliable clues aggressively, but should never turn uncertain memory into an unjustified hard constraint.

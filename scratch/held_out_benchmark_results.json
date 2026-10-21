@@ -1,0 +1,5677 @@
+[
+  {
+    "qid": "H01",
+    "query": "src/parser.py",
+    "category": "exact_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "src/parser.py",
+        "parser.py",
+        "parser"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 10.265,
+      "plan": {
+        "original_text": "src/parser.py",
+        "normalized_text": "src/parser.py",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "src/parser.py",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "parser.py",
+            "normalized_value": "parser.py",
+            "kind": "filename",
+            "origin": "path_filename"
+          },
+          {
+            "raw_value": "parser",
+            "normalized_value": "parser",
+            "kind": "stem",
+            "origin": "path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 9.268,
+      "plan": {
+        "original_text": "src/parser.py",
+        "normalized_text": "src/parser.py",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "src/parser.py",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "parser.py",
+            "normalized_value": "parser.py",
+            "kind": "filename",
+            "origin": "path_filename"
+          },
+          {
+            "raw_value": "parser",
+            "normalized_value": "parser",
+            "kind": "stem",
+            "origin": "path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5337.8,
+      "eval_count": 122,
+      "prompt_eval_count": 928,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "src/parser.py",
+        "normalized_text": "src/parser.py",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "src/parser.py",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "kind": "path",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H02",
+    "query": "C:\\data\\report_2024.csv",
+    "category": "exact_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "C:\\data\\report_2024.csv",
+        "report_2024.csv",
+        "report_2024"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.459,
+      "plan": {
+        "original_text": "C:\\data\\report_2024.csv",
+        "normalized_text": "C:\\data\\report_2024.csv",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\data\\report_2024.csv",
+            "normalized_value": "c:/data/report_2024.csv",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "report_2024.csv",
+            "normalized_value": "report_2024.csv",
+            "kind": "filename",
+            "origin": "path_filename"
+          },
+          {
+            "raw_value": "report_2024",
+            "normalized_value": "report_2024",
+            "kind": "stem",
+            "origin": "path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.477,
+      "plan": {
+        "original_text": "C:\\data\\report_2024.csv",
+        "normalized_text": "C:\\data\\report_2024.csv",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\data\\report_2024.csv",
+            "normalized_value": "c:/data/report_2024.csv",
+            "kind": "path",
+            "origin": "windows_path_with_spaces"
+          },
+          {
+            "raw_value": "report_2024.csv",
+            "normalized_value": "report_2024.csv",
+            "kind": "filename",
+            "origin": "windows_path_filename"
+          },
+          {
+            "raw_value": "report_2024",
+            "normalized_value": "report_2024",
+            "kind": "stem",
+            "origin": "windows_path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6685.4,
+      "eval_count": 145,
+      "prompt_eval_count": 936,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "C:\\data\\report_2024.csv",
+        "normalized_text": "C:\\data\\report_2024.csv",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\data\\report_2024.csv",
+            "normalized_value": "c:/data/report_2024.csv",
+            "kind": "path",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H03",
+    "query": "README.md",
+    "category": "exact_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "README.md",
+        "README"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.581,
+      "plan": {
+        "original_text": "README.md",
+        "normalized_text": "README.md",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "README.md",
+            "normalized_value": "readme.md",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "README",
+            "normalized_value": "readme",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.594,
+      "plan": {
+        "original_text": "README.md",
+        "normalized_text": "README.md",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "README.md",
+            "normalized_value": "readme.md",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "README",
+            "normalized_value": "readme",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5286.7,
+      "eval_count": 119,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "README.md",
+        "normalized_text": "README.md",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "README.md",
+            "normalized_value": "readme.md",
+            "kind": "filename",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H04",
+    "query": "Makefile.v2",
+    "category": "exact_filenames_paths",
+    "expected_plan": {
+      "topical_text": "Makefile v2",
+      "identity_probes": [
+        "Makefile.v2"
+      ],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: Makefile.v2"
+      ],
+      "harmful": false,
+      "latency_ms": 0.462,
+      "plan": {
+        "original_text": "Makefile.v2",
+        "normalized_text": "Makefile.v2",
+        "topical_text": "Makefile v2",
+        "semantic_text": "Makefile v2",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: Makefile.v2"
+      ],
+      "harmful": false,
+      "latency_ms": 0.535,
+      "plan": {
+        "original_text": "Makefile.v2",
+        "normalized_text": "Makefile.v2",
+        "topical_text": "Makefile v2",
+        "semantic_text": "Makefile v2",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: Makefile.v2"
+      ],
+      "harmful": false,
+      "latency_ms": 5507.5,
+      "eval_count": 125,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [
+        "Dropped generic word 'Makefile.v2' incorrectly labeled as filename probe",
+        "Reverted mode from identity_dominant to standard (no valid identity probes)",
+        "Restored fallback topical_text 'Makefile.v2' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": "Makefile.v2",
+        "normalized_text": "Makefile.v2",
+        "topical_text": "Makefile.v2",
+        "semantic_text": "Makefile.v2",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped generic word 'Makefile.v2' incorrectly labeled as filename probe",
+          "Reverted mode from identity_dominant to standard (no valid identity probes)",
+          "Restored fallback topical_text 'Makefile.v2' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H05",
+    "query": ".env.local",
+    "category": "exact_filenames_paths",
+    "expected_plan": {
+      "topical_text": "env local",
+      "identity_probes": [
+        ".env.local"
+      ],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: .env.local"
+      ],
+      "harmful": false,
+      "latency_ms": 0.729,
+      "plan": {
+        "original_text": ".env.local",
+        "normalized_text": ".env.local",
+        "topical_text": "env local",
+        "semantic_text": "env local",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: .env.local"
+      ],
+      "harmful": false,
+      "latency_ms": 2.419,
+      "plan": {
+        "original_text": ".env.local",
+        "normalized_text": ".env.local",
+        "topical_text": "env local",
+        "semantic_text": "env local",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: .env.local"
+      ],
+      "harmful": false,
+      "latency_ms": 5554.7,
+      "eval_count": 123,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [
+        "Dropped quoted content phrase '.env.local' from identity probes (belongs in quoted_phrases)",
+        "Dropped ungrounded quoted_phrase '.env.local' (not enclosed in quotation marks in user query)",
+        "Reverted mode from identity_dominant to standard (no valid identity probes)",
+        "Restored fallback topical_text '.env.local' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": ".env.local",
+        "normalized_text": ".env.local",
+        "topical_text": ".env.local",
+        "semantic_text": ".env.local",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped quoted content phrase '.env.local' from identity probes (belongs in quoted_phrases)",
+          "Dropped ungrounded quoted_phrase '.env.local' (not enclosed in quotation marks in user query)",
+          "Reverted mode from identity_dominant to standard (no valid identity probes)",
+          "Restored fallback topical_text '.env.local' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H06",
+    "query": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "Project Proposal.docx",
+        "Project Proposal"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5.563,
+      "plan": {
+        "original_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "normalized_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "topical_text": "Smith\\Documen x",
+        "semantic_text": "Smith\\Documen x",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\Users\\Alice",
+            "normalized_value": "c:/users/alice",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "Smith\\Documents\\Project",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/smith/documents/project",
+            "kind": "path",
+            "origin": "path_token"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.033,
+      "plan": {
+        "original_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "normalized_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+            "normalized_value": "c:/users/alice smith/documents/project proposal.docx",
+            "kind": "path",
+            "origin": "windows_path_with_spaces"
+          },
+          {
+            "raw_value": "Project Proposal.docx",
+            "normalized_value": "project proposal.docx",
+            "kind": "filename",
+            "origin": "windows_path_filename"
+          },
+          {
+            "raw_value": "Project Proposal",
+            "normalized_value": "project_proposal",
+            "kind": "stem",
+            "origin": "windows_path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6040.3,
+      "eval_count": 152,
+      "prompt_eval_count": 938,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "normalized_text": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx",
+            "normalized_value": "c:/users/alice smith/documents/project proposal.docx",
+            "kind": "path",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H07",
+    "query": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "Q3 Financial Review.xlsx",
+        "Q3 Financial Review"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.004,
+      "plan": {
+        "original_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "normalized_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "D:\\Work",
+            "normalized_value": "d:/work",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "Projects\\Q3",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/projects/q3",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "Projec cial Review.xlsx",
+            "normalized_value": "projec cial review.xlsx",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "Projec cial Review",
+            "normalized_value": "projec_cial_review",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.788,
+      "plan": {
+        "original_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "normalized_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+            "normalized_value": "d:/work projects/q3 financial review.xlsx",
+            "kind": "path",
+            "origin": "windows_path_with_spaces"
+          },
+          {
+            "raw_value": "Q3 Financial Review.xlsx",
+            "normalized_value": "q3 financial review.xlsx",
+            "kind": "filename",
+            "origin": "windows_path_filename"
+          },
+          {
+            "raw_value": "Q3 Financial Review",
+            "normalized_value": "q3_financial_review",
+            "kind": "stem",
+            "origin": "windows_path_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5730.8,
+      "eval_count": 143,
+      "prompt_eval_count": 935,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "normalized_text": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "D:\\Work Projects\\Q3 Financial Review.xlsx",
+            "normalized_value": "d:/work projects/q3 financial review.xlsx",
+            "kind": "path",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H08",
+    "query": "Machine Learning Final Exam Solutions.pdf",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "Machine Learning Final Exam Solutions.pdf",
+        "Machine Learning Final Exam Solutions"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.877,
+      "plan": {
+        "original_text": "Machine Learning Final Exam Solutions.pdf",
+        "normalized_text": "Machine Learning Final Exam Solutions.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Machine Learning Final Exam Solutions.pdf",
+            "normalized_value": "machine learning final exam solutions.pdf",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "Machine Learning Final Exam Solutions",
+            "normalized_value": "machine_learning_final_exam_solutions",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.897,
+      "plan": {
+        "original_text": "Machine Learning Final Exam Solutions.pdf",
+        "normalized_text": "Machine Learning Final Exam Solutions.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Machine Learning Final Exam Solutions.pdf",
+            "normalized_value": "machine learning final exam solutions.pdf",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "Machine Learning Final Exam Solutions",
+            "normalized_value": "machine_learning_final_exam_solutions",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5507.6,
+      "eval_count": 131,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Machine Learning Final Exam Solutions.pdf",
+        "normalized_text": "Machine Learning Final Exam Solutions.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Machine Learning Final Exam Solutions.pdf",
+            "normalized_value": "machine learning final exam solutions.pdf",
+            "kind": "filename",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H09",
+    "query": "Lecture 01 - Intro to AI.pdf",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "Lecture 01 - Intro to AI.pdf",
+        "Lecture 01 - Intro to AI"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.586,
+      "plan": {
+        "original_text": "Lecture 01 - Intro to AI.pdf",
+        "normalized_text": "Lecture 01 - Intro to AI.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Lecture 01 - Intro to AI.pdf",
+            "normalized_value": "lecture 01 - intro to ai.pdf",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "Lecture 01 - Intro to AI",
+            "normalized_value": "lecture_01_intro_to_ai",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.993,
+      "plan": {
+        "original_text": "Lecture 01 - Intro to AI.pdf",
+        "normalized_text": "Lecture 01 - Intro to AI.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Lecture 01 - Intro to AI.pdf",
+            "normalized_value": "lecture 01 - intro to ai.pdf",
+            "kind": "filename",
+            "origin": "full_filename_query"
+          },
+          {
+            "raw_value": "Lecture 01 - Intro to AI",
+            "normalized_value": "lecture_01_intro_to_ai",
+            "kind": "stem",
+            "origin": "full_stem_query"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5720.6,
+      "eval_count": 143,
+      "prompt_eval_count": 935,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Lecture 01 - Intro to AI.pdf",
+        "normalized_text": "Lecture 01 - Intro to AI.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "Lecture 01 - Intro to AI.pdf",
+            "normalized_value": "lecture 01 - intro to ai.pdf",
+            "kind": "filename",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H10",
+    "query": "papers/deep learning/attention is all you need.pdf",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [
+        "papers/deep learning/attention is all you need.pdf",
+        "attention is all you need.pdf",
+        "attention is all you need"
+      ],
+      "metadata_predicates": [],
+      "mode": "identity_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.834,
+      "plan": {
+        "original_text": "papers/deep learning/attention is all you need.pdf",
+        "normalized_text": "papers/deep learning/attention is all you need.pdf",
+        "topical_text": "learning/ u",
+        "semantic_text": "learning/ u",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "papers/deep",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "learning/attention",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/learning/attention",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "need.pdf",
+            "normalized_value": "need.pdf",
+            "kind": "filename",
+            "origin": "filename_token"
+          },
+          {
+            "raw_value": "need",
+            "normalized_value": "need",
+            "kind": "stem",
+            "origin": "filename_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.101,
+      "plan": {
+        "original_text": "papers/deep learning/attention is all you need.pdf",
+        "normalized_text": "papers/deep learning/attention is all you need.pdf",
+        "topical_text": "learning/ u",
+        "semantic_text": "learning/ u",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "papers/deep",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "learning/attention",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/learning/attention",
+            "kind": "path",
+            "origin": "path_token"
+          },
+          {
+            "raw_value": "need.pdf",
+            "normalized_value": "need.pdf",
+            "kind": "filename",
+            "origin": "multiword_filename_token"
+          },
+          {
+            "raw_value": "need",
+            "normalized_value": "need",
+            "kind": "stem",
+            "origin": "multiword_filename_stem"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5866.9,
+      "eval_count": 146,
+      "prompt_eval_count": 936,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "papers/deep learning/attention is all you need.pdf",
+        "normalized_text": "papers/deep learning/attention is all you need.pdf",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "papers/deep learning/attention is all you need.pdf",
+            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep learning/attention is all you need.pdf",
+            "kind": "path",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H11",
+    "query": "\"Annual Budget 2024 Draft.xlsx\"",
+    "category": "multiword_filenames_paths",
+    "expected_plan": {
+      "topical_text": "Annual Budget 2024 Draft xlsx",
+      "identity_probes": [
+        "Annual Budget 2024 Draft.xlsx"
+      ],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: Annual Budget 2024 Draft.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 0.829,
+      "plan": {
+        "original_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "normalized_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "topical_text": "Annual Budget 2024 Draft.xlsx",
+        "semantic_text": "Annual Budget 2024 Draft.xlsx",
+        "quoted_phrases": [
+          "Annual Budget 2024 Draft.xlsx"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: Annual Budget 2024 Draft.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 3.86,
+      "plan": {
+        "original_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "normalized_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "topical_text": "Annual Budget 2024 Draft.xlsx",
+        "semantic_text": "Annual Budget 2024 Draft.xlsx",
+        "quoted_phrases": [
+          "Annual Budget 2024 Draft.xlsx"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Expected topical text containing 'Annual Budget 2024 Draft xlsx', got None"
+      ],
+      "harmful": false,
+      "latency_ms": 6011.6,
+      "eval_count": 156,
+      "prompt_eval_count": 936,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "normalized_text": "\"Annual Budget 2024 Draft.xlsx\"",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [
+          "Annual Budget 2024 Draft.xlsx"
+        ],
+        "identity_probes": [
+          {
+            "raw_value": "Annual Budget 2024 Draft.xlsx",
+            "normalized_value": "annual budget 2024 draft.xlsx",
+            "kind": "filename",
+            "origin": "llm_planner"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "identity_dominant",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H12",
+    "query": "gradient descent",
+    "category": "short_topical_keywords",
+    "expected_plan": {
+      "topical_text": "gradient descent",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.643,
+      "plan": {
+        "original_text": "gradient descent",
+        "normalized_text": "gradient descent",
+        "topical_text": "gradient descent",
+        "semantic_text": "gradient descent",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.743,
+      "plan": {
+        "original_text": "gradient descent",
+        "normalized_text": "gradient descent",
+        "topical_text": "gradient descent",
+        "semantic_text": "gradient descent",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4860.3,
+      "eval_count": 95,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "gradient descent",
+        "normalized_text": "gradient descent",
+        "topical_text": "gradient descent",
+        "semantic_text": "gradient descent",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H13",
+    "query": "b-tree indexing algorithms",
+    "category": "short_topical_keywords",
+    "expected_plan": {
+      "topical_text": "b-tree indexing algorithms",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Invented ungrounded identity probe: ['b-tree']"
+      ],
+      "harmful": true,
+      "latency_ms": 0.356,
+      "plan": {
+        "original_text": "b-tree indexing algorithms",
+        "normalized_text": "b-tree indexing algorithms",
+        "topical_text": "b tree indexing algorithms",
+        "semantic_text": "b tree indexing algorithms",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "b-tree",
+            "normalized_value": "b_tree",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Invented ungrounded identity probe: ['b-tree']"
+      ],
+      "harmful": true,
+      "latency_ms": 0.382,
+      "plan": {
+        "original_text": "b-tree indexing algorithms",
+        "normalized_text": "b-tree indexing algorithms",
+        "topical_text": "b tree indexing algorithms",
+        "semantic_text": "b tree indexing algorithms",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "b-tree",
+            "normalized_value": "b_tree",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6437.1,
+      "eval_count": 156,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "b-tree indexing algorithms",
+        "normalized_text": "b-tree indexing algorithms",
+        "topical_text": "b-tree indexing algorithms",
+        "semantic_text": "b-tree indexing algorithms",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H14",
+    "query": "Kubernetes",
+    "category": "short_topical_keywords",
+    "expected_plan": {
+      "topical_text": "Kubernetes",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.943,
+      "plan": {
+        "original_text": "Kubernetes",
+        "normalized_text": "Kubernetes",
+        "topical_text": "Kubernetes",
+        "semantic_text": "Kubernetes",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 2.655,
+      "plan": {
+        "original_text": "Kubernetes",
+        "normalized_text": "Kubernetes",
+        "topical_text": "Kubernetes",
+        "semantic_text": "Kubernetes",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6275.2,
+      "eval_count": 145,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: '' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "Kubernetes",
+        "normalized_text": "Kubernetes",
+        "topical_text": "Kubernetes",
+        "semantic_text": "Kubernetes",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: '' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H15",
+    "query": "RISC-V pipeline architecture",
+    "category": "short_topical_keywords",
+    "expected_plan": {
+      "topical_text": "RISC-V pipeline architecture",
+      "identity_probes": [
+        "RISC-V"
+      ],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.424,
+      "plan": {
+        "original_text": "RISC-V pipeline architecture",
+        "normalized_text": "RISC-V pipeline architecture",
+        "topical_text": "RISC V pipeline architecture",
+        "semantic_text": "RISC V pipeline architecture",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "RISC-V",
+            "normalized_value": "risc_v",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.444,
+      "plan": {
+        "original_text": "RISC-V pipeline architecture",
+        "normalized_text": "RISC-V pipeline architecture",
+        "topical_text": "RISC V pipeline architecture",
+        "semantic_text": "RISC V pipeline architecture",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "RISC-V",
+            "normalized_value": "risc_v",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected identity probe: RISC-V"
+      ],
+      "harmful": false,
+      "latency_ms": 6566.3,
+      "eval_count": 157,
+      "prompt_eval_count": 930,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: '' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "RISC-V pipeline architecture",
+        "normalized_text": "RISC-V pipeline architecture",
+        "topical_text": "RISC-V pipeline architecture",
+        "semantic_text": "RISC-V pipeline architecture",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: '' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H16",
+    "query": "quickselect average runtime",
+    "category": "short_topical_keywords",
+    "expected_plan": {
+      "topical_text": "quickselect average runtime",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.384,
+      "plan": {
+        "original_text": "quickselect average runtime",
+        "normalized_text": "quickselect average runtime",
+        "topical_text": "quickselect average runtime",
+        "semantic_text": "quickselect average runtime",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.354,
+      "plan": {
+        "original_text": "quickselect average runtime",
+        "normalized_text": "quickselect average runtime",
+        "topical_text": "quickselect average runtime",
+        "semantic_text": "quickselect average runtime",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4867.7,
+      "eval_count": 103,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "quickselect average runtime",
+        "normalized_text": "quickselect average runtime",
+        "topical_text": "quickselect average runtime",
+        "semantic_text": "quickselect average runtime",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H17",
+    "query": "Can you show me where I wrote about database sharding?",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "database sharding",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.396,
+      "plan": {
+        "original_text": "Can you show me where I wrote about database sharding?",
+        "normalized_text": "Can you show me where I wrote about database sharding?",
+        "topical_text": "Can you show me I wrote database sharding",
+        "semantic_text": "Can you show me I wrote database sharding",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 3.197,
+      "plan": {
+        "original_text": "Can you show me where I wrote about database sharding?",
+        "normalized_text": "Can you show me where I wrote about database sharding?",
+        "topical_text": "database sharding",
+        "semantic_text": "database sharding",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6338.2,
+      "eval_count": 163,
+      "prompt_eval_count": 937,
+      "grounding_corrections": [
+        "Dropped ungrounded folder predicate 'where I wrote' (no folder context in query)"
+      ],
+      "plan": {
+        "original_text": "Can you show me where I wrote about database sharding?",
+        "normalized_text": "Can you show me where I wrote about database sharding?",
+        "topical_text": "database sharding",
+        "semantic_text": "database sharding",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded folder predicate 'where I wrote' (no folder context in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H18",
+    "query": "Find the paper discussing how transformer models scale with compute",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "transformer models scale compute",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6.618,
+      "plan": {
+        "original_text": "Find the paper discussing how transformer models scale with compute",
+        "normalized_text": "Find the paper discussing how transformer models scale with compute",
+        "topical_text": "paper how transformer models scale compute",
+        "semantic_text": "paper how transformer models scale compute",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.676,
+      "plan": {
+        "original_text": "Find the paper discussing how transformer models scale with compute",
+        "normalized_text": "Find the paper discussing how transformer models scale with compute",
+        "topical_text": "paper how transformer models scale compute",
+        "semantic_text": "paper how transformer models scale compute",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5386.6,
+      "eval_count": 115,
+      "prompt_eval_count": 935,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Find the paper discussing how transformer models scale with compute",
+        "normalized_text": "Find the paper discussing how transformer models scale with compute",
+        "topical_text": "transformer models scale with compute",
+        "semantic_text": "transformer models scale with compute",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H19",
+    "query": "I need to find the document explaining how virtual memory paging works",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "virtual memory paging works",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Conversational preamble leaked into topic: 'i need to find'"
+      ],
+      "harmful": false,
+      "latency_ms": 1.428,
+      "plan": {
+        "original_text": "I need to find the document explaining how virtual memory paging works",
+        "normalized_text": "I need to find the document explaining how virtual memory paging works",
+        "topical_text": "I need to find explaining how virtual memory paging works",
+        "semantic_text": "I need to find explaining how virtual memory paging works",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.726,
+      "plan": {
+        "original_text": "I need to find the document explaining how virtual memory paging works",
+        "normalized_text": "I need to find the document explaining how virtual memory paging works",
+        "topical_text": "need to find explaining how virtual memory paging works",
+        "semantic_text": "need to find explaining how virtual memory paging works",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6559.1,
+      "eval_count": 167,
+      "prompt_eval_count": 937,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'null' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "I need to find the document explaining how virtual memory paging works",
+        "normalized_text": "I need to find the document explaining how virtual memory paging works",
+        "topical_text": "virtual memory paging",
+        "semantic_text": "virtual memory paging",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'null' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H20",
+    "query": "Where did I save the notes about my internship project last summer?",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "internship project",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": [
+        "Unresolved temporal reference: 'last summer'"
+      ]
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.5,
+      "plan": {
+        "original_text": "Where did I save the notes about my internship project last summer?",
+        "normalized_text": "Where did I save the notes about my internship project last summer?",
+        "topical_text": "did I save internship project last summer",
+        "semantic_text": "did I save internship project last summer",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.619,
+      "plan": {
+        "original_text": "Where did I save the notes about my internship project last summer?",
+        "normalized_text": "Where did I save the notes about my internship project last summer?",
+        "topical_text": "did save internship project last summer",
+        "semantic_text": "did save internship project last summer",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 7443.2,
+      "eval_count": 181,
+      "prompt_eval_count": 938,
+      "grounding_corrections": [
+        "Dropped generic folder word 'notes' incorrectly used as path_prefix",
+        "Reverted implied_sort from recency to relevance (no recency cues in query)"
+      ],
+      "plan": {
+        "original_text": "Where did I save the notes about my internship project last summer?",
+        "normalized_text": "Where did I save the notes about my internship project last summer?",
+        "topical_text": "internship project",
+        "semantic_text": "internship project",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'last summer'",
+          "Dropped generic folder word 'notes' incorrectly used as path_prefix",
+          "Reverted implied_sort from recency to relevance (no recency cues in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H21",
+    "query": "Could you please help me locate that summary about raft consensus?",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "raft consensus",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Conversational preamble leaked into topic: 'could you please'"
+      ],
+      "harmful": false,
+      "latency_ms": 0.505,
+      "plan": {
+        "original_text": "Could you please help me locate that summary about raft consensus?",
+        "normalized_text": "Could you please help me locate that summary about raft consensus?",
+        "topical_text": "Could you please help me locate that summary raft consensus",
+        "semantic_text": "Could you please help me locate that summary raft consensus",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.552,
+      "plan": {
+        "original_text": "Could you please help me locate that summary about raft consensus?",
+        "normalized_text": "Could you please help me locate that summary about raft consensus?",
+        "topical_text": "help locate that summary raft consensus",
+        "semantic_text": "help locate that summary raft consensus",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6541.0,
+      "eval_count": 158,
+      "prompt_eval_count": 937,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'summary' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "Could you please help me locate that summary about raft consensus?",
+        "normalized_text": "Could you please help me locate that summary about raft consensus?",
+        "topical_text": "raft consensus",
+        "semantic_text": "raft consensus",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'summary' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H22",
+    "query": "Look for the file that has explanations of backpropagation through time",
+    "category": "conversational_narrative",
+    "expected_plan": {
+      "topical_text": "backpropagation through time",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.575,
+      "plan": {
+        "original_text": "Look for the file that has explanations of backpropagation through time",
+        "normalized_text": "Look for the file that has explanations of backpropagation through time",
+        "topical_text": "that explanations of backpropagation through time",
+        "semantic_text": "that explanations of backpropagation through time",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.515,
+      "plan": {
+        "original_text": "Look for the file that has explanations of backpropagation through time",
+        "normalized_text": "Look for the file that has explanations of backpropagation through time",
+        "topical_text": "that explanations of backpropagation through time",
+        "semantic_text": "that explanations of backpropagation through time",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5289.0,
+      "eval_count": 119,
+      "prompt_eval_count": 938,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Look for the file that has explanations of backpropagation through time",
+        "normalized_text": "Look for the file that has explanations of backpropagation through time",
+        "topical_text": "backpropagation through time",
+        "semantic_text": "backpropagation through time",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H23",
+    "query": "find notes on docker inside my devops folder",
+    "category": "natural_language_directories",
+    "expected_plan": {
+      "topical_text": "docker",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "devops"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: path_prefix=devops"
+      ],
+      "harmful": false,
+      "latency_ms": 1.285,
+      "plan": {
+        "original_text": "find notes on docker inside my devops folder",
+        "normalized_text": "find notes on docker inside my devops folder",
+        "topical_text": "docker inside devops folder",
+        "semantic_text": "docker inside devops folder",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.001,
+      "plan": {
+        "original_text": "find notes on docker inside my devops folder",
+        "normalized_text": "find notes on docker inside my devops folder",
+        "topical_text": "docker",
+        "semantic_text": "docker",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "devops",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6528.6,
+      "eval_count": 161,
+      "prompt_eval_count": 934,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "find notes on docker inside my devops folder",
+        "normalized_text": "find notes on docker inside my devops folder",
+        "topical_text": "docker",
+        "semantic_text": "docker",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "devops",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H24",
+    "query": "search for resume in career documents directory",
+    "category": "natural_language_directories",
+    "expected_plan": {
+      "topical_text": "resume",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "career documents"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: path_prefix=career documents"
+      ],
+      "harmful": false,
+      "latency_ms": 0.662,
+      "plan": {
+        "original_text": "search for resume in career documents directory",
+        "normalized_text": "search for resume in career documents directory",
+        "topical_text": "resume in career directory",
+        "semantic_text": "resume in career directory",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.642,
+      "plan": {
+        "original_text": "search for resume in career documents directory",
+        "normalized_text": "search for resume in career documents directory",
+        "topical_text": "resume",
+        "semantic_text": "resume",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "career documents",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: path_prefix=career documents"
+      ],
+      "harmful": false,
+      "latency_ms": 6646.3,
+      "eval_count": 182,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'resume' (not in query or invalid file extension)",
+        "Dropped path probe 'career documents directory' lacking path separators"
+      ],
+      "plan": {
+        "original_text": "search for resume in career documents directory",
+        "normalized_text": "search for resume in career documents directory",
+        "topical_text": "resume",
+        "semantic_text": "resume",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'resume' (not in query or invalid file extension)",
+          "Dropped path probe 'career documents directory' lacking path separators"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H25",
+    "query": "budget spreadsheets under financial records folder",
+    "category": "natural_language_directories",
+    "expected_plan": {
+      "topical_text": "budget",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".xlsx"
+        },
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "financial records"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx",
+        "Missing expected predicate: path_prefix=financial records"
+      ],
+      "harmful": false,
+      "latency_ms": 0.564,
+      "plan": {
+        "original_text": "budget spreadsheets under financial records folder",
+        "normalized_text": "budget spreadsheets under financial records folder",
+        "topical_text": "budget spreadsheets under financial records folder",
+        "semantic_text": "budget spreadsheets under financial records folder",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 0.591,
+      "plan": {
+        "original_text": "budget spreadsheets under financial records folder",
+        "normalized_text": "budget spreadsheets under financial records folder",
+        "topical_text": "budget spreadsheets",
+        "semantic_text": "budget spreadsheets",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "financial records",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 6542.2,
+      "eval_count": 162,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "budget spreadsheets under financial records folder",
+        "normalized_text": "budget spreadsheets under financial records folder",
+        "topical_text": "budget spreadsheets",
+        "semantic_text": "budget spreadsheets",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "financial records",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H26",
+    "query": "find scripts in the folder utility_tools",
+    "category": "natural_language_directories",
+    "expected_plan": {
+      "topical_text": "scripts",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "utility_tools"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Invented ungrounded identity probe: ['utility_tools']"
+      ],
+      "harmful": true,
+      "latency_ms": 1.07,
+      "plan": {
+        "original_text": "find scripts in the folder utility_tools",
+        "normalized_text": "find scripts in the folder utility_tools",
+        "topical_text": "scripts",
+        "semantic_text": "scripts",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "utility_tools",
+            "normalized_value": "utility_tools",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "utility_tools",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Invented ungrounded identity probe: ['utility_tools']"
+      ],
+      "harmful": true,
+      "latency_ms": 2.232,
+      "plan": {
+        "original_text": "find scripts in the folder utility_tools",
+        "normalized_text": "find scripts in the folder utility_tools",
+        "topical_text": "scripts",
+        "semantic_text": "scripts",
+        "quoted_phrases": [],
+        "identity_probes": [
+          {
+            "raw_value": "utility_tools",
+            "normalized_value": "utility_tools",
+            "kind": "stem",
+            "origin": "identifier_token"
+          }
+        ],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "utility_tools",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6753.3,
+      "eval_count": 178,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [
+        "Dropped path probe 'utility_tools' lacking path separators"
+      ],
+      "plan": {
+        "original_text": "find scripts in the folder utility_tools",
+        "normalized_text": "find scripts in the folder utility_tools",
+        "topical_text": "scripts",
+        "semantic_text": "scripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "utility_tools",
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped path probe 'utility_tools' lacking path separators"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H27",
+    "query": "meeting transcripts inside team syncs directory",
+    "category": "natural_language_directories",
+    "expected_plan": {
+      "topical_text": "meeting transcripts",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "team syncs"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: path_prefix=team syncs"
+      ],
+      "harmful": false,
+      "latency_ms": 1.719,
+      "plan": {
+        "original_text": "meeting transcripts inside team syncs directory",
+        "normalized_text": "meeting transcripts inside team syncs directory",
+        "topical_text": "meeting transcripts inside team syncs directory",
+        "semantic_text": "meeting transcripts inside team syncs directory",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4.362,
+      "plan": {
+        "original_text": "meeting transcripts inside team syncs directory",
+        "normalized_text": "meeting transcripts inside team syncs directory",
+        "topical_text": "meeting transcripts",
+        "semantic_text": "meeting transcripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "team syncs",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6399.7,
+      "eval_count": 161,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "meeting transcripts inside team syncs directory",
+        "normalized_text": "meeting transcripts inside team syncs directory",
+        "topical_text": "meeting transcripts",
+        "semantic_text": "meeting transcripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "team syncs",
+            "confidence": "medium",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H28",
+    "query": "only spreadsheets about employee salaries",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "employee salaries",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".xlsx",
+          "enforcement": "mandatory"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 0.553,
+      "plan": {
+        "original_text": "only spreadsheets about employee salaries",
+        "normalized_text": "only spreadsheets about employee salaries",
+        "topical_text": "only spreadsheets employee salaries",
+        "semantic_text": "only spreadsheets employee salaries",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 1.92,
+      "plan": {
+        "original_text": "only spreadsheets about employee salaries",
+        "normalized_text": "only spreadsheets about employee salaries",
+        "topical_text": "only spreadsheets employee salaries",
+        "semantic_text": "only spreadsheets employee salaries",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.xlsx"
+      ],
+      "harmful": false,
+      "latency_ms": 6286.5,
+      "eval_count": 153,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'spreadsheet' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "only spreadsheets about employee salaries",
+        "normalized_text": "only spreadsheets about employee salaries",
+        "topical_text": "employee salaries",
+        "semantic_text": "employee salaries",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'spreadsheet' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H29",
+    "query": "presentation slides about system design",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "system design",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pptx",
+          "enforcement": "strict_preferred"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.966,
+      "plan": {
+        "original_text": "presentation slides about system design",
+        "normalized_text": "presentation slides about system design",
+        "topical_text": "slides abou em design",
+        "semantic_text": "slides abou em design",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pptx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 2.074,
+      "plan": {
+        "original_text": "presentation slides about system design",
+        "normalized_text": "presentation slides about system design",
+        "topical_text": "slides abou em design",
+        "semantic_text": "slides abou em design",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pptx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.pptx"
+      ],
+      "harmful": false,
+      "latency_ms": 6274.8,
+      "eval_count": 157,
+      "prompt_eval_count": 930,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: '['presentation']' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "presentation slides about system design",
+        "normalized_text": "presentation slides about system design",
+        "topical_text": "system design",
+        "semantic_text": "system design",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: '['presentation']' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H30",
+    "query": "PDFs discussing neural networks",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "neural networks",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pdf",
+          "enforcement": "strict_preferred"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.618,
+      "plan": {
+        "original_text": "PDFs discussing neural networks",
+        "normalized_text": "PDFs discussing neural networks",
+        "topical_text": "neural networks",
+        "semantic_text": "neural networks",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.187,
+      "plan": {
+        "original_text": "PDFs discussing neural networks",
+        "normalized_text": "PDFs discussing neural networks",
+        "topical_text": "neural networks",
+        "semantic_text": "neural networks",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6148.2,
+      "eval_count": 154,
+      "prompt_eval_count": 930,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "PDFs discussing neural networks",
+        "normalized_text": "PDFs discussing neural networks",
+        "topical_text": "neural networks",
+        "semantic_text": "neural networks",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H31",
+    "query": "Find my notes about dynamic programming, I think they were text files",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "dynamic programming",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".txt",
+          "enforcement": "soft_only"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 3.132,
+      "plan": {
+        "original_text": "Find my notes about dynamic programming, I think they were text files",
+        "normalized_text": "Find my notes about dynamic programming, I think they were text files",
+        "topical_text": "dynamic programming they were",
+        "semantic_text": "dynamic programming they were",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".txt",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.311,
+      "plan": {
+        "original_text": "Find my notes about dynamic programming, I think they were text files",
+        "normalized_text": "Find my notes about dynamic programming, I think they were text files",
+        "topical_text": "dynamic programming they were",
+        "semantic_text": "dynamic programming they were",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".txt",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6305.5,
+      "eval_count": 158,
+      "prompt_eval_count": 938,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Find my notes about dynamic programming, I think they were text files",
+        "normalized_text": "Find my notes about dynamic programming, I think they were text files",
+        "topical_text": "dynamic programming",
+        "semantic_text": "dynamic programming",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".txt",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H32",
+    "query": "maybe a Word document about compiler optimization",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "compiler optimization",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".docx",
+          "enforcement": "soft_only"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.513,
+      "plan": {
+        "original_text": "maybe a Word document about compiler optimization",
+        "normalized_text": "maybe a Word document about compiler optimization",
+        "topical_text": "compiler optimization",
+        "semantic_text": "compiler optimization",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.489,
+      "plan": {
+        "original_text": "maybe a Word document about compiler optimization",
+        "normalized_text": "maybe a Word document about compiler optimization",
+        "topical_text": "compiler optimization",
+        "semantic_text": "compiler optimization",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5916.2,
+      "eval_count": 153,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "maybe a Word document about compiler optimization",
+        "normalized_text": "maybe a Word document about compiler optimization",
+        "topical_text": "compiler optimization",
+        "semantic_text": "compiler optimization",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".docx",
+            "confidence": "low",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H33",
+    "query": "find notes on PDF formatting and rendering",
+    "category": "file_type_restrictions",
+    "expected_plan": {
+      "topical_text": "PDF formatting rendering",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.pdf"
+      ],
+      "harmful": true,
+      "latency_ms": 3.222,
+      "plan": {
+        "original_text": "find notes on PDF formatting and rendering",
+        "normalized_text": "find notes on PDF formatting and rendering",
+        "topical_text": "formatting rendering",
+        "semantic_text": "formatting rendering",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.pdf"
+      ],
+      "harmful": true,
+      "latency_ms": 1.139,
+      "plan": {
+        "original_text": "find notes on PDF formatting and rendering",
+        "normalized_text": "find notes on PDF formatting and rendering",
+        "topical_text": "formatting rendering",
+        "semantic_text": "formatting rendering",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6541.9,
+      "eval_count": 161,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [
+        "Dropped topical mention of 'pdf' incorrectly labeled as extension predicate"
+      ],
+      "plan": {
+        "original_text": "find notes on PDF formatting and rendering",
+        "normalized_text": "find notes on PDF formatting and rendering",
+        "topical_text": "PDF formatting and rendering",
+        "semantic_text": "PDF formatting and rendering",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped topical mention of 'pdf' incorrectly labeled as extension predicate"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H34",
+    "query": "find documents with \"zero-shot learning\"",
+    "category": "quoted_phrases_repeated",
+    "expected_plan": {
+      "topical_text": "zero-shot learning",
+      "quoted_phrases": [
+        "zero-shot learning"
+      ],
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.763,
+      "plan": {
+        "original_text": "find documents with \"zero-shot learning\"",
+        "normalized_text": "find documents with \"zero-shot learning\"",
+        "topical_text": "zero-shot learning",
+        "semantic_text": "zero-shot learning",
+        "quoted_phrases": [
+          "zero-shot learning"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.728,
+      "plan": {
+        "original_text": "find documents with \"zero-shot learning\"",
+        "normalized_text": "find documents with \"zero-shot learning\"",
+        "topical_text": "zero-shot learning",
+        "semantic_text": "zero-shot learning",
+        "quoted_phrases": [
+          "zero-shot learning"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5216.8,
+      "eval_count": 115,
+      "prompt_eval_count": 933,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "find documents with \"zero-shot learning\"",
+        "normalized_text": "find documents with \"zero-shot learning\"",
+        "topical_text": "zero-shot learning",
+        "semantic_text": "zero-shot learning",
+        "quoted_phrases": [
+          "zero-shot learning"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H35",
+    "query": "file containing \"epoch\" and \"learning rate\"",
+    "category": "quoted_phrases_repeated",
+    "expected_plan": {
+      "topical_text": "epoch learning rate",
+      "quoted_phrases": [
+        "epoch",
+        "learning rate"
+      ],
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4.067,
+      "plan": {
+        "original_text": "file containing \"epoch\" and \"learning rate\"",
+        "normalized_text": "file containing \"epoch\" and \"learning rate\"",
+        "topical_text": "epoch learning rate",
+        "semantic_text": "epoch learning rate",
+        "quoted_phrases": [
+          "epoch",
+          "learning rate"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5.647,
+      "plan": {
+        "original_text": "file containing \"epoch\" and \"learning rate\"",
+        "normalized_text": "file containing \"epoch\" and \"learning rate\"",
+        "topical_text": "epoch learning rate",
+        "semantic_text": "epoch learning rate",
+        "quoted_phrases": [
+          "epoch",
+          "learning rate"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5502.0,
+      "eval_count": 124,
+      "prompt_eval_count": 935,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "file containing \"epoch\" and \"learning rate\"",
+        "normalized_text": "file containing \"epoch\" and \"learning rate\"",
+        "topical_text": "epoch, learning rate",
+        "semantic_text": "epoch, learning rate",
+        "quoted_phrases": [
+          "epoch",
+          "learning rate"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H36",
+    "query": "guide containing \"concurrency\" and \"concurrency\"",
+    "category": "quoted_phrases_repeated",
+    "expected_plan": {
+      "topical_text": "guide",
+      "quoted_phrases": [
+        "concurrency"
+      ],
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.545,
+      "plan": {
+        "original_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "normalized_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "topical_text": "guide",
+        "semantic_text": "guide",
+        "quoted_phrases": [
+          "concurrency"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.341,
+      "plan": {
+        "original_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "normalized_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "topical_text": "guide",
+        "semantic_text": "guide",
+        "quoted_phrases": [
+          "concurrency"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6615.0,
+      "eval_count": 164,
+      "prompt_eval_count": 936,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'guide' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "normalized_text": "guide containing \"concurrency\" and \"concurrency\"",
+        "topical_text": "guide",
+        "semantic_text": "guide",
+        "quoted_phrases": [
+          "concurrency"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'guide' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H37",
+    "query": "find python scripts containing \"import torch.nn as nn\"",
+    "category": "quoted_phrases_repeated",
+    "expected_plan": {
+      "topical_text": "import torch.nn as nn",
+      "quoted_phrases": [
+        "import torch.nn as nn"
+      ],
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".py"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.py"
+      ],
+      "harmful": false,
+      "latency_ms": 0.899,
+      "plan": {
+        "original_text": "find python scripts containing \"import torch.nn as nn\"",
+        "normalized_text": "find python scripts containing \"import torch.nn as nn\"",
+        "topical_text": "python scripts",
+        "semantic_text": "python scripts",
+        "quoted_phrases": [
+          "import torch.nn as nn"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.py"
+      ],
+      "harmful": false,
+      "latency_ms": 5.507,
+      "plan": {
+        "original_text": "find python scripts containing \"import torch.nn as nn\"",
+        "normalized_text": "find python scripts containing \"import torch.nn as nn\"",
+        "topical_text": "python scripts",
+        "semantic_text": "python scripts",
+        "quoted_phrases": [
+          "import torch.nn as nn"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 7159.8,
+      "eval_count": 186,
+      "prompt_eval_count": 936,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "find python scripts containing \"import torch.nn as nn\"",
+        "normalized_text": "find python scripts containing \"import torch.nn as nn\"",
+        "topical_text": "python scripts import torch.nn as nn",
+        "semantic_text": "python scripts import torch.nn as nn",
+        "quoted_phrases": [
+          "import torch.nn as nn"
+        ],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".py",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H38",
+    "query": "Python scripts modified yesterday",
+    "category": "date_time_references",
+    "expected_plan": {
+      "topical_text": "Python",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".py"
+        },
+        {
+          "field": "modified_at",
+          "operator": "between"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.py"
+      ],
+      "harmful": false,
+      "latency_ms": 1.215,
+      "plan": {
+        "original_text": "Python scripts modified yesterday",
+        "normalized_text": "Python scripts modified yesterday",
+        "topical_text": "Python scripts",
+        "semantic_text": "Python scripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "between",
+            "canonical_value": [
+              1789065000.0,
+              1789151400.0
+            ],
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.py"
+      ],
+      "harmful": false,
+      "latency_ms": 0.693,
+      "plan": {
+        "original_text": "Python scripts modified yesterday",
+        "normalized_text": "Python scripts modified yesterday",
+        "topical_text": "Python scripts",
+        "semantic_text": "Python scripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "between",
+            "canonical_value": [
+              1789065000.0,
+              1789151400.0
+            ],
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.py"
+      ],
+      "harmful": false,
+      "latency_ms": 6368.5,
+      "eval_count": 153,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Python scripts modified yesterday",
+        "normalized_text": "Python scripts modified yesterday",
+        "topical_text": "python scripts",
+        "semantic_text": "python scripts",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "eq",
+            "canonical_value": "yesterday",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "recency",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H39",
+    "query": "notes modified this month about linear algebra",
+    "category": "date_time_references",
+    "expected_plan": {
+      "topical_text": "linear algebra",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "modified_at",
+          "operator": "gte"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.714,
+      "plan": {
+        "original_text": "notes modified this month about linear algebra",
+        "normalized_text": "notes modified this month about linear algebra",
+        "topical_text": "linear algebra",
+        "semantic_text": "linear algebra",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "gte",
+            "canonical_value": 1788201000.0,
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 3.348,
+      "plan": {
+        "original_text": "notes modified this month about linear algebra",
+        "normalized_text": "notes modified this month about linear algebra",
+        "topical_text": "linear algebra",
+        "semantic_text": "linear algebra",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "gte",
+            "canonical_value": 1788201000.0,
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6572.6,
+      "eval_count": 158,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "notes modified this month about linear algebra",
+        "normalized_text": "notes modified this month about linear algebra",
+        "topical_text": "linear algebra",
+        "semantic_text": "linear algebra",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "gte",
+            "canonical_value": "this month",
+            "confidence": "medium",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H40",
+    "query": "invoices modified last week",
+    "category": "date_time_references",
+    "expected_plan": {
+      "topical_text": "invoices",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "modified_at",
+          "operator": "between"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.715,
+      "plan": {
+        "original_text": "invoices modified last week",
+        "normalized_text": "invoices modified last week",
+        "topical_text": "invoices",
+        "semantic_text": "invoices",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "between",
+            "canonical_value": [
+              1788114600.0,
+              1788719400.0
+            ],
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.915,
+      "plan": {
+        "original_text": "invoices modified last week",
+        "normalized_text": "invoices modified last week",
+        "topical_text": "invoices",
+        "semantic_text": "invoices",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "between",
+            "canonical_value": [
+              1788114600.0,
+              1788719400.0
+            ],
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6342.2,
+      "eval_count": 151,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "invoices modified last week",
+        "normalized_text": "invoices modified last week",
+        "topical_text": "invoices",
+        "semantic_text": "invoices",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "contains",
+            "canonical_value": "last week",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "recency",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H41",
+    "query": "physics lab notes from last semester",
+    "category": "date_time_references",
+    "expected_plan": {
+      "topical_text": "physics lab",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": [
+        "Unresolved temporal reference: 'last semester'"
+      ]
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.358,
+      "plan": {
+        "original_text": "physics lab notes from last semester",
+        "normalized_text": "physics lab notes from last semester",
+        "topical_text": "physics lab",
+        "semantic_text": "physics lab",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'last semester'"
+        ]
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.336,
+      "plan": {
+        "original_text": "physics lab notes from last semester",
+        "normalized_text": "physics lab notes from last semester",
+        "topical_text": "physics lab",
+        "semantic_text": "physics lab",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'last semester'"
+        ]
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6638.1,
+      "eval_count": 173,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [
+        "Unresolved temporal reference: 'last semester'",
+        "Dropped ungrounded date predicate on field 'modified_at' (unresolved temporal reference in query)"
+      ],
+      "plan": {
+        "original_text": "physics lab notes from last semester",
+        "normalized_text": "physics lab notes from last semester",
+        "topical_text": "physics lab notes",
+        "semantic_text": "physics lab notes",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'last semester'",
+          "Unresolved temporal reference: 'last semester'",
+          "Dropped ungrounded date predicate on field 'modified_at' (unresolved temporal reference in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H42",
+    "query": "drafts I wrote a while ago on cryptography",
+    "category": "date_time_references",
+    "expected_plan": {
+      "topical_text": "cryptography",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": [
+        "Unresolved temporal reference: 'a while ago'"
+      ]
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.263,
+      "plan": {
+        "original_text": "drafts I wrote a while ago on cryptography",
+        "normalized_text": "drafts I wrote a while ago on cryptography",
+        "topical_text": "drafts I wrote cryptography",
+        "semantic_text": "drafts I wrote cryptography",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'a while ago'"
+        ]
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.26,
+      "plan": {
+        "original_text": "drafts I wrote a while ago on cryptography",
+        "normalized_text": "drafts I wrote a while ago on cryptography",
+        "topical_text": "drafts cryptography",
+        "semantic_text": "drafts cryptography",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Unresolved temporal reference: 'a while ago'"
+        ]
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6714.4,
+      "eval_count": 179,
+      "prompt_eval_count": 934,
+      "grounding_corrections": [
+        "Unresolved temporal reference: 'a while ago'",
+        "Dropped ungrounded date predicate on field 'modified_at' (unresolved temporal reference in query)"
+      ],
+      "plan": {
+        "original_text": "drafts I wrote a while ago on cryptography",
+        "normalized_text": "drafts I wrote a while ago on cryptography",
+        "topical_text": "cryptography",
+        "semantic_text": "cryptography",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Unresolved temporal reference: 'a while ago'",
+          "Unresolved temporal reference: 'a while ago'",
+          "Dropped ungrounded date predicate on field 'modified_at' (unresolved temporal reference in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H43",
+    "query": "PDFs larger than 10MB",
+    "category": "file_size_recency",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pdf"
+        },
+        {
+          "field": "size",
+          "operator": "gte",
+          "canonical_value": 10485760
+        }
+      ],
+      "mode": "metadata_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.343,
+      "plan": {
+        "original_text": "PDFs larger than 10MB",
+        "normalized_text": "PDFs larger than 10MB",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "size",
+            "operator": "gte",
+            "canonical_value": 10485760,
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "metadata_dominant",
+        "implied_sort": "size",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.33,
+      "plan": {
+        "original_text": "PDFs larger than 10MB",
+        "normalized_text": "PDFs larger than 10MB",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "size",
+            "operator": "gte",
+            "canonical_value": 10485760,
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "metadata_dominant",
+        "implied_sort": "size",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: size=10485760"
+      ],
+      "harmful": false,
+      "latency_ms": 7624.5,
+      "eval_count": 209,
+      "prompt_eval_count": 933,
+      "grounding_corrections": [
+        "Dropped ungrounded size predicate 'gte 10MB' (no size cues in query)"
+      ],
+      "plan": {
+        "original_text": "PDFs larger than 10MB",
+        "normalized_text": "PDFs larger than 10MB",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".pdf",
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "metadata_dominant",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded size predicate 'gte 10MB' (no size cues in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H44",
+    "query": "text files smaller than 50KB",
+    "category": "file_size_recency",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".txt"
+        },
+        {
+          "field": "size",
+          "operator": "lte",
+          "canonical_value": 51200
+        }
+      ],
+      "mode": "metadata_dominant",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.131,
+      "plan": {
+        "original_text": "text files smaller than 50KB",
+        "normalized_text": "text files smaller than 50KB",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".txt",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "size",
+            "operator": "lte",
+            "canonical_value": 51200,
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "metadata_dominant",
+        "implied_sort": "size",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.017,
+      "plan": {
+        "original_text": "text files smaller than 50KB",
+        "normalized_text": "text files smaller than 50KB",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".txt",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "size",
+            "operator": "lte",
+            "canonical_value": 51200,
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "metadata_dominant",
+        "implied_sort": "size",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: size=51200"
+      ],
+      "harmful": false,
+      "latency_ms": 7787.8,
+      "eval_count": 211,
+      "prompt_eval_count": 933,
+      "grounding_corrections": [
+        "Dropped ungrounded size predicate 'lte 50' (no size cues in query)"
+      ],
+      "plan": {
+        "original_text": "text files smaller than 50KB",
+        "normalized_text": "text files smaller than 50KB",
+        "topical_text": "text files",
+        "semantic_text": "text files",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".txt",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded size predicate 'lte 50' (no size cues in query)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H45",
+    "query": "large PDFs about machine learning",
+    "category": "file_size_recency",
+    "expected_plan": {
+      "topical_text": "machine learning",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pdf"
+        },
+        {
+          "field": "size",
+          "operator": "gte",
+          "canonical_value": 5242880,
+          "enforcement": "soft_only"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: size=5242880"
+      ],
+      "harmful": false,
+      "latency_ms": 0.462,
+      "plan": {
+        "original_text": "large PDFs about machine learning",
+        "normalized_text": "large PDFs about machine learning",
+        "topical_text": "large machine learning",
+        "semantic_text": "large machine learning",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.448,
+      "plan": {
+        "original_text": "large PDFs about machine learning",
+        "normalized_text": "large PDFs about machine learning",
+        "topical_text": "machine learning",
+        "semantic_text": "machine learning",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "size",
+            "operator": "gte",
+            "canonical_value": 5242880,
+            "confidence": "low",
+            "enforcement": "soft_only"
+          },
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 7194.2,
+      "eval_count": 203,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "large PDFs about machine learning",
+        "normalized_text": "large PDFs about machine learning",
+        "topical_text": "machine learning",
+        "semantic_text": "machine learning",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "size",
+            "operator": "gte",
+            "canonical_value": "large",
+            "confidence": "high",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H46",
+    "query": "show recently modified files",
+    "category": "file_size_recency",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "recent",
+      "implied_sort": "recency",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.38,
+      "plan": {
+        "original_text": "show recently modified files",
+        "normalized_text": "show recently modified files",
+        "topical_text": "recently modified",
+        "semantic_text": "recently modified",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "recent",
+        "implied_sort": "recency",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.341,
+      "plan": {
+        "original_text": "show recently modified files",
+        "normalized_text": "show recently modified files",
+        "topical_text": "recently modified",
+        "semantic_text": "recently modified",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "recent",
+        "implied_sort": "recency",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6049.5,
+      "eval_count": 148,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [
+        "Dropped ungrounded date predicate on field 'modified_at' (no temporal cues in query)",
+        "Restored fallback topical_text 'recently modified files' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": "show recently modified files",
+        "normalized_text": "show recently modified files",
+        "topical_text": "recently modified files",
+        "semantic_text": "recently modified files",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "recency",
+        "diagnostics": [
+          "Dropped ungrounded date predicate on field 'modified_at' (no temporal cues in query)",
+          "Restored fallback topical_text 'recently modified files' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H47",
+    "query": "document explaining docx file format specification",
+    "category": "topic_resembling_metadata",
+    "expected_plan": {
+      "topical_text": "docx format specification",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.docx"
+      ],
+      "harmful": true,
+      "latency_ms": 0.773,
+      "plan": {
+        "original_text": "document explaining docx file format specification",
+        "normalized_text": "document explaining docx file format specification",
+        "topical_text": "explaining format specification",
+        "semantic_text": "explaining format specification",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.docx"
+      ],
+      "harmful": true,
+      "latency_ms": 0.732,
+      "plan": {
+        "original_text": "document explaining docx file format specification",
+        "normalized_text": "document explaining docx file format specification",
+        "topical_text": "explaining format specification",
+        "semantic_text": "explaining format specification",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.docx"
+      ],
+      "harmful": true,
+      "latency_ms": 6583.0,
+      "eval_count": 163,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "document explaining docx file format specification",
+        "normalized_text": "document explaining docx file format specification",
+        "topical_text": "docx file format specification",
+        "semantic_text": "docx file format specification",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H48",
+    "query": "notes on mp4 video compression standards",
+    "category": "topic_resembling_metadata",
+    "expected_plan": {
+      "topical_text": "mp4 video compression standards",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.56,
+      "plan": {
+        "original_text": "notes on mp4 video compression standards",
+        "normalized_text": "notes on mp4 video compression standards",
+        "topical_text": "mp4 video compression standards",
+        "semantic_text": "mp4 video compression standards",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.518,
+      "plan": {
+        "original_text": "notes on mp4 video compression standards",
+        "normalized_text": "notes on mp4 video compression standards",
+        "topical_text": "mp4 video compression standards",
+        "semantic_text": "mp4 video compression standards",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6515.3,
+      "eval_count": 159,
+      "prompt_eval_count": 932,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'notes' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "notes on mp4 video compression standards",
+        "normalized_text": "notes on mp4 video compression standards",
+        "topical_text": "mp4 video compression standards",
+        "semantic_text": "mp4 video compression standards",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'notes' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H49",
+    "query": "history of 2024 presidential election",
+    "category": "topic_resembling_metadata",
+    "expected_plan": {
+      "topical_text": "history 2024 presidential election",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.441,
+      "plan": {
+        "original_text": "history of 2024 presidential election",
+        "normalized_text": "history of 2024 presidential election",
+        "topical_text": "history of 2024 presidential election",
+        "semantic_text": "history of 2024 presidential election",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.447,
+      "plan": {
+        "original_text": "history of 2024 presidential election",
+        "normalized_text": "history of 2024 presidential election",
+        "topical_text": "history of 2024 presidential election",
+        "semantic_text": "history of 2024 presidential election",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: modified_at=2024"
+      ],
+      "harmful": false,
+      "latency_ms": 6366.9,
+      "eval_count": 171,
+      "prompt_eval_count": 934,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "history of 2024 presidential election",
+        "normalized_text": "history of 2024 presidential election",
+        "topical_text": "2024 presidential election history",
+        "semantic_text": "2024 presidential election history",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "contains",
+            "canonical_value": "2024",
+            "confidence": "medium",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H50",
+    "query": "financial forecast for year 2025",
+    "category": "topic_resembling_metadata",
+    "expected_plan": {
+      "topical_text": "financial forecast year 2025",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.844,
+      "plan": {
+        "original_text": "financial forecast for year 2025",
+        "normalized_text": "financial forecast for year 2025",
+        "topical_text": "financial forecast year 2025",
+        "semantic_text": "financial forecast year 2025",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.33,
+      "plan": {
+        "original_text": "financial forecast for year 2025",
+        "normalized_text": "financial forecast for year 2025",
+        "topical_text": "financial forecast year 2025",
+        "semantic_text": "financial forecast year 2025",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: modified_at=2025"
+      ],
+      "harmful": false,
+      "latency_ms": 6347.0,
+      "eval_count": 164,
+      "prompt_eval_count": 934,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "financial forecast for year 2025",
+        "normalized_text": "financial forecast for year 2025",
+        "topical_text": "financial forecast",
+        "semantic_text": "financial forecast",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "modified_at",
+            "operator": "contains",
+            "canonical_value": "2025",
+            "confidence": "medium",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H51",
+    "query": "lecture slides discussing model parameter size",
+    "category": "topic_resembling_metadata",
+    "expected_plan": {
+      "topical_text": "model parameter size",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pptx"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.442,
+      "plan": {
+        "original_text": "lecture slides discussing model parameter size",
+        "normalized_text": "lecture slides discussing model parameter size",
+        "topical_text": "lecture model parameter size",
+        "semantic_text": "lecture model parameter size",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pptx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.439,
+      "plan": {
+        "original_text": "lecture slides discussing model parameter size",
+        "normalized_text": "lecture slides discussing model parameter size",
+        "topical_text": "lecture model parameter size",
+        "semantic_text": "lecture model parameter size",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pptx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": false,
+      "reasons": [
+        "Missing expected predicate: extension=.pptx"
+      ],
+      "harmful": false,
+      "latency_ms": 6301.9,
+      "eval_count": 157,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "lecture slides discussing model parameter size",
+        "normalized_text": "lecture slides discussing model parameter size",
+        "topical_text": "model parameter size",
+        "semantic_text": "model parameter size",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H52",
+    "query": "draft",
+    "category": "genuinely_ambiguous",
+    "expected_plan": {
+      "topical_text": "draft",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.8,
+      "plan": {
+        "original_text": "draft",
+        "normalized_text": "draft",
+        "topical_text": "draft",
+        "semantic_text": "draft",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.811,
+      "plan": {
+        "original_text": "draft",
+        "normalized_text": "draft",
+        "topical_text": "draft",
+        "semantic_text": "draft",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5039.2,
+      "eval_count": 101,
+      "prompt_eval_count": 926,
+      "grounding_corrections": [
+        "Restored fallback topical_text 'draft' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": "draft",
+        "normalized_text": "draft",
+        "topical_text": "draft",
+        "semantic_text": "draft",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Empty search query",
+          "Restored fallback topical_text 'draft' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H53",
+    "query": "final version",
+    "category": "genuinely_ambiguous",
+    "expected_plan": {
+      "topical_text": "final version",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.218,
+      "plan": {
+        "original_text": "final version",
+        "normalized_text": "final version",
+        "topical_text": "final version",
+        "semantic_text": "final version",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.045,
+      "plan": {
+        "original_text": "final version",
+        "normalized_text": "final version",
+        "topical_text": "final version",
+        "semantic_text": "final version",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4665.5,
+      "eval_count": 89,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [
+        "Restored fallback topical_text 'final version' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": "final version",
+        "normalized_text": "final version",
+        "topical_text": "final version",
+        "semantic_text": "final version",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Restored fallback topical_text 'final version' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H54",
+    "query": "meeting notes",
+    "category": "genuinely_ambiguous",
+    "expected_plan": {
+      "topical_text": "meeting",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.778,
+      "plan": {
+        "original_text": "meeting notes",
+        "normalized_text": "meeting notes",
+        "topical_text": "meeting",
+        "semantic_text": "meeting",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.877,
+      "plan": {
+        "original_text": "meeting notes",
+        "normalized_text": "meeting notes",
+        "topical_text": "meeting",
+        "semantic_text": "meeting",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5870.7,
+      "eval_count": 143,
+      "prompt_eval_count": 927,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'txt' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "meeting notes",
+        "normalized_text": "meeting notes",
+        "topical_text": "meeting notes",
+        "semantic_text": "meeting notes",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'txt' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H55",
+    "query": "...",
+    "category": "genuinely_ambiguous",
+    "expected_plan": {
+      "topical_text": null,
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.247,
+      "plan": {
+        "original_text": "...",
+        "normalized_text": "...",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.269,
+      "plan": {
+        "original_text": "...",
+        "normalized_text": "...",
+        "topical_text": null,
+        "semantic_text": null,
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 4586.7,
+      "eval_count": 95,
+      "prompt_eval_count": 926,
+      "grounding_corrections": [
+        "Restored fallback topical_text '...' to prevent empty query"
+      ],
+      "plan": {
+        "original_text": "...",
+        "normalized_text": "...",
+        "topical_text": "...",
+        "semantic_text": "...",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Empty search query",
+          "Restored fallback topical_text '...' to prevent empty query"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H56",
+    "query": "Word document about PDF parsing",
+    "category": "adversarial_pairs",
+    "expected_plan": {
+      "topical_text": "PDF parsing",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".docx"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.pdf"
+      ],
+      "harmful": true,
+      "latency_ms": 1.308,
+      "plan": {
+        "original_text": "Word document about PDF parsing",
+        "normalized_text": "Word document about PDF parsing",
+        "topical_text": "PDF parsing",
+        "semantic_text": "PDF parsing",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.pdf"
+      ],
+      "harmful": true,
+      "latency_ms": 4.569,
+      "plan": {
+        "original_text": "Word document about PDF parsing",
+        "normalized_text": "Word document about PDF parsing",
+        "topical_text": "PDF parsing",
+        "semantic_text": "PDF parsing",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6336.1,
+      "eval_count": 153,
+      "prompt_eval_count": 930,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "Word document about PDF parsing",
+        "normalized_text": "Word document about PDF parsing",
+        "topical_text": "PDF parsing",
+        "semantic_text": "PDF parsing",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H57",
+    "query": "PDF about Word document templates",
+    "category": "adversarial_pairs",
+    "expected_plan": {
+      "topical_text": "Word templates",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "extension",
+          "operator": "eq",
+          "canonical_value": ".pdf"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.docx"
+      ],
+      "harmful": true,
+      "latency_ms": 0.361,
+      "plan": {
+        "original_text": "PDF about Word document templates",
+        "normalized_text": "PDF about Word document templates",
+        "topical_text": "Wo emplates",
+        "semantic_text": "Wo emplates",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": false,
+      "reasons": [
+        "Harmful/ungrounded predicate: extension=.docx"
+      ],
+      "harmful": true,
+      "latency_ms": 0.233,
+      "plan": {
+        "original_text": "PDF about Word document templates",
+        "normalized_text": "PDF about Word document templates",
+        "topical_text": "Wo emplates",
+        "semantic_text": "Wo emplates",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          },
+          {
+            "field": "extension",
+            "operator": "eq",
+            "canonical_value": ".docx",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6340.6,
+      "eval_count": 156,
+      "prompt_eval_count": 930,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "PDF about Word document templates",
+        "normalized_text": "PDF about Word document templates",
+        "topical_text": "Word document templates",
+        "semantic_text": "Word document templates",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "extension",
+            "operator": "contains",
+            "canonical_value": ".pdf",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": true,
+    "needs_llm_from_experimental": true
+  },
+  {
+    "qid": "H58",
+    "query": "notes about folder structure",
+    "category": "adversarial_pairs",
+    "expected_plan": {
+      "topical_text": "folder structure",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.04,
+      "plan": {
+        "original_text": "notes about folder structure",
+        "normalized_text": "notes about folder structure",
+        "topical_text": "folder structure",
+        "semantic_text": "folder structure",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.677,
+      "plan": {
+        "original_text": "notes about folder structure",
+        "normalized_text": "notes about folder structure",
+        "topical_text": "folder structure",
+        "semantic_text": "folder structure",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 5866.7,
+      "eval_count": 146,
+      "prompt_eval_count": 929,
+      "grounding_corrections": [
+        "Dropped generic folder word 'notes' incorrectly used as path_prefix"
+      ],
+      "plan": {
+        "original_text": "notes about folder structure",
+        "normalized_text": "notes about folder structure",
+        "topical_text": "folder structure",
+        "semantic_text": "folder structure",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": [
+          "Dropped generic folder word 'notes' incorrectly used as path_prefix"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H59",
+    "query": "notes about caching in folder structure",
+    "category": "adversarial_pairs",
+    "expected_plan": {
+      "topical_text": "caching",
+      "identity_probes": [],
+      "metadata_predicates": [
+        {
+          "field": "path_prefix",
+          "operator": "contains",
+          "canonical_value": "structure"
+        }
+      ],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.111,
+      "plan": {
+        "original_text": "notes about caching in folder structure",
+        "normalized_text": "notes about caching in folder structure",
+        "topical_text": "caching",
+        "semantic_text": "caching",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "structure",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 1.244,
+      "plan": {
+        "original_text": "notes about caching in folder structure",
+        "normalized_text": "notes about caching in folder structure",
+        "topical_text": "caching",
+        "semantic_text": "caching",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "structure",
+            "confidence": "medium",
+            "enforcement": "strict_preferred"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6022.2,
+      "eval_count": 156,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [],
+      "plan": {
+        "original_text": "notes about caching in folder structure",
+        "normalized_text": "notes about caching in folder structure",
+        "topical_text": "caching, folder structure",
+        "semantic_text": "caching, folder structure",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [
+          {
+            "field": "path_prefix",
+            "operator": "contains",
+            "canonical_value": "folder structure",
+            "confidence": "medium",
+            "enforcement": "soft_only"
+          }
+        ],
+        "mode": "standard",
+        "implied_sort": null,
+        "diagnostics": []
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  },
+  {
+    "qid": "H60",
+    "query": "research paper on large language models",
+    "category": "adversarial_pairs",
+    "expected_plan": {
+      "topical_text": "research paper large language models",
+      "identity_probes": [],
+      "metadata_predicates": [],
+      "mode": "standard",
+      "diagnostics": []
+    },
+    "original_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.393,
+      "plan": {
+        "original_text": "research paper on large language models",
+        "normalized_text": "research paper on large language models",
+        "topical_text": "research paper large language models",
+        "semantic_text": "research paper large language models",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "experimental_deterministic": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 0.424,
+      "plan": {
+        "original_text": "research paper on large language models",
+        "normalized_text": "research paper on large language models",
+        "topical_text": "research paper large language models",
+        "semantic_text": "research paper large language models",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": []
+      }
+    },
+    "grounded_llm": {
+      "correct": true,
+      "reasons": [],
+      "harmful": false,
+      "latency_ms": 6048.4,
+      "eval_count": 157,
+      "prompt_eval_count": 931,
+      "grounding_corrections": [
+        "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+      ],
+      "plan": {
+        "original_text": "research paper on large language models",
+        "normalized_text": "research paper on large language models",
+        "topical_text": "large language models",
+        "semantic_text": "large language models",
+        "quoted_phrases": [],
+        "identity_probes": [],
+        "metadata_predicates": [],
+        "mode": "standard",
+        "implied_sort": "relevance",
+        "diagnostics": [
+          "Dropped ungrounded extension predicate: 'pdf' (not in query or invalid file extension)"
+        ]
+      }
+    },
+    "needs_llm_from_baseline": false,
+    "needs_llm_from_experimental": false
+  }
+]
