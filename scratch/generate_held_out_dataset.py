@@ -3,6 +3,7 @@ Generates the independent 60-query held-out benchmark dataset.
 Frozen and pre-defined prior to running any evaluation comparisons.
 """
 import json
+from pathlib import Path
 
 HELD_OUT_QUERIES = [
     # -------------------------------------------------------------
@@ -914,7 +915,6 @@ HELD_OUT_QUERIES = [
     },
 ]
 
-from pathlib import Path
 
 def main():
     path = Path(__file__).resolve().parent / "held_out_benchmark_dataset.json"
