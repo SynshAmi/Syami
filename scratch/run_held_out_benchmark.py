@@ -12,8 +12,8 @@ from pathlib import Path
 import sys
 import time
 
-from syami.application.search.experimental_planning import ExperimentalQueryPlanner
-from syami.application.search.llm_planning import LLMQueryPlanner
+from experiments.experimental_planning import ExperimentalQueryPlanner
+from experiments.llm_planning import LLMQueryPlanner
 from syami.application.search.planning import QueryPlanner
 from syami.domain.search import SearchQueryPlan
 

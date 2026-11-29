@@ -1,7 +1,7 @@
 from datetime import datetime
 import unittest
 
-from syami.application.search.experimental_planning import (
+from experiments.experimental_planning import (
     ExperimentalQueryPlanner,
     plan_query_experimental,
 )

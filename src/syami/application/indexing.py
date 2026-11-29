@@ -7,7 +7,6 @@ from syami.application.exclusion.policy import ExclusionPolicy
 from syami.domain.document import ExtractionStatus
 from syami.domain.search import generate_identity_keys
 from syami.infrastructure.database.db import (
-    DB_PATH,
     get_connection,
     init_db,
 )
@@ -102,9 +101,14 @@ def _find_rename_candidate(
 
 def index_directory(
     root_path: str,
-    db_path=DB_PATH,
+    db_path=None,
     vector_store: Any | None = None,
 ):
+    """Scan a folder and reconcile SQLite with what is on disk.
+
+    `db_path` defaults to the configured data root (D-022). At INFO level the
+    log contains no file paths; paths are logged at DEBUG only (D-023).
+    """
     init_db(db_path=db_path)
 
     root_path = _normalize_path(root_path)
@@ -129,10 +133,10 @@ def index_directory(
             scan_errors.append((path, error))
 
             logger.warning(
-                "Could not scan '%s': %s",
-                path,
-                error,
+                "Could not scan an entry (%s); deletion reconciliation will be skipped.",
+                type(error).__name__,
             )
+            logger.debug("Could not scan '%s': %s", path, error)
 
         for file in scan_directory(
             root_path,
@@ -180,7 +184,7 @@ def index_directory(
                             ),
                         )
 
-                        logger.info(
+                        logger.debug(
                             "Skipped unchanged file: %s",
                             file.path,
                         )
@@ -221,7 +225,7 @@ def index_directory(
                             ),
                         )
 
-                        logger.info(
+                        logger.debug(
                             "Metadata changed but content unchanged: %s",
                             file.path,
                         )
@@ -264,7 +268,7 @@ def index_directory(
                         ),
                     )
 
-                    logger.info(
+                    logger.debug(
                         "Detected content change: %s",
                         file.path,
                     )
@@ -333,7 +337,7 @@ def index_directory(
                             },
                         )
 
-                    logger.info(
+                    logger.debug(
                         "Detected rename/move: %s → %s",
                         rename_candidate["path"],
                         file.path,
@@ -378,17 +382,17 @@ def index_directory(
                     ),
                 )
 
-                logger.info(
+                logger.debug(
                     "Indexed new file: %s",
                     file.path,
                 )
 
             except (OSError, PermissionError) as error:
                 logger.warning(
-                    "Could not process file '%s': %s",
-                    file.path,
-                    error,
+                    "Could not process a file (%s); deletion reconciliation will be skipped.",
+                    type(error).__name__,
                 )
+                logger.debug("Could not process file '%s': %s", file.path, error)
 
                 scan_errors.append(
                     (file.path, error)
@@ -486,10 +490,8 @@ def index_directory(
     except Exception:
         connection.rollback()
 
-        logger.exception(
-            "Indexing failed for scope: %s",
-            root_path,
-        )
+        logger.exception("Indexing failed; changes for this scan were rolled back.")
+        logger.debug("Indexing failed for scope: %s", root_path)
 
         raise
 

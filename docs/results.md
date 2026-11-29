@@ -57,6 +57,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-035 | Operator names and Advanced Query Syntax (closes O-011) | decided | 2026-11-30 |
 | D-036 | `name:` operator gate (closes O-005) | decided | 2026-11-30 |
 | D-037 | Closure of the remaining open questions | decided | 2026-11-30 |
+| D-038 | Dependency lock reproduces the tested environment | decided | 2026-11-30 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -465,6 +466,17 @@ Status: decided · 2026-11-30
 | O-010 Filename-vector channel | Governed by E11; kept until then. |
 | O-012 Content-indexed formats | An S7a deliverable. The V1 baseline is PDF, DOCX, PPTX, TXT and MD; `.doc`, `.ppt` and other audited formats are added only if they pass E12 and D-034. |
 | O-014 Branch | Resolved by D-026. |
+
+### D-038 Dependency lock reproduces the tested environment
+Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
+
+**Problem.** An unconstrained `uv lock` of the declared dependencies, followed by sync, would have upgraded the environment the project was developed and measured with:
+- `torch` 2.13.0 → 2.15.0, a large download;
+- `sentence-transformers` 5.7.0 → 6.3.0, a major version that could change embeddings;
+- `python-dateutil` 2 → 4;
+- and it would have removed `pyrefly`, the configured type checker.
+
+**Decision.** `pyproject.toml` pins every resolved package to its installed, tested version through `[tool.uv] constraint-dependencies`, and declares `pyrefly==1.2.0` in the dev group. After this, `uv sync` installs only `pytest` and its two dependencies. Upgrading a pinned package is a deliberate change with its own entry here.
 
 ---
 

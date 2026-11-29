@@ -1,25 +1,38 @@
+import logging
 from pathlib import Path
 from typing import Any
 
 import lancedb
 from lancedb.index import FTS
 
+from syami.infrastructure.runtime.paths import default_lancedb_path
+from syami.infrastructure.vector.errors import (
+    ChannelUnavailable,
+    VectorStoreUnavailable,
+)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-LANCE_DB_PATH = PROJECT_ROOT / "data" / "lancedb"
+
+logger = logging.getLogger(__name__)
 
 
 class LanceDBVectorStore:
+    """Derived chunk and title representations (SQLite stays authoritative).
+
+    A table that does not exist yet is a healthy empty state. A table that
+    exists, or may exist, but cannot be listed or opened raises
+    VectorStoreUnavailable; it is never recreated or overwritten (D-020).
+    """
 
     def __init__(
         self,
-        db_path: Path | str = LANCE_DB_PATH,
+        db_path: Path | str | None = None,
         chunks_table_name: str = "chunks",
         documents_table_name: str = "documents",
         table_name: str | None = None,
         auto_optimize_threshold: int = 50,
     ):
-        self._db_path = Path(db_path)
+        # None means the configured data root (D-022).
+        self._db_path = Path(db_path) if db_path is not None else default_lancedb_path()
         self._chunks_table_name = table_name or chunks_table_name
         self._documents_table_name = documents_table_name
         self._auto_optimize_threshold = auto_optimize_threshold
@@ -29,6 +42,8 @@ class LanceDBVectorStore:
         if self._auto_optimize_threshold <= 0:
             return
 
+        # Optimisation only refreshes the full-text index; the data is already
+        # written. A failure here is logged and left for a later optimisation.
         try:
             for index in table.list_indices():
                 if str(getattr(index, "index_type", "")).upper() != "FTS":
@@ -38,8 +53,11 @@ class LanceDBVectorStore:
                 if unindexed >= self._auto_optimize_threshold:
                     table.optimize()
                     return
-        except Exception:
-            pass
+        except (OSError, RuntimeError, ValueError) as error:
+            logger.warning(
+                "Automatic index optimisation failed (%s); it will be retried on a later write.",
+                type(error).__name__,
+            )
 
     def _get_db(self) -> Any:
         if self._db is None:
@@ -48,23 +66,50 @@ class LanceDBVectorStore:
 
         return self._db
 
-    def _get_table(self, table_name: str) -> Any | None:
+    def _table_exists(self, table_name: str) -> bool:
         db = self._get_db()
+        page_token = None
         try:
-            return db.open_table(table_name)
-        except Exception:
+            while True:
+                response = db.list_tables(page_token=page_token)
+                if table_name in response.tables:
+                    return True
+                page_token = response.page_token
+                if not page_token:
+                    return False
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not list LanceDB tables ({type(error).__name__}: {error})"
+            ) from error
+
+    def _get_table(self, table_name: str) -> Any | None:
+        """Return the table, or None only if it does not exist.
+
+        Raises VectorStoreUnavailable if the table cannot be listed or opened.
+        """
+        if not self._table_exists(table_name):
             return None
 
-    def _has_fts_index(self, table: Any, column_name: str) -> bool:
         try:
-            indices = table.list_indices()
-            for idx in indices:
-                cols = getattr(idx, "columns", [])
-                idx_type = str(getattr(idx, "index_type", "")).upper()
-                if column_name in cols and idx_type == "FTS":
-                    return True
-        except Exception:
-            pass
+            return self._get_db().open_table(table_name)
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not open LanceDB table '{table_name}' "
+                f"({type(error).__name__}: {error})"
+            ) from error
+
+    def _get_table_for_search(self, table_name: str) -> Any | None:
+        try:
+            return self._get_table(table_name)
+        except VectorStoreUnavailable as error:
+            raise ChannelUnavailable(str(error)) from error
+
+    def _has_fts_index(self, table: Any, column_name: str) -> bool:
+        for idx in table.list_indices():
+            cols = getattr(idx, "columns", [])
+            idx_type = str(getattr(idx, "index_type", "")).upper()
+            if column_name in cols and idx_type == "FTS":
+                return True
         return False
 
     def _ensure_fts_index(
@@ -79,10 +124,7 @@ class LanceDBVectorStore:
         if self._has_fts_index(table, column_name):
             return
 
-        try:
-            table.create_index(column_name, config=FTS())
-        except Exception:
-            pass
+        table.create_index(column_name, config=FTS())
 
     def _replace_records_in_table(
         self,
@@ -103,10 +145,12 @@ class LanceDBVectorStore:
                     table.add(batch)
         else:
             if records:
+                # The table was confirmed absent by _get_table. mode="create"
+                # raises instead of replacing a table that appeared meanwhile.
                 db.create_table(
                     table_name,
                     data=records[:write_batch_size],
-                    mode="overwrite",
+                    mode="create",
                 )
                 table = db.open_table(table_name)
 
@@ -225,7 +269,7 @@ class LanceDBVectorStore:
         if not query or not query.strip():
             return []
 
-        table = self._get_table(self._documents_table_name)
+        table = self._get_table_for_search(self._documents_table_name)
         if table is None:
             return []
 
@@ -248,7 +292,7 @@ class LanceDBVectorStore:
         if not query or not query.strip():
             return []
 
-        table = self._get_table(self._chunks_table_name)
+        table = self._get_table_for_search(self._chunks_table_name)
         if table is None:
             return []
 
@@ -270,7 +314,7 @@ class LanceDBVectorStore:
         if not vector:
             return []
 
-        table = self._get_table(self._documents_table_name)
+        table = self._get_table_for_search(self._documents_table_name)
         if table is None:
             return []
 
@@ -293,7 +337,7 @@ class LanceDBVectorStore:
         if not vector:
             return []
 
-        table = self._get_table(self._chunks_table_name)
+        table = self._get_table_for_search(self._chunks_table_name)
         if table is None:
             return []
 
@@ -312,7 +356,7 @@ class LanceDBVectorStore:
         if not query or not query.strip():
             return []
 
-        table = self._get_table(table_name)
+        table = self._get_table_for_search(table_name)
         if table is None:
             return []
 
@@ -355,7 +399,4 @@ class LanceDBVectorStore:
         for name in target_tables:
             table = self._get_table(name)
             if table is not None:
-                try:
-                    table.optimize()
-                except Exception:
-                    pass
+                table.optimize()

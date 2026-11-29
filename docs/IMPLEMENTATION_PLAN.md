@@ -46,7 +46,7 @@ Consequential choices are made through the pre-registered experiments in results
 | Suite | Contents |
 |---|---|
 | `tests/unit` | `test_query_planner` (27), `test_experimental_planning` (16), `test_db_schema_and_identity` (3), `test_identity_normalization` (4), `test_search_domain` (5), `test_grounding_validator` (24; needs `pytest`, which is not installed) |
-| `tests/integration` | `test_lancedb_search` (10), `test_indexing_identity` (1) |
+| `tests/integration` | `test_lancedb_search` (9), `test_indexing_identity` (1) |
 
 `test_lancedb_search.py::test_metadata_only_update_without_reembedding` currently asserts the stale-title-vector behaviour as correct (D-028). Rename and delete synchronisation from indexing to LanceDB has no end-to-end test.
 

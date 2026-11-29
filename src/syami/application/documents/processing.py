@@ -22,7 +22,10 @@ class DocumentProcessingService:
         chunker: DocumentChunker | None = None,
         embedder: SentenceTransformerEmbedder | None = None,
         vector_store: LanceDBVectorStore | None = None,
+        db_path=None,
     ):
+        # None means the configured data root (D-022).
+        self._db_path = db_path
         text_processor = TextProcessor()
 
         self._processors = {
@@ -43,7 +46,7 @@ class DocumentProcessingService:
         document_id: int,
     ) -> ProcessedDocument | None:
 
-        connection = get_connection()
+        connection = get_connection(self._db_path)
 
         try:
             document = connection.execute(

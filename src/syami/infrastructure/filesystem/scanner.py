@@ -36,7 +36,16 @@ def scan_directory(
     if should_exclude is None:
         should_exclude = lambda path, is_directory: False
 
-    for current_root, directories, filenames in os.walk(root):
+    def report_unlistable_directory(error: OSError) -> None:
+        # Without a handler, os.walk silently skips directories it cannot list,
+        # which made their files look deleted (D-020). Report them instead.
+        if on_error is not None:
+            on_error(str(error.filename or root), error)
+
+    for current_root, directories, filenames in os.walk(
+        root,
+        onerror=report_unlistable_directory,
+    ):
         current_path = Path(current_root)
 
         # Remove excluded directories from os.walk's

@@ -1,3 +1,4 @@
+import logging
 import time
 
 from syami.application.documents.processing import DocumentProcessingService
@@ -5,14 +6,20 @@ from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
 
 
+logger = logging.getLogger(__name__)
+
+
 class DocumentProcessingWorker:
 
     def __init__(
         self,
         processing_service: DocumentProcessingService | None = None,
+        db_path=None,
     ):
+        # None means the configured data root (D-022).
+        self._db_path = db_path
         self._processing_service = (
-            processing_service or DocumentProcessingService()
+            processing_service or DocumentProcessingService(db_path=db_path)
         )
 
     def claim_pending_documents(
@@ -23,7 +30,7 @@ class DocumentProcessingWorker:
         if batch_size <= 0:
             return []
 
-        connection = get_connection()
+        connection = get_connection(self._db_path)
 
         try:
             cursor = connection.execute(
@@ -84,8 +91,15 @@ class DocumentProcessingWorker:
                 else:
                     stats["completed"] += 1
 
-            except Exception:
+            except Exception as error:
+                # One document's failure must not stop the batch. The service has
+                # already recorded the failure and its message in SQLite.
                 stats["failed"] += 1
+                logger.warning(
+                    "Processing failed for document %s (%s).",
+                    document_id,
+                    type(error).__name__,
+                )
 
         return stats
 

@@ -9,11 +9,15 @@ from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 
 class TestLanceDBRetrievalIntegration(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        # Load the embedding model once for the class, not once per test.
+        cls.embedder = SentenceTransformerEmbedder()
+
     def setUp(self):
         self._temp_dir = tempfile.TemporaryDirectory()
         self.db_path = Path(self._temp_dir.name) / "lancedb"
         self.vector_store = LanceDBVectorStore(db_path=self.db_path)
-        self.embedder = SentenceTransformerEmbedder()
 
         # Seed test documents and chunks into LanceDB
         # Doc 1: Java top 50 interview questions PDF

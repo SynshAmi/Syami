@@ -2,150 +2,37 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+from syami.infrastructure.database.migrations import migrate
+from syami.infrastructure.runtime.paths import default_sqlite_path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-DB_PATH = PROJECT_ROOT / "data" / "syami.db"
+
+# Milliseconds a connection waits for another writer before raising
+# "database is locked". Lets the scanner and the worker share the database.
+BUSY_TIMEOUT_MS = 5000
 
 
-def get_connection(db_path=DB_PATH):
-    db_path = Path(db_path)
+def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
+    """Open a connection to the given database, or to the configured data root."""
+    db_path = Path(db_path) if db_path is not None else default_sqlite_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
 
     return connection
 
 
-def init_db(db_path=DB_PATH):
+def init_db(db_path: Path | str | None = None) -> None:
+    """Create or upgrade the schema (migrations.py) and enable WAL journaling."""
     connection = get_connection(db_path)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS scan_scopes (
-            id INTEGER PRIMARY KEY,
-            path TEXT NOT NULL UNIQUE,
-            enabled INTEGER NOT NULL DEFAULT 1
-                CHECK (enabled IN (0, 1)),
-            created_at REAL NOT NULL
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS user_exclusions (
-            id INTEGER PRIMARY KEY,
-            pattern TEXT NOT NULL,
-            match_type TEXT NOT NULL
-                CHECK (
-                    match_type IN (
-                        'directory',
-                        'file',
-                        'glob'
-                    )
-                ),
-            enabled INTEGER NOT NULL DEFAULT 1
-                CHECK (enabled IN (0, 1)),
-            created_at REAL NOT NULL,
-
-            UNIQUE(pattern, match_type)
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS scan_sessions (
-            id INTEGER PRIMARY KEY,
-            scope_id INTEGER NOT NULL,
-            started_at REAL NOT NULL,
-            completed_at REAL,
-            status TEXT NOT NULL DEFAULT 'running'
-                CHECK (
-                    status IN (
-                        'running',
-                        'completed',
-                        'failed'
-                    )
-                ),
-
-            FOREIGN KEY (scope_id)
-                REFERENCES scan_scopes(id)
-                ON DELETE CASCADE
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS documents (
-            id INTEGER PRIMARY KEY,
-            path TEXT NOT NULL UNIQUE,
-            filename TEXT NOT NULL,
-            extension TEXT,
-            size INTEGER NOT NULL,
-            created_at REAL NOT NULL,
-            modified_at REAL NOT NULL,
-            content_hash TEXT,
-
-            processing_status TEXT NOT NULL DEFAULT 'pending'
-                CHECK (
-                    processing_status IN (
-                        'pending',
-                        'processing',
-                        'completed',
-                        'failed',
-                        'unsupported'
-                    )
-                ),
-
-            processing_error TEXT,
-            processing_started_at REAL,
-            processed_at REAL,
-            last_seen_scan_id INTEGER,
-
-            filename_key TEXT,
-            stem_key TEXT,
-            path_key TEXT,
-
-            FOREIGN KEY (last_seen_scan_id)
-                REFERENCES scan_sessions(id)
-        )
-    """)
-
-    # Backward-compatible schema evolution for existing databases
-    cursor = connection.execute("PRAGMA table_info(documents)")
-    existing_columns = {row["name"] for row in cursor.fetchall()}
-
-    if "filename_key" not in existing_columns:
-        connection.execute("ALTER TABLE documents ADD COLUMN filename_key TEXT")
-    if "stem_key" not in existing_columns:
-        connection.execute("ALTER TABLE documents ADD COLUMN stem_key TEXT")
-    if "path_key" not in existing_columns:
-        connection.execute("ALTER TABLE documents ADD COLUMN path_key TEXT")
-
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_scan_sessions_scope_id
-        ON scan_sessions(scope_id)
-    """)
-
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_documents_last_seen_scan
-        ON documents(last_seen_scan_id)
-    """)
-
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_documents_filename_key
-        ON documents(filename_key)
-    """)
-
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_documents_stem_key
-        ON documents(stem_key)
-    """)
-
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS idx_documents_path_key
-        ON documents(path_key)
-    """)
-
-    connection.commit()
-    connection.close()
+    try:
+        # WAL lets readers proceed while one writer commits; it persists in the file.
+        connection.execute("PRAGMA journal_mode = WAL")
+        migrate(connection)
+    finally:
+        connection.close()
 
 
 def get_documents_by_filename_key(

@@ -1,5 +1,5 @@
 import pytest
-from syami.application.search.llm_planning import GroundingValidator
+from experiments.llm_planning import GroundingValidator
 from syami.domain.search import (
     IdentityKind,
     IdentityProbe,
