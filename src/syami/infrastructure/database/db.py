@@ -46,7 +46,7 @@ def get_documents_by_filename_key(
         """
         SELECT *
         FROM documents
-        WHERE filename_key = ?
+        WHERE filename_key = ? AND deleted_at IS NULL
         LIMIT ?
         """,
         (filename_key, limit),
@@ -64,7 +64,7 @@ def get_documents_by_stem_key(
         """
         SELECT *
         FROM documents
-        WHERE stem_key = ?
+        WHERE stem_key = ? AND deleted_at IS NULL
         LIMIT ?
         """,
         (stem_key, limit),
@@ -82,7 +82,7 @@ def get_documents_by_path_key(
         """
         SELECT *
         FROM documents
-        WHERE path_key = ?
+        WHERE path_key = ? AND deleted_at IS NULL
         LIMIT ?
         """,
         (path_key, limit),
@@ -100,7 +100,7 @@ def get_documents_by_ids(
         f"""
         SELECT *
         FROM documents
-        WHERE id IN ({placeholders})
+        WHERE id IN ({placeholders}) AND deleted_at IS NULL
         """,
         tuple(document_ids),
     ).fetchall()
@@ -117,7 +117,8 @@ def get_metadata_candidates(
     path_prefix: str | None = None,
     limit: int = 100,
 ) -> list[sqlite3.Row]:
-    clauses = ["1=1"]
+    # Tombstoned rows are confirmed deleted and never returned (D-016).
+    clauses = ["deleted_at IS NULL"]
     params: list[Any] = []
 
     if extension is not None:

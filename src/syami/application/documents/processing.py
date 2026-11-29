@@ -2,7 +2,10 @@ from pathlib import Path
 import time
 
 from syami.application.documents.chunker import DocumentChunker
+from syami.application.documents.lifecycle import retry_delay_seconds
 from syami.domain.document import (
+    CONTENT_INDEXED_EXTENSIONS,
+    ContentState,
     ExtractionStatus,
     ProcessedDocument,
 )
@@ -37,6 +40,9 @@ class DocumentProcessingService:
             ".md": text_processor,
         }
 
+        if set(self._processors) != CONTENT_INDEXED_EXTENSIONS:
+            raise RuntimeError("Registered processors must match CONTENT_INDEXED_EXTENSIONS.")
+
         self._chunker = chunker or DocumentChunker()
         self._embedder = embedder or SentenceTransformerEmbedder()
         self._vector_store = vector_store or LanceDBVectorStore()
@@ -55,7 +61,8 @@ class DocumentProcessingService:
                     id,
                     path,
                     extension,
-                    processing_status
+                    processing_status,
+                    content_hash
                 FROM documents
                 WHERE id = ?
                 """,
@@ -77,11 +84,13 @@ class DocumentProcessingService:
                     UPDATE documents
                     SET
                         processing_status = ?,
+                        content_state = ?,
                         processed_at = ?
                     WHERE id = ?
                     """,
                     (
                         ExtractionStatus.UNSUPPORTED.value,
+                        ContentState.UNSUPPORTED.value,
                         time.time(),
                         document_id,
                     ),
@@ -134,17 +143,33 @@ class DocumentProcessingService:
                 chunk_records=chunk_records,
             )
 
+            # A document with no extractable text (e.g. a scanned PDF) stays
+            # findable by name and metadata, and says so (D-018).
+            if chunk_records:
+                content_state, reason = ContentState.CONTENT_INDEXED.value, None
+            else:
+                content_state, reason = ContentState.METADATA_ONLY.value, "no_text"
+
             connection.execute(
                 """
                 UPDATE documents
                 SET
                     processing_status = ?,
-                    processed_at = ?
+                    processed_at = ?,
+                    processing_error = NULL,
+                    attempt_count = 0,
+                    next_attempt_at = NULL,
+                    indexed_content_hash = ?,
+                    content_state = ?,
+                    content_state_reason = ?
                 WHERE id = ?
                 """,
                 (
                     ExtractionStatus.COMPLETED.value,
                     time.time(),
+                    document["content_hash"],
+                    content_state,
+                    reason,
                     document_id,
                 ),
             )
@@ -154,24 +179,45 @@ class DocumentProcessingService:
             return processed_document
 
         except Exception as error:
-            connection.execute(
-                """
-                UPDATE documents
-                SET
-                    processing_status = ?,
-                    processing_error = ?,
-                    processed_at = ?
-                WHERE id = ?
-                """,
-                (
-                    ExtractionStatus.FAILED.value,
-                    str(error),
-                    time.time(),
-                    document_id,
-                ),
-            )
-
-            connection.commit()
+            # Record the failure, schedule a retry with backoff, and keep any
+            # earlier content: it becomes stale, not lost (D-017).
+            connection.rollback()
+            row = connection.execute(
+                "SELECT attempt_count, indexed_content_hash FROM documents WHERE id = ?",
+                (document_id,),
+            ).fetchone()
+            if row is not None:
+                attempts = row["attempt_count"] + 1
+                now = time.time()
+                if row["indexed_content_hash"] is not None:
+                    content_state, reason = ContentState.STALE_CONTENT.value, None
+                else:
+                    content_state, reason = ContentState.METADATA_ONLY.value, "extraction_failed"
+                connection.execute(
+                    """
+                    UPDATE documents
+                    SET
+                        processing_status = ?,
+                        processing_error = ?,
+                        processed_at = ?,
+                        attempt_count = ?,
+                        next_attempt_at = ?,
+                        content_state = ?,
+                        content_state_reason = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        ExtractionStatus.FAILED.value,
+                        f"{type(error).__name__}: {error}",
+                        now,
+                        attempts,
+                        now + retry_delay_seconds(attempts),
+                        content_state,
+                        reason,
+                        document_id,
+                    ),
+                )
+                connection.commit()
 
             raise
 

@@ -8,6 +8,7 @@ from lancedb.index import FTS
 from syami.infrastructure.runtime.paths import default_lancedb_path
 from syami.infrastructure.vector.errors import (
     ChannelUnavailable,
+    VectorStoreError,
     VectorStoreUnavailable,
 )
 
@@ -174,7 +175,34 @@ class LanceDBVectorStore:
         table = self._get_table(table_name)
 
         if table is not None:
-            table.delete(f"document_id = {document_id}")
+            try:
+                table.delete(f"document_id = {int(document_id)}")
+            except Exception as error:
+                raise VectorStoreUnavailable(
+                    f"Could not delete from '{table_name}' ({type(error).__name__}: {error})"
+                ) from error
+
+    def list_document_ids(self) -> set[int]:
+        """Document ids present in either table (used by the reconciler)."""
+        ids: set[int] = set()
+        for table_name in (self._documents_table_name, self._chunks_table_name):
+            table = self._get_table(table_name)
+            if table is None:
+                continue
+            try:
+                column = (
+                    table.search()
+                    .select(["document_id"])
+                    .limit(None)
+                    .to_arrow()
+                    .column("document_id")
+                )
+            except Exception as error:
+                raise VectorStoreUnavailable(
+                    f"Could not read ids from '{table_name}' ({type(error).__name__}: {error})"
+                ) from error
+            ids.update(int(value) for value in column.to_pylist())
+        return ids
 
     def replace_document(
         self,
@@ -252,10 +280,17 @@ class LanceDBVectorStore:
                     k: v for k, v in metadata_updates.items() if k in schema_fields
                 }
                 if applicable_updates:
-                    table.update(
-                        where=f"document_id = {int(document_id)}",
-                        values=applicable_updates,
-                    )
+                    try:
+                        table.update(
+                            where=f"document_id = {int(document_id)}",
+                            values=applicable_updates,
+                        )
+                    except VectorStoreError:
+                        raise
+                    except Exception as error:
+                        raise VectorStoreUnavailable(
+                            f"Could not update '{table_name}' ({type(error).__name__}: {error})"
+                        ) from error
 
     def search_titles_lexical(
         self,

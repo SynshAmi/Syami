@@ -118,8 +118,73 @@ def _migration_1_base_schema_and_identity_keys(connection: sqlite3.Connection) -
         connection.execute(statement)
 
 
+def _migration_2_lifecycle(connection: sqlite3.Connection) -> None:
+    """Lifecycle columns for S2 (IMPLEMENTATION_PLAN S2.1)."""
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(documents)")}
+    new_columns = [
+        ("scope_id", "INTEGER REFERENCES scan_scopes(id)"),
+        ("display_path", "TEXT"),  # original-case path for display (path is normcased)
+        ("file_id", "TEXT"),  # volume serial + file index; stable across renames and moves
+        ("attempt_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("next_attempt_at", "REAL"),
+        ("indexed_content_hash", "TEXT"),  # hash of the content the vectors were built from
+        (
+            "content_state",
+            "TEXT CHECK (content_state IS NULL OR content_state IN "
+            "('content_indexed', 'metadata_only', 'unsupported', 'stale_content'))",
+        ),
+        ("content_state_reason", "TEXT"),
+        ("deleted_at", "REAL"),  # tombstone: confirmed deleted, vectors not yet removed
+        ("vector_sync_pending", "INTEGER NOT NULL DEFAULT 0"),  # LanceDB copy needs repair
+    ]
+    for name, definition in new_columns:
+        if name not in existing:
+            connection.execute(f"ALTER TABLE documents ADD COLUMN {name} {definition}")
+
+    session_columns = {row[1] for row in connection.execute("PRAGMA table_info(scan_sessions)")}
+    if "error_count" not in session_columns:
+        connection.execute("ALTER TABLE scan_sessions ADD COLUMN error_count INTEGER NOT NULL DEFAULT 0")
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    """)
+
+    # Backfill from what earlier versions recorded.
+    connection.execute("""
+        UPDATE documents
+        SET scope_id = (
+            SELECT scope_id FROM scan_sessions WHERE scan_sessions.id = documents.last_seen_scan_id
+        )
+        WHERE scope_id IS NULL
+    """)
+    connection.execute("UPDATE documents SET display_path = path WHERE display_path IS NULL")
+    connection.execute("""
+        UPDATE documents
+        SET indexed_content_hash = content_hash,
+            content_state = 'content_indexed'
+        WHERE processing_status = 'completed' AND content_state IS NULL
+    """)
+    connection.execute("""
+        UPDATE documents
+        SET content_state = 'unsupported'
+        WHERE processing_status = 'unsupported' AND content_state IS NULL
+    """)
+
+    for statement in (
+        "CREATE INDEX IF NOT EXISTS idx_documents_scope_id ON documents(scope_id)",
+        "CREATE INDEX IF NOT EXISTS idx_documents_file_id ON documents(file_id)",
+        "CREATE INDEX IF NOT EXISTS idx_documents_content_hash ON documents(content_hash)",
+        "CREATE INDEX IF NOT EXISTS idx_documents_processing ON documents(processing_status, next_attempt_at)",
+    ):
+        connection.execute(statement)
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
+    (2, _migration_2_lifecycle),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

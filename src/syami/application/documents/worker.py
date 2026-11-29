@@ -1,6 +1,7 @@
 import logging
 import time
 
+from syami.application.documents.lifecycle import LEASE_SECONDS, MAX_ATTEMPTS
 from syami.application.documents.processing import DocumentProcessingService
 from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
@@ -31,33 +32,45 @@ class DocumentProcessingWorker:
             return []
 
         connection = get_connection(self._db_path)
+        now = time.time()
 
         try:
+            # Claimable: pending; abandoned by a crashed worker (lease expired);
+            # or failed with a retry due and attempts remaining (S2.6).
             cursor = connection.execute(
                 """
                 WITH candidate_docs AS (
                     SELECT id
                     FROM documents
-                    WHERE processing_status = ?
+                    WHERE deleted_at IS NULL
+                      AND (
+                          processing_status = :pending
+                          OR (processing_status = :processing
+                              AND processing_started_at < :lease_cutoff)
+                          OR (processing_status = :failed
+                              AND attempt_count < :max_attempts
+                              AND next_attempt_at IS NOT NULL
+                              AND next_attempt_at <= :now)
+                      )
                     ORDER BY id ASC
-                    LIMIT ?
+                    LIMIT :batch_size
                 )
                 UPDATE documents
                 SET
-                    processing_status = ?,
-                    processing_started_at = ?,
-                    processing_error = NULL
+                    processing_status = :processing,
+                    processing_started_at = :now
                 WHERE id IN (SELECT id FROM candidate_docs)
-                  AND processing_status = ?
                 RETURNING id
                 """,
-                (
-                    ExtractionStatus.PENDING.value,
-                    batch_size,
-                    ExtractionStatus.PROCESSING.value,
-                    time.time(),
-                    ExtractionStatus.PENDING.value,
-                ),
+                {
+                    "pending": ExtractionStatus.PENDING.value,
+                    "processing": ExtractionStatus.PROCESSING.value,
+                    "failed": ExtractionStatus.FAILED.value,
+                    "lease_cutoff": now - LEASE_SECONDS,
+                    "max_attempts": MAX_ATTEMPTS,
+                    "now": now,
+                    "batch_size": batch_size,
+                },
             )
 
             rows = cursor.fetchall()

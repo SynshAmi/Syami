@@ -58,6 +58,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-036 | `name:` operator gate (closes O-005) | decided | 2026-11-30 |
 | D-037 | Closure of the remaining open questions | decided | 2026-11-30 |
 | D-038 | Dependency lock reproduces the tested environment | decided | 2026-11-30 |
+| D-039 | S2 lifecycle implementation choices | decided | 2026-11-30 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -67,9 +68,11 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-007 | Metadata execution: copy type/size/dates; folders via SQLite | provisional | 2026-11-30 |
 | P-008 | Performance budgets | provisional | 2026-11-30 |
 | P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
+| P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
 | E1–E14 | Pre-registered experiments | planned | 2026-11-30 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
+| H-003 | Safety and file-time observations confirmed by tests | verified | 2026-11-30 |
 | O-001 – O-015 | Former open questions, all resolved (see "Open questions") | resolved | 2026-11-30 |
 
 ---
@@ -467,6 +470,18 @@ Status: decided · 2026-11-30
 | O-012 Content-indexed formats | An S7a deliverable. The V1 baseline is PDF, DOCX, PPTX, TXT and MD; `.doc`, `.ppt` and other audited formats are added only if they pass E12 and D-034. |
 | O-014 Branch | Resolved by D-026. |
 
+### D-039 S2 lifecycle implementation choices
+Status: decided · 2026-11-30 (S2) · Related: D-016, D-017, D-018, D-020
+
+Routine choices made while implementing S2, recorded because they set behaviour:
+
+1. **Exclusion is a confirmed removal.** A file that still exists, but is now excluded (a new user exclusion or a default exclusion), is removed from the index. Excluding a folder is how a user removes it (PRINCIPLES 7).
+2. **Scan status.** A scan that finished with read errors is recorded as `failed` with an `error_count`. Deletion and move reconciliation still run outside the uncertain paths. An aborted scan, such as a missing root, is recorded as `failed` instead of staying `running`.
+3. **Without a vector store**, `index_directory` deletes confirmed-gone rows directly. Leftover vectors are removed by the reconciler's orphan check.
+4. **Search-time exclusion of stale chunks** (D-017 step 2) needs the chunk-level content hash added in S4 and the current-content check in S6. S2 implements the SQLite side: the new hash is recorded at detection, old chunks are kept, `content_state = stale_content`, and replacement happens on reprocessing.
+5. **Lease** uses the existing `processing_started_at` column; no separate lease column was added.
+6. **Rename sync** still writes the LanceDB `title` and `document_type` as before. Vocabulary unification and filename-vector re-embedding remain S4 work (D-028).
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -495,6 +510,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-007 | Type, size, created and modified are copied to LanceDB rows; folder filters resolve to an id set in SQLite | E7 | Folder paths are never copied to chunk rows (D-016, decided) |
 | P-008 | Warm search p95 ≤ 400 ms at 50k chunks; ≤ 800 MB resident memory with the model loaded | E13 | Kept provisional until comparable baseline and corpus measurements exist |
 | P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
+| P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
 
 ---
 
@@ -709,6 +725,17 @@ Status: verified · Verified 2026-11-30 by running `QueryPlanner` (deterministic
 | IT policy for remote work | topic `policy remote work` | Over-stripping of short words |
 
 These cases seed the E2 failure bank.
+
+### H-003 Safety and file-time observations confirmed by tests
+Status: verified · 2026-11-30, by committed tests run under pytest.
+
+| Former unverified observation | Now verified by |
+|---|---|
+| Unreadable subdirectory led to deletion of records for existing files (fixed in S1) | `tests/integration/test_scan_safety.py` (failed before the fix) |
+| Failed table open recreated the table; failed search returned `[]` (fixed in S1) | `tests/integration/test_lancedb_safety.py` |
+| A copy sorting before the original took its identity (fixed in S2) | `tests/integration/test_scan_lifecycle.py::test_copy_never_takes_the_originals_identity` |
+| One unreadable file blocked all genuine deletions (fixed in S2) | `test_scan_lifecycle.py::test_unreadable_file_protects_only_itself` |
+| NTFS creation time: new on copy and atomic save; preserved on rename, same-volume move and delete-then-recreate (tunnelling) | `tests/unit/test_windows_creation_time.py` (Python 3.12.10, NTFS) |
 
 ### Unverified observations (not evidence)
 Observed during the 2026-11-11 to 2026-11-30 review with temporary scripts outside the repository. They define regression tests and experiments, but their numbers are **not** recorded as evidence. Each is re-measured under the project harness at the stage shown.
