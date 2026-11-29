@@ -1,5 +1,8 @@
 # Syami Query Planning & Hybrid Router Feasibility — Evaluation Handoff
 
+> **Document status (added 2026-11-30): historical record, non-binding.**
+> Its open decisions are resolved in [results.md](results.md): deterministic planner first, no LLM selected (D-024); no orchestration framework adopted. The benchmark aggregates in §3 were recomputed from `scratch/held_out_benchmark_results.json` and match (H-001). The benchmark scorer has known weaknesses listed in H-001, so its accuracy figures are not a basis for decisions. The text below is unchanged.
+
 ---
 
 ## 1. Executive Context & Purpose

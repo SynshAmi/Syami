@@ -1,1234 +1,462 @@
-# Syami Retrieval Implementation Plan
+# Syami V1 Implementation Plan
 
-# 1. Purpose
-
-This document is the implementation contract for building Syami V1 retrieval/search.
-
-It is written so that implementation can be delegated to Antigravity in small, controlled steps.
-
-The implementation must follow this document and `QUERY_ARCHITECTURE.md`.
-
-Do not introduce unrelated refactors.
-
-Do not create speculative abstractions.
-
-Do not add LLM-based retrieval, reranking, query expansion, or learned ranking in V1.
+| | |
+|---|---|
+| Status | **Binding** plan: stages, tasks, acceptance criteria |
+| Version | 2, 2026-11-30 (replaces version 1 of 2026-10-13; changes in §12) |
+| Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
+| Behaviour contract | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) |
+| Decisions and evidence | [results.md](results.md) (IDs such as D-016, E6, P-002) |
+| How work is done | [CODING_RULES.md](CODING_RULES.md) (binding, D-030) |
+| Supporting research (non-binding) | [SYAMI_ENGINEERING_ROADMAP.md](SYAMI_ENGINEERING_ROADMAP.md), [QUERY_PREPARATION_REPORT.md](QUERY_PREPARATION_REPORT.md) |
 
 ---
 
-# 2. Current Repository Baseline
+## 1. Purpose and goal
 
-Relevant current structure:
+This plan is the implementation contract for Syami V1. Its goal (D-003) is a **genuinely working, reliable V1 search with a deliberately narrow, evidence-backed feature set**.
 
-```text
-src/syami/
-├── domain/
-│   └── document.py
-├── application/
-│   ├── indexing.py
-│   └── documents/
-│       ├── chunker.py
-│       ├── processing.py
-│       ├── processor.py
-│       ├── scheduler.py
-│       └── worker.py
-└── infrastructure/
-    ├── database/
-    │   └── db.py
-    ├── documents/
-    │   ├── docx_processor.py
-    │   ├── pdf_processor.py
-    │   ├── pptx_processor.py
-    │   └── text_processor.py
-    ├── embedding/
-    │   └── embedder.py
-    ├── filesystem/
-    │   ├── hasher.py
-    │   └── scanner.py
-    └── vector/
-        └── lancedb_store.py
-```
+- Known correctness issues are fixed as part of the work.
+- Refactoring is done where it is needed for correctness, consistency, reliability or maintainability.
+- No unrelated scope is added.
 
-Search does not currently exist.
-
-Current relevant dependencies:
-
-```text
-LanceDB 0.37.1
-sentence-transformers 5.7.0
-all-MiniLM-L6-v2
-384-dimensional normalized embeddings
-```
-
-Current LanceDB tables:
-
-```mermaid
-erDiagram
-    documents {
-        string document_id PK
-        string title "FTS indexed"
-        vector title_vector "384-dim"
-        string source_path
-        string document_type
-    }
-    chunks {
-        string document_id FK
-        int chunk_index
-        string text "FTS indexed"
-        vector vector "384-dim"
-        string title
-        string source_path
-        string document_type
-        string unit_type
-    }
-    documents ||--o{ chunks : "contains"
-```
-
-### documents
-
-```text
-document_id
-title
-title_vector
-source_path
-document_type
-```
-
-FTS index:
-
-```text
-title
-```
-
-### chunks
-
-```text
-document_id
-chunk_index
-text
-vector
-title
-source_path
-document_type
-unit_type
-```
-
-FTS index:
-
-```text
-text
-```
-
-No vector indexes currently exist.
-
-Flat vector search is acceptable for the current local MVP scale.
+Consequential choices are made through the pre-registered experiments in results.md, not by convenience (D-001).
 
 ---
 
-# 3. Non-Negotiable Architecture Boundaries
+## 2. Current baseline (verified at commit `2e45aff`, 2026-11-30)
 
-Use the existing layered architecture:
+### 2.1 Implemented
+
+| Area | Files | State |
+|---|---|---|
+| Domain contracts | `domain/document.py`, `domain/search.py` | Implemented; `SearchQueryPlan` is replaced in S5 |
+| SQLite schema, identity keys, lookups, hydration | `infrastructure/database/db.py` | Implemented. Metadata candidates exist, but path matching is a prefix `LIKE` the planner cannot use, and there is no created-time filter. |
+| Scan, rename and delete detection | `application/indexing.py`, `infrastructure/filesystem/*` | Implemented with known defects (§2.3) |
+| Extraction | `infrastructure/documents/*` | PDF, DOCX, PPTX, TXT, MD |
+| Chunking, embedding | `application/documents/chunker.py`, `infrastructure/embedding/embedder.py` | Implemented. Character-based chunks; some exceed the model's 256-token limit. |
+| Processing worker and scheduler | `application/documents/{processing,worker,scheduler}.py` | Implemented; no crash recovery or retry |
+| LanceDB store | `infrastructure/vector/lancedb_store.py` | Four searches, raw filter strings, metadata update, delete. No copied date/size columns, no phrase support, no typed failures. |
+| Deterministic planner | `application/search/planning.py` | Implemented with reproduced defects (H-002) |
+| Experiments inside the package | `application/search/experimental_planning.py`, `application/search/llm_planning.py`, `scratch/*` | Not production code (H-001) |
+| Ranking, execution, evidence, labels, interface, retrieval evaluation | none | Not started |
+
+### 2.2 Tests
+
+| Suite | Contents |
+|---|---|
+| `tests/unit` | `test_query_planner` (27), `test_experimental_planning` (16), `test_db_schema_and_identity` (3), `test_identity_normalization` (4), `test_search_domain` (5), `test_grounding_validator` (24; needs `pytest`, which is not installed) |
+| `tests/integration` | `test_lancedb_search` (10), `test_indexing_identity` (1) |
+
+`test_lancedb_search.py::test_metadata_only_update_without_reembedding` currently asserts the stale-title-vector behaviour as correct (D-028). Rename and delete synchronisation from indexing to LanceDB has no end-to-end test.
+
+### 2.3 Known defects to fix in this sprint (D-028)
+
+1. A copy whose name sorts first takes over the original's identity.
+2. An unreadable subdirectory leads to deletion of records for files that still exist.
+3. One unreadable file blocks all genuine deletions.
+4. A failed LanceDB table open during a write recreates the table.
+5. A failed channel returns `[]`, indistinguishable from no matches.
+6. Rename leaves `title_vector` stale, and `document_type` drifts between `text` and `md`/`txt`.
+7. Storage grows without bound because table versions are never cleaned up.
+8. Crashed documents stay `processing` forever; failed documents are never retried.
+9. Text-less documents are marked `completed`.
+10. The planner defects in H-002.
+11. Dependencies are undeclared: `pyproject.toml` lists only `pypdf`.
+12. The database path is not injectable in processing and the worker.
+13. There is no configuration module, logging setup or composition root.
+
+Items 1–5 and 7 are unverified observations to be reproduced as regression tests (results.md, "Unverified observations").
+
+### 2.4 Mapping from the version 1 phases
+
+| Version 1 phase | Status | Where it continues |
+|---|---|---|
+| 0 Contracts | Complete | Extended in S5–S6 |
+| 1 SQLite identity and metadata | Complete | Extended by migrations in S1–S2 |
+| 2 Deterministic planning | Complete, with defects | Rebuilt internally in S5; tests carried over |
+| 3 LanceDB retrieval infrastructure | Partial | Completed and corrected in S4 |
+| 4 Ranking | Not started | S6 |
+| 5 Execution | Not started | S6 |
+| 6 Evidence and degradation | Not started | S6 |
+| 7 Interface | Not started | S8 |
+| 8 Evaluation | Not started | S3a (data and harness), S9 (runs) |
+
+---
+
+## 3. Architecture boundaries
+
+Layering (unchanged):
 
 ```mermaid
 flowchart TD
-    A["interface / command boundary"] --> B["application orchestration"]
-    B --> C["domain / core logic"]
-    C --> D["infrastructure"]
+    A["interface (CLI)"] --> B["application orchestration"]
+    B --> C["domain / pure logic"]
+    B --> D["infrastructure (SQLite, LanceDB, filesystem, models)"]
 ```
 
-Search responsibilities:
+| Module | Responsibility |
+|---|---|
+| `domain/search.py` | Pure plan, constraint, result and label types |
+| `application/search/planning/` | Deterministic planner (spans, classification, plan) |
+| `application/search/clarification.py` | Clarification policy |
+| `application/search/ranking.py` | Pure MaxP, fusion, adjustment, ordering, grouping |
+| `application/search/execution.py` | Search orchestration |
+| `application/search/labels.py` | Pure assembly of evidence and labels |
+| `application/indexing/` | Scan, lifecycle, reconciliation |
+| `infrastructure/database/` | SQLite access and migrations |
+| `infrastructure/vector/` | LanceDB schema, filter builder, store |
+| `infrastructure/runtime/` | Configuration, paths, logging |
+| `interface/cli.py` | Interactive session and `--json` |
 
-```text
-domain/search.py
-    pure search value objects / contracts
+Rules:
+- Search orchestration does not go in `processing.py`.
+- Fusion does not go in LanceDB infrastructure.
+- Domain objects do not depend on SQLite or LanceDB.
 
-application/search/planning.py
-    deterministic query interpretation
-
-application/search/ranking.py
-    pure ranking algorithms
-
-application/search/execution.py
-    search orchestration
-
-infrastructure/database/db.py
-    SQLite identity/metadata queries
-
-infrastructure/vector/lancedb_store.py
-    FTS/vector retrieval and LanceDB filtering
-
-infrastructure/embedding/embedder.py
-    query embedding boundary
-```
-
-Do not put search orchestration inside `processing.py`.
-
-Do not put RRF inside LanceDB infrastructure.
-
-Do not make domain objects depend on SQLite/LanceDB.
+Exact module names may change during implementation, but the boundaries may not.
 
 ---
 
-# 4. Implementation Rules for Antigravity
+## 4. Invariants
 
-For every implementation step:
+Each invariant is a contract test, and a change that breaks one is not mergeable.
 
-1. Inspect the current file before editing.
-2. Implement only the requested step.
-3. Do not modify unrelated files.
-4. Do not silently redesign an approved contract.
-5. Preserve existing public behavior unless the step explicitly changes it.
-6. Prefer small deterministic functions.
-7. Keep pure ranking functions free of I/O.
-8. Use parameterized SQLite queries.
-9. Use LanceDB's actual installed APIs rather than guessed APIs.
-10. Do not swallow exceptions with broad `except Exception: pass` in newly implemented retrieval code.
-11. Preserve channel-level failure isolation.
-12. Add targeted tests for behavior introduced by the step.
-13. Run only the relevant checks/tests after the step.
-14. Report changed files and checks performed.
-15. Stop after the requested step and wait for the next instruction.
-
-The implementation should not turn into a broad test/refactor loop.
+1. **Copies are distinct.** Equal content hashes never merge files or turn a copy into a move (D-020).
+2. **Only confirmed absence deletes.** A scan error, an inaccessible directory, a locked file or a failed store open never deletes or overwrites a record (D-020).
+3. **No overwrite on failure.** No code path creates, recreates or overwrites a LanceDB table because it failed to open.
+4. **Write new before retiring old.** Replacement of derived data keeps the previous version until the new one is durable; version cleanup keeps a retention floor (D-016).
+5. **SQLite is authoritative.** Displayed metadata comes from SQLite; a stale LanceDB copy cannot violate a hard constraint (D-016).
+6. **Hard constraints hold.** Every result in every group satisfies every hard constraint, including quoted phrases (D-007, D-014).
+7. **No silent relaxation.** A strict-preferred or soft constraint is relaxed only in a labelled group or an opted-in broader search (D-014).
+8. **No stale content in normal results** (D-017).
+9. **Determinism.** The same plan and index snapshot give the same results.
+10. **Failures are visible.** A failed channel is reported as degraded, never as an empty result.
+11. **Local only.** No network access during indexing or search (D-023).
+12. **`data/` is preserved.** The repository's existing `data/` directory is not deleted or overwritten without explicit confirmation (D-022).
 
 ---
 
-# 5. Phase 0 — Freeze Contracts and Baseline
+## 5. Implementation rules
 
-## Goal
+How work is done (inspection, scope, decisions, escalation, testing, user control, dependencies, errors, reporting) is defined in [CODING_RULES.md](CODING_RULES.md), which replaces the version 1 rule list (D-030). Plan-specific technical rules:
 
-Create the stable contracts before implementing retrieval behavior.
-
-## Tasks
-
-## 0.1 Create `domain/search.py`
-
-Define pure value objects needed by the retrieval system.
-
-At minimum, model the concepts:
-
-- `SearchQueryPlan`
-- `IdentityProbe`
-- `MetadataPredicate`
-- identity kind
-- metadata confidence
-- metadata enforcement
-- metadata precision
-- retrieval candidate
-- evidence
-- search result
-
-Use dataclasses/enums where appropriate.
-
-Do not put database calls or LanceDB code here.
-
-Do not implement retrieval algorithms here.
-
-## 0.2 Establish result/evidence contracts
-
-The result contract must be capable of representing:
-
-- authoritative document metadata
-- identity tier
-- topical score
-- metadata adjustment
-- final score
-- evidence
-- passages
-- diagnostics/degradation
-
-## 0.3 Add initial test fixtures
-
-Create the test structure:
-
-```text
-tests/
-├── unit/
-└── integration/
-```
-
-Do not build the full evaluation corpus yet.
-
-## Acceptance Criteria
-
-- Domain contracts import successfully.
-- No infrastructure dependency exists in `domain/search.py`.
-- Existing application code still imports/runs.
-- No search behavior is implemented yet.
+1. SQLite queries are parameterised. LanceDB filters come only from the filter builder; raw user text never reaches a filter string.
+2. Use the installed library APIs, verified rather than guessed.
+3. Planning, ranking and labelling are pure functions without I/O.
+4. Channel-level failure isolation is preserved: one failed channel degrades, it does not fail the search.
+5. Provisional values are referenced from one configuration location with their results.md ID.
 
 ---
 
-# 6. Phase 1 — SQLite Identity and Metadata Foundation
-
-## Goal
-
-Make SQLite capable of authoritative identity lookup and metadata candidate retrieval.
-
-## 1.1 Add identity keys
-
-Add to `documents`:
-
-```text
-filename_key TEXT
-stem_key TEXT
-path_key TEXT
-```
-
-Keys must be generated deterministically.
-
-Normalization:
-
-- NFKC
-- casefold
-- whitespace normalization
-- path separator normalization
-- appropriate stem normalization
-
-## 1.2 Backward-compatible local schema evolution
-
-`CREATE TABLE IF NOT EXISTS` does not alter an existing table.
-
-Therefore `init_db()` must detect missing columns using `PRAGMA table_info(documents)` and add them safely.
-
-Do not introduce a migration framework at this stage.
-
-Add indexes:
-
-```text
-idx_documents_filename_key
-idx_documents_stem_key
-idx_documents_path_key
-```
-
-## 1.3 Update indexing
-
-When a document is inserted or its metadata changes:
-
-- update identity keys
-- preserve content hash behavior
-- do not force reprocessing merely because path/filename metadata changed
-
-Identity key generation should be centralized rather than duplicated across multiple functions.
-
-## 1.4 Add identity lookup functions
-
-Infrastructure should expose parameterized operations for:
-
-- exact filename identity
-- exact stem identity
-- exact path identity
-- bounded identifier lookup where applicable
-- metadata candidate retrieval
-- authoritative document hydration
-
-Keep arbitrary substring scanning out of identity lookup.
-
-## 1.5 Metadata-only synchronization
-
-When a file is renamed/moved without content change:
-
-- SQLite remains authoritative
-- LanceDB metadata projections must eventually be updated
-- no re-embedding is required
-
-This synchronization is completed in Phase 3 when LanceDB infrastructure is changed.
-
-## 1.6 Deletion synchronization contract
-
-When scan reconciliation removes a document from SQLite:
-
-- corresponding LanceDB records must also be deleted
-
-Do not implement the LanceDB deletion call until Phase 3, but explicitly preserve the hook/contract needed to do so.
-
-## Acceptance Criteria
-
-- Existing DB can initialize with new columns.
-- Existing local DBs do not require manual recreation.
-- New/updated documents receive correct identity keys.
-- Exact identity lookup is parameterized and bounded.
-- Metadata hydration returns authoritative SQLite fields.
-- No retrieval logic is added to SQLite.
-
----
-
-# 7. Phase 2 — Deterministic Query Planning
-
-## Goal
-
-Convert a memory-oriented user query into a bounded `SearchQueryPlan`.
-
-Create:
-
-```text
-src/syami/application/search/
-    __init__.py
-    planning.py
-```
-
-## 2.1 Normalization
-
-Implement deterministic normalization.
-
-- NFKC unicode normalization.
-- Smart / curly quote normalization (`“ ” ‘ ’ « »` mapped to standard ASCII quotes).
-- Whitespace stripping.
-
-Do not modify the user's original text (`original_text` remains untouched).
-
-Preserve enough source information for evidence spans.
-
-## 2.2 Identity recognition
-
-Recognize:
-
-- paths
-- filenames with extensions
-- distinctive stems
-- identifier sequences
-
-Identity classification must be query-aware.
-
-Do not globally rank identity types using a fixed:
-
-```text
-path > filename > stem
-```
-
-rule.
-
-For pure identity-dominant queries (e.g. `Transformers Notes.pdf` or `C:/docs/report.pdf`):
-- `identity_probes` are populated.
-- `topical_text = None` and `semantic_text = None` (preventing filenames/paths from polluting vector search).
-
-## 2.3 Metadata recognition
-
-Support V1 deterministic forms for:
-
-- extension/type
-- modified time (including relative dates such as `today`, `yesterday`, `this week`, `last week`, `this month`, `last year`)
-- created time
-- file time
-- size
-- path cues (folder containment)
-
-Support explicit restrictive wording such as:
-
-```text
-only PDFs
-```
-
-Support precise unhedged remembered metadata as strict-preferred.
-
-Support hedged wording as soft-only.
-
-Do not guess unresolved relative periods.
-
-Example:
-
-```text
-last semester
-```
-
-must remain unresolved unless a deterministic configured interpretation exists.
-
-## 2.4 Query confidence
-
-Represent confidence of the user's stated clue separately from retrieval evidence strength.
-
-Do not use confidence as a probability.
-
-## 2.5 Topical and semantic text
-
-Produce clean, topic-focused:
-
-```text
-topical_text
-semantic_text
-```
-
-- Strip command prefixes (`find me`, `search for`, etc.).
-- Strip conversational scaffolding patterns (e.g. `in which content was about`, `had some questions about`, `discusses`, `talks about`).
-- Strip conversational connectors, prepositions, and generic entity words (`about`, `on`, `regarding`, `the`, `file`, `document`, etc.).
-- Isolate the broad topic without conversational filler or command scaffolding.
-- Exclude quoted spans from the broad topical candidate.
-- Fall back to remembered clues for topical/semantic retrieval input when the query is clue-only (no distinct broad topic keywords).
-- If topical text exists, all four topical channels remain eligible.
-
-## 2.6 Quoted phrases and multiple remembered clues
-
-Extract quoted phrases safely:
-
-- Support zero, one, or multiple remembered content clues.
-- Case-insensitive deduplication (preserving the casing of the first occurrence).
-- Remove quoted spans from working text during broad topic extraction.
-- Quoted phrases are used for lexical retrieval and exact-match verification.
-- Do not make content phrases identity evidence.
-
-## 2.7 Canonical Example: Broad Topic + Multiple Clues + Metadata
-
-Example query:
-
-> *"Find the PDF in which content was about Java top 50 interview questions. It had some questions about ‘what is IOC in Spring’, ‘what is dependency injection’, and ‘what is the difference between JDK, JRE and JVM’."*
-
-The planner produces:
-
-* **Metadata**: `extension = .pdf` (confidence: MEDIUM, enforcement: STRICT_PREFERRED)
-* **Broad topical text**: `Java top 50 interview questions`
-* **Semantic text**: `Java top 50 interview questions`
-* **Specific lexical clues**:
-  * `what is IOC in Spring`
-  * `what is dependency injection`
-  * `what is the difference between JDK, JRE and JVM`
-* **Identity probes**: `[]` (none)
-* **Mode**: `SearchMode.STANDARD`
-
-## 2.8 Mode / implied sort
-
-Support deterministic modes where justified.
-
-Examples:
-
-- `IDENTITY_DOMINANT`: query is purely a path or filename without separate topical content
-- `METADATA_DOMINANT`: metadata predicates exist with no topical text or quoted phrases
-- `RECENT`: explicit recent-file browsing (`recent files`, `latest documents`)
-- `STANDARD`: standard multi-channel search
-
-Do not invent a mode from vague wording.
-
-## 2.9 Diagnostics
-
-Record parser ambiguities or unresolved metadata (e.g. `last semester`, empty queries).
-
-## Acceptance Criteria
-
-Unit tests cover:
-
-- filename extraction
-- stem extraction
-- path recognition
-- single and multiple quoted phrases / remembered questions
-- case-insensitive clue deduplication
-- smart / curly quote normalization
-- broad topic + single clue
-- broad topic + multiple clues
-- PDF metadata + topic + multiple clues
-- pure topical query (no clues)
-- clue-only query (fallback to clues for semantic text)
-- date/file-type metadata mixed with topical text
-- identity-only query (`semantic_text = None`)
-- canonical Java top 50 interview questions example
-- explicit type predicates
-- strict-preferred metadata
-- soft-only metadata
-- unresolved date language
-- topical text extraction and conversational scaffolding stripping
-- metadata-dominant query planning
-
-The planner is deterministic and contains no external I/O.
-
----
-
-# 8. Phase 3 — LanceDB Retrieval Infrastructure
-
-## Goal
-
-Extend the existing LanceDB infrastructure without moving ranking logic into it.
-
-Modify:
-
-```text
-src/syami/infrastructure/vector/lancedb_store.py
-```
-
-## 3.1 Add FTS retrieval with filters
-
-Expose typed operations for:
-
-- title lexical search
-- content lexical search
-- support for zero, one, or multiple lexical clue queries (searching each clue in content FTS) and merging results at document level
-
-Support optional LanceDB `where` filters.
-
-Use prefiltering where appropriate.
-
-Do not build raw filter strings from untrusted user input without safe construction/validation.
-
-## 3.2 Add vector retrieval
-
-Expose:
-
-- title vector search
-- chunk vector search
-
-Important:
-
-```text
-documents.title_vector
-chunks.vector
-```
-
-The title vector search must explicitly use:
-
-```text
-vector_column_name="title_vector"
-```
-
-Do not assume the vector column is called `vector` in both tables.
-
-## 3.3 Query vector contract
-
-Add the required vector-search boundary while preserving:
-
-```text
-all-MiniLM-L6-v2
-384 dimensions
-normalized vectors
-```
-
-Do not change the embedding model as part of this phase.
-
-## 3.4 Filter projections
-
-Ensure LanceDB records contain:
-
-- document type / extension
-- modified time
-- created time
-- size
-- source path
-
-Both documents and chunks need fields required for prefiltered searches.
-
-## 3.5 Metadata-only updates
-
-Expose infrastructure operations that can update metadata projections without regenerating embeddings.
-
-At minimum support updates for:
-
-- source path
-- title
-- relevant metadata projections
-
-## 3.6 Deletion synchronization
-
-Expose:
-
-```text
-delete_document(document_id)
-```
-
-for both LanceDB tables.
-
-Hook scan reconciliation so deleted SQLite documents also remove their derived LanceDB records.
-
-## 3.7 Index creation
-
-Do not add vector indexes merely because vector search exists.
-
-Current scale permits exact flat search.
-
-FTS indexes remain required.
-
-Scalar indexes may be added when measurement demonstrates they are useful.
-
-## Acceptance Criteria
-
-Integration tests verify:
-
-- title FTS
-- content FTS
-- title vector search
-- content vector search
-- filtered FTS
-- filtered vector search
-- metadata-only update
-- document deletion
-- correct title vector column selection
-
-No RRF or search orchestration belongs here.
-
----
-
-# 9. Phase 4 — Pure Ranking Algorithms
-
-## Goal
-
-Implement deterministic ranking with no I/O.
-
-Create:
-
-```text
-src/syami/application/search/ranking.py
-```
-
-## 4.1 RetrievalCandidate
-
-Candidates should carry enough information for:
-
-- document ID
-- channel
-- rank
-- raw retrieval score
-- chunk evidence where applicable
-- metadata match evidence
-
-Raw scores are diagnostics/evidence, not directly summed across channels.
-
-## 4.2 MaxP
-
-For content channels:
+## 6. Stages
 
 ```mermaid
-flowchart TD
-    A["chunks"] --> B["group by document_id"]
-    B --> C["best chunk per document"]
-    C --> D["document-level ranked list"]
+flowchart LR
+    S0["S0 Docs"] --> S1["S1 Baseline + safety"]
+    S1 --> S2["S2 Lifecycle"]
+    S1 --> S3a["S3a Eval data + harness"]
+    S1 --> S7a["S7a Format audit"]
+    S3a --> S3b["S3b Storage experiments E6, E7"]
+    S2 --> S4["S4 Vector store v2"]
+    S3b --> S4
+    S4 --> S5["S5 Planner v2"]
+    S3a --> S5
+    S5 --> S6["S6 Execution, ranking, groups, labels, clarification"]
+    S7a --> S7b["S7b Extractors (after approval)"]
+    S6 --> S8["S8 CLI"]
+    S7b --> S8
+    S8 --> S9["S9 Evaluation runs"]
+    S9 --> S10["S10 V1 readiness"]
 ```
 
-Preserve:
+Each stage ends with its acceptance checks, a stage report, and a local milestone commit on `master` (CODING_RULES §6, §9).
 
-- best chunk index
-- best passage/snippet
-- raw score
-- rank
+### S0 Documentation
 
-Multiple chunks from the same document must not generate multiple RRF votes.
+- **Tasks:**
+  - create PRINCIPLES.md, CODING_RULES.md and results.md;
+  - rewrite QUERY_ARCHITECTURE.md and this plan;
+  - close the open questions (D-031 to D-037);
+  - rename the report to QUERY_PREPARATION_REPORT.md;
+  - add status headers to the roadmap, report and handoff, with errata on the roadmap.
+- **Acceptance:** the owner has reviewed the diff.
 
-Multiple distinct remembered clues (e.g. 3 distinct questions in a query) may contribute bounded accumulated evidence, but repeated matches of the exact same clue across multiple chunks in a single document must not be treated as multiple independent clues.
+### S1 Baseline and safety
 
-## 4.3 RRF
+- **Tasks:**
+  1. Declare runtime dependencies in `pyproject.toml` with lower bounds matching the installed versions. Add `pytest` as a dev-only dependency (D-027). Update `uv.lock`.
+  2. Add `pytest` configuration and `tests/conftest.py`: a temporary data root per test, and one embedder per session.
+  3. Add a typed configuration and paths module. The data root is `%LOCALAPPDATA%\Syami`, overridable with `SYAMI_HOME`. Tests always use a temporary root (D-022). Add a logging setup that keeps query and document text out of logs at default level.
+  4. Make the SQLite connection or path injectable in processing, the worker and the exclusion policy.
+  5. LanceDB store: distinguish "table does not exist" from "table failed to open"; never create or overwrite on failure; raise typed errors; remove bare `except` blocks. Search methods raise `ChannelUnavailable` instead of returning `[]` on failure.
+  6. Scanner: pass an error handler to the directory walk, and record directories that could not be listed. Deletion reconciliation skips every document under such a directory (interim form; scoped fully in S2).
+  7. SQLite: WAL mode, busy timeout, and `PRAGMA user_version` with ordered, idempotent migrations. The existing column-detection logic becomes migration 1.
+  8. Move `experimental_planning.py`, `llm_planning.py` and their tests out of the production package into `experiments/`, keeping them runnable for reproducibility (H-001).
+- **Tests:**
+  - regression tests for defects 2, 4 and 5 in §2.3, each failing first;
+  - a migration test from a pre-identity-key database;
+  - configuration precedence.
+- **Acceptance:** a clean `uv sync` followed by `pytest` passes, and no test writes outside its temporary root.
 
-Implement:
+### S2 Indexing lifecycle
 
-```text
-k = 60
-equal channel weights
-```
+- **Tasks:**
+  1. **Migrations:** `scope_id`, `display_path` (original case), `file_id` (volume serial + file index), `attempt_count`, `next_attempt_at`, `indexed_content_hash`, `content_state`, a lease timestamp, and a `meta` table (schema, chunker and model versions).
+  2. **Metadata rows for every file** in selected folders (D-018). Hash only files whose type is content-indexed and whose size or modified time changed.
+  3. **Move vs copy, resolved after the walk:**
+     - same file identity at a new path → move;
+     - otherwise the content hash is used only when the old path is confirmed absent (its parent directory was listed successfully) and the match is unique on both sides;
+     - everything else is a new file (D-020).
+  4. **Deletion** only of documents confirmed absent. Unlisted subtrees and unreadable files keep their records.
+  5. **Tombstoned deletes** and a reconciler that compares SQLite and LanceDB and repairs differences (D-016).
+  6. **Lease expiry** for documents stuck in processing; retry with backoff and capped attempts; `metadata_only` with a reason for text-less files.
+  7. **Content change (D-017):** record the new hash in SQLite at detection; old chunks become `stale_content`; replace after reprocessing; the reconciler removes stale chunks only after replacement succeeds.
+  8. **Created time** from `st_birthtime`; **Windows creation-time fixture tests** (D-028): copy (several methods), rename, same-volume move, atomic save, delete-and-recreate.
+  9. The scheduler also triggers scans.
+- **Tests:**
+  - scenario tests over a fixture tree: create, modify, rename, move, copy (both name orders), delete, restore, case-only rename, locked file, unreadable subtree;
+  - kill-and-restart at each write step;
+  - regression tests for defects 1, 3 and 8.
+- **Acceptance:** every scenario converges without manual action, and invariants 1, 2, 4 and 8 hold.
 
-Fuse:
+### S3a Evaluation data and harness
 
-- title BM25
-- content BM25 after MaxP
-- title vector
-- content vector after MaxP
+- **Tasks:**
+  1. **Labelling guide.** Re-label the 60 benchmark queries under it. Build a failure bank from H-002 and every defect found later, plus contrast pairs and an imperfect-wording slice.
+  2. **Synthetic public corpus** (about 300 documents), built by a script, with planted collisions, identical copies, created/modified divergence and week-boundary dates.
+  3. **Generated queries** from two models that are not planners under test, using public-corpus descriptions only (D-025). Measure query–target word overlap. A human reviews a sample.
+  4. **Handwritten slice** of at least 50 queries from the owner.
+  5. **Private-corpus tooling** that runs locally; nothing private is committed.
+  6. **Freeze** a 50/50 dev/test split and record its hash.
+  7. **Metric and statistics code:** paired bootstrap, exact McNemar, Wilson intervals. Each has its own unit tests.
+  8. **Performance harness and synthetic scale generator** (10k–250k chunks).
+- **Acceptance:** one command produces a results file for any `plan → ranked ids` callable, and the dataset version and split hash are recorded in results.md.
 
-Healthy empty channels remain active.
+### S3b Storage experiments
 
-Failed channels are excluded from the active-channel denominator.
+- **Tasks:**
+  - E6 (lexical engine);
+  - E7 (metadata execution strategy), on the S3a synthetic data and scales.
+- **Acceptance:** E6 and E7 entries complete in results.md, or marked inconclusive with the missing evidence. S4 then implements the chosen option, or keeps the provisional default.
 
-## 4.4 Metadata adjustment
+### S4 Vector store v2
 
-Implement the bounded metadata adjustment.
+- **Tasks:**
+  1. **Explicit Arrow schemas**, created once; `vector_schema_version` in `meta`.
+  2. **Write path:** new rows are written before old ones are retired; batched across documents; maintenance with a version-retention floor and cleanup (D-016).
+  3. **Columns:**
+     - chunks: document id, chunk index, text, vector, source content hash, copied type/size/created/modified (P-007 or the E7 result), locators;
+     - documents: id, filename text, filename vector.
+     - No folder paths on chunk rows.
+  4. **Rename:** recompute filename text and filename vector, using one canonical type vocabulary (D-028). Update the test that asserted the old behaviour.
+  5. **Filter builder:** whitelisted columns, typed literals, escaping; always `prefilter=True`. A contract test shows post-filtering would drop matching rows and that the builder never uses it (D-028).
+  6. **Lexical index** able to serve phrase candidates (positions, stop words kept), or the E6 alternative.
+  7. **Token-aware chunking** within the embedding model's limit, with a minimum chunk size and locators. A `chunker_version` change triggers a rebuild.
+  8. **Best-effort sync after SQLite commits;** stale copies marked and checked against SQLite at query time; the reconciler repairs them (E8).
+  9. A `rebuild-index` operation.
+- **Tests:**
+  - contract tests for invariants 3, 4, 5 and 10;
+  - phrase candidate and verification tests;
+  - filter-builder tests for every operator and escaping;
+  - E8 failure injection.
+- **Acceptance:** E8 gates pass.
 
-Initial parameters:
+### S5 Planner v2
 
-```text
-HIGH = 1.0
-MEDIUM = 0.6
-LOW = 0.3
+- **Tasks:**
+  1. **QueryPlan schema** (QUERY_ARCHITECTURE §5), replacing `SearchQueryPlan`.
+  2. **Annotators over immutable spans**, plus an overlap resolver. No stage edits text.
+  3. **Quotes:** balanced delimiters, apostrophes kept inside words, hard all-must-match (D-007).
+  4. **Operators:** the V1 set (D-008), with Syami's own names and no AQS compatibility claim (D-035). Measure `name:` against its gate and record the result (D-036).
+  5. **Two-axis classification**, scope rules and the enforcement table (D-004), with contrast-pair tests.
+  6. **Date grammar** (D-010, D-011, D-029), with `reference_time` and time zone. Boundary tests cover week, month and year edges; year boundaries for month names ("in December" asked in January, "in March" asked during March); and "last week" vs "in the last week".
+  7. **Type vocabulary and presentation cues** (D-012; Word = `.docx` + `.doc`, D-029); **folder cues** with exact segments (D-013), matching every folder that has the name (D-029).
+  8. **Identity probes** with the path rule in QUERY_ARCHITECTURE §12.
+  9. **Topic text** keeps uncertain words (PRINCIPLES 6).
+  10. **Ambiguity records and degraded plans.**
+  11. **Remove the old extraction code.**
+- **Tests:**
+  - the 27 existing planner tests, adapted where a decision changed the expected behaviour (each adaptation cites the decision);
+  - the 16 experimental-planner tests;
+  - the H-002 failure bank;
+  - property tests: spans in bounds and non-overlapping, determinism, no crash on arbitrary quotes.
+- **Acceptance:** E2 gates on the dev split. The test split is scored once in S9.
 
-positive cap ≈ +0.08
-negative cap ≈ -0.03
-```
+### S6 Execution, ranking, groups, labels, clarification
 
-These must be configuration/constants that can later be evaluated.
+- **Tasks:**
+  1. **SQLite metadata query** matching planner semantics: exact folder segments, escaped `LIKE`, type sets, created and modified.
+  2. **Query modes:** identity, metadata-only (ordered by the constrained date field, D-029), recent, topical (QUERY_ARCHITECTURE §14.1).
+  3. **Hard constraints as prefilters;** strict and relaxed lanes; channels run concurrently.
+  4. **Quote verification and current-content check** (§14.5–§14.6).
+  5. **Ranking:** MaxP, RRF (P-004), normalised metadata adjustment (P-003), identity ordering, deterministic ties.
+  6. **Groups:** primary and alternative (δ and N from configuration until E10), plus the broader-search offer and execution with ordered relaxation, and the stale-content group (D-014).
+  7. **Structured labels and evidence** (D-015).
+  8. **Clarification policy** (D-009): internal comparison of up to three readings, top-10 membership rule, combined questions, `clarification_required`.
+  9. **Degradation mapping** for every row of QUERY_ARCHITECTURE §19.
+- **Tests:**
+  - invariants 6, 7, 9 and 10;
+  - one test per degradation case;
+  - label correctness against stored data;
+  - clarification triggers and non-triggers;
+  - the broader-search relaxation order.
+- **Acceptance:** all invariants pass on the synthetic corpus.
 
-Do not describe them as theoretically optimal.
+### S7a Format audit
 
-## 4.5 Deterministic tie-breaking
+- **Task:** audit `.doc`, `.ppt` and other candidate extensions found in real folders (for example `.xlsx`, `.html`, `.odt`, `.tex`, `.ipynb`, `.csv`). For each, record:
+  - usefulness for semantic search;
+  - local extraction routes;
+  - Windows compatibility;
+  - expected quality;
+  - dependencies and licence;
+  - maintenance burden;
+  - security;
+  - V1 fit.
+- **Output:** a recommended small set, plus proposed dependencies and limitations (D-019).
+- **Acceptance:** the owner approves the format set and dependencies; runtime dependencies are permissively licensed (D-034, D-037).
 
-Implement:
+### S7b Extractors
 
-1. query-aware identity tier
-2. final score
-3. base topical score
-4. best topical rank
-5. metadata candidate rank
-6. document ID
+- **Tasks:**
+  - implement the approved extractors;
+  - add fixtures, using public permissively licensed files with licence notices (D-019), and paired reference fixtures (D-037);
+  - write tests for malformed, encrypted, truncated, zero-byte and unsupported files.
+- **Acceptance:** E12 gates per format. A format that fails stays `metadata_only` and is documented.
 
-The exact identity policy must be driven by the identity evidence present in the query.
+### S8 CLI
 
-## Acceptance Criteria
+- **Tasks:**
+  - interactive session (one model load);
+  - one-shot `search --json`;
+  - commands to add and remove folders, manage exclusions, scan, show status, rebuild the index, and run diagnostics ("doctor");
+  - rendering of clarification questions, groups, labels and evidence (D-021).
+- **Tests:**
+  - end-to-end: add a fixture folder, index, search, answer a clarification, opt into a broader search;
+  - the JSON schema of every response state.
+- **Acceptance:** a new user can index a folder and find files using only documented commands.
 
-Unit tests cover:
+### S9 Evaluation runs
 
-- MaxP
-- duplicate chunk suppression
-- RRF with k=60
-- healthy empty channels
-- failed channel exclusion
-- metadata positive/negative adjustment
-- deterministic ties
-- identity tier ordering
+- **Task:** run E1–E5 and E9–E14 as pre-registered:
+  - tune on dev only;
+  - score the frozen test split once;
+  - record every result in results.md;
+  - lock defaults, or keep them provisional or open where results are inconclusive.
+- **Acceptance:** every planned experiment has a results entry.
 
-Ranking code must be pure.
+### S10 V1 readiness
+
+- **Tasks:**
+  1. **No-network test:** run the whole workflow with networking disabled, plus a socket-level test asserting only loopback use.
+  2. **Log privacy check.**
+  3. **Full reliability suite.**
+  4. **Performance on the real indexed corpus** (E13), replacing synthetic estimates.
+  5. **User documentation:** how queries are interpreted, operators, content states, the created-time limitations, known limitations.
+  6. **Decide with the owner** whether to delete the old `data/` directory (D-022).
+- **Acceptance:** the V1 definition of done (§10).
 
 ---
 
-# 10. Phase 5 — Search Execution / Orchestration
+## 7. Testing strategy
 
-## Goal
+| Layer | Scope | Rules |
+|---|---|---|
+| Unit | Planner, ranking, labels, filter builder, metrics, migrations | No disk, network or model |
+| Integration | One infrastructure boundary at a time | Temporary data root; one shared embedder per session |
+| Scenario | Scan → process → search → reconcile, with fault injection | Deterministic; no sleeps |
+| Contract | The invariants in §4 | Required for every milestone |
+| Evaluation | Pre-registered experiments | Thresholds fixed beforehand in results.md |
+| Performance | Harness at fixed scales | Machine and versions recorded |
 
-Create the application-level search coordinator.
-
-Create:
-
-```text
-src/syami/application/search/execution.py
-```
-
-## 5.1 SearchCoordinator responsibilities
-
-It should:
-
-1. receive raw user query
-2. call query planner
-3. execute mandatory eligibility
-4. execute identity lookup
-5. execute topical retrieval channels
-6. execute metadata lanes
-7. aggregate chunk results with MaxP
-8. fuse topical channels with RRF
-9. apply metadata adjustment
-10. apply query-aware identity priority
-11. hydrate authoritative documents from SQLite
-12. assemble evidence
-13. return `SearchResult`
-
-It should not contain low-level SQL or LanceDB API details.
-
-## 5.2 Candidate budgets
-
-Initial configuration:
-
-| Channel / Scope | Initial Budget | Expansion / Fallback |
-| :--- | :--- | :--- |
-| Identity | 25 | Bounded exact identity lookup |
-| Metadata | 100 | Filtered candidate pool |
-| Title BM25 | 50 | Lexical title search |
-| Content BM25 | 200 | 400 if document diversity is insufficient |
-| Title vector | 50 | Semantic title search |
-| Content vector | 200 | 400 if document diversity is insufficient |
-
-These are starting values.
-
-Do not hard-code them throughout the codebase.
-
-## 5.3 Metadata lanes
-
-Always run the relaxed lane.
-
-When strict-preferred predicates exist:
-
-```text
-relaxed = U
-strict  = U ∧ H
-```
-
-Do not make relaxed retrieval merely a zero-result fallback.
-
-Do not create an additional RRF vote for the strict lane.
-
-## 5.4 Identity
-
-Identity is evaluated separately.
-
-Do not let identity candidates receive a second topical vote simply because they were retrieved through identity.
-
-Identity priority is applied during final ordering.
-
-## 5.5 Hydration
-
-After ranking:
-
-- take top result IDs
-- retrieve authoritative document metadata from SQLite
-- preserve ranking order
-- assemble the final result objects
-
-SQLite is the source of truth.
-
-## Acceptance Criteria
-
-Integration test demonstrates:
-
-```mermaid
-flowchart TD
-    A["query"] --> B["planner"]
-    B --> C["SQLite identity/metadata"]
-    C --> D["LanceDB retrieval"]
-    D --> E["MaxP"]
-    E --> F["RRF"]
-    F --> G["metadata adjustment"]
-    G --> H["hydration"]
-    H --> I["SearchResult"]
-```
-
-The result order is deterministic.
+Planner golden tests are stored as data files (query → expected constraints and ambiguities), asserting on those fields only.
 
 ---
 
-# 11. Phase 6 — Evidence and Degradation
+## 8. Parameters
 
-## Goal
+All tunable values live in one configuration location, each tagged with its results.md ID:
+- RRF k and weights (P-004);
+- candidate budgets (P-005);
+- metadata adjustment caps (P-003, D-033);
+- alternative-group δ and N (provisional 0.10 and 2, D-037);
+- chunk sizes;
+- retry and backoff;
+- version-retention floor.
 
-Make retrieval understandable and robust.
-
-## 6.1 Evidence assembly
-
-Generate deterministic evidence for:
-
-- identity
-- title lexical
-- content lexical (including which specific remembered clues matched)
-- title semantic
-- content semantic
-- metadata
-
-Results should eventually be able to explicitly show which remembered clues matched, where supported by the evidence model.
-
-Keep evidence tied to actual retrieved data.
-
-## 6.2 Passage selection
-
-Retain at most two useful passages per final document.
-
-Prefer:
-
-- strongest lexical passage
-- strongest semantic passage
-
-The second passage should ideally be non-adjacent and add distinct evidence.
-
-Do not implement MMR in V1.
-
-## 6.3 Failure isolation
-
-Implement channel-level degradation:
-
-```mermaid
-flowchart TD
-    EF["embedding failure"] -->|"degrades to"| SC["semantic channels skipped"]
-    FF["FTS failure"] -->|"degrades to"| RC["remaining channels continue"]
-    VF["vector failure"] -->|"degrades to"| LC["lexical channels continue"]
-    SF["strict filter failure"] -->|"degrades to"| RL["relaxed lane continues"]
-    LU["LanceDB unavailable"] -->|"degrades to"| SO["SQLite-only partial retrieval where safe"]
-    SU["SQLite unavailable"] -->|"stops"| AU["authoritative search cannot proceed safely"]
-```
-
-Diagnostics must explain degradation without pretending the failed channel produced results.
-
-## Acceptance Criteria
-
-Tests verify each major failure mode produces safe partial behavior where possible.
+They are changed only through a results.md entry.
 
 ---
 
-# 12. Phase 7 — Interface Integration
+## 9. Data consistency requirements
 
-## Goal
-
-Expose the search application service through the existing interface/command boundary.
-
-## 7.1 Search interface boundary
-
-The interface layer should:
-
-- receive user input
-- call `SearchCoordinator`
-- format results
-
-It should not:
-
-- parse metadata
-- calculate RRF
-- query LanceDB directly
-- query SQLite directly
-
-If no search command/interface currently exists, add the smallest appropriate boundary rather than creating a parallel CLI architecture.
+| Event | Required outcome |
+|---|---|
+| Rename or move, content unchanged | SQLite updated first. LanceDB filename text and **filename vector recomputed**; content embeddings kept; copied type updated if the extension changed. A failed update is marked stale and repaired. |
+| Copy | A new record with its own identity; the original is untouched |
+| Confirmed deletion | SQLite tombstone → LanceDB rows removed → row removed. A crash leaves a tombstone the reconciler finishes. |
+| Unconfirmed absence (scan error, inaccessible directory, locked file) | Nothing deleted; reported |
+| Content change | New hash recorded first; old chunks become `stale_content` and are excluded; new chunks written; old chunks retired after success |
+| LanceDB open or write failure | Nothing recreated or overwritten; typed error; channel degraded; reconciler repairs later |
 
 ---
 
-# 13. Phase 8 — Evaluation Harness
+## 10. V1 definition of done
 
-## Goal
-
-Evaluate the actual retrieval system before tuning parameters.
-
-## 8.1 Fixed evaluation dataset
-
-Create a fixed evaluation dataset of at least 60 queries.
-
-Categories:
-
-### Identity
-
-- exact filename
-- exact path
-- exact stem
-- identifier sequence
-
-### Lexical
-
-- exact content phrase
-- distinctive title words
-
-### Multiple / Remembered Clues
-
-- broad topic + multiple remembered questions
-- partial clue matches (some remembered clues match in document, some do not)
-- duplicate remembered clues in query
-- clue-only queries (no broad topic, only remembered questions)
-- topic + file type + multiple remembered clues (e.g. Java top 50 interview questions PDF)
-
-### Semantic
-
-- conceptual descriptions
-
-### Metadata
-
-- correct file type
-- correct date
-- correct size
-- path cues
-
-### Incorrect memory
-
-- wrong file type
-- wrong date
-- wrong size
-
-### Hedged memory
-
-- `I think it was a Word file`
-- similar uncertainty
-
-### Metadata-dominant
-
-- recent PDFs
-- large presentations
-- files in a directory
-
-### Failure
-
-- unresolved date
-- embedding unavailable
-- FTS failure
-- vector failure
+- Every invariant in §4 is covered by passing contract tests.
+- The defects in §2.3 are fixed, each with a regression test.
+- S1–S8 acceptance criteria are met.
+- Every planned experiment has a results.md entry; provisional values that remain are listed as provisional in QUERY_ARCHITECTURE.md and results.md.
+- The no-network test and log-privacy check pass.
+- User documentation describes behaviour, operators, content states and known limitations.
+- Open items are listed as open, not silently deferred.
 
 ---
 
-# 14. Evaluation Metrics
+## 11. Execution protocol
 
-Measure:
+For an instruction such as "Implement S2" or "Implement S4.5":
 
-- Identity Success@1
-- MRR@10
-- Recall@10
-- Recall@20
-- nDCG@10
-- metadata escape Recall@20
-- evidence accuracy
-- zero-result rate
-- cold p50/p95
-- warm p50/p95
-- memory usage
-
-The evaluation set must remain fixed while comparing implementations/configurations.
+1. Read this plan, QUERY_ARCHITECTURE.md, PRINCIPLES.md and the relevant results.md entries.
+2. Read the current files involved.
+3. Implement only that stage or sub-step.
+4. Run its tests and the contract tests.
+5. Report the changed files, the tests run and their results, and any discovered conflict.
+6. Do not proceed to the next stage without review.
+7. If code conflicts with this plan, stop and report the conflict before inventing a new design.
 
 ---
 
-# 15. Required Ablations
+## 12. Changes from version 1
 
-Compare:
+| Version 1 | Version 2 | Record |
+|---|---|---|
+| §2: "Search does not currently exist"; §18: "There are currently no existing tests"; dependencies listed as if declared | Baseline corrected (§2) | — |
+| Phases 0–8 in fixed order, evaluation last | Stages S0–S10; corrective work first; evaluation data before ranking | D-003 |
+| 1.5 / §17: "no re-embedding required" on rename | Content embeddings kept; filename vector recomputed | D-028 |
+| 2.5: strip prepositions and generic entity words from topical text | Topic text keeps uncertain words; removal only for accepted constraints, operators and command prefixes | PRINCIPLES 6; QUERY_ARCHITECTURE §5 |
+| 2.6–2.7: quoted phrases are accumulating clues (Java example) | Quoted phrases are hard; all must match | D-007 |
+| 2.3: date predicates on modified time | Created time by default; clarification | D-011 |
+| 3.4: source path copied to both tables | No folder paths on chunk rows; folders resolve in SQLite | D-016 |
+| 4.4: metadata caps +0.08 / −0.03 | Normalised adjustment for soft constraints only; provisional +0.05 / −0.02 | P-003, D-033 |
+| Phase 7: smallest interface boundary | Interactive CLI + `--json`; no server | D-021 |
+| §13: evaluation dataset of at least 60 queries | Pre-registered experiments E1–E14 on versioned datasets | D-001, D-025 |
+| No invariants for copies or failure safety | Invariants §4 | D-020 |
+| Written for "Antigravity" | Agent-neutral execution protocol (§11), same rules | — |
 
-1. lexical only
-2. semantic only
-3. four-channel RRF without metadata
-4. strict metadata only without relaxed retrieval
-5. dual-lane metadata architecture
-
-Use these to determine whether the additional complexity is justified.
-
----
-
-# 16. Parameters That Are NOT Locked Forever
-
-The following are initial values only:
-
-```text
-RRF k = 60
-metadata confidence weights
-metadata +0.08 cap
-metadata -0.03 cap
-candidate budgets
-content expansion threshold
-recent-date half-life
-```
-
-Do not tune these casually during implementation.
-
-First implement them cleanly and evaluate.
+Preserved from version 1:
+- the layering and boundaries;
+- the implementation rules (now §5) and the stop-on-conflict protocol;
+- identity and metadata outside fusion;
+- MaxP and RRF;
+- the dual metadata lanes;
+- SQLite hydration;
+- channel-level degradation;
+- "parameters are not locked".
 
 ---
 
-# 17. Data Consistency Requirements
+## 13. Open items
 
-These are part of retrieval correctness, not optional cleanup.
-
-### Rename/move without content change
-
-Must result in:
-
-```text
-SQLite updated
-LanceDB projections updated
-embeddings preserved
-```
-
-No unnecessary re-embedding.
-
-### File deletion
-
-Must result in:
-
-```text
-SQLite document removed
-LanceDB document row removed
-LanceDB chunk rows removed
-```
-
-No stale searchable records.
-
-### Reprocessing
-
-When content changes:
-
-```text
-SQLite content hash/status updated
-old LanceDB representation replaced
-new chunks/vectors written
-```
-
-The existing replacement semantics should be preserved.
-
----
-
-# 18. Testing Strategy
-
-There are currently no existing tests.
-
-Use:
-
-```text
-tests/unit/
-tests/integration/
-```
-
-Suggested tests:
-
-```text
-tests/unit/test_query_planner.py
-tests/unit/test_ranking.py
-
-tests/integration/test_lancedb_search.py
-tests/integration/test_search_coordinator.py
-tests/integration/test_index_consistency.py
-```
-
-Tests should be targeted.
-
-Do not create a huge test framework before retrieval behavior exists.
-
----
-
-# 19. Recommended Implementation Order
-
-Execute in exactly this dependency order:
-
-```mermaid
-flowchart TD
-    P0["Phase 0<br/>Contracts"] --> P1["Phase 1<br/>SQLite identity + metadata"]
-    P1 --> P2["Phase 2<br/>Query planning"]
-    P2 --> P3["Phase 3<br/>LanceDB retrieval infrastructure"]
-    P3 --> P4["Phase 4<br/>Pure ranking"]
-    P4 --> P5["Phase 5<br/>Search orchestration"]
-    P5 --> P6["Phase 6<br/>Evidence + degradation"]
-    P6 --> P7["Phase 7<br/>Interface integration"]
-    P7 --> P8["Phase 8<br/>Evaluation"]
-```
-
-Do not skip directly to `SearchCoordinator`.
-
-Do not implement ranking inside infrastructure first.
-
----
-
-# 20. Definition of Done for V1
-
-V1 is complete when:
-
-- deterministic query planning works
-- identity lookup works
-- title/content BM25 works
-- title/content vector retrieval works
-- metadata filters work
-- strict + relaxed metadata retrieval works
-- MaxP prevents duplicate document votes
-- RRF fuses four topical channels
-- identity is handled outside RRF
-- metadata is handled outside RRF
-- final results hydrate authoritative SQLite metadata
-- evidence explains why results matched
-- channel failures degrade safely
-- rename/move synchronization works
-- deletion synchronization works
-- tests cover core retrieval behavior
-- evaluation has been run on the fixed query set
-- parameters are documented with measured results
-
----
-
-# 21. Antigravity Execution Protocol
-
-When given an implementation instruction such as:
-
-> Implement Phase 1.
-
-Antigravity must:
-
-1. Read this document.
-2. Read the current relevant files.
-3. Implement only Phase 1.
-4. Show exactly which files changed.
-5. Run targeted checks/tests for Phase 1.
-6. Report any discovered incompatibility.
-7. Do not proceed into Phase 2.
-8. Do not create unrelated files/refactors.
-
-For a sub-step instruction such as:
-
-> Implement Phase 3.2 vector retrieval.
-
-Only implement that sub-step and its necessary tests.
-
-If the current code conflicts with this plan, **stop and report the conflict before inventing a new architecture**.
-
----
-
-# 22. Final Architectural Rule
-
-The implementation must preserve this separation:
-
-```mermaid
-flowchart TD
-    A["User memory"] --> B["Query planning"]
-    B --> C["Evidence retrieval"]
-    C --> D["Document-level ranking"]
-    D --> E["Authoritative hydration"]
-    E --> F["Evidence explanation"]
-```
-
-The system should use the user's reliable clues aggressively, but should never turn uncertain memory into an unjustified hard constraint.
+None. All former open questions are resolved (results.md, "Open questions"). Items still decided by experiment are listed as provisional defaults (results.md P-001 to P-009) and pre-registered experiments (E1–E14).

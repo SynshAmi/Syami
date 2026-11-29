@@ -1,0 +1,741 @@
+# Syami Results and Decision Log
+
+This file is the authoritative record of Syami's decisions, provisional defaults, experiments and evidence (see [PRINCIPLES.md](PRINCIPLES.md) §1–2). Binding documents cite entries by ID. Entries are never silently rewritten: a changed decision gets a new entry, and the old one is marked superseded.
+
+**Entry types**
+
+| Prefix | Meaning |
+|---|---|
+| `D-` | Decision agreed with the project owner |
+| `P-` | Provisional default: in use until the named experiment decides it |
+| `E` | Pre-registered experiment: method and decision rule fixed before running |
+| `H-` | Historical result, back-filled only after recomputation or independent verification |
+| `O-` | Open question: no decision yet |
+
+**Status values:** `decided`, `provisional`, `planned`, `running`, `complete`, `inconclusive`, `superseded`, `open`, `verified`.
+
+---
+
+## Index
+
+| ID | Title | Status | Date |
+|---|---|---|---|
+| D-001 | Evidence-based decisions; this log | decided | 2026-11-30 |
+| D-002 | Documentation hierarchy | decided | 2026-11-30 |
+| D-003 | V1 goal and stage sequence | decided | 2026-11-30 |
+| D-004 | Two-axis constraint model and enforcement table | decided | 2026-11-30 |
+| D-005 | Plain explicit type mention is strict-preferred | decided | 2026-11-30 |
+| D-006 | Metadata-only matches excluded from topical results | decided | 2026-11-30 |
+| D-007 | Quoted phrases are hard; all must match | decided | 2026-11-30 |
+| D-008 | V1 operator set | decided | 2026-11-30 |
+| D-009 | Clarification policy | decided | 2026-11-30 |
+| D-010 | Relative-date interpretation | decided | 2026-11-30 |
+| D-011 | Created date is the default date | decided | 2026-11-30 |
+| D-012 | Presentation formats | decided | 2026-11-30 |
+| D-013 | Folder constraints | decided | 2026-11-30 |
+| D-014 | Result groups and broader search | decided | 2026-11-30 |
+| D-015 | Structured result labels | decided | 2026-11-30 |
+| D-016 | Storage authority, filtering and synchronisation | decided | 2026-11-30 |
+| D-017 | Changed content: `stale_content` | decided | 2026-11-30 |
+| D-018 | Metadata rows for every file; content states | decided | 2026-11-30 |
+| D-019 | File-format audit and legacy Office extraction | decided | 2026-11-30 |
+| D-020 | Copies are distinct; safe failure | decided | 2026-11-28 |
+| D-021 | V1 interface | decided | 2026-11-30 |
+| D-022 | Data location | decided | 2026-11-30 |
+| D-023 | Packaging out of scope | decided | 2026-11-30 |
+| D-024 | Deterministic planner first; no LLM selected | decided | 2026-11-30 |
+| D-025 | Evaluation query generation and privacy | decided | 2026-11-30 |
+| D-026 | Git workflow | decided | 2026-11-30 |
+| D-027 | Dependencies: no `dateparser`; `pytest` dev-only | decided | 2026-11-30 |
+| D-028 | Known fixes in this sprint | decided | 2026-11-30 |
+| D-029 | Confirmed behaviour details (Word family, month, trailing week, folders, metadata-only order) | decided | 2026-11-30 |
+| D-030 | Coding rules adopted (adapted from VERITAS) | decided | 2026-11-30 |
+| D-031 | Placement of results failing a strict-preferred constraint (closes O-015) | decided | 2026-11-30 |
+| D-032 | Default order of metadata-only queries without a date constraint | decided | 2026-11-30 |
+| D-033 | Provisional metadata-adjustment values and E14 method (closes O-013) | decided | 2026-11-30 |
+| D-034 | Runtime dependency licence policy (closes O-002) | decided | 2026-11-30 |
+| D-035 | Operator names and Advanced Query Syntax (closes O-011) | decided | 2026-11-30 |
+| D-036 | `name:` operator gate (closes O-005) | decided | 2026-11-30 |
+| D-037 | Closure of the remaining open questions | decided | 2026-11-30 |
+| P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
+| P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
+| P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
+| P-004 | RRF k = 60, equal channel weights | provisional | 2026-11-30 |
+| P-005 | Candidate budgets | provisional | 2026-11-30 |
+| P-006 | Embedding model `all-MiniLM-L6-v2` | provisional | 2026-11-30 |
+| P-007 | Metadata execution: copy type/size/dates; folders via SQLite | provisional | 2026-11-30 |
+| P-008 | Performance budgets | provisional | 2026-11-30 |
+| P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
+| E1–E14 | Pre-registered experiments | planned | 2026-11-30 |
+| H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
+| H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
+| O-001 – O-015 | Former open questions, all resolved (see "Open questions") | resolved | 2026-11-30 |
+
+---
+
+## Entry template
+
+```text
+## <ID> <title>
+Status · Date · Owner · Related: docs/sections, entries
+Question
+Alternatives
+Setup            data version, code commit, hardware, configuration, seeds
+Metrics and decision rule   (fixed before running)
+Results          tables with confidence intervals; path to raw results
+Decision and rationale      (or "inconclusive: stays open", with the missing evidence)
+Trade-offs and limitations
+Follow-up
+```
+
+---
+
+## Decisions
+
+### D-001 Evidence-based decisions; this log
+Status: decided · 2026-11-30
+
+Consequential choices require defined alternatives, metrics, test conditions and a decision rule fixed before running, with alternatives compared under the same conditions. Results, trade-offs, rationale, limitations and follow-up are recorded here. Inconclusive evidence keeps a decision open. This file lives in `docs/`. Historical measurements are back-filled only when they can be recomputed or independently verified; temporary-script measurements are re-run under the project harness instead of being treated as established.
+
+### D-002 Documentation hierarchy
+Status: decided · 2026-11-30
+
+1. [PRINCIPLES.md](PRINCIPLES.md): governing principles.
+2. [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md): behaviour contracts (binding).
+3. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): stages, tasks, acceptance criteria (binding); [CODING_RULES.md](CODING_RULES.md): how work is done (binding; added by D-030).
+4. results.md: evidence and decision records (authoritative for decisions).
+5. Supporting, non-binding research: [SYAMI_ENGINEERING_ROADMAP.md](SYAMI_ENGINEERING_ROADMAP.md) (with status header and errata), [QUERY_PREPARATION_REPORT.md](QUERY_PREPARATION_REPORT.md) (renamed from `Syami — Query Understanding & Preparation Architecture.md`).
+
+Historical: [QUERY_PLANNER_EVALUATION_HANDOFF.md](QUERY_PLANNER_EVALUATION_HANDOFF.md). Binding documents win over supporting ones. Changing a binding statement requires an entry here. Historical errata are added, not rewritten.
+
+### D-003 V1 goal and stage sequence
+Status: decided · 2026-11-30
+
+A genuinely working, reliable V1 search with a deliberately narrow, evidence-backed feature set; not maximal functionality. Known correctness issues are fixed as part of the work, with refactoring where needed for correctness, consistency, reliability or maintainability; no unrelated scope. Stage sequence S0–S10 as in IMPLEMENTATION_PLAN.md §6.
+
+### D-004 Two-axis constraint model and enforcement table
+Status: decided · 2026-11-30 · Related: QUERY_ARCHITECTURE §6
+
+Each candidate constraint records two independent properties:
+
+- **Interpretation certainty**: `explicit` (extension token, format name in a file frame, named folder, operator), `descriptive` (type nouns that suggest a format: "slides", "presentation", "deck", "spreadsheet"), or `ambiguous` (a cue in only some readings: "word" in "word embeddings", "latest research").
+- **Restrictiveness**: `restrictive` ("only", "just", "strictly", operator syntax), `plain`, or `hedged` ("I think", "maybe", "probably"). Hedging belongs only to this axis.
+
+| Interpretation \ restrictiveness | restrictive | plain | hedged |
+|---|---|---|---|
+| explicit | hard | strict-preferred | soft |
+| descriptive | hard | strict-preferred | soft |
+| ambiguous | no constraint; ambiguity record; clarification only if material (D-009) | same | same |
+
+The table is documented in the architecture and covered by tests. Supersedes the single confidence/enforcement classification in the previous QUERY_ARCHITECTURE §7–§8, which mixed interpretation certainty with user stance and listed "PDFs modified last week" as both HIGH (§7) and STRICT_PREFERRED (§8).
+
+### D-005 Plain explicit type mention is strict-preferred
+Status: decided · 2026-11-30 · Related: E3
+
+"PDFs about RRF" is strict-preferred: preferred-format results come first, and relevant non-PDFs are not silently excluded. "only PDFs" and `type:pdf` are hard. The alternative, every explicit cue hard, is evaluated in E3 with metrics and criteria fixed before running.
+
+### D-006 Metadata-only matches excluded from topical results
+Status: decided · 2026-11-30
+
+A file appears in results for a query with topical content only if it has topical evidence (content, title or identity). Matching only metadata (such as file type) is not enough. Metadata-only candidate retrieval is used only for metadata-only queries ("PDFs from March"). A separately labelled use of metadata-only candidates in topical queries would need a new decision.
+
+### D-007 Quoted phrases are hard; all must match
+Status: decided · 2026-11-30 · Related: E4
+
+Every quoted phrase is a hard must-contain constraint, and all quoted phrases in a query must match. Matching folds case and punctuation and does not stem. The lexical index may propose candidates; each candidate is verified against its stored text. E4 measures the risk of excluding relevant files when wording is imperfectly remembered.
+
+Supersedes the previous IMPLEMENTATION_PLAN 2.6–2.7 treatment of quoted phrases as accumulating clues, including the canonical "Java top 50 interview questions" example, and the "partial clue matches" evaluation category in previous Plan 8.1. That category is now part of E4's exclusion-risk slice.
+
+### D-008 V1 operator set
+Status: decided · 2026-11-30 · Related: D-035, D-036
+
+Supported: `type:` / `ext:`, `folder:` / `in:`, `created:`, `modified:`, `size:`, quoted phrases. Operators are explicit syntax: restrictive, so hard. A malformed operator is treated as literal text with a visible warning, never silently dropped.
+
+Not in V1:
+- fieldless `before:` / `after:`, which do not say which date is meant;
+- `-term`, until evaluation shows exclusions work across both lexical and vector results;
+- `OR`, `author:`, `tag:`, accessed-date operators, unless evidence justifies them.
+
+`name:` is gated on a measurement (D-036). Operator names were checked against Microsoft Advanced Query Syntax; no compatibility is claimed (D-035).
+
+### D-009 Clarification policy
+Status: decided · 2026-11-30 · Related: E9
+
+- Ask only when plausible interpretations materially change results.
+- At most two or three interpretations are compared internally.
+- "Materially" means their top-10 result *membership* differs; ordering alone does not count.
+- Ask before searching: no provisional results are shown while a material clarification is pending.
+- Combine questions where practical, minimise burden, and do not ask questions unlikely to change the result.
+- In non-interactive mode (`--json`), return a structured `clarification_required` response with the question and options and no results.
+
+### D-010 Relative-date interpretation
+Status: decided · 2026-11-30
+
+- **Calendar:** today, yesterday, this week/month/year, last week/month/year, "in March", "in 2024". "Last week" is the previous calendar week, Monday–Sunday; no trailing-7-day search is added.
+- **Trailing windows** only for explicit phrases: "last 7 days", "in the past week", "past 3 months".
+- **Vague phrases** ("recently", "a few days ago", "a while ago", "last semester"): no window is invented; soft recency, or clarification when material.
+- **No dual date fallback in V1.**
+
+Supersedes the 2026-11-30 earlier decision to search both last-week readings, which was withdrawn the same day.
+
+### D-011 Created date is the default date
+Status: decided · 2026-11-30 · Related: E9, QUERY_ARCHITECTURE §9
+
+Date expressions refer to the created date unless the user says modified or changed. When the field is unspecified, both interpretations are compared internally; if top-10 membership differs, Syami asks before showing results. "Recent files" always asks which date is meant.
+
+"Created" means when the file appeared on this disk. Known platform and application limitations are documented and covered by Windows fixture tests (D-028). Supersedes the previous planner behaviour, which mapped every relative date to modified time.
+
+### D-012 Presentation formats
+Status: decided · 2026-11-30
+
+"Slides" or "presentation" in a file frame is a descriptive cue for `{.ppt, .pptx}`: strict-preferred when plain, hard when restrictive (D-004). No PDF slide detection or other presentation formats unless evidence later supports expanding scope. A preferred-format request may still surface a meaningfully stronger non-presentation in the labelled alternative group (D-014).
+
+### D-013 Folder constraints
+Status: decided · 2026-11-30
+
+Folder names match exact path segments. An explicitly named folder is strict-preferred (hard with operator syntax or restrictive wording). If the folder does not exist in the index, Syami asks the user to check or clarify it, and never substitutes another folder. Folder filters are resolved in SQLite (D-016).
+
+### D-014 Result groups and broader search
+Status: decided · 2026-11-30 · Related: E10, QUERY_ARCHITECTURE §16
+
+**Primary group.** Candidates satisfying every hard constraint. Results that satisfy strict-preferred constraints come first.
+
+**Alternative group.**
+- A candidate that fails a strict-preferred type, folder or date constraint may appear here only when it is meaningfully stronger topically than the best preferred result.
+- It is labelled with the reason it appears.
+- This group never bypasses a hard constraint.
+- The score margin and result cap are tuned on dev data (E10).
+- A failing candidate that is *not* meaningfully stronger appears in normal results after the alternative group, labelled with the unmet preference (D-031).
+
+**Zero results.** Hard constraints are never silently relaxed. Syami offers a separate, clearly labelled broader search and runs it only when the user opts in.
+
+**Broader search.**
+- Relaxes soft constraints first, then strict-preferred; never hard.
+- Each relaxation is shown and explained.
+- Stale-content matches (D-017) may appear only here, labelled as matching an earlier version of the file. They are never mixed with current-content matches or shown in normal results.
+
+### D-015 Structured result labels
+Status: decided · 2026-11-30 · Related: QUERY_ARCHITECTURE §17
+
+Labels cover:
+- result group;
+- satisfaction of each constraint;
+- relaxed constraints;
+- date basis;
+- content-indexing status and reason;
+- evidence;
+- clarification state;
+- degraded channels.
+
+Labels are a structured contract shared by the query pipeline and user-facing output.
+
+### D-016 Storage authority, filtering and synchronisation
+Status: decided · 2026-11-30 · Related: E6, E7, E8, P-002, P-007
+
+- SQLite is authoritative for metadata.
+- LanceDB full-text search and SQLite FTS5 are benchmarked under the same conditions before choosing (E6).
+- LanceDB filter behaviour is configured explicitly (`prefilter=True`) and covered by tests; post-filtering and implicit defaults are not relied on.
+- No Redis unless measurements demonstrate a need; an in-process cache is preferred first.
+- SQLite-first filtering and LanceDB copied-column strategies are benchmarked (E7). Folder paths are not copied into chunk rows; folder filters resolve in SQLite.
+- Writes go to SQLite first, then a best-effort LanceDB update, then reconciliation. Injected failures and stale copies are tested; no blind retries.
+- Realistic scales and filter selectivity are benchmarked, and estimates are replaced by measurements of a real indexed corpus when available.
+- Replacement writes new data before retiring old, and keeps a version-retention floor. This supersedes roadmap R2.2 and §9.3 item 4.
+
+### D-017 Changed content: `stale_content`
+Status: decided · 2026-11-30 · Related: E8
+
+When a file's content changes, its old chunks are not returned as ordinary current results. They are retained for recovery, marked `stale_content`, and excluded from normal search until replacement succeeds.
+
+Proposed mechanism, validated by E8:
+1. Each chunk row records the content hash it was built from.
+2. Normal search accepts a chunk only if that hash equals the file's current hash in SQLite. Exclusion therefore does not depend on a LanceDB write succeeding.
+3. New chunks are written.
+4. SQLite records the indexed hash.
+5. The reconciler then removes the old chunks.
+
+While reprocessing is pending or failing, the file stays findable by name and metadata, labelled with its state. If the file reverts to its earlier hash, the retained chunks become current again without re-embedding. Stale matches are reachable only through the opt-in broader search (D-014).
+
+### D-018 Metadata rows for every file; content states
+Status: decided · 2026-11-30
+
+Every file in the selected folders gets a SQLite metadata row. Only supported formats receive content extraction. Results and documentation distinguish:
+
+| State | Meaning |
+|---|---|
+| `content_indexed` | Text was extracted and indexed |
+| `metadata_only` | Supported format, but no usable text: no text layer, encrypted, or extraction failed |
+| `unsupported` | No extractor for the type |
+| `stale_content` | D-017 |
+
+### D-019 File-format audit and legacy Office extraction
+Status: decided · 2026-11-30 · Related: E12, D-034, D-037
+
+- `.doc` and `.ppt` do not default to metadata-only without investigation.
+- Audit `.doc`, `.ppt` and other potentially valuable extensions for usefulness, local extraction options, Windows compatibility, extraction quality, dependencies, maintenance burden, security and V1 fit. Recommend a small, defensible set.
+- `olefile` alone is a container reader, not a text extractor. No custom binary-format parser is committed to until its extraction quality, dependencies, security and maintenance cost are evaluated against fixtures.
+- Extraction is local only. Public, permissively licensed fixtures may be added to tests with their licence notices.
+- Proposed dependencies and limitations are reported before any substantial dependency or converter is added.
+- Tests include malformed and unsupported files and graceful extraction failures.
+
+### D-020 Copies are distinct; safe failure
+Status: decided · 2026-11-28
+
+- Copied files keep distinct records and identities; equal content hashes alone never merge copies or turn a copy into a move.
+- A failed or incomplete scan, an inaccessible directory, a temporary filesystem error, or a failure to open the vector store is never treated as proof that files or data are absent.
+- Valid records are never deleted, and existing data never overwritten, because of a transient failure. Confirmed deletion is distinguished from uncertainty, data is preserved, and failures are reported clearly.
+
+This supersedes roadmap §10.6 and R10.6 (automatic rebuild on any open failure).
+
+### D-021 V1 interface
+Status: decided · 2026-11-30
+
+An interactive CLI session plus one-shot `--json` mode. No local server in V1.
+
+### D-022 Data location
+Status: decided · 2026-11-30
+
+`%LOCALAPPDATA%\Syami`, overridable (for tests and portable use). The existing repository `data/` directory is treated as disposable test data: the index is rebuilt rather than migrated. `data/` is not deleted or overwritten without explicit confirmation.
+
+### D-023 Packaging out of scope
+Status: decided · 2026-11-30
+
+No installer in V1. In scope: `uv`-based setup, a no-network test, and privacy-conscious logging.
+
+### D-024 Deterministic planner first; no LLM selected
+Status: decided · 2026-11-30
+
+Start with a deterministic, rules-based query handler evaluated on representative queries. A local LLM is considered only if measured results show the deterministic approach is insufficient. No model is selected. No LLM orchestration framework is adopted. Supersedes roadmap R9's named starting model.
+
+### D-025 Evaluation query generation and privacy
+Status: decided · 2026-11-30
+
+Realistic queries are generated with at least two models, neither of which is a planner under test, from short file descriptions:
+- External models receive **public-corpus** descriptions only.
+- Private-corpus queries are handwritten or generated by a local model.
+- Private file contents never leave the machine and are never committed.
+
+Bias controls:
+- Measure query–target word overlap and stratify results by it.
+- A human reviews and edits a sample.
+- Handwritten user queries are a separate slice.
+- The test split is frozen before planner rules change.
+
+### D-026 Git workflow
+Status: decided · 2026-11-30 (branch name confirmed the same day, resolving O-014)
+
+Work on the existing mainline branch, `master` (tracking `origin/master`), only. No feature branches, no other branches, and no branch rename. Milestone commits; changes kept reviewable and the working tree clean. The roadmap is committed as supporting, non-binding research with a status header and errata.
+
+### D-027 Dependencies: no `dateparser`; `pytest` dev-only
+Status: decided · 2026-11-30
+
+No `dateparser`; a tested grammar handles the agreed date phrases (D-010). `pytest` is added as a development-only dependency. Runtime dependencies currently installed but undeclared (`lancedb`, `sentence-transformers`, `python-docx`, `python-pptx`, `numpy`) are declared in S1.
+
+### D-028 Known fixes in this sprint
+Status: decided · 2026-11-30
+
+1. Rename sync leaves `title_vector` stale, because the title text changes but the vector is not recomputed ([indexing.py:327-334](../src/syami/application/indexing.py#L327-L334), [processing.py:117-118](../src/syami/application/documents/processing.py#L117-L118)). Re-embed the name vector on rename. The previous plan's "no re-embedding on rename" applies to content embeddings only.
+2. `document_type` drifts (processing writes `text`; rename sync writes `md`/`txt`). Use one type vocabulary across SQLite and LanceDB.
+3. Windows creation-time fixture tests (copy, move, rename, atomic save, delete-and-recreate).
+4. LanceDB filter behaviour configured explicitly and tested (`prefilter=True`; no post-filtering).
+5. Structured result labels (D-015).
+6. The data-safety defects listed under "Unverified observations" below are fixed with regression tests in S1–S2.
+
+### D-029 Confirmed behaviour details
+Status: decided · 2026-11-30 · Related: QUERY_ARCHITECTURE §9–§11, §14.1
+
+Proposed during S0 drafting and confirmed by the owner:
+
+1. "Word documents" covers `.docx` and `.doc`. Result labels state accurately whether each file's content was indexed (`content_state`).
+2. "In March" without a year means the most recent March that is not in the future. Year-boundary tests are required (e.g. "in December" asked in January; "in March" asked during March).
+3. "In the last week" means the trailing seven days. "Last week" means the previous Monday–Sunday calendar week.
+4. A folder name may match several exact path segments; all of them match, and results show full paths.
+5. Metadata-only queries are ordered by the date field they constrain, not by topical relevance.
+
+### D-030 Coding rules adopted
+Status: decided · 2026-11-30
+
+[CODING_RULES.md](CODING_RULES.md) is adapted from the VERITAS `CODING_RULES.md` (supplied by the owner). It joins the binding documents, alongside IMPLEMENTATION_PLAN.md (D-002), and replaces the plan's former §5 rule list.
+
+- **Kept:** inspection and scope, no silent inventions, escalation, testing discipline, user control, dependency discipline, explicit errors and provenance, reporting.
+- **Added for Syami:** privacy and local-first operation, SQLite authority, retrieval semantics, index consistency and recovery, data protection, no unsupported claims.
+- **Not transferred (VERITAS-specific):** ground-truth/telemetry isolation, physical constants, actuation fail-closed rules, the VERITAS technology stack.
+- **Owner direction (2026-11-30):** routine reversible choices are made and documented without approval; only genuine blockers are escalated.
+
+The VERITAS file at the repository root is the owner's reference copy. It is not part of Syami's documentation.
+
+### D-031 Placement of results failing a strict-preferred constraint
+Status: decided · 2026-11-30 · Closes O-015 · Related: QUERY_ARCHITECTURE §6.3, §16
+
+**Question.** Where does a candidate appear when it satisfies every hard constraint, fails a strict-preferred constraint, and is not meaningfully stronger than the best preferred result?
+
+**Options.** (A) In normal results, below the preferred results, labelled. (B) Not in normal results.
+
+**Decision: A.** Normal results are ordered in three sections:
+1. results satisfying every strict-preferred constraint;
+2. the alternative group: failing results that are meaningfully stronger (margin δ, cap N; E10);
+3. all other failing results, labelled with the unmet preference.
+
+A result appears once. Strict-preferred constraints act through this ordering and the strict lane, not through a score adjustment.
+
+**Rationale.**
+- D-005 states that plain wording must "not silently exclude relevant non-PDF documents"; B would do exactly that whenever a non-preferred file is relevant but not dominant.
+- PRINCIPLES 6 (no silent relaxation or reinterpretation) is satisfied by labelling, not hiding.
+- A is consistent with "keep preferred-format results first" (D-014) and with the alternative group's purpose of surfacing strong exceptions above the rest.
+- Because the ordering already puts preferred results first, an extra score adjustment for strict-preferred constraints would have no effect, so none is used (simplicity, PRINCIPLES 11).
+
+**Evidence that would change this:** E3 and E10 results showing that section 3 is mostly irrelevant noise (low precision with no recall contribution).
+
+### D-032 Default order of metadata-only queries without a date constraint
+Status: decided · 2026-11-30 · Related: QUERY_ARCHITECTURE §14.1
+
+A metadata-only query with no date constraint and no explicit sort ("PDFs in Downloads") is ordered by created date, newest first, then by path. The response labels the sort basis.
+
+**Rationale.**
+- Created is Syami's default date meaning (D-011), so the order uses the same basis users are told about.
+- Newest-first is the conventional listing default, and date was the most used sort order in the Stuff I've Seen desktop-search study (cited in QUERY_PREPARATION_REPORT §1, talk slides; supporting evidence only).
+- It is deterministic.
+
+Ordering never filters, so no clarification is asked (D-009 applies to result membership, not order). The user can request another order explicitly.
+
+### D-033 Provisional metadata-adjustment values and E14 method
+Status: decided (values provisional) · 2026-11-30 · Closes O-013 · Related: P-003, E14
+
+After D-031, the adjustment applies only to **soft** constraints, which arise only from hedged wording (D-004). On the fused score normalised to [0, 1]:
+
+| Case | Adjustment (provisional) |
+|---|---|
+| Soft constraint matches | +0.05 |
+| Soft constraint contradicted | −0.02 |
+| Several soft constraints | Summed, capped at +0.05 / −0.02 in total |
+
+**Rationale.**
+- Hedged clues should only reorder near-ties, so the maximum effect is 5 % of the normalised range.
+- The 5:2 ratio keeps version 1's intent (a match helps more than a contradiction hurts; +0.08 / −0.03) while fixing its scale error (P-003).
+- These are starting values, not findings.
+
+**E14 method.**
+- **Data:** dev queries containing hedged metadata.
+- **Grid:** match cap ∈ {0.02, 0.05, 0.10}, contradiction cap ∈ {0.01, 0.02, 0.05}.
+- **Metric:** nDCG@10 on the hedged slice.
+- **Constraint:** no significant loss (paired CI) on all other queries.
+- **Choice:** the grid point with the best hedged-slice nDCG@10; ties go to the smaller caps. Scored once on test.
+- **Fallback:** with fewer than 20 hedged dev queries, the values stay provisional.
+
+### D-034 Runtime dependency licence policy
+Status: decided · 2026-11-30 · Closes O-002
+
+Runtime dependencies must be under permissive licences (MIT, BSD, Apache-2.0, PSF, or MPL-2.0, which is file-level). GPL and AGPL tools (e.g. antiword, catdoc) are excluded from the runtime dependency set.
+
+**Rationale.**
+- Syami's licence and distribution intent are not yet chosen. A permissive-only set keeps every future licensing option open.
+- The cost is limited to the S7a choice of legacy-Office routes.
+
+Revisit if the owner adopts a licence that permits copyleft dependencies.
+
+### D-035 Operator names and Advanced Query Syntax
+Status: decided · 2026-11-30 · Closes O-011
+
+**Check performed.** The Microsoft Advanced Query Syntax reference ([learn.microsoft.com](https://learn.microsoft.com/en-us/windows/win32/lwef/-search-2x-wds-aqsreference)) lists `ext:`/`fileext:`, `size:`, `folder:`/`under:`/`path:`, `kind:` and `modified:`/`datemodified:` (checked 2026-11-30). No created-date keyword was confirmed.
+
+**Decision.**
+- Syami keeps its own operator set (D-008) and does **not** claim AQS compatibility.
+- `ext:`, `size:`, `folder:` and `modified:` share AQS names, but their semantics are Syami's. Example: `folder:` matches exact path segments (D-013), and size units must be explicit.
+- AQS-only keywords (`kind:`, `datemodified:`, `under:`, `path:`) are not aliased in V1.
+- `ext:` accepts values with or without a leading dot.
+
+### D-036 `name:` operator gate
+Status: decided · 2026-11-30 · Closes O-005
+
+`name:` (filename substring match, case-insensitive) is implemented in S5 only if a SQLite filename substring query over 100,000 file rows measures p95 ≤ 50 ms on the reference machine. Otherwise it is left out of V1 and documented as unsupported.
+
+**Rationale.** 50 ms is one-eighth of the provisional warm-search budget (P-008), leaving headroom for the other channels. The measurement and the outcome are recorded as a results entry in S5.
+
+### D-037 Closure of the remaining open questions
+Status: decided · 2026-11-30
+
+| Former question | Resolution |
+|---|---|
+| O-001 E12 reference text | **Method decided:** paired fixtures, where the same content is saved in the legacy and modern format, and the modern file's text, extracted with the trusted `python-docx`/`python-pptx` readers, is the reference. Public paired fixtures are used when available; otherwise S7b asks the owner to create two to four pairs in local Office, which is the only step needing the owner. Unpaired public fixtures test graceful failure only. |
+| O-003 E10 floor value | **Method decided** (E10). The value is an output of E10. Stability criterion adopted: 95 % CI half-width ≤ 0.10. Until E10 completes, or if it reports "insufficient", the alternative group uses the provisional δ = 0.10 of the normalised fused-score range and N = 2 (P-009; the middle of the E10 grid). |
+| O-004 Performance budgets | Governed by E13; P-008 stays provisional until then. |
+| O-006 `-term` | Out of V1 (D-008). Reconsider only after V1 evaluation. |
+| O-007 Lexical engine | Governed by E6; P-002 until then. |
+| O-008 Metadata execution | Governed by E7; P-007 until then. |
+| O-009 Dense input | Governed by E5; P-001 until then. |
+| O-010 Filename-vector channel | Governed by E11; kept until then. |
+| O-012 Content-indexed formats | An S7a deliverable. The V1 baseline is PDF, DOCX, PPTX, TXT and MD; `.doc`, `.ppt` and other audited formats are added only if they pass E12 and D-034. |
+| O-014 Branch | Resolved by D-026. |
+
+---
+
+## Provisional defaults
+
+Each is used until the named experiment decides it. Code and documents mark these values as provisional.
+
+| ID | Default | Decided by | Notes |
+|---|---|---|---|
+| P-001 | Dense-retrieval input is the planner topic text | E5 | Original query is the alternative |
+| P-002 | Lexical engine is LanceDB full-text search | E6 | SQLite FTS5 is the alternative |
+| P-003 | The whole metadata-adjustment behaviour (QUERY_ARCHITECTURE §15.3): normalise the fused score to [0, 1]; soft-constraint match +0.05 and contradiction −0.02, total capped at those values (D-033) | E14 | Context: the previous absolute caps (+0.08 / −0.03) exceed the maximum four-channel RRF score of 4/61 ≈ 0.066 if added directly, and the previous documents never stated whether they were additive. |
+| P-004 | RRF with k = 60 and equal channel weights | not scheduled in V1 | Pre-existing; never evaluated on Syami data |
+| P-005 | Candidate budgets: identity 25, metadata 100, filename BM25 50, content BM25 200 (expand to 400), filename vector 50, content vector 200 (expand to 400) | not scheduled in V1 | Pre-existing |
+| P-006 | Embedding model `all-MiniLM-L6-v2`, 384-d, normalised | not scheduled in V1 | Changed only if S9 results show a dense-retrieval shortfall |
+| P-007 | Type, size, created and modified are copied to LanceDB rows; folder filters resolve to an id set in SQLite | E7 | Folder paths are never copied to chunk rows (D-016, decided) |
+| P-008 | Warm search p95 ≤ 400 ms at 50k chunks; ≤ 800 MB resident memory with the model loaded | E13 | Kept provisional until comparable baseline and corpus measurements exist |
+| P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
+
+---
+
+## Pre-registered experiments
+
+Shared rules:
+
+- Thresholds and methods are fixed here before a run.
+- 95 % confidence intervals come from a paired bootstrap over queries (10,000 resamples, recorded seed) unless an entry says otherwise.
+- Tuning uses the dev split only. The test split is scored once, and its hash is recorded at freeze.
+- A zero rate in N queries is reported with its approximate 95 % upper bound (3/N). This describes uncertainty; it is not an acceptance threshold.
+- Each result entry records data version, commit, hardware and configuration.
+
+**Datasets (built in S3a)**
+- Synthetic public corpus of about 300 documents with planted collisions, identical copies, created/modified divergence and week-boundary dates.
+- At least 300 queries split 50/50 into dev and test.
+- At least 50 handwritten queries as a separate slice.
+- A failure bank.
+- Contrast pairs.
+- An imperfect-wording slice.
+- Private-corpus queries, kept local only.
+
+| ID | Question | Status |
+|---|---|---|
+| E1 | How often do queries contain type, date, folder or quote cues? | planned |
+| E2 | Planner v2 vs current planner (plan level) | planned |
+| E3 | Restrictive-only vs every-explicit-cue-hard | planned |
+| E4 | Exclusion risk of hard quoted phrases | planned |
+| E5 | Dense input: original query vs planner topic | planned |
+| E6 | Lexical engine: LanceDB FTS vs SQLite FTS5 | planned |
+| E7 | Metadata execution strategy | planned |
+| E8 | Synchronisation under injected failures | planned |
+| E9 | Clarification rate and necessity | planned |
+| E10 | Alternative-group margin and cap | planned |
+| E11 | Filename-vector channel ablation | planned |
+| E12 | Format extraction quality, per format | planned |
+| E13 | Performance at scale | planned |
+| E14 | Metadata adjustment parameters | planned |
+
+### E1 Cue frequency
+Handwritten slice; share of queries containing each cue kind (type, date, folder, quote, operator). Informational; sizes E3, E4 and E9. No decision rule.
+
+### E2 Planner v2 vs current planner
+- **Alternatives:** current `QueryPlanner` (B1) vs planner v2.
+- **Metrics, per stratum** (explicit, descriptive, ambiguous, pure topic): harmful hard constraint, missed explicit constraint, enforcement correct, topic-token recall, ambiguity flagged, date field correct, p95 planning latency.
+- **Hard gate:** 0 harmful hard constraints on the failure bank.
+- **Regression screen:**
+  - *Binary metrics:* exact McNemar test per stratum, two-sided, α = 0.05.
+  - *Topic-token recall:* paired-bootstrap CI on the mean difference; a signal when the upper bound is below 0.
+  - *Minimum sample:* a stratum is screened only with ≥ 20 test queries. An exact McNemar test needs at least 6 one-directional disagreements to reach p < 0.05 (p ≈ 0.031; 5 gives p ≈ 0.063). Smaller strata are reported as "insufficient sample, not screened".
+- **Multiple comparisons:**
+  - Uncorrected, because the screen is a do-no-harm check and correction would reduce its sensitivity to regressions.
+  - The report states the number of comparisons. With about 4 strata × 6 metrics, roughly one false signal is expected at α = 0.05 even if nothing changed.
+- **Interpretation:** a significant result is an *exploratory signal*. It is a *confirmed regression* only if all three hold:
+  1. it is significant on test;
+  2. the same direction appears on dev;
+  3. the failing queries are inspected and attributed to a specific rule change.
+
+  Confirmed regressions block adoption; exploratory signals are reported and investigated.
+- **Limitation:** small strata have low power, so absence of a signal is not evidence of no regression.
+
+### E3 Restrictive-only vs every-explicit-cue-hard
+- **Alternatives:** R (D-005) vs E (every explicit cue hard).
+- **Metrics:**
+  - nDCG@10 and P@10 on queries where the remembered type is correct;
+  - excluded-relevant rate on queries where it is wrong, with every excluded case listed;
+  - weighted nDCG@10, weighting the two slices by the share of wrong type memories in the handwritten slice. The bootstrap resamples both queries and that share.
+- **Decision rule:** adopt E only if the weighted nDCG@10 gain has a 95 % CI excluding 0; otherwise keep R. The excluded-relevant rate is reported prominently in either case. If fewer than 10 handwritten queries mention a file type, the weight is unreliable and the decision stays open.
+
+### E4 Exclusion risk of hard quoted phrases
+- **Slice:** known phrases perturbed by word substitution, reordered words, an omitted word, an inflection change (e.g. "injection" vs "injections"), and punctuation variants; plus handwritten recalled quotes and the former "partial clue match" cases.
+- **Metrics:**
+  - every excluded relevant file, listed;
+  - exclusion rate per perturbation type;
+  - Success@1 on exact quotes;
+  - phrase precision, which must be 100 %: every returned file contains every phrase after case and punctuation folding.
+- **Decision rule:** none automatic. Results go to review; D-007 stands unless changed by a new decision.
+
+### E5 Dense-retrieval input
+- **Alternatives:** original normalised query vs planner topic text.
+- **Metrics:** nDCG@10 and Recall@50 per stratum.
+- **Decision rule:** adopt the alternative with a significant gain (95 % CI of the paired difference excluding 0). If inconclusive, P-001 stays provisional.
+
+### E6 Lexical engine
+- **Alternatives:** LanceDB FTS vs SQLite FTS5, with matched tokenization, stemming, stop-word handling and positions.
+- **Metrics:**
+  - lexical-only nDCG@10, MRR@10, Recall@50;
+  - phrase candidate recall;
+  - phrase precision after verification, which must be 100 %;
+  - query latency p50/p95 at 10k, 50k, 100k and 250k chunks;
+  - build and incremental-update cost;
+  - index size;
+  - consistency obligations.
+- **Decision rule:** choose the engine with no significant quality loss (paired CI) that meets P-008. Tie-breaker: fewer cross-store consistency obligations.
+
+### E7 Metadata execution strategy
+- **Alternatives:**
+  - copied columns with LanceDB prefilter;
+  - SQLite id set passed as a `document_id IN (...)` prefilter;
+  - retrieve-then-check in SQLite (soft and strict-preferred only);
+  - the P-007 hybrid.
+- **Conditions:** 10k / 50k / 100k / 250k chunks; filter selectivity 50 %, 10 %, 1 % and 0.1 %; id sets of 10–10,000; a rename and move workload.
+- **Metrics:**
+  - hard-constraint satisfaction, which must be 100 %;
+  - recall against an exact filtered ground truth;
+  - latency p50/p95;
+  - write cost per rename or move;
+  - storage.
+- **Decision rule:** the simplest alternative with 100 % hard-constraint satisfaction that meets P-008.
+
+### E8 Synchronisation under injected failures
+Failures injected at each write step of the scan, processing, rename, delete and `stale_content` (D-017) flows.
+- **Gates:**
+  - 0 unrecovered inconsistencies after reconciliation;
+  - 0 results violating a hard constraint because of a stale copy;
+  - 0 stale chunks returned in normal search.
+
+### E9 Clarification rate and necessity
+- **Gold:** annotators mark a query *materially ambiguous* when its plausible readings yield different relevant top-10 sets.
+- **Reported separately:**
+  - ask rate per stratum;
+  - necessary-ask rate;
+  - unnecessary-ask rate;
+  - missed-clarification rate;
+  - added latency of the internal comparison.
+- **Review trigger, not a failure:** ask rate above 15 % on handwritten queries. Context: copies and atomic saves get new creation times (to be confirmed by the D-028 fixtures), which may make created/modified divergence frequent.
+
+### E10 Alternative-group margin and cap
+- **Group precision:** share of shown alternatives judged relevant (grade ≥ 1).
+- **Floor (method decided, D-037; the value is an output of this experiment):**
+  - The precision of primary-group results at ranks 6–10 on dev queries with a strict-preferred constraint. An alternative competes with the lower half of the first screen.
+  - Computed and frozen before tuning, reported with a bootstrap 95 % CI.
+  - Valid only with ≥ 30 such dev queries (including wrong-memory cases) and ≥ 150 judged items at ranks 6–10.
+  - Stability criterion: CI half-width ≤ 0.10 (D-037).
+  - If the sample is insufficient or the floor unstable, E10 reports "insufficient", no threshold is forced, and the provisional δ = 0.10 and N = 2 remain in use.
+- **Tuning on dev only:**
+  - Grid: margin δ ∈ {0.05, 0.10, 0.20, 0.30} of the normalised fused-score range × cap N ∈ {1, 2, 3}.
+  - Maximise Recall@10 including the group, subject to group precision ≥ floor.
+  - Ties go to smaller N, then larger δ.
+  - Scored once on test.
+
+### E11 Filename-vector channel
+- **Alternatives:** with vs without the filename (title) vector channel.
+- **Metrics:** MRR@10, Success@1.
+- **Decision rule:** keep only with a significant gain.
+
+### E12 Format extraction quality
+Gated per format.
+- **Gates:**
+  - ≥ 95 % token-level text recall against reference text on representative fixtures;
+  - 100 % graceful failure: no crash, status recorded, file still listed as metadata-only.
+- **Reference text:** paired legacy/modern fixtures (D-037).
+- **Fixture coverage:** tables, headers and footers, speaker notes (presentations), non-ASCII text, multiple sections, embedded objects, password-protected, truncated, corrupt and zero-byte files.
+- **Also recorded:** throughput, dependencies, licence, security notes and maintenance assessment.
+
+### E13 Performance at scale
+- **Conditions:** 10k / 50k / 100k / 250k chunks, then the real indexed corpus.
+- **Metrics:** per-stage latency p50/p95, resident memory, index size, scan time.
+- **Decision rule:** confirm or revise P-008. Budgets stay provisional until comparable baseline and corpus measurements exist.
+
+### E14 Metadata adjustment parameters
+Caps for the soft-constraint adjustment (P-003). The adjustment changes result order, which is binding behaviour (QUERY_ARCHITECTURE §15.3). Method and decision rule: D-033. Values stay provisional until E14 completes.
+
+---
+
+## Historical results
+
+### H-001 60-query planner benchmark (October 2026)
+Status: verified · Verified 2026-11-30 by recomputation from stored results at commit `2e45aff`.
+
+- **Data:** `scratch/held_out_benchmark_dataset.json` (sha256 prefix `e590fe449f30fd30`). Results: `scratch/held_out_benchmark_results.json` (sha256 prefix `1c9da73beb910535`). Runner: `scratch/run_held_out_benchmark.py`.
+- **Planners:** A = production `QueryPlanner`, B = `ExperimentalQueryPlanner`, C = `qwen3.5:4b` through Ollama with `GroundingValidator`.
+
+| Planner | Plans scored correct | Wilson 95 % CI | Flagged harmful |
+|---|---|---|---|
+| A | 41 / 60 | 55.8–78.7 % | 6 |
+| B | 47 / 60 | 66.4–86.9 % | 6 |
+| C | 45 / 60 | 62.8–84.2 % | 1 |
+
+**Paired comparisons (exact McNemar test, two-sided):**
+
+| Pair | Queries only the first got right | Queries only the second got right | p |
+|---|---|---|---|
+| B vs C | 8 | 6 | 0.791 |
+| A vs B | 0 | 6 | 0.031 |
+| A vs C | 7 | 11 | 0.481 |
+
+C needed grounding corrections on 28 of 60 queries. Stored LLM latency: median 6,303.7 ms, maximum 7,787.8 ms. Latency was measured once; its conditions are not independently verifiable now.
+
+**Limitations (verified by reading the scorer and per-query records):**
+- Topical text is checked only for being null and for seven fixed phrases, so corrupted topics are scored correct (e.g. H29 `slides abou em design`, H57 `Wo emplates`).
+- "Harmful" counts strict-preferred predicates, which under the documented design do not filter.
+- Enforcement level is not compared when the field matches.
+- Labels are inconsistent (H13 vs H15; H11).
+- Ten of the 60 queries are adversarial by construction.
+
+**Use:** the accuracy figures are not a basis for decisions. The only statistically supported difference is B over A.
+
+### H-002 Current-planner defect reproductions
+Status: verified · Verified 2026-11-30 by running `QueryPlanner` (deterministic) at commit `2e45aff`, reference time 2026-11-30 12:00.
+
+| Query | Observed plan | Defect |
+|---|---|---|
+| presentation slides about system design | topic `slides abou em design`; `.pptx` strict-preferred | Text corrupted by substring deletion with stale offsets |
+| PDF about Word document templates | topic `Wo emplates`; `.pdf` and `.docx` both strict-preferred | Same; conflicting type predicates |
+| I'm looking for my friend's notes on calculus | quoted phrase `m looking for my friend`; topic `I s calculus` | Apostrophes treated as quotes |
+| word embeddings tutorial | `.docx` strict-preferred; topic `embeddings tutorial` | Topic word read as a file type |
+| text classification survey | `.txt` strict-preferred; topic `classification survey` | Same |
+| latest research on transformers | mode `recent` | Recency read from a topical modifier |
+| notes on A/B testing | path probe `A/B`; topic `testing` | Slash read as a path |
+| files created last month | no predicate; topic `created last month` | "last month" and `created` unsupported |
+| IT policy for remote work | topic `policy remote work` | Over-stripping of short words |
+
+These cases seed the E2 failure bank.
+
+### Unverified observations (not evidence)
+Observed during the 2026-11-11 to 2026-11-30 review with temporary scripts outside the repository. They define regression tests and experiments, but their numbers are **not** recorded as evidence. Each is re-measured under the project harness at the stage shown.
+
+| Observation (qualitative) | Re-measured in |
+|---|---|
+| A copy whose name sorts before the original takes over the original's id, status and vectors; the original is re-inserted as pending | S2 regression test |
+| A rescan with an unreadable subdirectory completes "clean" and deletes records and vectors of files still on disk | S1 regression test |
+| One unreadable file marks the scan failed and blocks all genuine deletions | S2 regression test |
+| One failed LanceDB table open during a write causes the table to be recreated with only the written document | S1 regression test |
+| A search during a table-open failure returns an empty list, indistinguishable from no matches | S1/S4 contract test |
+| Vector `where()` without a `prefilter` argument behaved as prefilter in LanceDB 0.37.1; `prefilter=False` lost matching rows | S4 contract test (D-028) |
+| On NTFS, copies (`shutil.copy2`, `cmd copy`, PowerShell `Copy-Item`) and atomic saves got a new creation time; rename and same-volume move preserved it; delete-and-recreate within seconds preserved it (tunnelling) | S2 fixture tests (D-028) |
+| The existing per-document LanceDB write pattern grew storage far beyond the data size until versions were cleaned up | S4 / E13 |
+| Planner, embedding, vector, full-text and LLM latency figures in the roadmap | E13 |
+| The owner's profile folders hold roughly 1.4k supported documents; Documents holds about 65k files of all types | E13 (real corpus) |
+
+---
+
+## Open questions
+
+None open as of 2026-11-30. Former questions and where each was resolved:
+
+| ID | Question | Resolved by |
+|---|---|---|
+| O-001 | E12 reference-text method | D-037 |
+| O-002 | Licence and redistribution intent | D-034 (permissive-only runtime dependencies) |
+| O-003 | E10 precision floor and stability criterion | D-037 (method; the value is an E10 output) |
+| O-004 | Final performance budgets | D-037 (E13; P-008 provisional) |
+| O-005 | `name:` operator | D-036 |
+| O-006 | `-term` | D-037 (out of V1) |
+| O-007 | Lexical engine | D-037 (E6; P-002 provisional) |
+| O-008 | Metadata execution strategy | D-037 (E7; P-007 provisional) |
+| O-009 | Dense-retrieval input | D-037 (E5; P-001 provisional) |
+| O-010 | Filename-vector channel | D-037 (E11) |
+| O-011 | Operator names vs Advanced Query Syntax | D-035 |
+| O-012 | Content-indexed formats | D-037 (S7a deliverable) |
+| O-013 | Metadata-adjustment values and E14 method | D-033 |
+| O-014 | Branch name | D-026 |
+| O-015 | Placement of results failing a strict-preferred constraint | D-031 |
+
+New questions are added here only when they genuinely block implementation or need information only the owner can provide (CODING_RULES §3).
