@@ -139,11 +139,14 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
                 ambiguities.append({"span": word, "readings": ["topic", f"type={family}"], "chosen": "topic",
                                     "reason": "part of the topic name"})
                 continue
-            if topic_pair and target.topic == "markdown_syntax" and family == "markdown" and \
-                    not re.search(r"(file|saved|written|in|as|a|an|maybe|guess)\s*$", before.strip() + " "):
-                ambiguities.append({"span": word, "readings": ["topic", "type=markdown"], "chosen": "topic",
-                                    "reason": "subject of a Markdown-syntax document"})
-                reasons.append("ambiguous: 'markdown' read as topic")
+            topic_family = topic_pair[0] if topic_pair else None
+            container_frame = re.search(r"\b(a|an|the|as|in|only|just|maybe|probably|guess|saved|written)\s*$",
+                                        before.strip() + " ") or \
+                re.match(r"\s*(files?|documents?|docs?|version|copy)\b", low[span[1]:span[1] + 12])
+            if topic_family == family and not container_frame:
+                ambiguities.append({"span": word, "readings": ["topic", f"type={family}"], "chosen": "topic",
+                                    "reason": f"subject of a {target.topic_name} document"})
+                reasons.append(f"ambiguous: '{word}' read as topic")
                 continue
             if target.topic == "presentation_skills" and family == "presentation" and word.startswith("presentation"):
                 ambiguities.append({"span": word, "readings": ["topic", "type=presentation"], "chosen": "topic",

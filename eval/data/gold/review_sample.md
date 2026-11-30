@@ -15,7 +15,6 @@ Not frozen: the split hash is recorded only after this review is approved.
 | claude-R0251 | clarification_needed | markdown cheatsheet headings emphasis links, the recent one | no constraints; ambiguous: markdown; topic: markdown cheatsheet headings emphasis links | ambiguous: 'markdown' read as topic; vague time 'recent': no window (D-010) | |
 | claude-R0254 | clarification_needed → temporal | budget file rent groceries savings, annual expenses divided by 12, updated recently | no constraints; topic: budget rent groceries savings annual expenses divided 12 | requested clarification_needed, but the query names the date field: reassigned to temporal; vague time 'recently': no window (D-010) | |
 | claude-R0258 | clarification_needed → temporal | b+ tree leaves range scans index write cost, edited recently | no constraints; topic: b+ tree leaves range scans index write cost | requested clarification_needed, but the query names the date field: reassigned to temporal; vague time 'recently': no window (D-010) | |
-| chatgpt-R0056 | descriptive | slides about PDF table extraction and OCR | type=.pptx,.ppt (strict_preferred); type=.pdf (strict_preferred); topic: table extraction ocr | several different file types stated; type 'pdf' differs from the target's real type (pptx) | |
 | chatgpt-R0008 | explicit_restrictive | only text files about Markdown code blocks and tables | type=.txt (hard); ambiguous: markdown; topic: markdown code blocks tables | ambiguous: 'markdown' read as topic; hard constraint (excludes files) | |
 | claude-R0008 | explicit_restrictive | markdown fenced code blocks and tables, only .txt | type=.txt (hard); ambiguous: markdown; topic: markdown fenced code blocks tables | ambiguous: 'markdown' read as topic; hard constraint (excludes files) | |
 | claude-R0011 | explicit_restrictive → out_of_scope | positional encodings queries keys values transformer filetype:pdf | no constraints; topic: positional encodings queries keys values transformer filetype pdf | reassigned explicit_restrictive -> out_of_scope (unsupported operator); unsupported operator: contract keeps it as literal text (no constraint) | |
@@ -25,11 +24,9 @@ Not frozen: the split hash is recorded only after this review is approved.
 | chatgpt-R0027 | plain_explicit | Word document explaining Markdown headings and emphasis | type=.docx,.doc (strict_preferred); ambiguous: markdown; topic: explaining markdown headings emphasis | ambiguous: 'markdown' read as topic | |
 | chatgpt-R0035 | plain_explicit | Markdown headings and links PowerPoint presentation | type=.pptx,.ppt (strict_preferred); ambiguous: markdown; topic: markdown headings links | ambiguous: 'markdown' read as topic | |
 | chatgpt-R0041 | plain_explicit | Markdown task lists and headings PDF | type=.pdf (strict_preferred); ambiguous: markdown; topic: markdown task lists headings | ambiguous: 'markdown' read as topic | |
-| claude-R0019 | plain_explicit | word doc about parsing scanned pdfs with OCR and multi-column layouts | type=.docx,.doc (strict_preferred); type=.pdf (strict_preferred); topic: parsing scanned ocr multi-column layouts | several different file types stated; type 'pdfs' differs from the target's real type (docx) | |
 | claude-R0025 | plain_explicit | markdown footnotes diagrams link syntax word doc | type=.docx,.doc (strict_preferred); ambiguous: markdown; topic: markdown footnotes diagrams link syntax | ambiguous: 'markdown' read as topic | |
 | claude-R0035 | plain_explicit | markdown headings and links pptx | type=.pptx,.ppt (strict_preferred); ambiguous: markdown; topic: markdown headings links | ambiguous: 'markdown' read as topic | |
 | claude-R0169 | pure_topical | markdown | no constraints; ambiguous: markdown; topic: markdown | ambiguous: 'markdown' read as topic; single-word query | |
-| chatgpt-R0233 | quotes_identity | PDF tables "the velvet compass heuristic" | type=.pdf (strict_preferred); topic: tables | type 'pdf' differs from the target's real type (md) | |
 | chatgpt-R0204 | temporal | Markdown task lists file created in March this year | created=2026-03-01,2026-03-31 (strict_preferred); ambiguous: markdown; topic: markdown task lists | ambiguous: 'markdown' read as topic | |
 | claude-R0204 | temporal | markdown task lists fenced code blocks written in march | created=2026-03-01,2026-03-31 (strict_preferred); ambiguous: markdown; topic: markdown task lists fenced code blocks | ambiguous: 'markdown' read as topic | |
 
@@ -78,7 +75,7 @@ Not frozen: the split hash is recorded only after this review is approved.
 | claude-R0007 | explicit_restrictive | raft joint consensus membership changes type:docx | type=.docx,.doc (hard); topic: raft joint consensus membership changes | hard constraint (excludes files) | |
 | claude-R0009 | explicit_restrictive | sourdough 75% hydration open crumb .docx only | type=.docx,.doc (hard); topic: sourdough 75 hydration crumb | hard constraint (excludes files) | |
 | claude-R0010 | explicit_restrictive | only txt files: upper lower split squats deadlifts bench | type=.txt (hard); topic: upper lower split squats deadlifts bench | hard constraint (excludes files) | |
-| chatgpt-R0216 | folder | PDF OCR and column reading order in college projects folder | type=.pdf (strict_preferred); folder=college projects (strict_preferred); topic: ocr column reading order |  | |
+| chatgpt-R0216 | folder | PDF OCR and column reading order in college projects folder | folder=college projects (strict_preferred); ambiguous: pdf; topic: pdf ocr column reading order | ambiguous: 'pdf' read as topic | |
 | chatgpt-R0220 | folder | B-tree node splits in Desktop folder | folder=desktop (strict_preferred); topic: b-tree node splits |  | |
 | chatgpt-R0222 | folder | Tokyo four days and Fushimi Inari in Travel folder | folder=travel (strict_preferred); topic: tokyo four days fushimi inari |  | |
 | chatgpt-R0225 | folder | 50 30 20 budget rule in financial records folder | folder=financial records (strict_preferred); topic: 50 30 20 budget rule |  | |
@@ -114,7 +111,7 @@ Not frozen: the split hash is recorded only after this review is approved.
 | claude-R0127 | paraphrase | fusing GPS and IMU data, tuning the noise covariances | no constraints; topic: fusing gps imu data tuning noise covariances |  | |
 | claude-R0131 | paraphrase | estimating hidden state from noisy measurements, the extended version for nonlinear models | no constraints; topic: estimating hidden state noisy measurements extended version nonlinear models |  | |
 | claude-R0133 | paraphrase | the weekly meeting moved to thursday for the holiday, release checklist before demo | no constraints; topic: weekly meeting moved thursday holiday release checklist before demo |  | |
-| chatgpt-R0023 | plain_explicit | text file about spam classification and class imbalance | type=.txt (strict_preferred); topic: spam classification class imbalance |  | |
+| chatgpt-R0023 | plain_explicit | text file about spam classification and class imbalance | no constraints; ambiguous: text file; topic: text spam classification class imbalance | ambiguous: 'text file' read as topic | |
 | chatgpt-R0026 | plain_explicit | Japan Rail Pass and Nara day trip PDF | type=.pdf (strict_preferred); topic: japan rail pass nara day trip |  | |
 | chatgpt-R0032 | plain_explicit | B-tree PowerPoint on range scans and read write costs | type=.pptx,.ppt (strict_preferred); topic: b-tree range scans read write costs |  | |
 | chatgpt-R0039 | plain_explicit | PowerPoint presentation on sourdough overnight cold retarding | type=.pptx,.ppt (strict_preferred); topic: sourdough overnight cold retarding |  | |
@@ -122,8 +119,8 @@ Not frozen: the split hash is recorded only after this review is approved.
 | chatgpt-R0046 | plain_explicit | home mesh router Word document with firmware updates | type=.docx,.doc (strict_preferred); topic: home mesh router firmware updates |  | |
 | claude-R0027 | plain_explicit | markdown syntax word doc headings emphasis links | type=.docx,.doc (strict_preferred); ambiguous: markdown; topic: markdown syntax headings emphasis links |  | |
 | claude-R0029 | plain_explicit | b-tree indexing pdf, B+ tree leaves for range scans | type=.pdf (strict_preferred); topic: b-tree indexing b+ tree leaves range scans |  | |
-| claude-R0033 | plain_explicit | raft word doc majority replication joint consensus | type=.docx,.doc (strict_preferred); topic: raft majority replication joint consensus |  | |
-| claude-R0034 | plain_explicit | the word document on tokenisation, lowercasing and bag of words baseline | type=.docx,.doc (strict_preferred); topic: tokenisation lowercasing bag words baseline |  | |
+| claude-R0032 | plain_explicit | b+ tree range scan powerpoint write cost of indexes | type=.pptx,.ppt (strict_preferred); topic: b+ tree range scan write cost indexes |  | |
+| claude-R0044 | plain_explicit | presentation tips word doc eye contact one idea per slide | type=.docx,.doc (strict_preferred); ambiguous: presentation; topic: presentation tips eye contact idea per slide | ambiguous: 'presentation' read as topic | |
 | claude-R0045 | plain_explicit | training plan pdf upper lower days rest days | type=.pdf (strict_preferred); topic: training plan upper lower days rest days |  | |
 | claude-R0047 | plain_explicit | presentation skills pdf eye contact one idea per slide | type=.pdf (strict_preferred); ambiguous: presentation; topic: presentation skills eye contact idea per slide |  | |
 | chatgpt-R0148 | pure_topical | reciprocal rank fusion | no constraints; topic: reciprocal rank fusion |  | |
@@ -136,18 +133,18 @@ Not frozen: the split hash is recorded only after this review is approved.
 | claude-R0151 | pure_topical | budget planning monthly | no constraints; topic: budget planning monthly |  | |
 | claude-R0154 | pure_topical | RRF reciprocal rank fusion | no constraints; topic: rrf reciprocal rank fusion |  | |
 | claude-R0171 | pure_topical | RRF fusion | no constraints; topic: rrf fusion |  | |
-| chatgpt-R0235 | quotes_identity | Word_embeddings_draft.pptx | no constraints; topic:  |  | |
-| chatgpt-R0243 | quotes_identity | sourdough starter "the quiet glacier trick" | no constraints; topic: sourdough starter |  | |
+| chatgpt-R0239 | quotes_identity | home network "the quiet archive heuristic" | no constraints; topic: home network |  | |
+| chatgpt-R0245 | quotes_identity | presentation rehearsal "the northern harbor protocol" | no constraints; ambiguous: presentation; topic: presentation rehearsal | ambiguous: 'presentation' read as topic | |
 | chatgpt-R0246 | quotes_identity | strength training "the northern lantern checklist" | no constraints; topic: strength training |  | |
 | chatgpt-R0249 | quotes_identity | PDF440_summary.pdf | no constraints; topic:  |  | |
 | claude-R0232 | quotes_identity | Kalman filters checklist.pptx | no constraints; topic: kalman filters |  | |
 | claude-R0243 | quotes_identity | Sourdough baking reference.pdf | no constraints; topic: sourdough baking |  | |
 | claude-R0244 | quotes_identity | where did i write "the crimson bridge principle" | no constraints; topic: write |  | |
-| chatgpt-R0196 | temporal | presentation rehearsal file created over a year ago and edited last week | modified=2026-11-16,2026-11-22 (strict_preferred); ambiguous: presentation; topic: presentation rehearsal over year | vague time 'over a year ago': no window (D-010) | |
+| chatgpt-R0196 | temporal | presentation rehearsal file created over a year ago and edited last week | modified=2026-11-16,2026-11-22 (strict_preferred); ambiguous: presentation; topic: presentation rehearsal over year | ambiguous: 'presentation' read as topic; vague time 'over a year ago': no window (D-010) | |
 | chatgpt-R0199 | temporal | sourdough hydration file created earlier this week | created=2026-11-23,2026-11-26 (strict_preferred); topic: sourdough hydration |  | |
 | chatgpt-R0208 | temporal | tax regime comparison created over a year ago, edited last week | modified=2026-11-16,2026-11-22 (strict_preferred); topic: tax regime comparison over year | vague time 'over a year ago': no window (D-010) | |
 | chatgpt-R0210 | temporal | sourdough starter feeding file created in March this year | created=2026-03-01,2026-03-31 (strict_preferred); topic: sourdough starter feeding |  | |
-| claude-R0196 | temporal | old presentation tips file about answering questions calmly, last edited last week | modified=2026-11-16,2026-11-22 (strict_preferred); ambiguous: presentation; topic: old presentation tips answering questions calmly last |  | |
+| claude-R0196 | temporal | old presentation tips file about answering questions calmly, last edited last week | modified=2026-11-16,2026-11-22 (strict_preferred); ambiguous: presentation; topic: old presentation tips answering questions calmly last | ambiguous: 'presentation' read as topic | |
 | claude-R0200 | temporal | transformer attention positional encodings, made this week | created=2026-11-23,2026-11-26 (strict_preferred); topic: transformer attention positional encodings |  | |
 | claude-R0201 | temporal | tax checklist with salary statements and advance tax, made last week | created=2026-11-16,2026-11-22 (strict_preferred); topic: tax checklist salary statements advance tax |  | |
 | claude-R0213 | temporal | team sync notes from earlier this week blockers owners | created=2026-11-23,2026-11-26 (strict_preferred); topic: team sync blockers owners |  | |

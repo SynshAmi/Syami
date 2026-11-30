@@ -40,6 +40,13 @@ def test_topic_name_type_words_are_ambiguities_not_constraints():
     assert [a["span"] for a in record.ambiguities] == ["text"]
 
 
+def test_topic_format_word_is_topical_unless_framed_as_the_file():
+    record = plan("slides about PDF table extraction and OCR", "descriptive", doc("pdf_parsing", "pptx"))
+    assert types(record) == [([".pptx", ".ppt"], "strict_preferred")] and [a["span"] for a in record.ambiguities] == ["pdf"]
+    record = plan("PDF parsing tables, saved as a pdf", "plain_explicit", doc("pdf_parsing", "pdf"))
+    assert ([".pdf"], "strict_preferred") in types(record)
+
+
 def test_singular_slide_is_content():
     record = plan("rehearsing aloud one idea per slide", "paraphrase", doc("presentation_skills"))
     assert types(record) == [] and "slide" in record.topic_tokens
