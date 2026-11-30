@@ -67,13 +67,15 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-045 | S3a milestone 4 data handling (validation, duplicates, reassignment, gold drafting) | decided | 2026-11-30 |
 | D-046 | Gold review outcome and freeze (`s3a-m4-v1`, split hash `225c7e70…`) | decided | 2026-12-01 |
 | D-047 | Scope rule for out-of-scope capabilities; evaluation is time-boxed | decided | 2026-12-01 |
+| D-048 | Lexical engine: LanceDB full-text search (E6; P-002 confirmed) | decided | 2026-12-01 |
+| D-049 | Metadata execution: copied type/size/dates, folders as SQLite id sets (E7; P-007 confirmed) | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
-| P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
+| P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
 | P-004 | RRF k = 60, equal channel weights | provisional | 2026-11-30 |
 | P-005 | Candidate budgets | provisional | 2026-11-30 |
 | P-006 | Embedding model `all-MiniLM-L6-v2` | provisional | 2026-11-30 |
-| P-007 | Metadata execution: copy type/size/dates; folders via SQLite | provisional | 2026-11-30 |
+| P-007 | Metadata execution: copy type/size/dates; folders via SQLite | decided (D-049) | 2026-12-01 |
 | P-008 | Performance budgets | provisional | 2026-11-30 |
 | P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
@@ -647,6 +649,28 @@ Status: decided · 2026-12-01 · Owner
 
 If a currently out-of-scope capability can be added with minimal, low-risk work, implement it. If it needs meaningful architectural change, creates risk, or expands scope substantially, defer it explicitly, with the reason and an estimated scope. A capability is never rejected only because it is currently out of scope. Evaluation work supports Syami development and is time-boxed. It is not a project in itself.
 
+### D-048 Lexical engine: LanceDB full-text search
+Status: decided · 2026-12-01 · Related: E6 (result under E6), P-002, D-007, D-017
+
+LanceDB FTS is the lexical engine for chunk text and filenames. SQLite FTS5 is not used.
+
+**Implementation in S4:**
+- **Index configuration:** with positions, stop words kept, English stemming, lower case and ASCII folding. The configuration is recorded in `meta` as part of `vector_schema_version`; a change rebuilds the index.
+- **Quoted phrases:** a positional phrase query proposes candidates. Every candidate is then verified against the stored chunk text (case and punctuation folded, no stemming; D-007), because the stemmed index can over-match.
+- **Re-indexing:** rows written after the last re-index are still searched, so re-indexing is batched (auto-optimise threshold) and never blocks a write.
+
+### D-049 Metadata execution: copied type, size and dates; folders as SQLite id sets
+Status: decided · 2026-12-01 · Related: E7 (result under E7), P-007, D-016, D-017
+
+**Implementation in S4:**
+- **Copied columns:** chunk rows carry `extension`, `size`, `created_at` and `modified_at`. They do not carry folder paths, `source_path` or `title`; the title lives on the documents table.
+- **Folder filters** resolve in SQLite to a document-id set, passed as `document_id IN (...)`.
+- **Prefiltering:** every filtered vector or FTS query passes `prefilter=True` explicitly. The vector query builder's default is unset.
+- **Keeping copies current:** a metadata change without a content change (a rename that changes the type, a modified-time change) updates the copied columns. This is best-effort, with `vector_sync_pending` and the reconciler.
+- **Hard constraints are re-checked against SQLite at query time (S6),** so a stale copy can never return a file that violates a hard constraint. A stale copy that hides a file is repaired by the reconciler.
+- **Retrieve-then-check is not used.**
+- **Recorded uncertainty:** id sets above 2,501 ids and 250k chunks are unmeasured. At 100k chunks the flat vector search costs about 80-115 ms p95. Whether an ANN index is needed at larger scales is a question for E13/S9.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -667,12 +691,12 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | ID | Default | Decided by | Notes |
 |---|---|---|---|
 | P-001 | Dense-retrieval input is the planner topic text | E5 | Original query is the alternative |
-| P-002 | Lexical engine is LanceDB full-text search | E6 | SQLite FTS5 is the alternative |
+| P-002 | Lexical engine is LanceDB full-text search | E6 | **Decided by D-048 (2026-12-01).** SQLite FTS5 was the alternative |
 | P-003 | The whole metadata-adjustment behaviour (QUERY_ARCHITECTURE §15.3): normalise the fused score to [0, 1]; soft-constraint match +0.05 and contradiction −0.02, total capped at those values (D-033) | E14 | Context: the previous absolute caps (+0.08 / −0.03) exceed the maximum four-channel RRF score of 4/61 ≈ 0.066 if added directly, and the previous documents never stated whether they were additive. |
 | P-004 | RRF with k = 60 and equal channel weights | not scheduled in V1 | Pre-existing; never evaluated on Syami data |
 | P-005 | Candidate budgets: identity 25, metadata 100, filename BM25 50, content BM25 200 (expand to 400), filename vector 50, content vector 200 (expand to 400) | not scheduled in V1 | Pre-existing |
 | P-006 | Embedding model `all-MiniLM-L6-v2`, 384-d, normalised | not scheduled in V1 | Changed only if S9 results show a dense-retrieval shortfall |
-| P-007 | Type, size, created and modified are copied to LanceDB rows; folder filters resolve to an id set in SQLite | E7 | Folder paths are never copied to chunk rows (D-016, decided) |
+| P-007 | Type, size, created and modified are copied to LanceDB rows; folder filters resolve to an id set in SQLite | E7 | **Decided by D-049 (2026-12-01).** Folder paths are never copied to chunk rows (D-016, decided) |
 | P-008 | Warm search p95 ≤ 400 ms at 50k chunks; ≤ 800 MB resident memory with the model loaded | E13 | Kept provisional until comparable baseline and corpus measurements exist |
 | P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
@@ -798,6 +822,41 @@ Handwritten slice; share of queries containing each cue kind (type, date, folder
   - consistency obligations.
 - **Decision rule:** choose the engine with no significant quality loss (paired CI) that meets P-008. Tie-breaker: fewer cross-store consistency obligations.
 
+**Run (S3b, 2026-12-01; time-boxed under D-047).**
+- **Command:** `.venv\Scripts\python eval\run_storage_experiments.py`. The full report is in `eval/data/generated/s3b/report.json` (git-ignored, regenerable).
+- **Data:** synthetic corpus plus the frozen gated dev queries (`s3a-m4-v1`, 261 queries). Scale data at 10k, 50k and 100k chunks, seed 7.
+- **Run details:** code at commit `b4b14f8`. Intel 64 Family 6 Model 183, 16 logical CPUs, Windows 11. LanceDB 0.37.1, SQLite 3.49.1. Wall clock 63 s.
+- **Effort cap (fixed before the run):**
+  - 250k chunks dropped;
+  - flat (exact) vector search, the product's current configuration, with no ANN index;
+  - one matched tokenizer configuration: lower case, folding, stop words kept, positions, English stemming;
+  - the test split not scored.
+- **E6 results.**
+  - **Quality** (lexical only, MaxP over chunks; FTS5 minus LanceDB, paired bootstrap):
+    - nDCG@10 -0.008 [-0.016, +0.001];
+    - MRR@10 -0.026 [-0.061, +0.009];
+    - Recall@50 +0.002 [-0.0001, +0.004].
+    - No significant difference on any metric. The LanceDB point estimates are slightly higher on nDCG@10 and MRR@10.
+  - **Phrases:** of 260 planted phrases, both engines reached every chunk that contains one (candidate recall 1.0), with no non-matching candidates; precision after verification is 100 %.
+  - **Latency** (query p95 / phrase p95, ms):
+
+    | Chunks | LanceDB FTS | SQLite FTS5 |
+    |---|---|---|
+    | 10k | 5.2 / 3.7 | 8.9 / 0.6 |
+    | 50k | 3.5 / 3.9 | 39.5 / 2.7 |
+    | 100k | 5.7 / 6.3 | 81.5 / 4.3 |
+
+    Both are far inside P-008.
+  - **Cost at 100k:**
+    - build: LanceDB 0.7 s, FTS5 0.9 s;
+    - index size: LanceDB 12.9 MB, FTS5 8.8 MB;
+    - one-document update: LanceDB 9 ms write plus a 0.86 s re-index, which can be deferred because unindexed rows are still searched; FTS5 3 ms, transactional.
+  - **Consistency obligations:**
+    - LanceDB FTS shares the vector store's rows: one derived store, one write, and one content-hash check (D-017) covers both channels.
+    - FTS5 would put chunk text in a second derived store with its own stale-content handling.
+- **E6 decision** (D-048): both engines meet the rule (no significant quality loss, within P-008). The tie-breaker, fewer cross-store obligations, selects **LanceDB FTS**.
+  - **Uncertainty:** the CIs are on a synthetic corpus with high query-document overlap. The engines' stemmers differ slightly (Snowball English vs Porter).
+
 ### E7 Metadata execution strategy
 - **Alternatives:**
   - copied columns with LanceDB prefilter;
@@ -812,6 +871,25 @@ Handwritten slice; share of queries containing each cue kind (type, date, folder
   - write cost per rename or move;
   - storage.
 - **Decision rule:** the simplest alternative with 100 % hard-constraint satisfaction that meets P-008.
+
+- **E7 results.**
+  - **Hard-constraint satisfaction:** 100 % for copied-column prefilters, id-set prefilters and the hybrid, at every scale and selectivity.
+  - **Recall** against an exact filtered ground truth:
+    - id-set prefilter: 1.000 everywhere;
+    - retrieve-then-check with 4x over-fetch: 1.0 at 50 % selectivity, about 0.35-0.40 at 10 %, and <= 0.05 at 1 % and 0.1 %.
+  - **Latency** (vector p95 at 100k chunks, 5,000 documents, ms):
+    - copied columns 82-115;
+    - id set 84-157, slowest with 2,501 ids;
+    - hybrid (type copied plus a folder id set) 93;
+    - at 50k chunks, every strategy is <= 80.
+    - Flat vector search dominates the cost.
+  - **Write cost:**
+    - a rename that changes the type updates one document's chunk rows in 20-25 ms;
+    - a move needs no LanceDB write, because folders are not copied;
+    - the copied columns take 3.1 MB per 100k chunks.
+- **E7 decision** (D-049): keep **P-007**, the documented default, under the rule "simplest alternative with 100 % hard satisfaction that meets P-008".
+  - Retrieve-then-check is rejected for every constraint class, because its recall collapses at low selectivity.
+  - An id set for every filter would avoid copied-column sync, but sets above 2,501 ids and 250k chunks are unmeasured within the cap. That uncertainty is recorded rather than extended.
 
 ### E8 Synchronisation under injected failures
 Failures injected at each write step of the scan, processing, rename, delete and `stale_content` (D-017) flows.
