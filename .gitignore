@@ -26,3 +26,5 @@ Thumbs.db
 
 # Logs
 *.log
+# Local-only evaluation data: private files, queries, judgments, local index (D-043). Never commit.
+eval/local/

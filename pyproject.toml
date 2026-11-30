@@ -55,7 +55,7 @@ constraint-dependencies = [
 where = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "experiments/tests"]
-# The repository root is importable so that `experiments` (kept outside the
-# production package) can be imported by its tests.
-pythonpath = ["."]
+testpaths = ["tests", "experiments/tests", "eval/tests"]
+# The repository root makes `experiments` importable; `eval` makes the
+# evaluation package `syami_eval` importable. Neither is part of the product.
+pythonpath = [".", "eval"]
