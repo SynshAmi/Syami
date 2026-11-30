@@ -85,7 +85,7 @@ def test_document_without_text_is_metadata_only(tmp_path):
     init_db(db)
     document_id = insert(db, "c:\\scan.txt")
     store = _RecordingVectorStore()
-    service = DocumentProcessingService(embedder=_FakeEmbedder(), vector_store=store, db_path=db)
+    service = DocumentProcessingService(embedder=_FakeEmbedder(), file_hasher=lambda path: "h1", vector_store=store, db_path=db)
     service._processors[".txt"] = _EmptyProcessor()
 
     service.process_document(document_id)
@@ -101,7 +101,7 @@ def test_successful_processing_marks_content_indexed(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
     document_id = insert(db, "c:\\a.txt", content_state="stale_content", indexed_content_hash="old")
-    service = DocumentProcessingService(embedder=_FakeEmbedder(), vector_store=_RecordingVectorStore(), db_path=db)
+    service = DocumentProcessingService(embedder=_FakeEmbedder(), file_hasher=lambda path: "h1", vector_store=_RecordingVectorStore(), db_path=db)
     service._processors[".txt"] = _TextProcessor()
 
     service.process_document(document_id)
@@ -175,5 +175,9 @@ class _RecordingVectorStore:
     def __init__(self):
         self.replaced = []
 
-    def replace_document(self, document_id, document_record, chunk_records):
+    def write_document(self, document_id, document_record, chunk_records):
         self.replaced.append((document_id, len(chunk_records)))
+        return 1
+
+    def retire(self, document_id, chunk_version, filename_version):
+        pass

@@ -18,11 +18,13 @@ def _vector():
 
 
 def _write(store, document_id):
-    store.replace_document(
+    """Write one version of the document's rows; returns SQLite columns recording it as live."""
+    version = store.replace_document(
         document_id,
         filename_record(document_id, f"d{document_id}.txt", _vector()),
         [chunk_record(document_id, 0, f"doc {document_id}", _vector())],
     )
+    return {"indexed_chunk_version": version, "indexed_filename_version": version}
 
 
 def _insert(db, document_id, path, **extra):
@@ -53,14 +55,11 @@ def test_reconcile_repairs_all_differences(tmp_path):
     init_db(db)
     store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
 
-    _insert(db, 1, "c:\\ok.txt")
-    _write(store, 1)
-    _insert(db, 2, "c:\\tombstone.txt", deleted_at=time.time())
-    _write(store, 2)
+    _insert(db, 1, "c:\\d1.txt", **_write(store, 1))
+    _insert(db, 2, "c:\\tombstone.txt", deleted_at=time.time(), **_write(store, 2))
     _write(store, 3)  # orphan: in LanceDB, unknown to SQLite
-    _insert(db, 4, "c:\\missing.txt")  # indexed according to SQLite, but no vectors
-    _insert(db, 5, "c:\\moved.txt", vector_sync_pending=1)
-    _write(store, 5)
+    _insert(db, 4, "c:\\missing.txt", indexed_chunk_version=1, indexed_filename_version=1)  # no vectors
+    _insert(db, 5, "c:\\d5.txt", vector_sync_pending=1, **_write(store, 5))
 
     report = reconcile(db_path=db, vector_store=store, embedder=CountingEmbedder())
 
@@ -81,6 +80,9 @@ class _UnavailableStore:
         raise VectorStoreUnavailable("simulated")
 
     def update_document_metadata(self, document_id, updates):
+        raise VectorStoreUnavailable("simulated")
+
+    def version_summary(self):
         raise VectorStoreUnavailable("simulated")
 
 
@@ -119,8 +121,8 @@ def _repair_setup(tmp_path, filename, **sqlite_values):
     db = tmp_path / "s.db"
     init_db(db)
     store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
-    _insert(db, 7, f"c:\\notes\\{filename}", filename=filename, vector_sync_pending=1, **sqlite_values)
-    _write(store, 7)  # stored as "d7.txt": extension .txt, modified_at 1.0
+    live = _write(store, 7)  # stored as "d7.txt": extension .txt, modified_at 1.0
+    _insert(db, 7, f"c:\\notes\\{filename}", filename=filename, vector_sync_pending=1, **live, **sqlite_values)
     return db, store
 
 
@@ -168,3 +170,30 @@ def test_failed_reembedding_keeps_the_flag_and_the_old_row(tmp_path):
 
     assert report.errors == 1 and _flag(db) == 1
     assert store.filename_texts(7) == ["d7 txt"]
+
+
+def test_consistency_checker_finds_each_kind_and_reconcile_clears_them(tmp_path):
+    from syami.application.consistency import find_inconsistencies
+
+    db = tmp_path / "s.db"
+    init_db(db)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    live = _write(store, 1)
+    _insert(db, 1, "c:\d1.txt", **live)
+    store.write_document(1, None, [chunk_record(1, 0, "leftover from a crash", _vector())])  # not live
+    _write(store, 2)  # orphan
+    _insert(db, 3, "c:\d3.txt", indexed_chunk_version=5, indexed_filename_version=5)  # live rows missing
+    _insert(db, 4, "c:\renamed.txt", **_write(store, 4))  # filename copy says d4
+
+    kinds = {(i.kind, i.document_id) for i in find_inconsistencies(db, store)}
+    assert {("leftover_versions", 1), ("orphan", 2), ("missing_live_chunks", 3), ("missing_live_filename", 3),
+            ("stale_filename", 4)} <= kinds
+
+    connection = get_connection(db)
+    connection.execute("UPDATE documents SET vector_sync_pending = 1 WHERE id = 4")  # as a rename scan would
+    connection.commit()
+    connection.close()
+    reconcile(db_path=db, vector_store=store, embedder=CountingEmbedder())
+    assert find_inconsistencies(db, store) == []
+    requeued = _row(db, 3)
+    assert requeued is not None and requeued["processing_status"] == "pending"  # its rows get rebuilt

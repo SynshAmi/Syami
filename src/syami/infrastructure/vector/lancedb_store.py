@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 import time
 from typing import Any
@@ -191,39 +192,83 @@ class LanceDBVectorStore:
                 raise ValueError(f"columns not in the '{table_name}' schema: {sorted(extra)}")
         return pa.Table.from_pylist([{**record, "row_version": version} for record in records], schema=schema)
 
-    def _replace(self, table_name: str, document_id: int, records: list[dict[str, Any]]) -> None:
+    def _add(self, table_name: str, document_id: int, records: list[dict[str, Any]], version: int) -> None:
+        """Add rows under `version`. Nothing is removed: older versions stay until retired."""
+        if not records:
+            return
         document_id = int(document_id)
         if any(int(record["document_id"]) != document_id for record in records):
-            raise ValueError("every record must belong to the document being replaced")
-        version = time.time_ns()
-        rows = self._rows(table_name, records, version) if records else None
+            raise ValueError("every record must belong to the document being written")
+        rows = self._rows(table_name, records, version)
         table = self._get_table(table_name)
         try:
-            if rows is not None:
-                if table is None:
-                    table = self._create_table(table_name)
-                table.add(rows)  # 1. the new version
-            if table is not None:  # 2. only then retire every older version
-                table.delete(f"document_id = {document_id} AND row_version <> {version}")
+            if table is None:
+                table = self._create_table(table_name)
+            table.add(rows)
         except VectorStoreError:
             raise
         except Exception as error:
             raise VectorStoreUnavailable(
                 f"Could not write '{table_name}' ({type(error).__name__}: {error})"
             ) from error
-        if table is not None:
-            self._maybe_auto_optimize(table)
+        self._maybe_auto_optimize(table)
+
+    def _retire(self, table_name: str, document_id: int, keep_version: int | None) -> None:
+        """Delete a document's rows except those of `keep_version` (None keeps nothing)."""
+        table = self._get_table(table_name)
+        if table is None:
+            return
+        condition = f"document_id = {int(document_id)}"
+        if keep_version is not None:
+            condition += f" AND row_version <> {int(keep_version)}"
+        try:
+            table.delete(condition)
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not retire rows in '{table_name}' ({type(error).__name__}: {error})"
+            ) from error
+
+    def write_document(
+        self,
+        document_id: int,
+        document_record: dict[str, Any] | None,
+        chunk_records: list[dict[str, Any]],
+    ) -> int:
+        """Add a new version of a document's rows and return its version number.
+
+        The previous version is left in place. The caller records the returned version in SQLite
+        as the live one and only then calls retire(); search admits only the live version, so
+        a crash at any point leaves exactly one valid version (S4 M3a).
+        """
+        version = time.time_ns()
+        self._add(self._chunks_table_name, document_id, chunk_records, version)
+        self._add(self._documents_table_name, document_id,
+                  [document_record] if document_record is not None else [], version)
+        return version
+
+    def write_filename(self, document_id: int, record: dict[str, Any]) -> int:
+        """Add a new version of a document's filename row (text and vector together)."""
+        version = time.time_ns()
+        self._add(self._documents_table_name, document_id, [record], version)
+        return version
+
+    def retire(self, document_id: int, chunk_version: int | None, filename_version: int | None) -> None:
+        """Remove every row of the document except the given live versions."""
+        self._retire(self._chunks_table_name, document_id, chunk_version)
+        self._retire(self._documents_table_name, document_id, filename_version)
 
     def replace_document(
         self,
         document_id: int,
         document_record: dict[str, Any] | None,
         chunk_records: list[dict[str, Any]],
-    ) -> None:
-        """Replace a document's chunk rows and filename row (None removes the filename row)."""
-        self._replace(self._chunks_table_name, document_id, chunk_records)
-        self._replace(self._documents_table_name, document_id,
-                      [document_record] if document_record is not None else [])
+    ) -> int:
+        """Write and immediately retire older versions, for callers that keep no SQLite state
+        (tests and tools). Product code uses write_document, records the version, then retire."""
+        version = self.write_document(document_id, document_record, chunk_records)
+        self.retire(document_id, version if chunk_records else None,
+                    version if document_record is not None else None)
+        return version
 
     def _delete(self, table_name: str, document_id: int) -> None:
         table = self._get_table(table_name)
@@ -242,10 +287,6 @@ class LanceDBVectorStore:
 
     def delete_document_chunks(self, document_id: int) -> None:
         self._delete(self._chunks_table_name, document_id)
-
-    def replace_filename(self, document_id: int, record: dict[str, Any]) -> None:
-        """Replace a document's filename row (text and vector together), new version first."""
-        self._replace(self._documents_table_name, document_id, [record])
 
     def filename_texts(self, document_id: int) -> list[str]:
         """The filename text of every stored version of a document's filename row (usually one)."""
@@ -284,6 +325,41 @@ class LanceDBVectorStore:
             except Exception as error:
                 raise VectorStoreUnavailable(
                     f"Could not update '{table_name}' ({type(error).__name__}: {error})"
+                ) from error
+
+    def version_summary(self) -> dict[int, dict[str, Any]]:
+        """Per document: the chunk and filename row versions present, and each version's copied
+        metadata and filename text. Used by the reconciler and the consistency checker."""
+        summary: dict[int, dict[str, Any]] = {}
+        columns = ["document_id", "row_version", "extension", "size", "created_at", "modified_at"]
+        for kind, table_name, extra in (("chunks", self._chunks_table_name, []),
+                                        ("filenames", self._documents_table_name, ["filename_text"])):
+            table = self._get_table(table_name)
+            if table is None:
+                continue
+            try:
+                rows = table.search().select(columns + extra).limit(None).to_arrow().to_pylist()
+            except Exception as error:
+                raise VectorStoreUnavailable(
+                    f"Could not read '{table_name}' ({type(error).__name__}: {error})"
+                ) from error
+            for row in rows:
+                entry = summary.setdefault(int(row["document_id"]), {"chunks": {}, "filenames": {}})
+                entry[kind].setdefault(int(row["row_version"]), {k: row[k] for k in columns[2:] + extra})
+        return summary
+
+    def maintain(self, retention: timedelta) -> None:
+        """Compact, bring full-text indexes up to date, and remove table snapshots older than
+        `retention` (D-016's version-retention floor; P-011)."""
+        for name in (self._documents_table_name, self._chunks_table_name):
+            table = self._get_table(name)
+            if table is None:
+                continue
+            try:
+                table.optimize(cleanup_older_than=retention)
+            except Exception as error:
+                raise VectorStoreUnavailable(
+                    f"Could not maintain '{name}' ({type(error).__name__}: {error})"
                 ) from error
 
     def list_document_ids(self) -> set[int]:

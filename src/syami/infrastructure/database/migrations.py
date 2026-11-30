@@ -182,9 +182,23 @@ def _migration_2_lifecycle(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def _migration_3_live_vector_versions(connection: sqlite3.Connection) -> None:
+    """Which LanceDB row version is live for each document (S4 M3a).
+
+    A replacement writes new rows, records their version here, then retires the old rows. Search
+    admits only rows whose version matches, so a crash between those steps never leaves two
+    versions valid at once. NULL means no live rows (e.g. never processed).
+    """
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(documents)")}
+    for name in ("indexed_chunk_version", "indexed_filename_version"):
+        if name not in existing:
+            connection.execute(f"ALTER TABLE documents ADD COLUMN {name} INTEGER")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
+    (3, _migration_3_live_vector_versions),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

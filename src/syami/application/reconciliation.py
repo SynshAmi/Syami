@@ -1,18 +1,22 @@
-"""Reconcile LanceDB (derived) with SQLite (authoritative) (IMPLEMENTATION_PLAN S2.5).
+"""Reconcile LanceDB (derived) with SQLite (authoritative) (IMPLEMENTATION_PLAN S2.5, S4 M3a).
 
 Every repair is idempotent and driven by SQLite state:
 
-1. Finish tombstones: remove the vectors of confirmed-deleted documents, then
-   their rows.
-2. Repair projections flagged `vector_sync_pending` after a failed update.
+1. Finish tombstones: remove the vectors of confirmed-deleted documents, then their rows.
+2. Repair projections flagged `vector_sync_pending`: copied metadata, and a new filename vector
+   when the name changed (written, recorded as live, then the old row retired).
 3. Remove orphans: vectors for document ids SQLite does not know.
-4. Re-queue documents SQLite records as content-indexed but whose vectors are
-   missing.
+4. Retire leftover versions: rows that are not a document's live version (e.g. after a crash
+   between writing a new version and retiring the old one).
+5. Re-queue processed documents whose live rows are missing.
+6. Maintain the store: compact, update full-text indexes, and drop table snapshots older than
+   the retention floor (SNAPSHOT_RETENTION, P-011).
 
 If the vector store cannot be reached, nothing in SQLite is changed: an
 unreachable store is uncertainty, not evidence that vectors are missing (D-020).
 """
 from dataclasses import dataclass
+from datetime import timedelta
 import logging
 from typing import Any
 
@@ -32,8 +36,13 @@ class ReconcileReport:
     filenames_reembedded: int = 0
     projections_waiting: int = 0  # need a new filename vector but no embedder was given
     orphans_removed: int = 0
+    leftover_versions_removed: int = 0
     requeued: int = 0
     errors: int = 0
+
+
+# D-016's version-retention floor: LanceDB table snapshots younger than this are kept (P-011).
+SNAPSHOT_RETENTION = timedelta(hours=1)
 
 
 def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> ReconcileReport:
@@ -50,62 +59,39 @@ def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> R
 
     try:
         _finish_tombstones(connection, vector_store, report)
-        _repair_projections(connection, vector_store, embedder, report)
-
         try:
-            vector_ids = vector_store.list_document_ids()
+            summary = vector_store.version_summary()
         except VectorStoreError as error:
             report.errors += 1
-            logger.warning("Reconciliation could not list vector ids (%s); skipped.", type(error).__name__)
+            logger.warning("Reconciliation could not read the vector store (%s); skipped.", type(error).__name__)
             return report
-
-        known_ids = {row["id"] for row in connection.execute("SELECT id FROM documents")}
-        for orphan_id in sorted(vector_ids - known_ids):
-            try:
-                vector_store.delete_document(orphan_id)
-                report.orphans_removed += 1
-            except VectorStoreError as error:
-                report.errors += 1
-                logger.warning("Could not remove orphan vectors %s (%s).", orphan_id, type(error).__name__)
-
-        indexed = connection.execute(
-            """
-            SELECT id FROM documents
-            WHERE deleted_at IS NULL
-              AND processing_status = ?
-              AND content_state = ?
-            """,
-            (ExtractionStatus.COMPLETED.value, ContentState.CONTENT_INDEXED.value),
-        ).fetchall()
-        for row in indexed:
-            if row["id"] in vector_ids:
-                continue
-            connection.execute(
-                """
-                UPDATE documents
-                SET processing_status = ?,
-                    content_state = NULL,
-                    indexed_content_hash = NULL,
-                    attempt_count = 0,
-                    next_attempt_at = NULL
-                WHERE id = ?
-                """,
-                (ExtractionStatus.PENDING.value, row["id"]),
-            )
-            report.requeued += 1
-        connection.commit()
-
+        _repair_projections(connection, vector_store, embedder, summary, report)
+        try:
+            summary = vector_store.version_summary()  # repairs above wrote and retired rows
+        except VectorStoreError as error:
+            report.errors += 1
+            logger.warning("Reconciliation could not re-read the vector store (%s).", type(error).__name__)
+            return report
+        documents = {row["id"]: dict(row) for row in connection.execute(
+            """SELECT id, deleted_at, processing_status, content_state,
+                      indexed_chunk_version, indexed_filename_version FROM documents""")}
+        _remove_orphans(vector_store, summary, documents, report)
+        _retire_leftovers(vector_store, summary, documents, report)
+        _requeue_missing(connection, summary, documents, report)
+        try:
+            vector_store.maintain(SNAPSHOT_RETENTION)
+        except VectorStoreError as error:
+            report.errors += 1
+            logger.warning("Vector store maintenance failed (%s); it runs again next cycle.", type(error).__name__)
     finally:
         connection.close()
 
     logger.info(
-        "Reconciliation: %d tombstones finished, %d projections repaired, "
-        "%d orphans removed, %d re-queued, %d errors.",
-        report.tombstones_finished,
-        report.projections_repaired,
-        report.orphans_removed,
-        report.requeued,
-        report.errors,
+        "Reconciliation: %d tombstones finished, %d projections repaired (%d filenames re-embedded, "
+        "%d waiting), %d orphans removed, %d leftover versions removed, %d re-queued, %d errors.",
+        report.tombstones_finished, report.projections_repaired, report.filenames_reembedded,
+        report.projections_waiting, report.orphans_removed, report.leftover_versions_removed,
+        report.requeued, report.errors,
     )
     return report
 
@@ -124,16 +110,19 @@ def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -
         report.tombstones_finished += 1
 
 
-def _repair_projections(connection, vector_store: Any, embedder: Any, report: ReconcileReport) -> None:
+def _repair_projections(connection, vector_store: Any, embedder: Any, summary: dict,
+                        report: ReconcileReport) -> None:
     """Bring flagged documents' LanceDB copies in line with SQLite.
 
-    The copied metadata is always rewritten. The filename vector is recomputed only when the stored
-    filename text differs from SQLite's, so a move or a touched file costs no embedding work. The
-    flag is cleared only after every required write has succeeded.
+    The copied metadata is always rewritten. The filename vector is recomputed only when the live
+    filename text differs from SQLite's, so a move or a touched file costs no embedding work. A new
+    filename row is written, recorded as live, and only then are older ones retired. The flag is
+    cleared only after every required write has succeeded.
     """
     rows = connection.execute(
         """
-        SELECT id, filename, extension, size, created_at, modified_at
+        SELECT id, filename, extension, size, created_at, modified_at,
+               indexed_chunk_version, indexed_filename_version
         FROM documents
         WHERE vector_sync_pending = 1 AND deleted_at IS NULL
         """
@@ -141,25 +130,90 @@ def _repair_projections(connection, vector_store: Any, embedder: Any, report: Re
     for row in rows:
         expected = projection(row["filename"], row["extension"], row["size"], row["created_at"], row["modified_at"])
         copied = {key: expected[key] for key in PROJECTION_COLUMNS}
+        live_name = row["indexed_filename_version"]
+        names = summary.get(row["id"], {}).get("filenames", {})
+        renamed = live_name is not None and names.get(live_name, {}).get("filename_text") != expected["filename_text"]
         try:
-            stored = vector_store.filename_texts(row["id"])
-            renamed = bool(stored) and set(stored) != {expected["filename_text"]}
+            vector_store.update_document_metadata(row["id"], copied)
             if renamed and embedder is None:
-                vector_store.update_document_metadata(row["id"], copied)
                 report.projections_waiting += 1  # the flag stays until the filename is re-embedded
                 continue
             if renamed:
                 vector = embedder.embed_text(expected["filename_text"])
-                vector_store.replace_filename(row["id"], {
+                version = vector_store.write_filename(row["id"], {
                     "document_id": row["id"], "filename_text": expected["filename_text"],
                     "filename_vector": vector, **copied,
                 })
+                connection.execute(
+                    "UPDATE documents SET indexed_filename_version = ?, vector_sync_pending = 0 WHERE id = ?",
+                    (version, row["id"]),
+                )
+                connection.commit()
                 report.filenames_reembedded += 1
-            vector_store.update_document_metadata(row["id"], copied)
-        except Exception as error:  # store or model failure: keep the flag for the next run
+                vector_store.retire(row["id"], row["indexed_chunk_version"], version)
+            else:
+                connection.execute("UPDATE documents SET vector_sync_pending = 0 WHERE id = ?", (row["id"],))
+                connection.commit()
+        except Exception as error:  # store or model failure: keep the flag (or leftovers) for the next run
             report.errors += 1
             logger.warning("Projection %s not repaired (%s).", row["id"], type(error).__name__)
             continue
-        connection.execute("UPDATE documents SET vector_sync_pending = 0 WHERE id = ?", (row["id"],))
-        connection.commit()
         report.projections_repaired += 1
+
+
+def _remove_orphans(vector_store: Any, summary: dict, documents: dict, report: ReconcileReport) -> None:
+    for orphan_id in sorted(set(summary) - set(documents)):
+        try:
+            vector_store.delete_document(orphan_id)
+            report.orphans_removed += 1
+        except VectorStoreError as error:
+            report.errors += 1
+            logger.warning("Could not remove orphan vectors %s (%s).", orphan_id, type(error).__name__)
+
+
+def _retire_leftovers(vector_store: Any, summary: dict, documents: dict, report: ReconcileReport) -> None:
+    """Remove row versions that are not live, e.g. after a crash between writing and retiring."""
+    for document_id, stored in sorted(summary.items()):
+        document = documents.get(document_id)
+        if document is None or document["deleted_at"] is not None:
+            continue
+        live_chunks, live_name = document["indexed_chunk_version"], document["indexed_filename_version"]
+        extra = (set(stored["chunks"]) - {live_chunks}) | (set(stored["filenames"]) - {live_name})
+        if not extra:
+            continue
+        try:
+            vector_store.retire(document_id, live_chunks, live_name)
+            report.leftover_versions_removed += len(extra)
+        except VectorStoreError as error:
+            report.errors += 1
+            logger.warning("Could not retire old versions of %s (%s).", document_id, type(error).__name__)
+
+
+def _requeue_missing(connection, summary: dict, documents: dict, report: ReconcileReport) -> None:
+    """Re-queue processed documents whose live rows are missing from the vector store."""
+    for document_id, document in sorted(documents.items()):
+        if document["deleted_at"] is not None or document["processing_status"] != ExtractionStatus.COMPLETED.value:
+            continue
+        stored = summary.get(document_id, {"chunks": {}, "filenames": {}})
+        chunks_missing = (document["content_state"] == ContentState.CONTENT_INDEXED.value
+                          and document["indexed_chunk_version"] not in stored["chunks"])
+        name_missing = (document["indexed_filename_version"] is not None
+                        and document["indexed_filename_version"] not in stored["filenames"])
+        if not (chunks_missing or name_missing):
+            continue
+        connection.execute(
+            """
+            UPDATE documents
+            SET processing_status = ?,
+                content_state = NULL,
+                indexed_content_hash = NULL,
+                indexed_chunk_version = NULL,
+                indexed_filename_version = NULL,
+                attempt_count = 0,
+                next_attempt_at = NULL
+            WHERE id = ?
+            """,
+            (ExtractionStatus.PENDING.value, document_id),
+        )
+        report.requeued += 1
+    connection.commit()

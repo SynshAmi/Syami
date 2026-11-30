@@ -110,7 +110,10 @@ def test_metadata_update_changes_copied_columns_only(seeded):
 
 def test_filename_text_and_vector_are_replaced_together(seeded):
     vector = random_vector()
-    seeded.replace_filename(1, filename_record(1, "renamed java.md", vector, extension=".md"))
+    [live_chunks] = seeded.version_summary()[1]["chunks"]
+    version = seeded.write_filename(1, filename_record(1, "renamed java.md", vector, extension=".md"))
+    assert sorted(seeded.filename_texts(1)) == ["Java top 50 interview questions pdf", "renamed java md"]
+    seeded.retire(1, live_chunks, version)
     assert seeded.filename_texts(1) == ["renamed java md"]
     [row] = seeded.search_filenames_vector(vector, limit=1)
     assert row["document_id"] == 1 and row["filename_text"] == "renamed java md"
@@ -239,3 +242,14 @@ def test_phrase_search_sees_rows_written_since_the_last_reindex(store):
     assert store._unindexed_rows("chunks", "text") == 0
     assert sorted((r["document_id"], r["chunk_index"]) for r in store.search_chunks_phrase("crimson bridge").rows) == \
         [(1, 0), (2, 0)]
+
+
+def test_holds_evaluates_conditions_like_render():
+    from syami.infrastructure.vector.filters import holds
+
+    values = {"document_id": 3, "extension": ".MD", "size": 10, "created_at": 5.0, "modified_at": 9.0}
+    assert holds([Condition("extension", "eq", ".md"), Condition("size", "le", 10)], values)
+    assert holds([Condition("document_id", "in", [1, 3]), Condition("modified_at", "gt", 8)], values)
+    assert not holds([Condition("created_at", "ge", 6.0)], values)
+    assert not holds([Condition("extension", "in", [".pdf"])], values)
+    assert not holds([Condition("size", "eq", 10)], {**values, "size": None})

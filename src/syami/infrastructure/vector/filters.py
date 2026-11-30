@@ -52,6 +52,36 @@ def _literal(column: str, value: Any) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+_COMPARE = {
+    "eq": lambda a, b: a == b, "ge": lambda a, b: a >= b, "le": lambda a, b: a <= b,
+    "gt": lambda a, b: a > b, "lt": lambda a, b: a < b,
+}
+
+
+def holds(conditions: Sequence[Condition], values: dict[str, Any]) -> bool:
+    """Evaluate the conditions on authoritative values (SQLite), with the same meaning as render().
+
+    Extensions compare case-insensitively, as they are stored in lower case in LanceDB.
+    """
+    for condition in conditions:
+        if condition.column not in FILTERABLE or condition.op not in OPERATORS:
+            raise FilterError(f"unsupported condition {condition}")
+        actual = values.get(condition.column)
+        if actual is None:
+            return False
+        if condition.column == "extension":
+            actual = str(actual).lower()
+        if condition.op == "in":
+            wanted = {str(v).lower() if condition.column == "extension" else v for v in condition.value}
+            if actual not in wanted:
+                return False
+            continue
+        expected = condition.value.lower() if condition.column == "extension" else condition.value
+        if not _COMPARE[condition.op](actual, expected):
+            return False
+    return True
+
+
 def render(conditions: Sequence[Condition]) -> str | None:
     """The conditions joined by AND, or None when there are none. Raises MatchesNothing for an empty IN."""
     parts = []

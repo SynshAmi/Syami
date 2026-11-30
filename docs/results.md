@@ -69,6 +69,9 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-047 | Scope rule for out-of-scope capabilities; evaluation is time-boxed | decided | 2026-12-01 |
 | D-048 | Lexical engine: LanceDB full-text search (E6; P-002 confirmed) | decided | 2026-12-01 |
 | D-049 | Metadata execution: copied type/size/dates, folders as SQLite id sets (E7; P-007 confirmed) | decided | 2026-12-01 |
+| D-050 | Index updates: in-place reprocessing; separate-index rebuild only for model or schema changes | decided | 2026-12-01 |
+| D-051 | File-type expansion order and extraction safety | decided | 2026-12-01 |
+| D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -79,6 +82,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-008 | Performance budgets | provisional | 2026-11-30 |
 | P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
+| P-011 | LanceDB snapshot retention floor: 1 hour | provisional | 2026-12-01 |
 | E1–E15 | Pre-registered experiments | planned | 2026-11-30 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
@@ -681,6 +685,63 @@ Status: decided · 2026-12-01 · Related: E7 (result under E7), P-007, D-016, D-
 - **Retrieve-then-check is not used.**
 - **Recorded uncertainty:** id sets above 2,501 ids and 250k chunks are unmeasured. At 100k chunks the flat vector search costs about 80-115 ms p95. Whether an ANN index is needed at larger scales is a question for E13/S9.
 
+### D-050 Index updates: in-place reprocessing; separate-index rebuild only when required
+Status: decided · 2026-12-01 · Owner · Related: D-016, D-020, D-052
+
+Rebuilds are rare: changes to chunking, extraction, the embedding model or the index layout arrive through app updates.
+
+1. **Compatible changes** (chunking or extractor improvements, with the same model and layout) are applied by **reprocessing files in place, one at a time**. Each file's previous rows stay live until its new rows are recorded (D-052). A file that fails keeps its previous content.
+2. **Embedding-model or index-schema changes** use a **separate index**. The current index stays active until the new one passes validation and is switched to.
+3. **After a switch,** the previous index is kept until the owner explicitly discards it.
+4. **No old text is carried over.** Old extracted text is not automatically carried into a new index. If any file would lose content search at a switch, the files are reported and the owner decides.
+5. **During a schema-change rebuild,** search falls back to name and metadata. No read-only readers for previous layouts are maintained.
+6. **One-time migration:** none is needed. No user index predates the S4 layout. The git-ignored test index in `eval/local/` is regenerated.
+
+### D-051 File-type expansion and extraction safety
+Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12
+
+**Order of work:**
+1. Fix gaps in the supported formats:
+   - Word tables, headers and footers;
+   - PowerPoint tables, grouped shapes and speaker notes;
+   - text-file encodings;
+   - clear states for locked and scanned PDFs.
+2. Add Tier 1:
+   - plain-text code, documentation and configuration files;
+   - HTML;
+   - Jupyter notebooks;
+   - RTF;
+   - saved emails (`.eml`).
+3. Spreadsheets follow in S7.
+
+**Deferred, with reasons:** OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB and media (assessment of 2026-12-01).
+
+**Default exclusions** cover development folders, generated files and secrets. The folders Syami scans are never silently broadened.
+
+**Extraction safety:**
+- size and decompression limits;
+- per-file time limits or isolation if they can be kept contained; otherwise the specific reason is reported and the work deferred.
+
+Extraction stays local, and runtime dependencies stay permissive (D-034).
+
+### D-052 Live row versions
+Status: decided · 2026-12-01 · Related: D-016, D-017, D-050; invariants 4, 5, 8
+
+**Problem.** A replacement wrote new rows, deleted the old ones, then updated SQLite. A crash between the first two steps left both versions in LanceDB. When only the pipeline had changed (D-050), both versions carried the same content hash, so nothing could tell them apart.
+
+**Decision.** SQLite records each document's live chunk version and live filename version (migration 3).
+- **Write order:**
+  1. add the new rows;
+  2. record their version in SQLite, in the same transaction as the indexed hash and content state;
+  3. retire the other versions. This is best-effort; the reconciler finishes it.
+- **Search admission** (`application/search/admission.py`) admits a row only if:
+  - its version is live;
+  - for chunks, its content hash equals the file's current hash and the content state is `content_indexed`;
+  - every hard condition holds on SQLite's values.
+
+  At every crash point exactly one version is valid, and a stale LanceDB copy can never satisfy a hard constraint.
+- **Processing re-hashes the file after extracting it.** If the file changed since the scan, nothing is written, and the file is retried under P-010 after the next scan records its new hash.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -710,6 +771,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-008 | Warm search p95 ≤ 400 ms at 50k chunks; ≤ 800 MB resident memory with the model loaded | E13 | Kept provisional until comparable baseline and corpus measurements exist |
 | P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
+| P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
 
 ---
 
@@ -907,6 +969,19 @@ Failures injected at each write step of the scan, processing, rename, delete and
   - 0 unrecovered inconsistencies after reconciliation;
   - 0 results violating a hard constraint because of a stale copy;
   - 0 stale chunks returned in normal search.
+
+**Result (S4 M3a, 2026-12-01):** all gates pass on the implemented flows (`tests/integration/test_e8_failures.py`, 11 scenarios). The scenarios use the real scan, processing, reconciliation and LanceDB, with failures injected before and after LanceDB writes, at retirement, at the SQLite commit, during rename re-embedding, during metadata updates and vector deletes, and with a file edited during extraction. Each scenario checks three things:
+- in the failure window, every admitted chunk is live, current and contained in the file's present text;
+- stale type and date copies never satisfy hard constraints;
+- after a normal cycle, `find_inconsistencies` is empty and current content is found.
+
+Four deliberately broken variants are each detected by at least one scenario:
+- no version check;
+- no hard-condition check;
+- no stale-content check;
+- no leftover retirement.
+
+The rebuild flow (D-050) is tested when it is implemented.
 
 ### E9 Clarification rate and necessity
 - **Gold:** annotators mark a query *materially ambiguous* when its plausible readings yield different relevant top-10 sets.

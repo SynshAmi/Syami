@@ -1,3 +1,5 @@
+from collections.abc import Callable
+import logging
 from pathlib import Path
 import time
 
@@ -15,8 +17,17 @@ from syami.infrastructure.documents.pdf_processor import PDFProcessor
 from syami.infrastructure.documents.pptx_processor import PPTXProcessor
 from syami.infrastructure.documents.text_processor import TextProcessor
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+from syami.infrastructure.filesystem.hasher import calculate_file_hash
+from syami.infrastructure.vector.errors import VectorStoreError
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 from syami.infrastructure.vector.schema import filename_text
+
+
+logger = logging.getLogger(__name__)
+
+
+class FileChangedDuringProcessing(RuntimeError):
+    """The file's content no longer matches the hash recorded by the last scan."""
 
 
 def _locator(metadata: dict) -> str:
@@ -32,9 +43,11 @@ class DocumentProcessingService:
         embedder: SentenceTransformerEmbedder | None = None,
         vector_store: LanceDBVectorStore | None = None,
         db_path=None,
+        file_hasher: Callable[[str], str] = calculate_file_hash,
     ):
         # None means the configured data root (D-022).
         self._db_path = db_path
+        self._hash_file = file_hasher
         text_processor = TextProcessor()
 
         self._processors = {
@@ -152,11 +165,21 @@ class DocumentProcessingService:
                 **copied,
             }
 
-            self._vector_store.replace_document(
+            # The chunks must describe the content SQLite records. If the file changed after the
+            # scan hashed it, the extracted text is newer than that hash: write nothing and leave
+            # the file to the next scan (it is retried under the normal policy).
+            if self._hash_file(document["path"]) != document["content_hash"]:
+                raise FileChangedDuringProcessing(
+                    "the file changed after it was scanned; it will be processed after the next scan"
+                )
+
+            # 1. Add the new version; the previous version stays live until SQLite says otherwise.
+            version = self._vector_store.write_document(
                 document_id=document["id"],
                 document_record=document_record,
                 chunk_records=chunk_records,
             )
+            chunk_version = version if chunk_records else None
 
             # A document with no extractable text (e.g. a scanned PDF) stays
             # findable by name and metadata, and says so (D-018).
@@ -176,7 +199,9 @@ class DocumentProcessingService:
                     next_attempt_at = NULL,
                     indexed_content_hash = ?,
                     content_state = ?,
-                    content_state_reason = ?
+                    content_state_reason = ?,
+                    indexed_chunk_version = ?,
+                    indexed_filename_version = ?
                 WHERE id = ?
                 """,
                 (
@@ -185,11 +210,24 @@ class DocumentProcessingService:
                     document["content_hash"],
                     content_state,
                     reason,
+                    chunk_version,
+                    version,
                     document_id,
                 ),
             )
 
+            # 2. Record the new version as live (search admits only live versions).
             connection.commit()
+
+            # 3. Retire older versions. A failure here is harmless: the leftovers are not live,
+            # so search ignores them, and the reconciler removes them.
+            try:
+                self._vector_store.retire(document["id"], chunk_version, version)
+            except VectorStoreError as error:
+                logger.warning(
+                    "Older vector rows of document %s were not removed (%s); the reconciler will.",
+                    document["id"], type(error).__name__,
+                )
 
             return processed_document
 
