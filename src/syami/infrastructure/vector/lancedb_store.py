@@ -66,9 +66,13 @@ class LanceDBVectorStore:
         chunks_table_name: str = "chunks",
         documents_table_name: str = "documents",
         auto_optimize_threshold: int = 50,
+        model_id: str | None = None,
     ):
         # None means the configured data root (D-022).
         self._db_path = Path(db_path) if db_path is not None else default_lancedb_path()
+        # The embedding model of every vector in this index, when known (from the index registry).
+        # Processing refuses to write vectors from a different model (D-050).
+        self.model_id = model_id
         self._chunks_table_name = chunks_table_name
         self._documents_table_name = documents_table_name
         self._auto_optimize_threshold = auto_optimize_threshold

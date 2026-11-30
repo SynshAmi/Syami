@@ -195,10 +195,59 @@ def _migration_3_live_vector_versions(connection: sqlite3.Connection) -> None:
             connection.execute(f"ALTER TABLE documents ADD COLUMN {name} INTEGER")
 
 
+def _migration_4_index_versions(connection: sqlite3.Connection) -> None:
+    """Index versioning (S4 M3b, D-050).
+
+    - documents.indexed_pipeline: the chunker and extractor versions that produced the live rows;
+      an outdated value queues the file for in-place reprocessing.
+    - vector_indexes: every LanceDB index Syami has created, with its layout version, embedding
+      model and state; exactly one is active at a time.
+    - rebuild_items: per-file progress while a separate index is built.
+    """
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(documents)")}
+    if "indexed_pipeline" not in existing:
+        connection.execute("ALTER TABLE documents ADD COLUMN indexed_pipeline TEXT")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS vector_indexes (
+            id INTEGER PRIMARY KEY,
+            directory TEXT NOT NULL UNIQUE,
+            schema_version INTEGER,
+            model_id TEXT,
+            state TEXT NOT NULL CHECK (state IN ('building', 'active', 'previous', 'abandoned', 'discarded')),
+            created_at REAL NOT NULL,
+            activated_at REAL,
+            retired_at REAL
+        )
+    """)
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_index ON vector_indexes(state) WHERE state = 'active'")
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_one_building_index ON vector_indexes(state) WHERE state = 'building'")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS rebuild_items (
+            index_id INTEGER NOT NULL REFERENCES vector_indexes(id),
+            document_id INTEGER NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'done', 'failed', 'unavailable')),
+            attempt_count INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at REAL,
+            signature TEXT,
+            built_content_hash TEXT,
+            chunk_version INTEGER,
+            filename_version INTEGER,
+            content_state TEXT,
+            content_state_reason TEXT,
+            pipeline TEXT,
+            error TEXT,
+            PRIMARY KEY (index_id, document_id)
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
     (3, _migration_3_live_vector_versions),
+    (4, _migration_4_index_versions),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

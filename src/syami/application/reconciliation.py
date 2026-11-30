@@ -49,9 +49,11 @@ def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> R
     """Repair LanceDB from SQLite. `embedder` is needed only to re-embed renamed filenames; without
     it those documents stay flagged for a later run."""
     if vector_store is None:
-        from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+        from syami.application.index_registry import active_store
 
-        vector_store = LanceDBVectorStore()
+        vector_store = active_store(db_path)
+        if vector_store is None:  # no active index yet (a first rebuild is in progress)
+            return ReconcileReport()
 
     report = ReconcileReport()
     init_db(db_path=db_path)

@@ -1,0 +1,376 @@
+"""Index versioning (S4 M3b; D-050): in-place reprocessing for compatible changes, a separate
+index for model or layout changes, validation, switch, interruption and retention."""
+from dataclasses import dataclass
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pytest
+
+from syami.application import index_rebuild, index_registry
+from syami.application.consistency import find_inconsistencies
+from syami.application.documents import processing
+from syami.application.documents.chunker import DocumentChunker
+from syami.application.documents.processing import DocumentProcessingService, IncompatibleIndex, queue_outdated
+from syami.application.documents.scheduler import DocumentProcessingScheduler
+from syami.application.documents.worker import DocumentProcessingWorker
+from syami.application.index_rebuild import (
+    SwitchRefused,
+    abandon_build,
+    build_step,
+    maintain_indexes,
+    start_rebuild,
+    switch_to_build,
+    validate_build,
+)
+from syami.application.index_registry import (
+    IndexRegistryError,
+    active_store,
+    discard_previous,
+    ensure_registry,
+    index_in_state,
+    list_indexes,
+)
+from syami.application.indexing import index_directory
+from syami.application.search.admission import admit_chunks
+from syami.infrastructure.database.db import get_connection
+from tests.vector_records import chunk_record
+
+
+class SimulatedCrash(BaseException):
+    pass
+
+
+def active(db):
+    store = active_store(db)
+    assert store is not None, "no active index"
+    return store
+
+
+class FakeEmbedder:
+    def __init__(self, model_id):
+        self.model_id = model_id
+
+    def count_tokens(self, text):
+        return len(text.split())
+
+    def embed_text(self, text):
+        seed = int(hashlib.sha256(f"{self.model_id}:{text}".encode()).hexdigest()[:8], 16)
+        v = np.random.default_rng(seed).standard_normal(384).astype("float32")
+        return (v / np.linalg.norm(v)).tolist()
+
+    def embed_chunks(self, texts):
+        return [self.embed_text(t) for t in texts]
+
+
+@dataclass
+class Env:
+    root: Path
+    db: Path
+
+    def service(self, model="all-MiniLM-L6-v2"):
+        embedder = FakeEmbedder(model)
+        return DocumentProcessingService(chunker=DocumentChunker(count_tokens=embedder.count_tokens),
+                                         embedder=embedder, db_path=self.db)  # type: ignore[arg-type]
+
+    def scan(self):
+        index_directory(str(self.root), db_path=self.db, vector_store=active(self.db))
+
+    def process(self, model="all-MiniLM-L6-v2"):
+        DocumentProcessingWorker(processing_service=self.service(model), db_path=self.db).run(batch_size=10)
+
+    def documents(self):
+        connection = get_connection(self.db)
+        try:
+            return {row["filename"]: dict(row) for row in connection.execute("SELECT * FROM documents")}
+        finally:
+            connection.close()
+
+    def admitted(self, token, store=None):
+        store = store or active(self.db)
+        connection = get_connection(self.db)
+        try:
+            return admit_chunks(store.search_chunks_lexical(token, limit=50), connection).rows
+        finally:
+            connection.close()
+
+    def set(self, sql, *args):
+        with get_connection(self.db) as connection:
+            connection.execute(sql, args)
+
+
+@pytest.fixture
+def env(tmp_path):
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "notes.txt").write_text("kalman filters estimate hidden state\nalphaword is here", encoding="utf-8")
+    (root / "other.txt").write_text("raft consensus elects a leader\nbetaword is here", encoding="utf-8")
+    environment = Env(root, tmp_path / "syami.db")
+    ensure_registry(environment.db)
+    environment.scan()
+    environment.process()
+    assert environment.admitted("alphaword") and environment.admitted("betaword")
+    return environment
+
+
+@pytest.fixture
+def new_model(monkeypatch):
+    """The code now uses a different embedding model, so the active index is incompatible."""
+    spec = (index_registry.CURRENT_SPEC[0], "model-B")
+    monkeypatch.setattr(index_registry, "CURRENT_SPEC", spec)
+    monkeypatch.setattr(index_rebuild, "CURRENT_SPEC", spec)
+    return "model-B"
+
+
+# --- compatible changes: in-place reprocessing --------------------------------------------------------
+
+def test_registry_adopts_the_existing_folder_as_the_active_index(env):
+    [record] = list_indexes(env.db)
+    assert (record.state, record.directory.name, record.is_current) == ("active", "lancedb", True)
+
+
+def test_pipeline_change_reprocesses_in_place_and_stays_searchable(env, monkeypatch):
+    before = env.documents()["notes.txt"]
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    assert queue_outdated(env.db) == 2
+    queued = env.documents()["notes.txt"]
+    assert queued["processing_status"] == "pending" and queued["content_state"] == "content_indexed"
+    assert env.admitted("alphaword")  # old rows stay live while queued
+    env.process()
+    after = env.documents()["notes.txt"]
+    assert after["indexed_pipeline"] == processing.pipeline_version(".txt")
+    assert after["indexed_chunk_version"] != before["indexed_chunk_version"]
+    assert env.admitted("alphaword") and find_inconsistencies(env.db, active(env.db)) == []
+    assert queue_outdated(env.db) == 0
+
+
+def test_failed_reprocess_keeps_the_previous_content_searchable(env, monkeypatch):
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    queue_outdated(env.db)
+    service = env.service()
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("new extractor bug")
+
+    monkeypatch.setattr(service._processors[".txt"], "process", broken)
+    DocumentProcessingWorker(processing_service=service, db_path=env.db).run(batch_size=10)
+    row = env.documents()["notes.txt"]
+    assert row["processing_status"] == "failed" and row["content_state"] == "content_indexed"
+    assert env.admitted("alphaword")  # unchanged file: the old rows are still correct (D-050)
+
+
+def test_crash_during_reprocess_leaves_exactly_one_live_version(env, monkeypatch):
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    queue_outdated(env.db)
+    store = active(env.db)
+    service = env.service()
+    service._vector_store = store
+    original = store.write_document
+
+    def crash_after_write(*args, **kwargs):
+        original(*args, **kwargs)
+        raise SimulatedCrash()
+
+    monkeypatch.setattr(store, "write_document", crash_after_write)
+    with pytest.raises(SimulatedCrash):
+        DocumentProcessingWorker(processing_service=service, db_path=env.db).run(batch_size=10)
+    assert len(store.search_chunks_lexical("alphaword")) == 2  # both versions are stored...
+    assert len(env.admitted("alphaword")) == 1  # ...exactly one is valid
+
+
+def test_embedder_of_another_model_never_writes_into_the_index(env):
+    env.set("UPDATE documents SET processing_status = 'pending'")
+    service = env.service(model="model-B")
+    with pytest.raises(IncompatibleIndex):
+        service.process_document(env.documents()["notes.txt"]["id"])
+    assert env.documents()["notes.txt"]["content_state"] == "content_indexed"
+
+
+# --- incompatible changes: a separate index --------------------------------------------------------------
+
+def test_build_leaves_the_active_index_and_document_state_untouched(env, new_model):
+    active_before = active(env.db).version_summary()
+    state_before = env.documents()
+    build = start_rebuild(env.db)
+    stats = build_step(env.db, env.service(new_model))
+    assert stats["done"] == 2 and build.directory.exists() and build.directory != active(env.db)._db_path
+    assert active(env.db).version_summary() == active_before
+    assert env.documents() == state_before
+    assert env.admitted("alphaword")  # still served by the old index
+
+
+def test_switch_after_validation(env, new_model):
+    start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    report = validate_build(env.db)
+    assert report.ready and report.content_loss == [] and report.problems == []
+    old = index_in_state(env.db, "active")
+    new = switch_to_build(env.db)
+    previous = index_in_state(env.db, "previous")
+    assert previous is not None and old is not None and previous.id == old.id and previous.directory.exists()
+    assert new.model_id == "model-B" and index_in_state(env.db, "building") is None
+    store = active(env.db)
+    assert store._db_path == new.directory and store.model_id == "model-B"
+    assert env.admitted("alphaword") and find_inconsistencies(env.db, store) == []
+    assert not index_rebuild.rebuild_needed(env.db)
+
+
+def test_maintain_indexes_builds_and_switches_when_clean(env, new_model):
+    assert maintain_indexes(env.db, env.service(new_model))["state"] == "switched"
+    assert active(env.db).model_id == "model-B" and env.admitted("betaword")
+
+
+def test_files_changed_or_deleted_during_the_build_are_handled_before_the_switch(env, new_model):
+    start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    (env.root / "notes.txt").write_text("kalman filters estimate hidden state\ngammaword replaced it", encoding="utf-8")
+    (env.root / "other.txt").unlink()
+    env.scan()
+    assert not validate_build(env.db).ready  # the changed file must be rebuilt first
+    build_step(env.db, env.service(new_model))
+    switch_to_build(env.db)
+    assert env.admitted("gammaword") and env.admitted("alphaword") == []
+    assert all(r["document_id"] != 2 for r in env.admitted("betaword"))
+
+
+def test_failed_build_waits_then_requires_a_decision_and_the_old_index_stays_usable(env, new_model, monkeypatch):
+    service = env.service(new_model)
+    real = service._processors[".txt"].process
+
+    def fail_for_notes(document_id, source_path):
+        if source_path.endswith("notes.txt"):
+            raise RuntimeError("cannot extract")
+        return real(document_id=document_id, source_path=source_path)
+
+    monkeypatch.setattr(service._processors[".txt"], "process", fail_for_notes)
+    assert maintain_indexes(env.db, service)["state"] == "building"  # retries remain: not switched
+    env.set("UPDATE rebuild_items SET attempt_count = 5")  # retries exhausted
+    status = maintain_indexes(env.db, service)
+    assert status["state"] == "awaiting_decision" and status["content_loss"] == [env.documents()["notes.txt"]["id"]]
+    with pytest.raises(SwitchRefused):
+        switch_to_build(env.db)
+    assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.admitted("alphaword")
+    switch_to_build(env.db, accept_content_loss=True)  # the owner's explicit decision
+    notes = env.documents()["notes.txt"]
+    assert notes["content_state"] == "metadata_only" and notes["content_state_reason"] == "rebuild_failed"
+    assert env.admitted("betaword") and index_in_state(env.db, "previous") is not None
+
+
+def test_unavailable_file_blocks_the_switch_without_using_attempts(env, new_model, monkeypatch):
+    service = env.service(new_model)
+    monkeypatch.setattr(service._processors[".txt"], "process",
+                        lambda **kw: (_ for _ in ()).throw(PermissionError("locked")))
+    assert maintain_indexes(env.db, service)["state"] == "building"
+    with get_connection(env.db) as connection:
+        assert {r["status"] for r in connection.execute("SELECT status, attempt_count FROM rebuild_items")} == {"unavailable"}
+        assert {r[0] for r in connection.execute("SELECT attempt_count FROM rebuild_items")} == {0}
+
+
+def test_validation_failure_refuses_the_switch(env, new_model):
+    build = start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    index_registry.open_store(build).delete_document(env.documents()["notes.txt"]["id"])  # built rows lost
+    report = validate_build(env.db)
+    assert not report.ready and any("missing" in p for p in report.problems)
+    with pytest.raises(SwitchRefused):
+        switch_to_build(env.db)
+    assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.admitted("alphaword")
+
+
+def test_interrupted_switch_changes_nothing_and_can_be_retried(env, new_model, monkeypatch):
+    start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    state_before = env.documents()
+    real_connect = get_connection
+
+    class CrashMidSwitch:
+        def __init__(self, connection):
+            self._connection, self._updates = connection, 0
+
+        def execute(self, sql, *args):
+            if sql.lstrip().startswith("UPDATE documents SET processing_status"):
+                self._updates += 1
+                if self._updates == 2:
+                    raise SimulatedCrash()
+            return self._connection.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._connection, name)
+
+    monkeypatch.setattr(index_rebuild, "get_connection", lambda *a, **k: CrashMidSwitch(real_connect(*a, **k)))
+    with pytest.raises(SimulatedCrash):
+        switch_to_build(env.db)
+    monkeypatch.setattr(index_rebuild, "get_connection", real_connect)
+    assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.documents() == state_before
+    assert index_in_state(env.db, "building") is not None and env.admitted("alphaword")
+    switch_to_build(env.db)
+    assert active(env.db).model_id == "model-B" and env.admitted("alphaword")
+
+
+def test_previous_index_is_kept_until_explicitly_discarded(env, new_model):
+    maintain_indexes(env.db, env.service(new_model))
+    previous = index_in_state(env.db, "previous")
+    assert previous is not None and previous.directory.exists()
+    maintain_indexes(env.db, env.service(new_model))  # routine cycles never delete it
+    assert previous.directory.exists()
+    active = index_in_state(env.db, "active")
+    assert active is not None
+    with pytest.raises(IndexRegistryError):
+        discard_previous(env.db, active.id)  # the active index can never be discarded
+    discard_previous(env.db, previous.id)
+    assert not previous.directory.exists() and index_in_state(env.db, "previous") is None
+    assert active.directory.exists() and env.admitted("alphaword")
+
+
+def test_abandoned_build_is_removed_and_the_active_index_untouched(env, new_model):
+    build = start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    abandon_build(env.db)
+    assert not build.directory.exists() and index_in_state(env.db, "building") is None
+    assert env.admitted("alphaword")
+
+
+def test_folder_with_an_older_layout_is_kept_and_a_build_starts(tmp_path):
+    import lancedb
+
+    legacy = tmp_path / "lancedb"
+    lancedb.connect(str(legacy)).create_table("chunks", data=pa.table({"document_id": [1], "title": ["old"]}))
+    db = tmp_path / "syami.db"
+    ensure_registry(db)
+    [record] = list_indexes(db)
+    assert record.state == "previous" and record.directory == legacy  # kept, not deleted or rewritten
+    assert active_store(db) is None and index_rebuild.rebuild_needed(db)
+
+
+def test_scheduler_pauses_processing_while_building(tmp_path):
+    from syami.infrastructure.database.db import init_db
+
+    db = tmp_path / "s.db"
+    init_db(db)
+    calls = []
+
+    class Worker:
+        def run(self, batch_size):
+            calls.append("process")
+            return {}
+
+    scheduler = DocumentProcessingScheduler(
+        worker=Worker(), db_path=db, vector_store=object(),  # type: ignore[arg-type]
+        scan_function=lambda path, db_path, vector_store: None,
+        reconcile_function=lambda db_path, vector_store, embedder: calls.append("reconcile"),
+        index_maintenance=lambda db_path: {"state": "building"},
+    )
+    result = scheduler.run_cycle()
+    assert calls == ["reconcile"] and result["index"]["state"] == "building"
+
+
+def test_reconciler_and_admission_work_on_the_new_index_after_a_switch(env, new_model):
+    maintain_indexes(env.db, env.service(new_model))
+    store = active(env.db)
+    store.write_document(1, None, [chunk_record(1, 0, "leftover alphaword", content_hash="x")])  # not live
+    assert any(i.kind == "leftover_versions" for i in find_inconsistencies(env.db, store))
+    from syami.application.reconciliation import reconcile
+
+    reconcile(db_path=env.db, embedder=FakeEmbedder(new_model))  # resolves the active index itself
+    assert find_inconsistencies(env.db, store) == [] and len(env.admitted("alphaword")) == 1

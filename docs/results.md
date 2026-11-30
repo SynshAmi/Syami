@@ -697,6 +697,29 @@ Rebuilds are rare: changes to chunking, extraction, the embedding model or the i
 5. **During a schema-change rebuild,** search falls back to name and metadata. No read-only readers for previous layouts are maintained.
 6. **One-time migration:** none is needed. No user index predates the S4 layout. The git-ignored test index in `eval/local/` is regenerated.
 
+**Implementation (S4 M3b, 2026-12-01).**
+- **In-place reprocessing:**
+  - `documents.indexed_pipeline` records the chunker and extractor versions behind each file's rows (`pipeline_version`, `EXTRACTOR_VERSIONS` in `application/documents/processing.py`). Each cycle, `queue_outdated` queues completed files with an outdated value.
+  - Content state, hash and live versions are left untouched, so the old rows stay searchable until the new ones are recorded (D-052).
+  - A failed reprocess of an unchanged file keeps its content. Content becomes stale only when the file's hash changed.
+- **Registry** (`application/index_registry.py`, migration 4): `vector_indexes` lists each index's folder (next to the SQLite file), layout version, embedding model and state.
+  - Stores are opened through it, every scheduler cycle.
+  - On first use, the existing `lancedb` folder is registered as active if its layout is current or it doesn't exist. Otherwise it is registered as previous: kept, never rewritten.
+- **Separate-index rebuild** (`application/index_rebuild.py`):
+  - It starts when the active index's model or layout differs from the code's, or when no index is active.
+  - Per-file progress is kept in `rebuild_items`. Files changed, renamed or deleted during the build are rebuilt or dropped before validation can pass.
+  - An unavailable source file waits without using attempts.
+  - **Validation:** no file waiting; every file built from its current state; no orphan or leftover rows; built rows present; a phrase smoke test on up to 20 files.
+  - **Switch:** one SQLite transaction. The registry flips, and each file's state is copied from its build record.
+  - If files would lose content search, `maintain_indexes` reports `awaiting_decision`, and `switch_to_build(accept_content_loss=True)` is the owner's explicit choice.
+  - Only `discard_previous` deletes the previous index.
+- **During a build, normal content processing pauses.** Scans continue. With a model change, processing would otherwise write new-model vectors into the old index. Processing also refuses to write into an index whose model differs from its embedder's.
+- **Limitations, not built:**
+  - There is no rollback after a switch. The previous index is kept, but restoring it needs a future command.
+  - There is no free-disk-space check before a build.
+  - Query-time model selection belongs to S6. During a model-change build, the active index's vector channel must be reported as degraded if the loaded model differs from the index's (`model_id` in the registry). The lexical and phrase channels need no model.
+  - New and changed files become content-searchable only after the switch.
+
 ### D-051 File-type expansion and extraction safety
 Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12
 

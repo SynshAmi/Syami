@@ -11,6 +11,11 @@ class SentenceTransformerEmbedder:
         self._model_name = model_name
         self._model = model
 
+    @property
+    def model_id(self) -> str:
+        """The model every embedding comes from; an index never mixes models (D-050)."""
+        return self._model_name
+
     def _get_model(self) -> Any:
         if self._model is None:
             from sentence_transformers import SentenceTransformer

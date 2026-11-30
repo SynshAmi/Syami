@@ -272,7 +272,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 ### S4 Vector store v2
 
 - **Tasks:**
-  1. **Explicit Arrow schemas**, created once; `vector_schema_version` in `meta`.
+  1. **Explicit Arrow schemas**, created once. The layout version and embedding model are recorded per index in the `vector_indexes` registry (D-050), not in `meta`.
   2. **Write path:** new rows are written before old ones are retired; batched across documents; maintenance with a version-retention floor and cleanup (D-016).
   3. **Columns:**
      - chunks: document id, chunk index, text, vector, source content hash, copied type/size/created/modified (P-007 or the E7 result), locators;
@@ -281,9 +281,9 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   4. **Rename:** recompute filename text and filename vector, using one canonical type vocabulary (D-028). Update the test that asserted the old behaviour.
   5. **Filter builder:** whitelisted columns, typed literals, escaping; always `prefilter=True`. A contract test shows post-filtering would drop matching rows and that the builder never uses it (D-028).
   6. **Lexical index** able to serve phrase candidates (positions, stop words kept), or the E6 alternative.
-  7. **Token-aware chunking** within the embedding model's limit, with a minimum chunk size and locators. A `chunker_version` change triggers a rebuild.
+  7. **Token-aware chunking** within the embedding model's limit, with a minimum chunk size and locators. A `chunker_version` change reprocesses files in place (D-050).
   8. **Best-effort sync after SQLite commits;** stale copies marked and checked against SQLite at query time; the reconciler repairs them (E8).
-  9. A `rebuild-index` operation.
+  9. Index versioning (D-050): in-place reprocessing for chunker and extractor changes; a separate-index rebuild, validated and then switched to, for embedding-model or layout changes. The previous index is kept until discarded.
 - **Tests:**
   - contract tests for invariants 3, 4, 5 and 10;
   - phrase candidate and verification tests;
