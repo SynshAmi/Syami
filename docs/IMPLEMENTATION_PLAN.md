@@ -157,6 +157,8 @@ flowchart LR
     S1 --> S2["S2 Lifecycle"]
     S1 --> S3a["S3a Eval data + harness"]
     S1 --> S7a["S7a Format audit"]
+    S3a --> E15a["E15a LLM pilot (dev only)"]
+    E15a --> S9
     S3a --> S3b["S3b Storage experiments E6, E7"]
     S2 --> S4["S4 Vector store v2"]
     S3b --> S4
@@ -223,15 +225,42 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 ### S3a Evaluation data and harness
 
 - **Tasks:**
-  1. **Labelling guide.** Re-label the 60 benchmark queries under it. Build a failure bank from H-002 and every defect found later, plus contrast pairs and an imperfect-wording slice.
-  2. **Synthetic public corpus** (about 300 documents), built by a script, with planted collisions, identical copies, created/modified divergence and week-boundary dates.
-  3. **Generated queries** from two models that are not planners under test, using public-corpus descriptions only (D-025). Measure query–target word overlap. A human reviews a sample.
-  4. **Handwritten slice** of at least 50 queries from the owner.
-  5. **Private-corpus tooling** that runs locally; nothing private is committed.
-  6. **Freeze** a 50/50 dev/test split and record its hash.
-  7. **Metric and statistics code:** paired bootstrap, exact McNemar, Wilson intervals. Each has its own unit tests.
+  1. **Labelling guide.** Gold plans use the QueryPlan schema (spans, both axes, enforcement, ambiguity readings) with a fixed `reference_time` per query, and are written without seeing any system output. Re-label the 60 benchmark queries under it. Build a failure bank from H-002 and every defect found later, plus contrast pairs and the E4 imperfect-wording slice.
+  2. **Synthetic public corpus** (about 300 documents, 20–30 topics), built by a script, with planted collisions, identical copies, created/modified divergence and week-boundary dates. Every document records its topic label and collision group, so graded relevance is derived by construction (target = 2, same topic = 1); a 10 % human-reviewed sample validates it.
+  3. **Generated queries** from two models that are neither planners under test nor of their model family, using public-corpus descriptions only (D-025). Cover the stratum allocation in results.md "Datasets", generating about 15 % extra for review removals. Measure query–target word overlap. A human reviews a sample.
+  4. **Handwritten slice** of at least 50 queries from the owner (evaluation only).
+  5. **Local-file tooling** (D-043): a git-ignored `eval/local/` folder holds configured test roots, exclusions, owner-written queries and judgments. The local index uses its own data root. Only aggregate metrics leave this folder (into results.md); nothing private is committed or sent anywhere.
+  6. **Freeze** a group-aware dev/test split: corpus documents and their collision groups go to one side, queries follow their target, and pairs and perturbation families stay together. Record the hash before any planner rule or prompt work.
+  7. **Metric and statistics code:** paired bootstrap, exact McNemar, Wilson intervals, and the E15 above/below/inconclusive classification against τ. Each has its own unit tests.
   8. **Performance harness and synthetic scale generator** (10k–250k chunks).
-- **Acceptance:** one command produces a results file for any `plan → ranked ids` callable, and the dataset version and split hash are recorded in results.md.
+  9. **Planner-adapter harness** for E2 and E15. Any `query → plan` callable can be plugged in. Each call records latency, RSS and (on a GPU) VRAM, timeouts, fallbacks and failures, plus model, prompt and decoding pins. Runs can be GPU or CPU-only.
+  10. **Experiment-only LLM adapter** in `experiments/`, replacing the full-schema `localhost` client: compact schema, `127.0.0.1`, span-citing output, fallback to the deterministic plan. Nothing in `src/syami` imports it.
+  11. **Exclusion verification** (D-043), checks 1–3, 5 and 6:
+      - a committed automated test using dummy marker files in temporary directories, covering an explicitly excluded folder and a nested excluded folder, with spies on extraction, chunking and embedding, and an index scan for marker tokens;
+      - the same checks on the configured local test root (`Syami_TestWorkspace`), using the `_syami_exclusion_check/` dummy fixture and any owner-configured exclusions (verified by path only).
+- **Acceptance:**
+  - one command produces a results file for any `plan → ranked ids` callable;
+  - the stratum minimums in results.md "Datasets" are met after review;
+  - the dataset version and split hash are recorded in results.md;
+  - the planner-adapter harness runs D1 on dev;
+  - the exclusion checks pass, both in the automated test and on the local test root.
+- **Decided (D-042):**
+  - base allocation, with the limitation that small gains may be inconclusive;
+  - gold plans drafted by the implementer before any planner rule work, with the owner reviewing at least 20 %.
+
+### E15a Local-LLM pilot (dev only)
+
+- **When:** after S3a; runs alongside S3b, S4 and S5. It blocks nothing except E15b's LLM arms.
+- **Tasks:**
+  - E15a as pre-registered in results.md: D1 vs L1 at plan level on dev (D2 added as it matures);
+  - the E1 cue-frequency audit;
+  - GPU and CPU-only resource profile of `qwen3.5:4b` and `qwen3.5:0.8b` (the 0.8b download is approved for local experimentation only, D-041);
+  - the per-query variance needed to re-estimate E15b's resolution.
+- **Outputs:**
+  - a results.md entry;
+  - latency and RAM budget proposals (O-017);
+  - a go/no-go for the LLM arms in E15b.
+- **Constraints:** local only; dev split only; the test split is not read.
 
 ### S3b Storage experiments
 
@@ -269,7 +298,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   2. **Annotators over immutable spans**, plus an overlap resolver. No stage edits text.
   3. **Quotes:** balanced delimiters, apostrophes kept inside words, hard all-must-match (D-007).
   4. **Operators:** the V1 set (D-008), with Syami's own names and no AQS compatibility claim (D-035). Measure `name:` against its gate and record the result (D-036).
-  5. **Two-axis classification**, scope rules and the enforcement table (D-004), with contrast-pair tests.
+  5. **Two-axis classification**, scope rules and the enforcement table (D-004), with contrast-pair tests. Annotation, classification (which produces the ambiguity records) and enforcement are separate pure steps, so an alternative interpreter can be evaluated through the same enforcement gate in E15 without changing the contract. No LLM code is added.
   6. **Date grammar** (D-010, D-011, D-029), with `reference_time` and time zone. Boundary tests cover week, month and year edges; year boundaries for month names ("in December" asked in January, "in March" asked during March); and "last week" vs "in the last week".
   7. **Type vocabulary and presentation cues** (D-012; Word = `.docx` + `.doc`, D-029); **folder cues** with exact segments (D-013), matching every folder that has the name (D-029).
   8. **Identity probes** with the path rule in QUERY_ARCHITECTURE §12.
@@ -297,6 +326,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   9. **Degradation mapping** for every row of QUERY_ARCHITECTURE §19.
 - **Tests:**
   - invariants 6, 7, 9 and 10;
+  - exclusion check 4 (D-043): marker tokens and marker filenames never appear in any result group;
   - one test per degradation case;
   - label correctness against stored data;
   - clarification triggers and non-triggers;
@@ -339,11 +369,12 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 
 ### S9 Evaluation runs
 
-- **Task:** run E1–E5 and E9–E14 as pre-registered:
+- **Task:** run E1–E5, E9–E14 and E15b as pre-registered (E15b's LLM arms only if E15a gave a go):
   - tune on dev only;
   - score the frozen test split once;
   - record every result in results.md;
-  - lock defaults, or keep them provisional or open where results are inconclusive.
+  - lock defaults, or keep them provisional or open where results are inconclusive;
+  - run the local-file evaluation on the configured test roots (D-043), including exclusion check 4, recording aggregate metrics only.
 - **Acceptance:** every planned experiment has a results entry.
 
 ### S10 V1 readiness
@@ -459,4 +490,13 @@ Preserved from version 1:
 
 ## 13. Open items
 
-None. All former open questions are resolved (results.md, "Open questions"). Items still decided by experiment are listed as provisional defaults (results.md P-001 to P-009) and pre-registered experiments (E1–E14).
+All earlier questions are resolved (results.md, "Open questions"). Items still decided by experiment are listed as provisional defaults (results.md P-001 to P-010) and pre-registered experiments (E1–E15).
+
+Owner approvals pending:
+
+| ID | Item | Needed before |
+|---|---|---|
+| O-017 | LLM latency and RAM budgets (proposed after E15a) | E15b |
+| O-018 | E15 decision thresholds | E15b |
+
+O-016 (model download, D-041) and O-019 (dataset and annotation, D-042) are resolved.

@@ -505,7 +505,7 @@ Evidence is never fabricated.
 - an interactive CLI plus `--json` (D-021).
 
 **Not in V1:**
-- an LLM in the query path, LLM query expansion or rewriting;
+- an LLM in the query path, LLM query expansion or rewriting (an LLM planner is evaluated by E15 for a post-V1 decision only; D-040);
 - cross-encoder reranking, learned ranking;
 - automatic synonym expansion, raw score addition across channels, hard intersection of lexical and semantic results;
 - a global recency boost, MMR diversification;
