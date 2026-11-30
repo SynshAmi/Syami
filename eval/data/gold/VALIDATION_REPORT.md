@@ -50,6 +50,12 @@ Kept per stratum (dev/test): ambiguous 35/35, clarification-needed 15/18, descri
 - The three LLM-relevant strata hold 95 test queries (base minimum 80).
 - Pure-topical is 23 test / 24 dev, against an allocation target of 25: the duplicates removed were mostly short topic-only queries.
 
+## 3a. Frozen set (2026-12-01, dataset `s3a-m4-v1`)
+
+After the owner's review, 31 kept records are provisional and excluded from gated metrics: unfielded-date clarifications decided by a proxy, and one deferred last-opened query. Their drafts and reasons are preserved. 506 gated records remain, including all 95 LLM-relevant test queries.
+
+The split hash and per-stratum gated counts are in `docs/results.md` D-046, and every file hash is in `FROZEN.json`.
+
 ## 4. Proposed validator extension (not applied)
 
 The smallest useful extension: run the per-stratum guidance checks inside `validate_generated()` as **warnings** (never errors), and report them alongside the structural problems, so future packs get the same review.

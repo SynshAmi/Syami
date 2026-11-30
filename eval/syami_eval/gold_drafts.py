@@ -49,6 +49,13 @@ VAGUE_TIME = re.compile(r"(?<!least )\b(recent(?:ly)?|latest|newest|a while ago|
 TOPIC_FORMAT_WORD = {"word_embeddings": ("word", "embeddings"), "pdf_parsing": ("pdf", "parsing"),
                      "presentation_skills": ("presentation", "skills"),
                      "text_classification": ("text", "classification"), "markdown_syntax": ("markdown", "syntax")}
+RECENCY = re.compile(r"(?<!least )\b(recent(?:ly)?|latest|newest)\b", re.I)
+SCAFFOLD = re.compile(r"\b(?:where|when|what) (?:did|do|have) i (?:write|wrote|written|put|save|saved|mention|mentioned|"
+                      r"note|noted)(?: down| about)?\b|\bin it\b", re.I)
+PROXY_WINDOW = ("date field unstated: clarification drafted by comparing the topic's documents by created vs "
+                "modified date, not by D-009's top-10 test (confirm with a retrieval run)")
+PROXY_VAGUE = ("date field unstated with vague recency: the contract does not define when a no-window reading "
+               "is material (D-010); drafted as a clarification")
 GENERIC = set("""a an the of on in to for and or with my me i is was it its that this these those from about any
 some find where what which how do does did can could you show get look looking search need want open
 file files document documents doc docs notes note thing stuff one ones there here please help i'm im
@@ -76,6 +83,7 @@ class GoldRecord:
     warnings: list[str] = field(default_factory=list)
     review_reasons: list[str] = field(default_factory=list)
     duplicate_of: str | None = None
+    provisional: list[str] = field(default_factory=list)  # not gold until resolved; kept out of gated metrics
 
 
 def _enforcement(restrictiveness: str) -> str:
@@ -85,6 +93,27 @@ def _enforcement(restrictiveness: str) -> str:
 def _period(stamp: str, window: list[str]) -> bool:
     day = date.fromisoformat(stamp[:10])
     return date.fromisoformat(window[0]) <= day <= date.fromisoformat(window[1])
+
+
+_TOPIC_DOCS: dict[str, list] = {}
+
+
+def _topic_docs(topic: str) -> list:
+    if not _TOPIC_DOCS:
+        for d in plan_corpus():
+            _TOPIC_DOCS.setdefault(d.topic, []).append(d)
+    return _TOPIC_DOCS[topic]
+
+
+def _readings_differ(target, window: list[str]) -> bool:
+    """Draft-only stand-in for D-009/D-011: do the created and modified readings select different documents?
+
+    The contract compares the readings' top-10 result membership, which needs a retrieval run. The draft
+    compares the target topic's documents inside the window by each date; such records are provisional.
+    """
+    docs = _topic_docs(target.topic)
+    return {d.doc_id for d in docs if _period(d.created, window)} != \
+        {d.doc_id for d in docs if _period(d.modified, window)}
 
 
 def draft(query: str, request: dict, target, model: str, split: str) -> GoldRecord:
@@ -102,9 +131,17 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
     for match in re.finditer(r'"[^"]+"|(?<![\w])\'[^\']+\'(?![\w])', q):
         consumed.append(match.span())
     identity = []
+    cue_name = (request.get("file") or {}).get("filename")
+    if cue_name and cue_name.lower() in low:
+        start = low.index(cue_name.lower())
+        identity.append(q[start:start + len(cue_name)])  # the whole filename, spaces included
+        consumed.append((start, start + len(cue_name)))
     for match in re.finditer(r"\b[\w\-]+\.(?:pdf|docx?|pptx?|txt|md)\b", q, re.I):
-        identity.append(match.group(0))
-        consumed.append(match.span())
+        if not any(a <= match.start() < b for a, b in consumed):
+            identity.append(match.group(0))
+            consumed.append(match.span())
+    for match in SCAFFOLD.finditer(low):
+        consumed.append(match.span())  # "where did i write": request wording, not topic
 
     # Unsupported operators stay literal text (D-008).
     literal: list[tuple[int, int]] = []  # never read as constraints, but their words stay topic
@@ -142,7 +179,8 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
             topic_family = topic_pair[0] if topic_pair else None
             container_frame = re.search(r"\b(a|an|the|as|in|only|just|maybe|probably|guess|saved|written)\s*$",
                                         before.strip() + " ") or \
-                re.match(r"\s*(files?|documents?|docs?|version|copy)\b", low[span[1]:span[1] + 12])
+                re.match(r"\s*(files?|documents?|docs?|version|copy)\b", low[span[1]:span[1] + 12]) or \
+                re.search(r"\b(files?|documents?|docs?)$", word)  # "text file": the span names the container
             if topic_family == family and not container_frame:
                 ambiguities.append({"span": word, "readings": ["topic", f"type={family}"], "chosen": "topic",
                                     "reason": f"subject of a {target.topic_name} document"})
@@ -218,19 +256,27 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
     vague = VAGUE_TIME.search(low)
     if vague:
         reasons.append(f"vague time '{vague.group(0)}': no window (D-010)")
+    recency = RECENCY.search(low)
+    fixed_recent = bool(re.search(r"\b(recent|latest|newest) (files?|documents?|stuff)\b", low)) and not identity
+    if recency and not any(c["field"] in ("created", "modified") for c in constraints):
+        field_given = bool(FIELD_MODIFIED.search(low) or FIELD_CREATED.search(low))
+        constraints.append({"field": "modified" if FIELD_MODIFIED.search(low) else "created", "value": None,
+                            "vague": recency.group(0), "span": q[recency.start():recency.end()],
+                            "interpretation": "vague", "restrictiveness": "plain", "enforcement": "soft",
+                            "field_stated": field_given})
+        consumed.append(recency.span())
+        reasons.append("vague recency: soft recency signal, no window (D-010)")
 
-    clarification = False
+    clarification = fixed_recent
+    provisional: list[str] = []
     for c in constraints:
         if c["field"] in ("created", "modified") and not c.get("field_stated"):
-            if _period(target.created, c["value"]) != _period(target.modified, c["value"]):
+            if c["value"] is None:
                 clarification = True
-    if re.search(r"\b(recent|latest|newest) (files?|documents?|stuff)\b", low) and not identity:
-        clarification = True
-    if vague and vague.group(0).lower().startswith(("recent", "latest", "newest")) and \
-            not FIELD_CREATED.search(low) and not FIELD_MODIFIED.search(low) and \
-            target.date_profile == "modified_previous_week_created_long_ago":
-        clarification = True
-        reasons.append("vague recency with unstated field: created long ago, edited recently (D-011 proxy)")
+                provisional.append(PROXY_VAGUE)
+            else:
+                clarification = clarification or _readings_differ(target, c["value"])
+                provisional.append(PROXY_WINDOW)
     if clarification:
         reasons.append("clarification expected (created vs modified)")
 
@@ -262,6 +308,8 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
         if token in ("recently", "recent") and not low[max(0, match.start() - 6):match.start()].endswith("least "):
             continue
         kept.append(token)
+    if not kept and quoted and not identity:  # QUERY_ARCHITECTURE section 8: quotes form the topic text
+        kept = [w for phrase in quoted for w in re.findall(r"[a-z0-9][a-z0-9+\-']*", phrase.lower()) if w not in GENERIC]
 
     out_of_scope = stratum == "out_of_scope" or bool(NEGATION.search(low) and warnings)
     if stratum == "out_of_scope":
@@ -276,6 +324,10 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
             (stratum == "clarification_needed" and FIELD_MODIFIED.search(low)):
         realised = "temporal"
         reasons.append("requested clarification_needed, but the query names the date field: reassigned to temporal")
+    if stratum == "temporal" and clarification and not any(c.get("field_stated") for c in constraints):
+        realised = "clarification_needed"
+        reasons.append("requested temporal, but the query leaves the date field unstated and the readings differ: "
+                       "reassigned to clarification_needed")
     if stratum == "explicit_restrictive" and FOREIGN_OPERATOR.search(q) and not constraints:
         realised = "out_of_scope"
         reasons.append("reassigned explicit_restrictive -> out_of_scope (unsupported operator)")
@@ -286,7 +338,7 @@ def draft(query: str, request: dict, target, model: str, split: str) -> GoldReco
         reference_time=REFERENCE_TIME.isoformat(), topic_tokens=kept, quoted_phrases=quoted,
         identity=identity, constraints=constraints, ambiguities=ambiguities,
         clarification_expected=clarification, out_of_scope=out_of_scope, warnings=warnings,
-        review_reasons=sorted(set(reasons)),
+        review_reasons=sorted(set(reasons)), provisional=provisional,
     )
 
 
@@ -337,30 +389,56 @@ def review_sample(records: list[GoldRecord], fraction: float = 0.2, seed: int = 
     return disputed, sample
 
 
-def write_outputs(records: list[GoldRecord], out_dir: Path) -> dict[str, Any]:
+def _plan_text(r: GoldRecord) -> str:
+    parts = []
+    for c in r.constraints:
+        if c["value"] is None:
+            value = f"recent ('{c['vague']}', no window)"
+        else:
+            value = ",".join(c["value"]) if isinstance(c["value"], list) else c["value"]
+        parts.append(f"{c['field']}={value} ({c['enforcement']})")
+    plan = "; ".join(parts) or "no constraints"
+    if r.ambiguities:
+        plan += "; ambiguous: " + ", ".join(a["span"] for a in r.ambiguities)
+    if r.clarification_expected:
+        plan += "; ask created/modified"
+    if r.identity:
+        plan += f"; identity: {', '.join(r.identity)}"
+    if r.quoted_phrases:
+        plan += "; quotes: " + ", ".join(f'"{p}"' for p in r.quoted_phrases)
+    return plan + f"; topic: {' '.join(r.topic_tokens) or '(none)'}"
+
+
+def write_outputs(records: list[GoldRecord], out_dir: Path, verdicts: dict[str, dict] | None = None) -> dict[str, Any]:
+    """Write gold_drafts.jsonl and review_sample.md; `verdicts` (query_id -> verdict, reason) fills the last column."""
+    verdicts = verdicts or {}
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "gold_drafts.jsonl", "w", encoding="utf-8") as handle:
         for r in records:
             handle.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
     disputed, sample = review_sample(records)
+    shown = {r.query_id for r in disputed + sample}
+    corrected = [r for r in records if r.query_id in verdicts and r.query_id not in shown and r.duplicate_of is None]
     lines = ["# Gold-plan review (S3a milestone 4)", "",
              "Drafts are provisional. Mark each row `ok` or describe the fix in the last column.",
-             "Not frozen: the split hash is recorded only after this review is approved.", ""]
+             "Not frozen: the split hash is recorded only after this review is approved.",
+             "Verdicts come from `review_verdicts.json`: `owner` marks the owner's decisions; `rule` marks records "
+             "corrected by a labelling-guide rule, pending the owner's confirmation.", ""]
     for title, rows in (("Part A: disputed and consequential cases (please review all)", disputed),
-                        ("Part B: stratified 20 % sample", sample)):
+                        ("Part B: stratified 20 % sample", sample),
+                        ("Part C: corrected records outside Parts A and B", corrected)):
         lines += [f"## {title}", "", "| id | stratum | query | drafted plan | reasons | verdict |", "|---|---|---|---|---|---|"]
         for r in sorted(rows, key=lambda x: (x.requested_stratum, x.query_id)):
-            plan = "; ".join(f"{c['field']}={','.join(c['value']) if isinstance(c['value'], list) else c['value']} "
-                             f"({c['enforcement']})" for c in r.constraints) or "no constraints"
-            if r.ambiguities:
-                plan += "; ambiguous: " + ", ".join(a["span"] for a in r.ambiguities)
-            if r.clarification_expected:
-                plan += "; ask created/modified"
-            plan += f"; topic: {' '.join(r.topic_tokens)}"
             stratum = r.stratum if r.stratum == r.requested_stratum else f"{r.requested_stratum} → {r.stratum}"
             query = r.query.replace("|", "\\|")
-            lines.append(f"| {r.query_id} | {stratum} | {query} | {plan} | {'; '.join(r.review_reasons)} | |")
+            v = verdicts.get(r.query_id)
+            verdict = f"**{v['verdict']}** ({v['source']}): {v['reason']}" if v else ""
+            if r.provisional:
+                verdict = f"**PROVISIONAL** ({'; '.join(r.provisional)}) {verdict}".strip()
+            lines.append(f"| {r.query_id} | {stratum} | {query} | {_plan_text(r).replace('|', '/')} | "
+                         f"{'; '.join(r.review_reasons)} | {verdict} |")
         lines.append("")
     (out_dir / "review_sample.md").write_text("\n".join(lines), encoding="utf-8")
     return {"records": len(records), "duplicates": sum(1 for r in records if r.duplicate_of),
-            "disputed": len(disputed), "sample": len(sample)}
+            "disputed": len(disputed), "sample": len(sample), "corrected_outside": len(corrected),
+            "provisional": sum(1 for r in records if r.provisional and r.duplicate_of is None)}

@@ -1,0 +1,459 @@
+{
+ "chatgpt-R0023": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R6"
+  ],
+  "reason": "flagged by owner. R6: 'text file' names the container: .txt type constraint, strict-preferred (plain); 'text' is not kept as topic."
+ },
+ "chatgpt-R0237": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "chatgpt-R0238": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "chatgpt-R0239": {
+  "verdict": "ok",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "flagged by owner. Unchanged: topic words besides the quote stay topic; the quote stays a hard phrase and is not added to the topic (section 8)."
+ },
+ "chatgpt-R0241": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "chatgpt-R0242": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "chatgpt-R0245": {
+  "verdict": "ok",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "flagged by owner. Unchanged: topic words besides the quote stay topic; the quote stays a hard phrase and is not added to the topic (section 8)."
+ },
+ "chatgpt-R0246": {
+  "verdict": "ok",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "flagged by owner. Unchanged: topic words besides the quote stay topic; the quote stays a hard phrase and is not added to the topic (section 8)."
+ },
+ "chatgpt-R0248": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "chatgpt-R0249": {
+  "verdict": "ok",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "flagged by owner. Unchanged: the query is only a filename, so identity holds it and no topic text is derived (section 12). The remembered phrase is not in the query, so it is not represented."
+ },
+ "chatgpt-R0251": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0252": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0253": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0254": {
+  "verdict": "ok",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "kept as clarification: 'from last week' with no field word; readings differ."
+ },
+ "chatgpt-R0256": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0257": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0261": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0262": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0263": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0264": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0265": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0266": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "chatgpt-R0267": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0023": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R6"
+  ],
+  "reason": "R6: 'text file' names the container: .txt type constraint, strict-preferred (plain); 'text' is not kept as topic."
+ },
+ "claude-R0232": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "flagged by owner. R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0234": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0235": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0236": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0237": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0238": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0239": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0240": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0241": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0242": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0243": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "flagged by owner. R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0244": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "flagged by owner. R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0245": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0246": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R4"
+  ],
+  "reason": "R4: whole query is the filename: identity holds the full filename, spaces included; identity-dominant, so no topic text (QUERY_ARCHITECTURE section 12)."
+ },
+ "claude-R0247": {
+  "verdict": "corrected",
+  "source": "rule",
+  "rule": [
+   "R5"
+  ],
+  "reason": "R5: no topical words besides the quote, so the quoted words form the topic text (section 8); request wording such as 'where did i write' is not topic."
+ },
+ "claude-R0250": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R1"
+  ],
+  "reason": "R1: query names the field; vague 'recently' gives a soft recency signal on that field with no window (D-010)."
+ },
+ "claude-R0251": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy)."
+ },
+ "claude-R0252": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0253": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0254": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R1"
+  ],
+  "reason": "R1: query names the field; vague 'recently' gives a soft recency signal on that field with no window (D-010)."
+ },
+ "claude-R0255": {
+  "verdict": "deferred",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy).",
+  "provisional": "'i was looking at' means last-opened time, which V1 does not record (accessed-date operators are excluded, QUERY_ARCHITECTURE section 7); support deferred post-V1: Windows access times are unreliable and Syami's own content reads would overwrite them"
+ },
+ "claude-R0256": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy)."
+ },
+ "claude-R0257": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy)."
+ },
+ "claude-R0258": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R1"
+  ],
+  "reason": "R1: query names the field; vague 'recently' gives a soft recency signal on that field with no window (D-010)."
+ },
+ "claude-R0259": {
+  "verdict": "ok",
+  "source": "owner",
+  "rule": [
+   "R3"
+  ],
+  "reason": "kept as clarification: 'from recently' with no field word; now also carries the soft created-recency signal (R3)."
+ },
+ "claude-R0260": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy)."
+ },
+ "claude-R0261": {
+  "verdict": "corrected",
+  "source": "owner",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0262": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0263": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R3"
+  ],
+  "reason": "R3: vague recency with no field word: soft created-recency signal, and the readings' newest documents differ, so ask first (D-010, D-011; proxy)."
+ },
+ "claude-R0264": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0265": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0266": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ },
+ "claude-R0267": {
+  "verdict": "provisional",
+  "source": "rule",
+  "rule": [
+   "R2"
+  ],
+  "reason": "R2: date window with no field word; created and modified readings select different documents, so ask first (D-009, D-011; same-topic proxy)."
+ }
+}

@@ -37,18 +37,24 @@ Gold plans record **what the query says**, not what the system does. Rules follo
 
 ## Field rules
 
-- **topic_tokens:** the content words a correct plan must keep for lexical and dense search (lower case). Exclude command words ("find", "show me"), operators, quoted phrases, and the spans of accepted constraints. Keep uncertain words (PRINCIPLES 6).
+- **topic_tokens:** the content words a correct plan must keep for lexical and dense search (lower case). Exclude command words ("find", "show me"), request wording ("where did I write", "in it"), operators, quoted phrases, and the spans of accepted constraints. Keep uncertain words (PRINCIPLES 6).
+  - *Quote-only queries:* when the query has no topical words besides its quoted phrases, the quoted words are the topic tokens (QUERY_ARCHITECTURE §8). With other topical words, the quote stays a phrase only.
+  - *Filename-only queries:* a query that is only a filename or path has no topic tokens (§12, identity-dominant).
 - **quoted_phrases:** exactly the balanced quoted spans; an apostrophe inside a word is not a quote (D-007).
-- **identity:** paths, filenames with known extensions, identifier tokens. "A/B" is not a path (QUERY_ARCHITECTURE §12).
+- **identity:** paths, filenames with known extensions, identifier tokens. "A/B" is not a path (QUERY_ARCHITECTURE §12). A filename is recorded whole, including spaces ("Kalman filters checklist.pptx", not "checklist.pptx").
 - **constraints:** fields `type`, `created`, `modified`, `size`, `folder`.
   - *Interpretation:* `explicit` (extension, format name or date in a file frame, named folder, operator) or `descriptive` ("slides", "presentation", "deck").
   - *Restrictiveness:* `restrictive` ("only", "just", operator syntax), `plain`, or `hedged` ("I think", "maybe").
   - *Enforcement* follows the D-004 table: restrictive → hard; plain → strict-preferred; hedged → soft.
+- **A type span that names the container is a constraint**, even when the format word is also part of the topic name: "text file about spam classification" gives a `.txt` constraint.
 - **Ambiguous cues are not constraints.** A type or time word that is part of the topic ("word embeddings", "PDF parsing", "latest research", "presentation skills") goes in `topic_tokens`, plus an entry in `ambiguities` with its readings.
 - **Dates (D-010, D-011, D-029):**
   - calendar phrases are resolved against `reference_time`; "last week" is the previous Monday–Sunday; "in the last week" is the trailing seven days;
-  - vague phrases ("recently", "a while ago") get no constraint;
-  - with no field word, use `created`, and set `clarification_expected` to true when the corpus document's created and modified dates fall in different periods.
+  - vague phrases ("recently", "a while ago") get no date window;
+  - vague recency ("recently", "recent", "latest", "newest") is recorded as a soft recency signal on its field: `{"field": "modified", "value": null, "vague": "recently", "enforcement": "soft"}`. With no field word the field is `created`;
+  - with no field word, use `created`. A field word ("edited", "created") means no clarification;
+  - **unfielded dates are provisional.** D-009 decides clarification by the readings' top-10 membership, which needs a retrieval run. Until then a window is drafted by comparing the topic's documents inside it by created vs modified date, and vague recency is drafted as a clarification. These records carry `provisional` reasons and stay out of gated metrics unless the owner has decided them;
+  - a temporal-stratum query that leaves the field unstated and expects clarification is assigned to the clarification-needed stratum; a clarification-needed query that names the field is assigned to temporal.
 - **"Recent files"** always has `clarification_expected: true` (D-011).
 - **Folders:** an exact path segment, strict-preferred unless restrictive (D-013).
 - **out_of_scope:** true for negation or other unsupported syntax. The gold plan treats those words as topic words and adds no constraint.

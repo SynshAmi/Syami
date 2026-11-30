@@ -1,0 +1,397 @@
+{
+ "dataset_version": "s3a-m4-v1",
+ "frozen_on": "2026-12-01",
+ "hashing": "SHA-256; file hashes normalise CRLF to LF",
+ "split_hash": "225c7e7079571d697d17e1255bbccb0a85843c44acc4471c725a4d9e243e2ef4",
+ "files": {
+  "data/gold/gold_drafts.jsonl": "cc03bf0c98794cf8f15f0b4de6bd3c3785aa92e6dca3c8ae67152587623b00a2",
+  "data/gold/review_verdicts.json": "719ffdeba3a32d876c44d73de1f5e7591a164c85b52dd487c160e1adb29e1d31",
+  "data/generated_queries/chatgpt_batch_01.jsonl": "94dae69422f14327eb3fa4261f3e301d820e5defc12ab390a015e7f2d502c997",
+  "data/generated_queries/chatgpt_batch_02.jsonl": "5a104c3853c101c56b1b75fb937766e196ea790e02baad588601ada83eda226e",
+  "data/generated_queries/chatgpt_batch_03.jsonl": "6e4857c35cf5b34863f97ce559f33dd31b831ec61997926ac6f5152bbf91b543",
+  "data/generated_queries/chatgpt_batch_04.jsonl": "39303ed14dd49a065d3a70283abd6a2076c75db54f85598edbab86fd7f01f4b4",
+  "data/generated_queries/chatgpt_batch_05.jsonl": "fefaf92cd1496e3d18d8f9bfe70d4644e329ca03898d808e8c6568bf7776693d",
+  "data/generated_queries/chatgpt_batch_06.jsonl": "5fa0440873253ec41bda4a508c733f81f6c9b1232da632d546745596f1beb31d",
+  "data/generated_queries/chatgpt_batch_07.jsonl": "fed66b96fc31ecf02732c19d4288957a7d5a424eb1b8abf770766a7ce28d973f",
+  "data/generated_queries/claude_batch_01.jsonl": "bd5dddc002a7880a244af16e8362018c39f7bafc855f2b3d82f809fe4cc1dff5",
+  "data/generated_queries/claude_batch_02.jsonl": "808b5d7d63a07f052836d1e7891cb5f9c4048f47a2c1f3800788e56cf674e739",
+  "data/generated_queries/claude_batch_03.jsonl": "3e19ca4db117aae071f410ffe8d0bd72f5ad00d41b67f824f18b32ffce9c83f8",
+  "data/generated_queries/claude_batch_04.jsonl": "c92e84ff923cd51258f5c81592b120c437636a6e14f27ec36af1c81b1829b199",
+  "data/generated_queries/claude_batch_05.jsonl": "064f557ffb9f88c742a4c12d5fecddfef5b4939cab7b1e79e94cc30df6222879",
+  "data/generated_queries/claude_batch_06.jsonl": "fa8f1f0c65e6b44357ba4d285bd519f68c4167c5de627d218e04ca9507b6a7be",
+  "data/generated_queries/claude_batch_07.jsonl": "87793c4793e56d0a43c58cfb67f0c177a97adfcaa61acee87f912ebf5d49ba64",
+  "data/generated_queries/MODELS.txt": "4d7efaf6c2f3abe34a4e2ead84b5470b028641326f32366e5c80e03e56fab962",
+  "generation_pack/batch_01.jsonl": "7033b62fbb6db2be5b386c11c9617c4d1a3d80c6d419cf916a5f513d1668fd4b",
+  "generation_pack/batch_02.jsonl": "ee0dc96b200c5cdff822c4a9f6b950469632d9b351e203797972299281ab198c",
+  "generation_pack/batch_03.jsonl": "eabea5cc5531b781d73829dd86835024bbab15b54b865e649ed8693ded7019fc",
+  "generation_pack/batch_04.jsonl": "58c364945630504f2ec20af73e59669a197e50f703b01d949da4ad12a1bc9701",
+  "generation_pack/batch_05.jsonl": "3cfddeb3a17964ab9803e0210cb3e07ff58a1e54b7c2e1fd9caa971f1e405b06",
+  "generation_pack/batch_06.jsonl": "e88ed739610e5a2dbe1e2add333495eb07f08572cd5093989627ee76385a80ad",
+  "generation_pack/batch_07.jsonl": "be884f83db389440c6605a97644abe9ec7bdb3acd78980a9a9e54913e622df20",
+  "generation_pack/prompt.md": "f7d79fb0021cf9a1fcf688c7c7ced2d665ef124b40847c279f98404c87b7f3cc",
+  "generation_pack/README.md": "732fd58b42c7c2c981d37e0da2f1944cdd8d29c454bd328821aa82f050703943",
+  "generation_pack/requests_index.json": "2bf424be41b95461544c79d3331ca81eddf3ca0c4365eedf568a17a80b807757"
+ },
+ "counts": {
+  "records": 558,
+  "duplicates": 21,
+  "kept": 537,
+  "gated": 506,
+  "excluded_from_gated": 31,
+  "kept_by_model": {
+   "chatgpt": 279,
+   "claude": 258
+  },
+  "gated_by_stratum": {
+   "ambiguous": {
+    "dev": 35,
+    "test": 35
+   },
+   "clarification_needed": {
+    "dev": 4,
+    "test": 3
+   },
+   "descriptive": {
+    "dev": 29,
+    "test": 30
+   },
+   "explicit_restrictive": {
+    "dev": 18,
+    "test": 17
+   },
+   "folder": {
+    "dev": 18,
+    "test": 17
+   },
+   "hedged": {
+    "dev": 24,
+    "test": 18
+   },
+   "out_of_scope": {
+    "dev": 12,
+    "test": 13
+   },
+   "paraphrase": {
+    "dev": 30,
+    "test": 30
+   },
+   "plain_explicit": {
+    "dev": 30,
+    "test": 29
+   },
+   "pure_topical": {
+    "dev": 24,
+    "test": 23
+   },
+   "quotes_identity": {
+    "dev": 17,
+    "test": 16
+   },
+   "temporal": {
+    "dev": 20,
+    "test": 14
+   }
+  },
+  "kept_by_stratum": {
+   "ambiguous": {
+    "dev": 35,
+    "test": 35
+   },
+   "clarification_needed": {
+    "dev": 15,
+    "test": 18
+   },
+   "descriptive": {
+    "dev": 29,
+    "test": 30
+   },
+   "explicit_restrictive": {
+    "dev": 18,
+    "test": 17
+   },
+   "folder": {
+    "dev": 18,
+    "test": 17
+   },
+   "hedged": {
+    "dev": 24,
+    "test": 18
+   },
+   "out_of_scope": {
+    "dev": 12,
+    "test": 13
+   },
+   "paraphrase": {
+    "dev": 30,
+    "test": 30
+   },
+   "plain_explicit": {
+    "dev": 30,
+    "test": 29
+   },
+   "pure_topical": {
+    "dev": 24,
+    "test": 23
+   },
+   "quotes_identity": {
+    "dev": 17,
+    "test": 16
+   },
+   "temporal": {
+    "dev": 21,
+    "test": 18
+   }
+  }
+ },
+ "excluded_from_gated": [
+  {
+   "query_id": "chatgpt-R0252",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0266",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0251",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0260",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0264",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0255",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0263",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0267",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0258",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0261",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0250",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0259",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0253",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "chatgpt-R0265",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0210",
+   "split": "test",
+   "stratum": "temporal",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0252",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0257",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification"
+   ]
+  },
+  {
+   "query_id": "claude-R0266",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0213",
+   "split": "test",
+   "stratum": "temporal",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0251",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification"
+   ]
+  },
+  {
+   "query_id": "claude-R0260",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification"
+   ]
+  },
+  {
+   "query_id": "claude-R0264",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0255",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification",
+    "'i was looking at' means last-opened time, which V1 does not record (accessed-date operators are excluded, QUERY_ARCHITECTURE section 7); support deferred post-V1: Windows access times are unreliable and Syami's own content reads would overwrite them"
+   ]
+  },
+  {
+   "query_id": "claude-R0263",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification"
+   ]
+  },
+  {
+   "query_id": "claude-R0262",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0203",
+   "split": "dev",
+   "stratum": "temporal",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0256",
+   "split": "dev",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated with vague recency: the contract does not define when a no-window reading is material (D-010); drafted as a clarification"
+   ]
+  },
+  {
+   "query_id": "claude-R0267",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0209",
+   "split": "test",
+   "stratum": "temporal",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0211",
+   "split": "test",
+   "stratum": "temporal",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  },
+  {
+   "query_id": "claude-R0265",
+   "split": "test",
+   "stratum": "clarification_needed",
+   "reasons": [
+    "date field unstated: clarification drafted by comparing the topic's documents by created vs modified date, not by D-009's top-10 test (confirm with a retrieval run)"
+   ]
+  }
+ ]
+}

@@ -1,8 +1,11 @@
 Generator models for eval/generation_pack (D-025, D-044). Run by the owner, 2026-11-30.
 
-Files                     Model as provided by the owner     Exact model version
-chatgpt_batch_01..07      ChatGPT ("Astra")                  NOT YET RECORDED - owner to fill in
-claude_batch_01..07       Claude ("Opus")                    NOT YET RECORDED - owner to fill in
+Files                     Raw responses       Model as provided by the owner
+chatgpt_batch_01..07      astra_response/     GPT-6, Medium (interface label: Astra 6)
+claude_batch_01..07       opus_response/      Claude 5.5, Medium
+
+Labels are recorded exactly as the owner provided them; no more specific version
+identifier is inferred.
 
 Raw responses: byte-identical copies of astra_response/ and opus_response/ at the
 repository root (SHA-256 verified on copy). Neither model is a planner under test

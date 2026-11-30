@@ -65,6 +65,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-043 | Local-file testing and exclusion verification | decided | 2026-11-30 |
 | D-044 | S3a working decisions (generation pack, handwritten queries, local-file scope, pushing) | decided | 2026-11-30 |
 | D-045 | S3a milestone 4 data handling (validation, duplicates, reassignment, gold drafting) | decided | 2026-11-30 |
+| D-046 | Gold review outcome and freeze (`s3a-m4-v1`, split hash `225c7e70…`) | decided | 2026-12-01 |
+| D-047 | Scope rule for out-of-scope capabilities; evaluation is time-boxed | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -599,6 +601,51 @@ Status: decided · 2026-11-30 · Related: D-025, D-042, D-044; report: `eval/dat
 **Limitations:**
 - high query–target word overlap, including in paraphrase queries;
 - the implementer drafting the gold plans shares Claude's model family with one generator.
+
+### D-046 Gold review outcome and freeze (dataset `s3a-m4-v1`)
+Status: decided · 2026-12-01 · Related: D-009, D-010, D-011, D-042, D-045; manifest: `eval/data/gold/FROZEN.json`
+
+**Review rules applied** (owner decisions, made consistent across the set; `eval/LABELLING_GUIDE.md`; per-record verdicts in `eval/data/gold/review_verdicts.json`):
+- **Vague recency** ("recently", "latest") is a soft recency signal on its field with no window. With a field word it is not a clarification.
+- **Filenames** are recorded whole, spaces included. A filename-only query has no topic text (QUERY_ARCHITECTURE §12).
+- **Quote-only queries** use the quoted words as topic text (§8).
+- **A type phrase naming the container** ("text file") is a constraint.
+- **Unfielded dates are provisional.** D-009 decides clarification by the two readings' top-10 membership, which needs a retrieval run. Records whose date field is unstated keep their drafted labels but are excluded from gated metrics unless the owner decided them. They are resolved by running both readings once retrieval exists (S6), as a new dataset version.
+- **Last-opened time** ("I was looking at recently", claude-R0255) is deferred post-V1 (D-047 rule). No last-access time is stored. Windows access-time updates are often disabled or lag by up to an hour. Syami's own content reads would overwrite the time, and preserving it would need write access to user files. The record is excluded from gated metrics.
+
+**Freeze.**
+- **Command:** `.venv\Scripts\python eval\freeze_gold.py`.
+- **Split hash:** `225c7e7079571d697d17e1255bbccb0a85843c44acc4471c725a4d9e243e2ef4`. It covers the corpus document split and every query's split, target, stratum and gated status.
+- **File hashes:** SHA-256 with CRLF normalised to LF, for 27 files.
+  - `gold_drafts.jsonl`: `cc03bf0c98794cf8f15f0b4de6bd3c3785aa92e6dca3c8ae67152587623b00a2`
+  - `review_verdicts.json`: `719ffdeba3a32d876c44d73de1f5e7591a164c85b52dd487c160e1adb29e1d31`
+  - the generated queries and generation pack (listed in the manifest).
+- **Loading:** `syami_eval.frozen_gold.load_gold` verifies every hash before returning records. By default it returns only gated records (no duplicates, no provisional records). Regenerating the drafts is refused once frozen.
+- **Counts:**
+  - 558 records, 21 duplicates and 537 kept (ChatGPT 279, Claude 258);
+  - **506 gated, 31 excluded:** clarification-needed 11 dev / 15 test; temporal 1 dev / 4 test.
+  - **Gated dev/test by stratum:**
+    - ambiguous 35/35;
+    - clarification-needed 4/3;
+    - descriptive 29/30;
+    - explicit-restrictive 18/17;
+    - folder 18/17;
+    - hedged 24/18;
+    - out-of-scope 12/13;
+    - paraphrase 30/30;
+    - plain-explicit 30/29;
+    - pure-topical 24/23;
+    - quotes/identity 17/16;
+    - temporal 20/14.
+  - LLM-relevant test queries (descriptive, ambiguous, paraphrase): **95**, all gated.
+- **Validation:** `.venv\Scripts\python eval\validate_generated_queries.py` exits 0 with no problems (279 of 279 per model).
+- **Tests:** `.venv\Scripts\python -m pytest -q`, covering `tests`, `experiments/tests` and `eval/tests`: 206 passed.
+- **Known gap:** gated clarification-needed (3 test) and temporal (14 test) are below their base allocation of 15 until the provisional records are resolved. Neither stratum gates E2 or E15.
+
+### D-047 Scope rule for out-of-scope capabilities
+Status: decided · 2026-12-01 · Owner
+
+If a currently out-of-scope capability can be added with minimal, low-risk work, implement it. If it needs meaningful architectural change, creates risk, or expands scope substantially, defer it explicitly, with the reason and an estimated scope. A capability is never rejected only because it is currently out of scope. Evaluation work supports Syami development and is time-boxed. It is not a project in itself.
 
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
