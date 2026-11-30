@@ -64,6 +64,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-042 | E15 dataset size and gold-plan annotation | decided | 2026-11-30 |
 | D-043 | Local-file testing and exclusion verification | decided | 2026-11-30 |
 | D-044 | S3a working decisions (generation pack, handwritten queries, local-file scope, pushing) | decided | 2026-11-30 |
+| D-045 | S3a milestone 4 data handling (validation, duplicates, reassignment, gold drafting) | decided | 2026-11-30 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -580,6 +581,24 @@ Status: decided · 2026-11-30 · Related: D-025, D-042, D-043
    - the proposed scope and exclusions are shown to the owner and confirmed **before** any broad scan;
    - no whole-laptop scan happens without that confirmation;
    - this runs separately from the synthetic corpus work and does not block it.
+
+### D-045 S3a milestone 4 data handling
+Status: decided · 2026-11-30 · Related: D-025, D-042, D-044; report: `eval/data/gold/VALIDATION_REPORT.md`
+
+**Inputs and validation.**
+- Raw generator outputs (`astra_response/`, `opus_response/`) are preserved unchanged; byte-identical copies, SHA-256 verified, are used from `eval/data/generated_queries/`.
+- The existing structural validator passed both sets (279 of 279 each).
+- Guidance compliance was checked separately: 0 non-compliant ChatGPT queries, 4 non-compliant Claude queries.
+
+**Routine choices made:**
+- **No query text is edited.**
+- **Exact cross-model duplicates** (21) are kept in the files but counted once (`duplicate_of`).
+- **Non-compliant queries are reassigned to the stratum they actually represent** (3 clarification-needed → temporal; 1 explicit-restrictive → out-of-scope) rather than dropped. The requested stratum is kept as `requested_stratum`.
+- **Gold plans are drafted** with an evaluation-only aid (`eval/syami_eval/gold_drafts.py`) from each request's cues and the query's words. Uncertain and consequential cases are flagged. Drafts stay provisional until the owner's review; the split is not frozen or hashed before approval.
+
+**Limitations:**
+- high query–target word overlap, including in paraphrase queries;
+- the implementer drafting the gold plans shares Claude's model family with one generator.
 
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12

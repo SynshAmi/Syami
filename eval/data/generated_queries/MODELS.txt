@@ -1,0 +1,14 @@
+Generator models for eval/generation_pack (D-025, D-044). Run by the owner, 2026-11-30.
+
+Files                     Model as provided by the owner     Exact model version
+chatgpt_batch_01..07      ChatGPT ("Astra")                  NOT YET RECORDED - owner to fill in
+claude_batch_01..07       Claude ("Opus")                    NOT YET RECORDED - owner to fill in
+
+Raw responses: byte-identical copies of astra_response/ and opus_response/ at the
+repository root (SHA-256 verified on copy). Neither model is a planner under test
+nor of its family (Qwen).
+
+Limitation: Claude is also the model family of the implementer who drafts the gold
+plans and will later write the planner rules. Mitigations: the implementer did not
+generate queries (owner ran the pack), and gold drafts precede rule work and are
+owner-reviewed before freezing.
