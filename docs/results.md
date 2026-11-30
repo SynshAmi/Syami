@@ -63,6 +63,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-041 | Model weights under the licence policy; model downloads need approval | decided | 2026-11-30 |
 | D-042 | E15 dataset size and gold-plan annotation | decided | 2026-11-30 |
 | D-043 | Local-file testing and exclusion verification | decided | 2026-11-30 |
+| D-044 | S3a working decisions (generation pack, handwritten queries, local-file scope, pushing) | decided | 2026-11-30 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | provisional | 2026-11-30 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -565,6 +566,21 @@ An included control folder must be found. The checks, each required to hold for 
 - *Local-file run:* the harness creates the marker fixture as a clearly named subfolder, `_syami_exclusion_check/`, inside the configured test root, containing dummy content only. It is not deleted afterwards without the owner's instruction.
 - The owner's real folders (e.g. `Excluded/`) can additionally be configured as exclusions. They are verified by path only; their contents are never read for the check.
 
+### D-044 S3a working decisions
+Status: decided · 2026-11-30 · Related: D-025, D-042, D-043
+
+1. **Pushing:** completed S3a milestones are pushed to GitHub as they finish. `eval/local/` (private files, local queries, judgments, local index, reports) stays git-ignored and out of commits.
+2. **Query generation (option A):** the implementer prepares a generation pack built from **synthetic document descriptions only**. The owner runs it through two external models that are neither a planner under test nor of its family. The implementer writes no generated queries.
+3. **Gold plans:** drafted by the implementer before any planner rule work; the owner reviews a reasonable sample (D-042), kept proportional to a personal project.
+4. **Handwritten queries:** not a blocker for S3a or for freezing the synthetic test split. The owner expects to contribute about 15–20, possibly with friends, and to add more during real use.
+   - *Limitation:* E1 prevalence estimates and E3's wrong-memory weights rest on this slice. With 15–20 queries they are rough, and E3 stays open unless at least 10 queries mention a file type (E3 rule).
+5. **`Syami_TestWorkspace`** is a temporary fixture for automated and exclusion tests, **not** the real-world evaluation corpus.
+6. **Realistic local-file evaluation:**
+   - uses the laptop's intended drive and root scope;
+   - the proposed scope and exclusions are shown to the owner and confirmed **before** any broad scan;
+   - no whole-laptop scan happens without that confirmation;
+   - this runs separately from the synthetic corpus work and does not block it.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -635,12 +651,12 @@ Shared rules:
 
   About 15 % more queries are generated than kept, to allow for review removals.
 - **Evaluation-only slices** (never used for tuning):
-  - at least 50 handwritten queries (E1 prevalence, E3 weights);
+  - handwritten queries (E1 prevalence, E3 weights): about 15–20 initially, more added during real use; not a blocker (D-044);
   - the E4 imperfect-wording slice: 40 quoted phrases × 5 perturbation types, plus the 40 exact originals (240 queries, labels derived automatically).
 - **Development-only:** the failure bank (H-002 plus the 60 re-labelled H-001 queries, about 69; must always pass).
 - **Private corpus:** owner-written queries, kept local only.
 - **Size:** about 824 public queries in total (base allocation, D-042). About 584 need gold plans, drafted by the implementer before planner rule work and sample-reviewed by the owner; the 240 E4 queries are labelled automatically. The synthetic corpus stays a modest controlled set and is not expanded beyond what E15 needs.
-- **Local-file evaluation** (D-043): the owner's configured test roots, starting with `Syami_TestWorkspace`, with owner-written queries and judgments in git-ignored `eval/local/`. Aggregate metrics only are recorded here.
+- **Local-file evaluation** (D-043, D-044): the laptop's intended scope, confirmed by the owner before any broad scan, with owner-written queries and judgments in git-ignored `eval/local/`. `Syami_TestWorkspace` is only a test fixture. Aggregate metrics only are recorded here.
 
 | ID | Question | Status |
 |---|---|---|

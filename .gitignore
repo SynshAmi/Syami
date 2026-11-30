@@ -28,3 +28,5 @@ Thumbs.db
 *.log
 # Local-only evaluation data: private files, queries, judgments, local index (D-043). Never commit.
 eval/local/
+# Deterministically rebuilt evaluation corpus (eval/build_corpus.py)
+eval/data/generated/
