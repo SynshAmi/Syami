@@ -1,27 +1,45 @@
 import logging
+from collections.abc import Sequence
 from pathlib import Path
+import time
 from typing import Any
 
 import lancedb
-from lancedb.index import FTS
+import pyarrow as pa
 
 from syami.infrastructure.runtime.paths import default_lancedb_path
 from syami.infrastructure.vector.errors import (
     ChannelUnavailable,
+    VectorSchemaMismatch,
     VectorStoreError,
     VectorStoreUnavailable,
+)
+from syami.infrastructure.vector.filters import Condition, MatchesNothing, render
+from syami.infrastructure.vector.schema import (
+    CHUNKS_SCHEMA,
+    FILENAMES_SCHEMA,
+    FTS_CONFIG,
+    PROJECTION_COLUMNS,
 )
 
 
 logger = logging.getLogger(__name__)
 
+_VECTOR_COLUMNS = {"vector", "filename_vector"}
+
 
 class LanceDBVectorStore:
-    """Derived chunk and title representations (SQLite stays authoritative).
+    """Derived chunk and filename representations (SQLite stays authoritative).
 
-    A table that does not exist yet is a healthy empty state. A table that
-    exists, or may exist, but cannot be listed or opened raises
-    VectorStoreUnavailable; it is never recreated or overwritten (D-020).
+    - Tables have explicit schemas (schema.py). A table whose schema or full-text configuration
+      differs is never written or searched; it raises VectorSchemaMismatch until the index is
+      rebuilt (S4 task 9).
+    - A table that does not exist yet is a healthy empty state. A table that exists, or may
+      exist, but cannot be listed or opened raises VectorStoreUnavailable; it is never
+      recreated or overwritten (D-020).
+    - Replacing a document writes the new rows before the old ones are retired, so a failure
+      in between leaves the old or both versions, never neither (S4 task 2).
+    - Every filtered search prefilters; filters are built only from whitelisted conditions.
     """
 
     def __init__(
@@ -29,42 +47,26 @@ class LanceDBVectorStore:
         db_path: Path | str | None = None,
         chunks_table_name: str = "chunks",
         documents_table_name: str = "documents",
-        table_name: str | None = None,
         auto_optimize_threshold: int = 50,
     ):
         # None means the configured data root (D-022).
         self._db_path = Path(db_path) if db_path is not None else default_lancedb_path()
-        self._chunks_table_name = table_name or chunks_table_name
+        self._chunks_table_name = chunks_table_name
         self._documents_table_name = documents_table_name
         self._auto_optimize_threshold = auto_optimize_threshold
         self._db: Any | None = None
+        self._verified: set[str] = set()
+        self._layout = {
+            chunks_table_name: (CHUNKS_SCHEMA, "text"),
+            documents_table_name: (FILENAMES_SCHEMA, "filename_text"),
+        }
 
-    def _maybe_auto_optimize(self, table: Any) -> None:
-        if self._auto_optimize_threshold <= 0:
-            return
-
-        # Optimisation only refreshes the full-text index; the data is already
-        # written. A failure here is logged and left for a later optimisation.
-        try:
-            for index in table.list_indices():
-                if str(getattr(index, "index_type", "")).upper() != "FTS":
-                    continue
-
-                unindexed = getattr(index, "num_unindexed_rows", 0)
-                if unindexed >= self._auto_optimize_threshold:
-                    table.optimize()
-                    return
-        except (OSError, RuntimeError, ValueError) as error:
-            logger.warning(
-                "Automatic index optimisation failed (%s); it will be retried on a later write.",
-                type(error).__name__,
-            )
+    # --- tables -----------------------------------------------------------------------------
 
     def _get_db(self) -> Any:
         if self._db is None:
             self._db_path.mkdir(parents=True, exist_ok=True)
             self._db = lancedb.connect(str(self._db_path))
-
         return self._db
 
     def _table_exists(self, table_name: str) -> bool:
@@ -84,20 +86,57 @@ class LanceDBVectorStore:
             ) from error
 
     def _get_table(self, table_name: str) -> Any | None:
-        """Return the table, or None only if it does not exist.
+        """Return the verified table, or None only if it does not exist.
 
-        Raises VectorStoreUnavailable if the table cannot be listed or opened.
+        Raises VectorStoreUnavailable if it cannot be listed or opened, and VectorSchemaMismatch
+        if its schema or full-text configuration is not the current one.
         """
         if not self._table_exists(table_name):
             return None
-
         try:
-            return self._get_db().open_table(table_name)
+            table = self._get_db().open_table(table_name)
         except Exception as error:
             raise VectorStoreUnavailable(
-                f"Could not open LanceDB table '{table_name}' "
-                f"({type(error).__name__}: {error})"
+                f"Could not open LanceDB table '{table_name}' ({type(error).__name__}: {error})"
             ) from error
+        if table_name not in self._verified:
+            self._verify(table_name, table)
+        return table
+
+    def _verify(self, table_name: str, table: Any) -> None:
+        schema, fts_column = self._layout[table_name]
+        if table.schema != schema:
+            raise VectorSchemaMismatch(
+                f"LanceDB table '{table_name}' has an older layout; rebuild the index to use it"
+            )
+        fts = self._fts_details(table, fts_column)
+        if fts is None:
+            # The table exists but its index creation was interrupted: create it now.
+            self._create_fts(table, fts_column)
+        elif any(fts.get(key) != value for key, value in FTS_CONFIG.items()):
+            raise VectorSchemaMismatch(
+                f"LanceDB table '{table_name}' has a different full-text configuration; rebuild the index"
+            )
+        self._verified.add(table_name)
+
+    @staticmethod
+    def _fts_details(table: Any, column: str) -> dict[str, Any] | None:
+        for index in table.list_indices():
+            if column in getattr(index, "columns", []) and str(getattr(index, "index_type", "")).upper() == "FTS":
+                return dict(getattr(index, "index_details", None) or {})
+        return None
+
+    @staticmethod
+    def _create_fts(table: Any, column: str) -> None:
+        table.create_fts_index(column, replace=False, **FTS_CONFIG)
+
+    def _create_table(self, table_name: str) -> Any:
+        schema, fts_column = self._layout[table_name]
+        # mode="create" raises instead of replacing a table that appeared meanwhile (D-020).
+        table = self._get_db().create_table(table_name, schema=schema, mode="create")
+        self._create_fts(table, fts_column)
+        self._verified.add(table_name)
+        return table
 
     def _get_table_for_search(self, table_name: str) -> Any | None:
         try:
@@ -105,81 +144,110 @@ class LanceDBVectorStore:
         except VectorStoreUnavailable as error:
             raise ChannelUnavailable(str(error)) from error
 
-    def _has_fts_index(self, table: Any, column_name: str) -> bool:
-        for idx in table.list_indices():
-            cols = getattr(idx, "columns", [])
-            idx_type = str(getattr(idx, "index_type", "")).upper()
-            if column_name in cols and idx_type == "FTS":
-                return True
-        return False
-
-    def _ensure_fts_index(
-        self,
-        table_name: str,
-        column_name: str,
-    ) -> None:
-        table = self._get_table(table_name)
-        if table is None:
+    def _maybe_auto_optimize(self, table: Any) -> None:
+        if self._auto_optimize_threshold <= 0:
             return
+        # Rows written after the last re-index are still searched (D-048), so re-indexing is
+        # batched. A failure is logged and left for a later optimisation.
+        try:
+            for index in table.list_indices():
+                if str(getattr(index, "index_type", "")).upper() != "FTS":
+                    continue
+                if getattr(index, "num_unindexed_rows", 0) >= self._auto_optimize_threshold:
+                    table.optimize()
+                    return
+        except (OSError, RuntimeError, ValueError) as error:
+            logger.warning(
+                "Automatic index optimisation failed (%s); it will be retried on a later write.",
+                type(error).__name__,
+            )
 
-        if self._has_fts_index(table, column_name):
-            return
+    # --- writes -------------------------------------------------------------------------------
 
-        table.create_index(column_name, config=FTS())
+    def _rows(self, table_name: str, records: list[dict[str, Any]], version: int) -> pa.Table:
+        schema, _ = self._layout[table_name]
+        allowed = set(schema.names) - {"row_version"}
+        for record in records:
+            extra = set(record) - allowed
+            if extra:
+                # Unknown columns are refused, e.g. folder paths on chunk rows (D-016).
+                raise ValueError(f"columns not in the '{table_name}' schema: {sorted(extra)}")
+        return pa.Table.from_pylist([{**record, "row_version": version} for record in records], schema=schema)
 
-    def _replace_records_in_table(
-        self,
-        table_name: str,
-        document_id: int,
-        records: list[dict[str, Any]],
-        write_batch_size: int = 100,
-    ) -> None:
-        db = self._get_db()
+    def _replace(self, table_name: str, document_id: int, records: list[dict[str, Any]]) -> None:
+        document_id = int(document_id)
+        if any(int(record["document_id"]) != document_id for record in records):
+            raise ValueError("every record must belong to the document being replaced")
+        version = time.time_ns()
+        rows = self._rows(table_name, records, version) if records else None
         table = self._get_table(table_name)
-
-        if table is not None:
-            table.delete(f"document_id = {document_id}")
-
-            if records:
-                for i in range(0, len(records), write_batch_size):
-                    batch = records[i:i + write_batch_size]
-                    table.add(batch)
-        else:
-            if records:
-                # The table was confirmed absent by _get_table. mode="create"
-                # raises instead of replacing a table that appeared meanwhile.
-                db.create_table(
-                    table_name,
-                    data=records[:write_batch_size],
-                    mode="create",
-                )
-                table = db.open_table(table_name)
-
-                for i in range(write_batch_size, len(records), write_batch_size):
-                    batch = records[i:i + write_batch_size]
-                    table.add(batch)
-
-        if table_name == self._chunks_table_name:
-            self._ensure_fts_index(table_name, column_name="text")
-        elif table_name == self._documents_table_name:
-            self._ensure_fts_index(table_name, column_name="title")
-
+        try:
+            if rows is not None:
+                if table is None:
+                    table = self._create_table(table_name)
+                table.add(rows)  # 1. the new version
+            if table is not None:  # 2. only then retire every older version
+                table.delete(f"document_id = {document_id} AND row_version <> {version}")
+        except VectorStoreError:
+            raise
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not write '{table_name}' ({type(error).__name__}: {error})"
+            ) from error
         if table is not None:
             self._maybe_auto_optimize(table)
 
-    def _delete_records_from_table(
+    def replace_document(
         self,
-        table_name: str,
         document_id: int,
+        document_record: dict[str, Any] | None,
+        chunk_records: list[dict[str, Any]],
     ) -> None:
-        table = self._get_table(table_name)
+        """Replace a document's chunk rows and filename row (None removes the filename row)."""
+        self._replace(self._chunks_table_name, document_id, chunk_records)
+        self._replace(self._documents_table_name, document_id,
+                      [document_record] if document_record is not None else [])
 
-        if table is not None:
+    def _delete(self, table_name: str, document_id: int) -> None:
+        table = self._get_table(table_name)
+        if table is None:
+            return
+        try:
+            table.delete(f"document_id = {int(document_id)}")
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not delete from '{table_name}' ({type(error).__name__}: {error})"
+            ) from error
+
+    def delete_document(self, document_id: int) -> None:
+        self._delete(self._documents_table_name, document_id)
+        self._delete(self._chunks_table_name, document_id)
+
+    def delete_document_chunks(self, document_id: int) -> None:
+        self._delete(self._chunks_table_name, document_id)
+
+    def update_document_metadata(self, document_id: int, metadata_updates: dict[str, Any]) -> None:
+        """Update copied metadata (and the filename text) without re-embedding content.
+
+        Accepted keys: extension, size, created_at, modified_at, filename_text.
+        """
+        if not metadata_updates:
+            return
+        unknown = set(metadata_updates) - PROJECTION_COLUMNS - {"filename_text"}
+        if unknown:
+            raise ValueError(f"not a projection column: {sorted(unknown)}")
+        for table_name in (self._documents_table_name, self._chunks_table_name):
+            table = self._get_table(table_name)
+            if table is None:
+                continue
+            values = {k: v for k, v in metadata_updates.items() if k in set(table.schema.names)}
+            if not values:
+                continue
             try:
-                table.delete(f"document_id = {int(document_id)}")
+                table.update(where=f"document_id = {int(document_id)}", values=values)
             except Exception as error:
                 raise VectorStoreUnavailable(
-                    f"Could not delete from '{table_name}' ({type(error).__name__}: {error})"
+                    f"Could not update '{table_name}' ({type(error).__name__}: {error})"
                 ) from error
 
     def list_document_ids(self) -> set[int]:
@@ -190,13 +258,7 @@ class LanceDBVectorStore:
             if table is None:
                 continue
             try:
-                column = (
-                    table.search()
-                    .select(["document_id"])
-                    .limit(None)
-                    .to_arrow()
-                    .column("document_id")
-                )
+                column = table.search().select(["document_id"]).limit(None).to_arrow().column("document_id")
             except Exception as error:
                 raise VectorStoreUnavailable(
                     f"Could not read ids from '{table_name}' ({type(error).__name__}: {error})"
@@ -204,234 +266,57 @@ class LanceDBVectorStore:
             ids.update(int(value) for value in column.to_pylist())
         return ids
 
-    def replace_document(
-        self,
-        document_id: int,
-        document_record: dict[str, Any] | None,
-        chunk_records: list[dict[str, Any]],
-        write_batch_size: int = 100,
-    ) -> None:
-        if document_record is not None:
-            self._replace_records_in_table(
-                self._documents_table_name,
-                document_id,
-                [document_record],
-                write_batch_size=write_batch_size,
-            )
-        else:
-            self._delete_records_from_table(
-                self._documents_table_name,
-                document_id,
-            )
+    # --- searches -----------------------------------------------------------------------------
 
-        self._replace_records_in_table(
-            self._chunks_table_name,
-            document_id,
-            chunk_records,
-            write_batch_size=write_batch_size,
-        )
-
-    def replace_document_chunks(
-        self,
-        document_id: int,
-        records: list[dict[str, Any]],
-        write_batch_size: int = 100,
-    ) -> None:
-        self._replace_records_in_table(
-            self._chunks_table_name,
-            document_id,
-            records,
-            write_batch_size=write_batch_size,
-        )
-
-    def delete_document(self, document_id: int) -> None:
-        self._delete_records_from_table(
-            self._documents_table_name,
-            document_id,
-        )
-        self._delete_records_from_table(
-            self._chunks_table_name,
-            document_id,
-        )
-
-    def delete_document_chunks(self, document_id: int) -> None:
-        self._delete_records_from_table(
-            self._chunks_table_name,
-            document_id,
-        )
-
-    def update_document_metadata(
-        self,
-        document_id: int,
-        metadata_updates: dict[str, Any],
-    ) -> None:
-        """
-        Updates metadata projections for a document across documents and chunks tables
-        without re-embedding.
-        """
-        if not metadata_updates:
-            return
-
-        for table_name in (self._documents_table_name, self._chunks_table_name):
-            table = self._get_table(table_name)
-            if table is not None:
-                schema_fields = set(table.schema.names)
-                applicable_updates = {
-                    k: v for k, v in metadata_updates.items() if k in schema_fields
-                }
-                if applicable_updates:
-                    try:
-                        table.update(
-                            where=f"document_id = {int(document_id)}",
-                            values=applicable_updates,
-                        )
-                    except VectorStoreError:
-                        raise
-                    except Exception as error:
-                        raise VectorStoreUnavailable(
-                            f"Could not update '{table_name}' ({type(error).__name__}: {error})"
-                        ) from error
-
-    def search_titles_lexical(
-        self,
-        query: str,
-        limit: int = 10,
-        filter_expr: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Executes lexical/FTS search over the documents table on the 'title' column.
-        """
-        if not query or not query.strip():
+    def _search(self, table_name: str, query: Any, limit: int, conditions: Sequence[Condition],
+                **search_args: Any) -> list[dict[str, Any]]:
+        try:
+            where = render(conditions)
+        except MatchesNothing:
             return []
-
-        table = self._get_table_for_search(self._documents_table_name)
-        if table is None:
-            return []
-
-        builder = table.search(query.strip(), query_type="fts")
-        if filter_expr:
-            builder = builder.where(filter_expr)
-
-        return builder.limit(limit).to_list()
-
-    def search_content_lexical(
-        self,
-        query: str,
-        limit: int = 10,
-        filter_expr: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Executes lexical/FTS search over the chunks table on the 'text' column.
-        Preserves document_id and chunk_index.
-        """
-        if not query or not query.strip():
-            return []
-
-        table = self._get_table_for_search(self._chunks_table_name)
-        if table is None:
-            return []
-
-        builder = table.search(query.strip(), query_type="fts")
-        if filter_expr:
-            builder = builder.where(filter_expr)
-
-        return builder.limit(limit).to_list()
-
-    def search_titles_vector(
-        self,
-        vector: list[float],
-        limit: int = 10,
-        filter_expr: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Executes vector search over the documents table explicitly using 'title_vector'.
-        """
-        if not vector:
-            return []
-
-        table = self._get_table_for_search(self._documents_table_name)
-        if table is None:
-            return []
-
-        builder = table.search(vector, vector_column_name="title_vector")
-        if filter_expr:
-            builder = builder.where(filter_expr)
-
-        return builder.limit(limit).to_list()
-
-    def search_content_vector(
-        self,
-        vector: list[float],
-        limit: int = 10,
-        filter_expr: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Executes vector search over the chunks table using 'vector'.
-        Preserves document_id and chunk_index.
-        """
-        if not vector:
-            return []
-
-        table = self._get_table_for_search(self._chunks_table_name)
-        if table is None:
-            return []
-
-        builder = table.search(vector, vector_column_name="vector")
-        if filter_expr:
-            builder = builder.where(filter_expr)
-
-        return builder.limit(limit).to_list()
-
-    def _search_table(
-        self,
-        table_name: str,
-        query: str,
-        limit: int = 10,
-    ) -> list[dict[str, Any]]:
-        if not query or not query.strip():
-            return []
-
         table = self._get_table_for_search(table_name)
         if table is None:
             return []
+        schema, _ = self._layout[table_name]
+        try:
+            builder = table.search(query, **search_args)
+            if where:
+                builder = builder.where(where, prefilter=True)  # never post-filter (D-028 item 4)
+            return builder.select([n for n in schema.names if n not in _VECTOR_COLUMNS]).limit(limit).to_list()
+        except Exception as error:
+            raise ChannelUnavailable(
+                f"Search on '{table_name}' failed ({type(error).__name__}: {error})"
+            ) from error
 
-        return (
-            table.search(query.strip(), query_type="fts")
-            .limit(limit)
-            .to_list()
-        )
+    def search_chunks_lexical(self, query: str, limit: int = 10,
+                              conditions: Sequence[Condition] = ()) -> list[dict[str, Any]]:
+        if not query or not query.strip():
+            return []
+        return self._search(self._chunks_table_name, query.strip(), limit, conditions, query_type="fts")
 
-    def search_titles(
-        self,
-        query: str,
-        limit: int = 10,
-    ) -> list[dict[str, Any]]:
-        return self.search_titles_lexical(
-            query,
-            limit=limit,
-        )
+    def search_chunks_vector(self, vector: Sequence[float], limit: int = 10,
+                             conditions: Sequence[Condition] = ()) -> list[dict[str, Any]]:
+        if not len(vector):
+            return []
+        return self._search(self._chunks_table_name, list(vector), limit, conditions, vector_column_name="vector")
 
-    def search_text(
-        self,
-        query: str,
-        limit: int = 10,
-    ) -> list[dict[str, Any]]:
-        return self.search_content_lexical(
-            query,
-            limit=limit,
-        )
+    def search_filenames_lexical(self, query: str, limit: int = 10,
+                                 conditions: Sequence[Condition] = ()) -> list[dict[str, Any]]:
+        if not query or not query.strip():
+            return []
+        return self._search(self._documents_table_name, query.strip(), limit, conditions, query_type="fts")
+
+    def search_filenames_vector(self, vector: Sequence[float], limit: int = 10,
+                                conditions: Sequence[Condition] = ()) -> list[dict[str, Any]]:
+        if not len(vector):
+            return []
+        return self._search(self._documents_table_name, list(vector), limit, conditions,
+                            vector_column_name="filename_vector")
 
     def optimize(self, table_name: str | None = None) -> None:
-        """
-        Optimizes dataset files and indices for LanceDB tables (compaction, pruning, and index update).
-        """
-        target_tables = (
-            [table_name]
-            if table_name is not None
-            else [self._documents_table_name, self._chunks_table_name]
-        )
-
-        for name in target_tables:
+        """Compact files and bring the full-text indexes up to date."""
+        names = [table_name] if table_name is not None else [self._documents_table_name, self._chunks_table_name]
+        for name in names:
             table = self._get_table(name)
             if table is not None:
                 table.optimize()

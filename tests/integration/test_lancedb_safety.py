@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+from tests.vector_records import chunk_record, filename_record
 
 RNG = np.random.default_rng(7)
 
@@ -17,26 +18,8 @@ def _vector():
 def _write(store, document_id, chunks=5):
     store.replace_document(
         document_id,
-        {
-            "document_id": document_id,
-            "title": f"doc{document_id}",
-            "title_vector": _vector(),
-            "source_path": f"c:/d{document_id}.txt",
-            "document_type": "text",
-        },
-        [
-            {
-                "document_id": document_id,
-                "chunk_index": i,
-                "text": f"document {document_id} chunk {i} kalman",
-                "vector": _vector(),
-                "title": f"doc{document_id}",
-                "source_path": f"c:/d{document_id}.txt",
-                "document_type": "text",
-                "unit_type": "section",
-            }
-            for i in range(chunks)
-        ],
+        filename_record(document_id, f"doc{document_id}.txt", _vector()),
+        [chunk_record(document_id, i, f"document {document_id} chunk {i} kalman", _vector()) for i in range(chunks)],
     )
 
 
@@ -85,17 +68,17 @@ def test_failed_open_during_search_is_reported_not_empty(store, monkeypatch):
 
     _fail_next_open(monkeypatch, store, "chunks")
     with pytest.raises(ChannelUnavailable):
-        store.search_content_lexical("kalman", limit=5)
+        store.search_chunks_lexical("kalman", limit=5)
 
 
 def test_missing_table_is_a_healthy_empty_result(tmp_path):
     empty_store = LanceDBVectorStore(db_path=tmp_path / "empty")
-    assert empty_store.search_content_lexical("kalman", limit=5) == []
-    assert empty_store.search_titles_vector(_vector(), limit=5) == []
+    assert empty_store.search_chunks_lexical("kalman", limit=5) == []
+    assert empty_store.search_filenames_vector(_vector(), limit=5) == []
 
 
 def test_first_write_creates_missing_tables(tmp_path):
     new_store = LanceDBVectorStore(db_path=tmp_path / "new", auto_optimize_threshold=0)
     _write(new_store, 1)
     assert _chunk_document_ids(new_store) == [1]
-    assert new_store.search_content_lexical("kalman", limit=5)
+    assert new_store.search_chunks_lexical("kalman", limit=5)

@@ -3,6 +3,7 @@ import time
 
 import numpy as np
 
+from tests.vector_records import chunk_record, filename_record
 from syami.application.reconciliation import reconcile
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.vector.errors import VectorStoreUnavailable
@@ -19,11 +20,8 @@ def _vector():
 def _write(store, document_id):
     store.replace_document(
         document_id,
-        {"document_id": document_id, "title": f"d{document_id}", "title_vector": _vector(),
-         "source_path": f"c:/d{document_id}.txt", "document_type": "text"},
-        [{"document_id": document_id, "chunk_index": 0, "text": f"doc {document_id}", "vector": _vector(),
-          "title": f"d{document_id}", "source_path": f"c:/d{document_id}.txt", "document_type": "text",
-          "unit_type": "section"}],
+        filename_record(document_id, f"d{document_id}.txt", _vector()),
+        [chunk_record(document_id, 0, f"doc {document_id}", _vector())],
     )
 
 
@@ -97,3 +95,21 @@ def test_unavailable_store_changes_nothing(tmp_path):
     assert report.errors >= 1
     assert _row(db, 1)["processing_status"] == "completed"
     assert _row(db, 2) is not None  # tombstone kept for a later attempt
+
+
+def test_projection_repair_rewrites_copied_columns_from_sqlite(tmp_path):
+    db = tmp_path / "s.db"
+    init_db(db)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    _insert(db, 7, "c:\notes\renamed.md", filename="renamed.md", extension=".md", modified_at=42.0,
+            vector_sync_pending=1)
+    _write(store, 7)  # written as d7.txt with extension .txt and modified_at 1.0
+
+    reconcile(db_path=db, vector_store=store)
+
+    chunks_table, documents_table = store._get_table("chunks"), store._get_table("documents")
+    assert chunks_table is not None and documents_table is not None
+    chunks = chunks_table.to_arrow().to_pylist()
+    assert {(c["extension"], c["modified_at"]) for c in chunks} == {(".md", 42.0)}
+    [name] = documents_table.to_arrow().column("filename_text").to_pylist()
+    assert name == "renamed md"

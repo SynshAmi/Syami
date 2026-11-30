@@ -1,227 +1,180 @@
-import math
-from pathlib import Path
-import tempfile
-import unittest
+"""LanceDB store contracts for S4 milestone 1 (D-016, D-028, D-048, D-049; invariants 3, 4, 5, 10).
 
-from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+- explicit schemas; no folder paths on chunk rows;
+- new rows are written before old ones are retired;
+- filters are whitelisted, typed and escaped, and always prefilter;
+- retrieval channels (lexical and vector, chunks and filenames) with the real embedding model.
+"""
+import pyarrow as pa
+import pytest
+
+from syami.infrastructure.vector.errors import ChannelUnavailable, VectorSchemaMismatch
+from syami.infrastructure.vector.filters import Condition, FilterError, MatchesNothing, render
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+from syami.infrastructure.vector.schema import CHUNKS_SCHEMA, FILENAMES_SCHEMA, FTS_CONFIG, filename_text
+from tests.vector_records import chunk_record, filename_record, random_vector
+
+JAVA = ["What is IOC in Spring? Inversion of Control is a core principle in Spring framework.",
+        "What is dependency injection? Dependency injection is a pattern implementing IOC.",
+        "What is the difference between JDK, JRE and JVM in the Java virtual machine ecosystem?"]
+PYTHON = ["NumPy arrays and Pandas data frames make tabular data manipulation easy.",
+          "Python list comprehensions build lists from iterables."]
 
 
-class TestLanceDBRetrievalIntegration(unittest.TestCase):
+@pytest.fixture
+def store(tmp_path):
+    return LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
 
-    @classmethod
-    def setUpClass(cls):
-        # Load the embedding model once for the class, not once per test.
-        cls.embedder = SentenceTransformerEmbedder()
 
-    def setUp(self):
-        self._temp_dir = tempfile.TemporaryDirectory()
-        self.db_path = Path(self._temp_dir.name) / "lancedb"
-        self.vector_store = LanceDBVectorStore(db_path=self.db_path)
-
-        # Seed test documents and chunks into LanceDB
-        # Doc 1: Java top 50 interview questions PDF
-        doc1_title = "Java Top 50 Interview Questions"
-        doc1_vec = self.embedder.embed_text(doc1_title)
-        self.doc1_record = {
-            "document_id": 1,
-            "title": doc1_title,
-            "title_vector": doc1_vec,
-            "source_path": "C:/docs/java_interview.pdf",
-            "document_type": "pdf",
-        }
-        self.doc1_chunks = [
-            {
-                "document_id": 1,
-                "chunk_index": 0,
-                "text": "What is IOC in Spring? Inversion of Control is a core principle in Spring framework.",
-                "vector": self.embedder.embed_text("What is IOC in Spring? Inversion of Control is a core principle in Spring framework."),
-                "title": doc1_title,
-                "source_path": "C:/docs/java_interview.pdf",
-                "document_type": "pdf",
-                "unit_type": "paragraph",
-            },
-            {
-                "document_id": 1,
-                "chunk_index": 1,
-                "text": "What is dependency injection? Dependency injection is a pattern implementing IOC.",
-                "vector": self.embedder.embed_text("What is dependency injection? Dependency injection is a pattern implementing IOC."),
-                "title": doc1_title,
-                "source_path": "C:/docs/java_interview.pdf",
-                "document_type": "pdf",
-                "unit_type": "paragraph",
-            },
-            {
-                "document_id": 1,
-                "chunk_index": 2,
-                "text": "What is the difference between JDK, JRE and JVM in Java virtual machine ecosystem?",
-                "vector": self.embedder.embed_text("What is the difference between JDK, JRE and JVM in Java virtual machine ecosystem?"),
-                "title": doc1_title,
-                "source_path": "C:/docs/java_interview.pdf",
-                "document_type": "pdf",
-                "unit_type": "paragraph",
-            },
-        ]
-        self.vector_store.replace_document(
-            document_id=1,
-            document_record=self.doc1_record,
-            chunk_records=self.doc1_chunks,
+@pytest.fixture
+def seeded(store, embedder):
+    def write(document_id, filename, texts, extension, created_at):
+        store.replace_document(
+            document_id,
+            filename_record(document_id, filename, embedder.embed_text(filename_text(filename)),
+                            extension=extension, created_at=created_at),
+            [chunk_record(document_id, i, text, embedder.embed_text(text), extension=extension, created_at=created_at)
+             for i, text in enumerate(texts)],
         )
-
-        # Doc 2: Python Data Science Handbook DOCX
-        doc2_title = "Python Data Science Handbook"
-        doc2_vec = self.embedder.embed_text(doc2_title)
-        self.doc2_record = {
-            "document_id": 2,
-            "title": doc2_title,
-            "title_vector": doc2_vec,
-            "source_path": "C:/docs/python_ds.docx",
-            "document_type": "docx",
-        }
-        self.doc2_chunks = [
-            {
-                "document_id": 2,
-                "chunk_index": 0,
-                "text": "Introduction to NumPy arrays and Pandas dataframes for data science.",
-                "vector": self.embedder.embed_text("Introduction to NumPy arrays and Pandas dataframes for data science."),
-                "title": doc2_title,
-                "source_path": "C:/docs/python_ds.docx",
-                "document_type": "docx",
-                "unit_type": "paragraph",
-            },
-            {
-                "document_id": 2,
-                "chunk_index": 1,
-                "text": "Machine learning algorithms with Scikit-Learn including gradient descent and regression.",
-                "vector": self.embedder.embed_text("Machine learning algorithms with Scikit-Learn including gradient descent and regression."),
-                "title": doc2_title,
-                "source_path": "C:/docs/python_ds.docx",
-                "document_type": "docx",
-                "unit_type": "paragraph",
-            },
-        ]
-        self.vector_store.replace_document(
-            document_id=2,
-            document_record=self.doc2_record,
-            chunk_records=self.doc2_chunks,
-        )
-
-    def tearDown(self):
-        self._temp_dir.cleanup()
-
-    def test_query_embedding_boundary(self):
-        """Verify query embedding produces 384-dimensional normalized vector."""
-        vec = self.embedder.embed_query("Java Spring dependency injection")
-        self.assertEqual(len(vec), 384)
-
-        # Check vector is non-zero and approximately unit-normalized
-        norm = math.sqrt(sum(x * x for x in vec))
-        self.assertAlmostEqual(norm, 1.0, places=4)
-
-        empty_vec = self.embedder.embed_query("")
-        self.assertEqual(empty_vec, [])
-
-    def test_title_lexical_retrieval(self):
-        """Verify title lexical/FTS search against documents table."""
-        results = self.vector_store.search_titles_lexical("Java Interview", limit=5)
-        self.assertTrue(len(results) >= 1)
-        self.assertEqual(results[0]["document_id"], 1)
-        self.assertIn("Java", results[0]["title"])
-
-        # Empty query handling
-        empty_res = self.vector_store.search_titles_lexical("", limit=5)
-        self.assertEqual(empty_res, [])
-
-    def test_content_lexical_retrieval(self):
-        """Verify content lexical/FTS search against chunks table."""
-        results = self.vector_store.search_content_lexical("dependency injection", limit=5)
-        self.assertTrue(len(results) >= 1)
-        self.assertEqual(results[0]["document_id"], 1)
-        self.assertEqual(results[0]["chunk_index"], 1)
-        self.assertIn("dependency injection", results[0]["text"].lower())
-
-    def test_title_vector_retrieval_with_explicit_column(self):
-        """Verify title vector search explicitly queries title_vector column."""
-        query_vec = self.embedder.embed_query("Java programming questions")
-        results = self.vector_store.search_titles_vector(query_vec, limit=5)
-        self.assertTrue(len(results) >= 1)
-        self.assertEqual(results[0]["document_id"], 1)
-        self.assertIn("Java", results[0]["title"])
-
-    def test_content_vector_retrieval(self):
-        """Verify content vector search queries chunks table vector column."""
-        query_vec = self.embedder.embed_query("NumPy and Pandas tabular data manipulation")
-        results = self.vector_store.search_content_vector(query_vec, limit=5)
-        self.assertTrue(len(results) >= 1)
-        self.assertEqual(results[0]["document_id"], 2)
-        self.assertEqual(results[0]["chunk_index"], 0)
-
-    def test_filtered_lexical_retrieval(self):
-        """Verify metadata filtering in lexical search."""
-        # Querying for something in both or checking filter exclusion
-        results_pdf = self.vector_store.search_titles_lexical(
-            "Handbook",
-            limit=5,
-            filter_expr="document_type = 'pdf'",
-        )
-        self.assertEqual(len(results_pdf), 0)
-
-        results_docx = self.vector_store.search_titles_lexical(
-            "Handbook",
-            limit=5,
-            filter_expr="document_type = 'docx'",
-        )
-        self.assertEqual(len(results_docx), 1)
-        self.assertEqual(results_docx[0]["document_id"], 2)
-
-    def test_filtered_vector_retrieval(self):
-        """Verify metadata filtering in vector search."""
-        query_vec = self.embedder.embed_query("Software guide")
-        # Filter to only docx
-        results_docx = self.vector_store.search_titles_vector(
-            query_vec,
-            limit=5,
-            filter_expr="document_type = 'docx'",
-        )
-        self.assertTrue(len(results_docx) >= 1)
-        for r in results_docx:
-            self.assertEqual(r["document_type"], "docx")
-
-    def test_metadata_only_update_without_reembedding(self):
-        """Verify metadata updates modify documents and chunks without changing embeddings."""
-        self.vector_store.update_document_metadata(
-            document_id=1,
-            metadata_updates={
-                "source_path": "C:/new_path/java_interview_renamed.pdf",
-                "title": "Renamed Java Questions",
-            },
-        )
-
-        doc_res = self.vector_store.search_titles_lexical("Renamed Java", limit=5)
-        self.assertTrue(len(doc_res) >= 1)
-        self.assertEqual(doc_res[0]["document_id"], 1)
-        self.assertEqual(doc_res[0]["title"], "Renamed Java Questions")
-        self.assertEqual(doc_res[0]["source_path"], "C:/new_path/java_interview_renamed.pdf")
-
-        chunk_res = self.vector_store.search_content_lexical("IOC", limit=5)
-        self.assertTrue(len(chunk_res) >= 1)
-        self.assertEqual(chunk_res[0]["source_path"], "C:/new_path/java_interview_renamed.pdf")
-
-    def test_document_deletion_synchronization(self):
-        """Verify delete_document removes entries from both documents and chunks tables."""
-        self.vector_store.delete_document(document_id=1)
-
-        doc_res = self.vector_store.search_titles_lexical("Java", limit=5)
-        self.assertEqual(len(doc_res), 0)
-
-        chunk_res = self.vector_store.search_content_lexical("IOC", limit=5)
-        self.assertEqual(len(chunk_res), 0)
-
-        # Document 2 should still be intact
-        doc2_res = self.vector_store.search_titles_lexical("Python", limit=5)
-        self.assertEqual(len(doc2_res), 1)
-        self.assertEqual(doc2_res[0]["document_id"], 2)
+    write(1, "Java_top_50_interview_questions.pdf", JAVA, ".pdf", 100.0)
+    write(2, "Python data handbook.docx", PYTHON, ".docx", 200.0)
+    return store
 
 
-if __name__ == "__main__":
-    unittest.main()
+# --- schema --------------------------------------------------------------------------------
+
+def test_tables_have_the_explicit_schemas_and_fts_configuration(seeded):
+    chunks, documents = seeded._get_table("chunks"), seeded._get_table("documents")
+    assert chunks.schema == CHUNKS_SCHEMA and documents.schema == FILENAMES_SCHEMA
+    details = seeded._fts_details(chunks, "text")
+    assert all(details[key] == value for key, value in FTS_CONFIG.items())
+    assert not {"source_path", "folder", "path", "title"} & set(CHUNKS_SCHEMA.names)  # D-016
+
+
+def test_unknown_columns_are_refused(store):
+    record = chunk_record(1, 0, "text")
+    with pytest.raises(ValueError, match="source_path"):
+        store.replace_document(1, None, [{**record, "source_path": "c:/folder/file.txt"}])
+
+
+def test_a_table_with_an_older_layout_is_never_written_or_recreated(tmp_path):
+    import lancedb
+
+    path = tmp_path / "lancedb"
+    lancedb.connect(str(path)).create_table("chunks", data=pa.table({"document_id": [1], "title": ["old"]}))
+    store = LanceDBVectorStore(db_path=path)
+    with pytest.raises(VectorSchemaMismatch):
+        store.replace_document(1, None, [chunk_record(1, 0, "new")])
+    with pytest.raises(ChannelUnavailable):
+        store.search_chunks_lexical("old")
+    assert lancedb.connect(str(path)).open_table("chunks").to_arrow().column("title").to_pylist() == ["old"]
+
+
+# --- write path ------------------------------------------------------------------------------
+
+def _rows(store, document_id):
+    return store._get_table("chunks").search().where(f"document_id = {document_id}").limit(None).to_list()
+
+
+def test_replacement_retires_only_older_versions(store):
+    store.replace_document(1, filename_record(1, "a.txt"), [chunk_record(1, i, f"old {i}") for i in range(3)])
+    store.replace_document(1, filename_record(1, "a.txt"), [chunk_record(1, 0, "new", content_hash="h2")])
+    rows = _rows(store, 1)
+    assert [(r["text"], r["content_hash"]) for r in rows] == [("new", "h2")]
+    assert len(store._get_table("documents").to_arrow()) == 1
+
+
+def test_a_failure_after_writing_the_new_rows_keeps_both_versions_never_neither(store, monkeypatch):
+    store.replace_document(1, None, [chunk_record(1, 0, "old")])
+    table = store._get_table("chunks")
+    monkeypatch.setattr(type(table), "delete", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("crash")))
+    with pytest.raises(Exception):
+        store.replace_document(1, None, [chunk_record(1, 0, "new", content_hash="h2")])
+    monkeypatch.undo()
+    assert sorted(r["text"] for r in _rows(store, 1)) == ["new", "old"]  # the content-hash check picks (D-017)
+
+
+def test_records_must_belong_to_the_document_being_replaced(store):
+    with pytest.raises(ValueError):
+        store.replace_document(1, None, [chunk_record(2, 0, "other document")])
+
+
+def test_metadata_update_changes_copied_columns_only(seeded):
+    seeded.update_document_metadata(1, {"extension": ".md", "modified_at": 5.0,
+                                        "filename_text": filename_text("renamed java.md")})
+    assert {r["extension"] for r in _rows(seeded, 1)} == {".md"}
+    [row] = seeded.search_filenames_lexical("renamed", limit=5)
+    assert row["document_id"] == 1 and row["filename_text"] == "renamed java md"
+    with pytest.raises(ValueError):
+        seeded.update_document_metadata(1, {"source_path": "c:/x"})
+
+
+def test_delete_removes_both_tables(seeded):
+    seeded.delete_document(1)
+    assert seeded.list_document_ids() == {2}
+
+
+# --- filters -------------------------------------------------------------------------------
+
+def test_filter_builder_whitelists_types_and_escapes():
+    assert render([Condition("extension", "eq", "o'brien.md")]) == "extension = 'o''brien.md'"
+    assert render([Condition("document_id", "in", [3, 1, 3]), Condition("created_at", "ge", 10)]) == \
+        "document_id IN (3, 1) AND created_at >= 10.0"
+    assert render([]) is None
+    for bad in (Condition("source_path", "eq", "x"), Condition("size", "eq", "1; DROP"),
+                Condition("size", "like", 1), Condition("created_at", "ge", float("nan")),
+                Condition("size", "eq", True), Condition("document_id", "in", "123")):
+        with pytest.raises(FilterError):
+            render([bad])
+    with pytest.raises(MatchesNothing):
+        render([Condition("document_id", "in", [])])
+
+
+def test_prefilter_contract_post_filtering_would_lose_matching_rows(store):
+    """The 50 nearest rows are all .pdf; post-filtering to .md would return nothing (D-028 item 4)."""
+    near, far = [1.0] + [0.0] * 383, [0.0, 1.0] + [0.0] * 382
+    store.replace_document(1, None, [chunk_record(1, i, "pdf", near, extension=".pdf") for i in range(50)])
+    store.replace_document(2, None, [chunk_record(2, i, "md", far, extension=".md") for i in range(5)])
+    post = store._get_table("chunks").search(near).where("extension = '.md'", prefilter=False).limit(5).to_list()
+    assert post == []
+    hits = store.search_chunks_vector(near, limit=5, conditions=[Condition("extension", "eq", ".md")])
+    assert len(hits) == 5 and {h["extension"] for h in hits} == {".md"}
+
+
+def test_empty_id_set_returns_nothing_without_searching(seeded):
+    assert seeded.search_chunks_lexical("IOC", conditions=[Condition("document_id", "in", [])]) == []
+
+
+# --- retrieval channels ------------------------------------------------------------------------
+
+def test_chunk_lexical_and_vector_channels(seeded, embedder):
+    [first, *_] = seeded.search_chunks_lexical("dependency injection", limit=5)
+    assert first["document_id"] == 1 and "vector" not in first
+    hits = seeded.search_chunks_vector(embedder.embed_query("NumPy and Pandas tabular data"), limit=3)
+    assert hits[0]["document_id"] == 2
+
+
+def test_filename_channels(seeded, embedder):
+    assert seeded.search_filenames_lexical("handbook")[0]["document_id"] == 2
+    assert seeded.search_filenames_lexical("interview questions")[0]["document_id"] == 1
+    hits = seeded.search_filenames_vector(embedder.embed_query("java interview"), limit=1)
+    assert hits[0]["document_id"] == 1 and "filename_vector" not in hits[0]
+
+
+def test_filtered_channels(seeded, embedder):
+    pdf_only = [Condition("extension", "eq", ".pdf")]
+    assert seeded.search_filenames_lexical("handbook", conditions=pdf_only) == []
+    later = [Condition("created_at", "ge", 150.0)]
+    hits = seeded.search_chunks_vector(embedder.embed_query("Spring IOC"), limit=5, conditions=later)
+    assert hits and {h["document_id"] for h in hits} == {2}
+    ids = [Condition("document_id", "in", [1])]
+    assert {h["document_id"] for h in seeded.search_chunks_lexical("data", conditions=ids)} <= {1}
+
+
+def test_phrase_words_stay_searchable_with_stop_words_kept(seeded):
+    # "is" and "the" are kept (D-048), so phrase candidates can use them in S4 milestone 2.
+    assert seeded.search_chunks_lexical("the", limit=5)
+
+
+def test_random_vectors_helper_has_the_schema_dimension():
+    assert len(random_vector()) == 384

@@ -35,6 +35,7 @@ from syami.infrastructure.database.db import (
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
 from syami.infrastructure.filesystem.scanner import FileMetadata, scan_directory
 from syami.infrastructure.vector.errors import VectorStoreError
+from syami.infrastructure.vector.schema import projection
 
 
 logger = logging.getLogger(__name__)
@@ -240,7 +241,7 @@ _UPDATABLE_COLUMNS = frozenset({
     "modified_at", "file_id", "filename_key", "stem_key", "path_key", "scope_id",
     "last_seen_scan_id", "content_hash", "processing_status", "processing_error",
     "processing_started_at", "processed_at", "attempt_count", "next_attempt_at",
-    "content_state", "content_state_reason", "deleted_at",
+    "content_state", "content_state_reason", "deleted_at", "vector_sync_pending",
 })
 
 
@@ -268,13 +269,9 @@ def _insert(connection, values: dict[str, Any]) -> int:
     return cursor.lastrowid
 
 
-def _vector_projection(file: FileMetadata, normalized_path: str) -> dict[str, Any]:
-    # LanceDB copy of display fields; vocabulary unification is S4 (D-028).
-    return {
-        "source_path": normalized_path,
-        "title": file.filename,
-        "document_type": file.extension.lstrip(".").lower(),
-    }
+def _vector_projection(file: FileMetadata) -> dict[str, Any]:
+    # LanceDB copy of the filterable metadata and filename text (D-049); no paths (D-016).
+    return projection(file.filename, file.extension, file.size, file.created_at, file.modified_at)
 
 
 def _get_or_create_scope(connection, root_path: str) -> int:
@@ -369,13 +366,16 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
         })
         return "unchanged"
 
+    # The copied metadata in LanceDB (D-049) is now stale; the reconciler repairs flagged rows.
+    sync = {"vector_sync_pending": 1} if existing["indexed_content_hash"] is not None else {}
+
     if not content_indexed:
-        _update(connection, existing["id"], fields)
+        _update(connection, existing["id"], {**fields, **sync})
         return "metadata_updated"
 
     content_hash = calculate_file_hash(file.path)
     if content_hash == existing["content_hash"]:
-        _update(connection, existing["id"], fields)
+        _update(connection, existing["id"], {**fields, **sync})
         return "metadata_updated"
 
     _update(connection, existing["id"], {
@@ -451,7 +451,7 @@ def _reconcile_scope(
                 **_needs_processing_fields(True, old.indexed_content_hash is not None),
             )
         _update(connection, move.document_id, values)
-        moved.append((move.document_id, _vector_projection(file, move.new_file.path)))
+        moved.append((move.document_id, _vector_projection(file)))
         report.moved += 1
 
     for new_file in unmatched_new:

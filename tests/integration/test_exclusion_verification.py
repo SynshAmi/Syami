@@ -96,14 +96,14 @@ def test_excluded_folders_are_never_stored_processed_indexed_or_logged(setup):
     _index_and_process(s)
 
     # The included control is found, so the checks are not vacuous.
-    assert s["store"].search_content_lexical(MARKER_CONTROL, limit=5)
+    assert s["store"].search_chunks_lexical(MARKER_CONTROL, limit=5)
     assert any(MARKER_CONTROL in text for text in s["log"].texts)
 
     markers = [MARKER_EXPLICIT, MARKER_NESTED]
     results = [
         check_metadata(s["db"], excluded),
         check_processing(s["log"], excluded, markers),
-        check_index(s["store"], excluded, markers),
+        check_index(s["db"], s["store"], excluded, markers),
         check_logs(s["log_file"], excluded),
     ]
     assert all(r.passed for r in results), [(r.check, r.detail) for r in results]
@@ -120,7 +120,7 @@ def test_checks_detect_leakage_when_folders_are_not_excluded(setup):
     results = [
         check_metadata(s["db"], folders),
         check_processing(s["log"], folders, markers),
-        check_index(s["store"], folders, markers),
+        check_index(s["db"], s["store"], folders, markers),
     ]
     assert not any(r.passed for r in results), [(r.check, r.detail) for r in results]
 
@@ -128,13 +128,13 @@ def test_checks_detect_leakage_when_folders_are_not_excluded(setup):
 def test_excluding_a_folder_later_removes_its_metadata_and_vectors(setup):
     s = setup
     _index_and_process(s)
-    assert s["store"].search_content_lexical(MARKER_LATE, limit=5)  # indexed while included
+    assert s["store"].search_chunks_lexical(MARKER_LATE, limit=5)  # indexed while included
 
     add_directory_exclusions(s["db"], [str(s["late"])])
     index_directory(str(s["root"]), db_path=s["db"], vector_store=s["store"])
 
     results = [
         check_metadata(s["db"], [str(s["late"])]),
-        check_index(s["store"], [str(s["late"])], [MARKER_LATE]),
+        check_index(s["db"], s["store"], [str(s["late"])], [MARKER_LATE]),
     ]
     assert all(r.passed for r in results), [(r.check, r.detail) for r in results]

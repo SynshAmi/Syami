@@ -145,31 +145,44 @@ def check_processing(log: ProcessingLog, excluded: list[str], markers: list[str]
     )
 
 
-def check_index(vector_store: Any, excluded: list[str], markers: list[str]) -> CheckResult:
+def check_index(db_path, vector_store: Any, excluded: list[str], markers: list[str]) -> CheckResult:
+    """LanceDB rows carry no paths (D-016): each row's document id is resolved to its path in SQLite.
+
+    A row whose id SQLite does not know cannot be shown to be outside the excluded folders, so it
+    counts as a failure too.
+    """
+    connection = get_connection(db_path)
+    try:
+        paths = {row["id"]: row["path"] for row in connection.execute("SELECT id, path FROM documents")}
+    finally:
+        connection.close()
     leaked_sources = 0
+    untraceable = 0
     marker_rows = 0
     rows_scanned = 0
     for table_name in ("documents", "chunks"):
         table = vector_store._get_table(table_name)
         if table is None:
             continue
-        columns = ["source_path", "text"] if table_name == "chunks" else ["source_path"]
+        columns = ["document_id", "text"] if table_name == "chunks" else ["document_id"]
         data = table.search().select(columns).limit(None).to_arrow()
-        sources = data.column("source_path").to_pylist()
-        rows_scanned += len(sources)
-        leaked_sources += sum(1 for s in sources if s and _under(s, excluded))
+        ids = data.column("document_id").to_pylist()
+        rows_scanned += len(ids)
+        untraceable += sum(1 for i in ids if i not in paths)
+        leaked_sources += sum(1 for i in ids if i in paths and _under(paths[i], excluded))
         if table_name == "chunks":
             lowered = [m.lower() for m in markers]
             marker_rows += sum(
                 1 for text in data.column("text").to_pylist()
                 if text and any(m in text.lower() for m in lowered)
             )
-    fts_hits = sum(len(vector_store.search_content_lexical(marker, limit=10)) for marker in markers)
-    passed = leaked_sources == 0 and marker_rows == 0 and fts_hits == 0
+    fts_hits = sum(len(vector_store.search_chunks_lexical(marker, limit=10)) for marker in markers)
+    passed = leaked_sources == 0 and untraceable == 0 and marker_rows == 0 and fts_hits == 0
     return CheckResult(
         "3 index",
         passed,
-        f"{leaked_sources} rows point into excluded folders, {marker_rows} chunks contain markers, "
+        f"{leaked_sources} rows belong to files in excluded folders, {untraceable} rows have no SQLite record, "
+        f"{marker_rows} chunks contain markers, "
         f"{fts_hits} full-text hits for markers ({rows_scanned} rows scanned)",
     )
 

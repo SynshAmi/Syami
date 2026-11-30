@@ -109,13 +109,13 @@ def main() -> int:
     scans = [index_directory(str(root), vector_store=store) for root in roots]
     processing = worker.run(batch_size=25)
 
-    control_found = bool(store.search_content_lexical(MARKERS["control"], limit=5))
-    late_indexed_before = bool(store.search_content_lexical(MARKERS["late"], limit=5))
+    control_found = bool(store.search_chunks_lexical(MARKERS["control"], limit=5))
+    late_indexed_before = bool(store.search_chunks_lexical(MARKERS["late"], limit=5))
     markers = [MARKERS["explicit"], MARKERS["nested"]]
     results = [
         check_metadata(paths.sqlite_path, excluded),
         check_processing(log, excluded, markers),
-        check_index(store, excluded, markers),
+        check_index(paths.sqlite_path, store, excluded, markers),
     ]
 
     # Phase B (check 5): exclude the "late" folder after it was indexed, rescan.
@@ -125,7 +125,7 @@ def main() -> int:
     late = [str(fixture["late"])]
     results.append(check_metadata(paths.sqlite_path, late))
     results[-1].check = "5 later exclusion: metadata"
-    results.append(check_index(store, late, [MARKERS["late"]]))
+    results.append(check_index(paths.sqlite_path, store, late, [MARKERS["late"]]))
     results[-1].check = "5 later exclusion: index"
     results.append(check_logs(log_file, excluded + late))
 

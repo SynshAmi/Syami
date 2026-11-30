@@ -320,3 +320,33 @@ def test_scan_reports_counts(tree):
     report = index_directory(str(root), db_path=db)
     assert report.status == "completed"
     assert report.new == 1 and report.errors == 0
+
+
+def test_metadata_change_without_content_change_flags_the_copied_columns(tree):
+    """A touched file keeps its content, but its copied modified time in LanceDB is stale (D-049)."""
+    root, db = tree
+    path = root / "doc.txt"
+    path.write_text("same content", encoding="utf-8")
+    index_directory(str(root), db_path=db)
+    mark_completed(db)
+    stamp = time.time() + 60
+    os.utime(path, (stamp, stamp))
+
+    index_directory(str(root), db_path=db)
+
+    row = rows(db)["doc.txt"]
+    assert row["vector_sync_pending"] == 1 and row["processing_status"] == "completed"
+
+
+def test_move_sync_sends_copied_metadata_and_no_paths(tree):
+    root, db = tree
+    (root / "old_name.txt").write_text("content", encoding="utf-8")
+    index_directory(str(root), db_path=db)
+    os.rename(root / "old_name.txt", root / "new_name.txt")
+    store = RecordingStore()
+
+    index_directory(str(root), db_path=db, vector_store=store)
+
+    [(_, updates)] = store.updated
+    assert updates["filename_text"] == "new name txt" and updates["extension"] == ".txt"
+    assert set(updates) == {"filename_text", "extension", "size", "created_at", "modified_at"}  # no paths (D-016)

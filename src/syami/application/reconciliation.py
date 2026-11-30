@@ -19,6 +19,7 @@ from typing import Any
 from syami.domain.document import ContentState, ExtractionStatus
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.vector.errors import VectorStoreError
+from syami.infrastructure.vector.schema import projection
 
 
 logger = logging.getLogger(__name__)
@@ -122,17 +123,13 @@ def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -
 def _repair_projections(connection, vector_store: Any, report: ReconcileReport) -> None:
     rows = connection.execute(
         """
-        SELECT id, path, filename, extension
+        SELECT id, filename, extension, size, created_at, modified_at
         FROM documents
         WHERE vector_sync_pending = 1 AND deleted_at IS NULL
         """
     ).fetchall()
     for row in rows:
-        updates = {
-            "source_path": row["path"],
-            "title": row["filename"],
-            "document_type": (row["extension"] or "").lstrip(".").lower(),
-        }
+        updates = projection(row["filename"], row["extension"], row["size"], row["created_at"], row["modified_at"])
         try:
             vector_store.update_document_metadata(row["id"], updates)
         except VectorStoreError as error:

@@ -3,4 +3,5 @@ project-includes = [
     "**/*.ipynb",
 ]
 
-search-path = ["src"]
+# Mirrors pytest's pythonpath (pyproject.toml): the repository root and eval/ are importable in tests.
+search-path = ["src", ".", "eval"]

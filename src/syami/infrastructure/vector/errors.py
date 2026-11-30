@@ -15,3 +15,8 @@ class VectorStoreUnavailable(VectorStoreError):
 
 class ChannelUnavailable(VectorStoreUnavailable):
     """A search could not run. Callers report the channel as degraded."""
+
+
+class VectorSchemaMismatch(VectorStoreUnavailable):
+    """A table exists with an older schema or index configuration. It is neither written nor
+    searched, and never silently recreated; rebuilding the index replaces it."""

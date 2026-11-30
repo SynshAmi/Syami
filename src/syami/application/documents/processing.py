@@ -16,6 +16,12 @@ from syami.infrastructure.documents.pptx_processor import PPTXProcessor
 from syami.infrastructure.documents.text_processor import TextProcessor
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+from syami.infrastructure.vector.schema import filename_text
+
+
+def _locator(metadata: dict) -> str:
+    """Where a chunk sits in its file, e.g. "page_index=3"; empty when unknown."""
+    return ";".join(f"{key}={metadata[key]}" for key in sorted(metadata) if key != "unit_type")
 
 
 class DocumentProcessingService:
@@ -60,7 +66,11 @@ class DocumentProcessingService:
                 SELECT
                     id,
                     path,
+                    filename,
                     extension,
+                    size,
+                    created_at,
+                    modified_at,
                     processing_status,
                     content_hash
                 FROM documents
@@ -107,6 +117,14 @@ class DocumentProcessingService:
 
             chunks = self._chunker.chunk(processed_document)
 
+            # Copied metadata for prefiltering (D-049); never folder paths (D-016).
+            copied = {
+                "extension": (document["extension"] or "").lower(),
+                "size": int(document["size"]),
+                "created_at": float(document["created_at"]),
+                "modified_at": float(document["modified_at"]),
+            }
+
             chunk_records = []
             if chunks:
                 texts = [c.text for c in chunks]
@@ -116,25 +134,20 @@ class DocumentProcessingService:
                     chunk_records.append({
                         "document_id": document["id"],
                         "chunk_index": chunk.chunk_index,
+                        "content_hash": document["content_hash"],
                         "text": chunk.text,
                         "vector": vector,
-                        "title": processed_document.title or "",
-                        "source_path": processed_document.source_path,
-                        "document_type": processed_document.document_type,
-                        "unit_type": str(
-                            chunk.source_metadata.get("unit_type", "")
-                        ),
+                        **copied,
+                        "unit_type": str(chunk.source_metadata.get("unit_type", "")),
+                        "locator": _locator(chunk.source_metadata),
                     })
 
-            title = processed_document.title or Path(document["path"]).stem or ""
-            title_vector = self._embedder.embed_text(title)
-
+            name_text = filename_text(document["filename"])
             document_record = {
                 "document_id": document["id"],
-                "title": title,
-                "title_vector": title_vector,
-                "source_path": processed_document.source_path,
-                "document_type": processed_document.document_type,
+                "filename_text": name_text,
+                "filename_vector": self._embedder.embed_text(name_text),
+                **copied,
             }
 
             self._vector_store.replace_document(
