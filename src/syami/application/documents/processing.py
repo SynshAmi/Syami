@@ -49,8 +49,10 @@ class DocumentProcessingService:
         if set(self._processors) != CONTENT_INDEXED_EXTENSIONS:
             raise RuntimeError("Registered processors must match CONTENT_INDEXED_EXTENSIONS.")
 
-        self._chunker = chunker or DocumentChunker()
         self._embedder = embedder or SentenceTransformerEmbedder()
+        # Chunks are measured with the embedding model's own tokenizer (S4 task 7); the lambda
+        # defers loading the model until the first document is chunked.
+        self._chunker = chunker or DocumentChunker(count_tokens=lambda text: self._embedder.count_tokens(text))
         self._vector_store = vector_store or LanceDBVectorStore()
 
     def process_document(

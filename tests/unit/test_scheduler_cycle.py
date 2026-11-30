@@ -29,7 +29,7 @@ def test_cycle_scans_enabled_scopes_then_processes_then_reconciles(tmp_path):
         db_path=db,
         vector_store=object(),
         scan_function=lambda path, db_path, vector_store: calls.append(("scan", path)),
-        reconcile_function=lambda db_path, vector_store: calls.append("reconcile"),
+        reconcile_function=lambda db_path, vector_store, embedder: calls.append("reconcile"),
     )
     scheduler.run_cycle()
 
@@ -54,7 +54,7 @@ def test_a_failing_scope_does_not_stop_the_cycle(tmp_path):
         db_path=db,
         vector_store=object(),
         scan_function=failing_scan,
-        reconcile_function=lambda db_path, vector_store: calls.append("reconcile"),
+        reconcile_function=lambda db_path, vector_store, embedder: calls.append("reconcile"),
     )
     result = scheduler.run_cycle()
 

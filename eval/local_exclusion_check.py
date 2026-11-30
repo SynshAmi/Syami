@@ -95,9 +95,10 @@ def main() -> int:
     log_file = configure_logging(level=logging.INFO)
     store = LanceDBVectorStore()
     log = ProcessingLog()
+    embedder = SentenceTransformerEmbedder()
     service = DocumentProcessingService(
-        chunker=RecordingChunker(DocumentChunker(), log),
-        embedder=RecordingEmbedder(SentenceTransformerEmbedder(), log),
+        chunker=RecordingChunker(DocumentChunker(count_tokens=embedder.count_tokens), log),
+        embedder=RecordingEmbedder(embedder, log),
         vector_store=store,
     )
     instrument_processors(service, log)

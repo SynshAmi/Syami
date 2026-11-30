@@ -57,3 +57,11 @@ class SentenceTransformerEmbedder:
         Produces a normalized 384-dimensional embedding vector.
         """
         return self.embed_text(text)
+
+    def count_tokens(self, text: str) -> int:
+        """Model tokens (word pieces) in `text`, without the model's start and end markers.
+
+        The chunker uses this to keep every chunk within what the model reads (S4 task 7).
+        """
+        tokenizer = self._get_model().tokenizer
+        return len(tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])

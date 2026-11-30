@@ -62,7 +62,7 @@ def test_reconcile_repairs_all_differences(tmp_path):
     _insert(db, 5, "c:\\moved.txt", vector_sync_pending=1)
     _write(store, 5)
 
-    report = reconcile(db_path=db, vector_store=store)
+    report = reconcile(db_path=db, vector_store=store, embedder=CountingEmbedder())
 
     assert report.tombstones_finished == 1 and _row(db, 2) is None
     assert report.orphans_removed == 1
@@ -97,19 +97,74 @@ def test_unavailable_store_changes_nothing(tmp_path):
     assert _row(db, 2) is not None  # tombstone kept for a later attempt
 
 
-def test_projection_repair_rewrites_copied_columns_from_sqlite(tmp_path):
+def _flag(db):
+    row = _row(db, 7)
+    assert row is not None
+    return row["vector_sync_pending"]
+
+
+class CountingEmbedder:
+    def __init__(self, fail=False):
+        self.texts = []
+        self.fail = fail
+
+    def embed_text(self, text):
+        if self.fail:
+            raise RuntimeError("simulated model failure")
+        self.texts.append(text)
+        return _vector()
+
+
+def _repair_setup(tmp_path, filename, **sqlite_values):
     db = tmp_path / "s.db"
     init_db(db)
     store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
-    _insert(db, 7, "c:\notes\renamed.md", filename="renamed.md", extension=".md", modified_at=42.0,
-            vector_sync_pending=1)
-    _write(store, 7)  # written as d7.txt with extension .txt and modified_at 1.0
+    _insert(db, 7, f"c:\\notes\\{filename}", filename=filename, vector_sync_pending=1, **sqlite_values)
+    _write(store, 7)  # stored as "d7.txt": extension .txt, modified_at 1.0
+    return db, store
 
-    reconcile(db_path=db, vector_store=store)
 
-    chunks_table, documents_table = store._get_table("chunks"), store._get_table("documents")
-    assert chunks_table is not None and documents_table is not None
-    chunks = chunks_table.to_arrow().to_pylist()
-    assert {(c["extension"], c["modified_at"]) for c in chunks} == {(".md", 42.0)}
-    [name] = documents_table.to_arrow().column("filename_text").to_pylist()
-    assert name == "renamed md"
+def _copied(store):
+    table = store._get_table("chunks")
+    assert table is not None
+    return {(c["extension"], c["modified_at"]) for c in table.to_arrow().to_pylist()}
+
+
+def test_rename_reembeds_the_filename_and_rewrites_copied_columns(tmp_path):
+    db, store = _repair_setup(tmp_path, "renamed.md", extension=".md", modified_at=42.0)
+    embedder = CountingEmbedder()
+
+    report = reconcile(db_path=db, vector_store=store, embedder=embedder)
+
+    assert embedder.texts == ["renamed md"] and report.filenames_reembedded == 1
+    assert store.filename_texts(7) == ["renamed md"] and _copied(store) == {(".md", 42.0)}
+    assert _flag(db) == 0
+
+
+def test_unchanged_filename_needs_no_embedding(tmp_path):
+    """A move to another folder, or a touched file: only the copied metadata is rewritten."""
+    db, store = _repair_setup(tmp_path, "d7.txt", modified_at=42.0)
+    embedder = CountingEmbedder()
+
+    report = reconcile(db_path=db, vector_store=store, embedder=embedder)
+
+    assert embedder.texts == [] and report.filenames_reembedded == 0 and report.projections_repaired == 1
+    assert _copied(store) == {(".txt", 42.0)} and _flag(db) == 0
+
+
+def test_rename_without_an_embedder_keeps_the_flag_but_fixes_the_metadata(tmp_path):
+    db, store = _repair_setup(tmp_path, "renamed.md", extension=".md", modified_at=42.0)
+
+    report = reconcile(db_path=db, vector_store=store)
+
+    assert report.projections_waiting == 1 and _flag(db) == 1
+    assert store.filename_texts(7) == ["d7 txt"] and _copied(store) == {(".md", 42.0)}
+
+
+def test_failed_reembedding_keeps_the_flag_and_the_old_row(tmp_path):
+    db, store = _repair_setup(tmp_path, "renamed.md", extension=".md")
+
+    report = reconcile(db_path=db, vector_store=store, embedder=CountingEmbedder(fail=True))
+
+    assert report.errors == 1 and _flag(db) == 1
+    assert store.filename_texts(7) == ["d7 txt"]

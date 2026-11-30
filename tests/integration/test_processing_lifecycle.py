@@ -161,6 +161,9 @@ class _TextProcessor:
 
 
 class _FakeEmbedder:
+    def count_tokens(self, text):
+        return len(text.split())
+
     def embed_chunks(self, texts):
         return [[0.0] * 384 for _ in texts]
 

@@ -33,6 +33,9 @@ MARKER_CONTROL = "syamicontrolmarkerdelta"
 
 
 class FakeEmbedder:
+    def count_tokens(self, text):
+        return len(text.split())
+
     def embed_chunks(self, texts, *args, **kwargs):
         return [[0.1] * 384 for _ in texts]
 
@@ -65,7 +68,7 @@ def setup(tmp_path):
     store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
     log = ProcessingLog()
     service = DocumentProcessingService(
-        chunker=RecordingChunker(DocumentChunker(), log),
+        chunker=RecordingChunker(DocumentChunker(count_tokens=FakeEmbedder().count_tokens), log),
         embedder=RecordingEmbedder(FakeEmbedder(), log),
         vector_store=store,
         db_path=db_path,

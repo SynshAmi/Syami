@@ -19,7 +19,7 @@ from typing import Any
 from syami.domain.document import ContentState, ExtractionStatus
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.vector.errors import VectorStoreError
-from syami.infrastructure.vector.schema import projection
+from syami.infrastructure.vector.schema import PROJECTION_COLUMNS, projection
 
 
 logger = logging.getLogger(__name__)
@@ -29,12 +29,16 @@ logger = logging.getLogger(__name__)
 class ReconcileReport:
     tombstones_finished: int = 0
     projections_repaired: int = 0
+    filenames_reembedded: int = 0
+    projections_waiting: int = 0  # need a new filename vector but no embedder was given
     orphans_removed: int = 0
     requeued: int = 0
     errors: int = 0
 
 
-def reconcile(db_path=None, vector_store: Any = None) -> ReconcileReport:
+def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> ReconcileReport:
+    """Repair LanceDB from SQLite. `embedder` is needed only to re-embed renamed filenames; without
+    it those documents stay flagged for a later run."""
     if vector_store is None:
         from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 
@@ -46,7 +50,7 @@ def reconcile(db_path=None, vector_store: Any = None) -> ReconcileReport:
 
     try:
         _finish_tombstones(connection, vector_store, report)
-        _repair_projections(connection, vector_store, report)
+        _repair_projections(connection, vector_store, embedder, report)
 
         try:
             vector_ids = vector_store.list_document_ids()
@@ -120,7 +124,13 @@ def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -
         report.tombstones_finished += 1
 
 
-def _repair_projections(connection, vector_store: Any, report: ReconcileReport) -> None:
+def _repair_projections(connection, vector_store: Any, embedder: Any, report: ReconcileReport) -> None:
+    """Bring flagged documents' LanceDB copies in line with SQLite.
+
+    The copied metadata is always rewritten. The filename vector is recomputed only when the stored
+    filename text differs from SQLite's, so a move or a touched file costs no embedding work. The
+    flag is cleared only after every required write has succeeded.
+    """
     rows = connection.execute(
         """
         SELECT id, filename, extension, size, created_at, modified_at
@@ -129,10 +139,24 @@ def _repair_projections(connection, vector_store: Any, report: ReconcileReport) 
         """
     ).fetchall()
     for row in rows:
-        updates = projection(row["filename"], row["extension"], row["size"], row["created_at"], row["modified_at"])
+        expected = projection(row["filename"], row["extension"], row["size"], row["created_at"], row["modified_at"])
+        copied = {key: expected[key] for key in PROJECTION_COLUMNS}
         try:
-            vector_store.update_document_metadata(row["id"], updates)
-        except VectorStoreError as error:
+            stored = vector_store.filename_texts(row["id"])
+            renamed = bool(stored) and set(stored) != {expected["filename_text"]}
+            if renamed and embedder is None:
+                vector_store.update_document_metadata(row["id"], copied)
+                report.projections_waiting += 1  # the flag stays until the filename is re-embedded
+                continue
+            if renamed:
+                vector = embedder.embed_text(expected["filename_text"])
+                vector_store.replace_filename(row["id"], {
+                    "document_id": row["id"], "filename_text": expected["filename_text"],
+                    "filename_vector": vector, **copied,
+                })
+                report.filenames_reembedded += 1
+            vector_store.update_document_metadata(row["id"], copied)
+        except Exception as error:  # store or model failure: keep the flag for the next run
             report.errors += 1
             logger.warning("Projection %s not repaired (%s).", row["id"], type(error).__name__)
             continue

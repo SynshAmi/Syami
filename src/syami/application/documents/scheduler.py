@@ -27,8 +27,17 @@ class DocumentProcessingScheduler:
         vector_store: Any | None = None,
         scan_function: Callable[..., Any] | None = None,
         reconcile_function: Callable[..., Any] | None = None,
+        embedder: Any | None = None,
     ):
         self._db_path = db_path
+
+        # One embedding model serves processing and the reconciler's filename re-embedding.
+        # It loads lazily, on first use.
+        if embedder is None and worker is None:
+            from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+
+            embedder = SentenceTransformerEmbedder()
+        self._embedder = embedder
 
         if vector_store is None:
             from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
@@ -41,6 +50,7 @@ class DocumentProcessingScheduler:
 
             worker = DocumentProcessingWorker(
                 processing_service=DocumentProcessingService(
+                    embedder=embedder,
                     vector_store=vector_store,
                     db_path=db_path,
                 ),
@@ -134,7 +144,7 @@ class DocumentProcessingScheduler:
         result["processing"] = self._worker.run(batch_size=self._batch_size)
 
         try:
-            self._reconcile(db_path=self._db_path, vector_store=self._vector_store)
+            self._reconcile(db_path=self._db_path, vector_store=self._vector_store, embedder=self._embedder)
         except Exception as error:
             logger.warning("Reconciliation failed (%s); it will run again next cycle.", type(error).__name__)
 

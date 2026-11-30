@@ -100,13 +100,20 @@ def test_records_must_belong_to_the_document_being_replaced(store):
 
 
 def test_metadata_update_changes_copied_columns_only(seeded):
-    seeded.update_document_metadata(1, {"extension": ".md", "modified_at": 5.0,
-                                        "filename_text": filename_text("renamed java.md")})
+    seeded.update_document_metadata(1, {"extension": ".md", "modified_at": 5.0})
     assert {r["extension"] for r in _rows(seeded, 1)} == {".md"}
-    [row] = seeded.search_filenames_lexical("renamed", limit=5)
+    assert seeded.filename_texts(1) == ["Java top 50 interview questions pdf"]
+    for refused in ({"source_path": "c:/x"}, {"filename_text": "renamed"}):  # a name changes only with its vector
+        with pytest.raises(ValueError):
+            seeded.update_document_metadata(1, refused)
+
+
+def test_filename_text_and_vector_are_replaced_together(seeded):
+    vector = random_vector()
+    seeded.replace_filename(1, filename_record(1, "renamed java.md", vector, extension=".md"))
+    assert seeded.filename_texts(1) == ["renamed java md"]
+    [row] = seeded.search_filenames_vector(vector, limit=1)
     assert row["document_id"] == 1 and row["filename_text"] == "renamed java md"
-    with pytest.raises(ValueError):
-        seeded.update_document_metadata(1, {"source_path": "c:/x"})
 
 
 def test_delete_removes_both_tables(seeded):
@@ -178,3 +185,57 @@ def test_phrase_words_stay_searchable_with_stop_words_kept(seeded):
 
 def test_random_vectors_helper_has_the_schema_dimension():
     assert len(random_vector()) == 384
+
+
+# --- quoted phrases (D-007, D-048) ---------------------------------------------------------------
+
+PHRASE_TEXTS = ["Résumé TIPS 2026 edition", "Running bridges were built", "the category of cats",
+                "Crème brûlée recipe card", "I don't panic about e-mail", "The crimson bridge principle holds."]
+
+
+@pytest.fixture
+def phrase_store(store):
+    store.replace_document(1, None, [chunk_record(1, i, t, extension=".md" if i % 2 else ".pdf")
+                                     for i, t in enumerate(PHRASE_TEXTS)])
+    return store
+
+
+@pytest.mark.parametrize("phrase, expected", [
+    ("resume tips 2026", [0]), ("résumé tips", [0]), ("creme brulee", [3]), ("don't panic", [4]),
+    ("e mail", [4]), ("crimson bridge principle", [5]),
+    ("run bridge", []), ("cat", []), ("bridge crimson", []),  # near misses removed by verification
+])
+def test_phrase_hits_are_verified(phrase_store, phrase, expected):
+    hits = phrase_store.search_chunks_phrase(phrase)
+    assert sorted(r["chunk_index"] for r in hits.rows) == expected and not hits.truncated
+
+
+def test_phrase_search_applies_filters_and_reports_truncation(store):
+    store.replace_document(1, None, [chunk_record(1, i, f"the golden harbor rule {i}", extension=".md" if i % 2 else ".pdf")
+                                     for i in range(10)])
+    pdf = store.search_chunks_phrase("golden harbor rule", conditions=[Condition("extension", "eq", ".pdf")])
+    assert len(pdf.rows) == 5 and {r["extension"] for r in pdf.rows} == {".pdf"}
+    capped = store.search_chunks_phrase("golden harbor rule", limit=3)
+    assert capped.truncated and len(capped.rows) == 3
+
+
+def test_every_planted_phrase_is_found(store):
+    phrases = [f"the {a} {b} rule" for a in ("quiet", "amber", "golden", "frozen") for b in ("harbor", "meadow", "lantern")]
+    store.replace_document(1, None, [chunk_record(1, i, f"Some notes. {p.title()}, as remembered. More text.")
+                                     for i, p in enumerate(phrases)])
+    for i, phrase in enumerate(phrases):
+        assert [r["chunk_index"] for r in store.search_chunks_phrase(phrase).rows] == [i]
+
+
+def test_phrase_search_sees_rows_written_since_the_last_reindex(store):
+    store.replace_document(1, None, [chunk_record(1, 0, "the crimson bridge principle")])
+    store.optimize()  # document 1 indexed
+    store.replace_document(2, None, [chunk_record(2, 0, "a crimson bridge, newly written"),
+                                     chunk_record(2, 1, "bridge of crimson")])  # waiting for the next re-index
+    assert store._unindexed_rows("chunks", "text") > 0
+    hits = store.search_chunks_phrase("crimson bridge")
+    assert sorted((r["document_id"], r["chunk_index"]) for r in hits.rows) == [(1, 0), (2, 0)]
+    store.optimize()
+    assert store._unindexed_rows("chunks", "text") == 0
+    assert sorted((r["document_id"], r["chunk_index"]) for r in store.search_chunks_phrase("crimson bridge").rows) == \
+        [(1, 0), (2, 0)]

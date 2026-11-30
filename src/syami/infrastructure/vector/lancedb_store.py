@@ -1,11 +1,16 @@
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 import time
 from typing import Any
 
 import lancedb
+from lancedb.index import FTS
+from lancedb.query import FullTextOperator, MatchQuery, PhraseQuery
 import pyarrow as pa
+
+from syami.domain.phrases import contains_phrase, fold
 
 from syami.infrastructure.runtime.paths import default_lancedb_path
 from syami.infrastructure.vector.errors import (
@@ -26,6 +31,18 @@ from syami.infrastructure.vector.schema import (
 logger = logging.getLogger(__name__)
 
 _VECTOR_COLUMNS = {"vector", "filename_vector"}
+
+
+@dataclass(frozen=True)
+class PhraseHits:
+    """Chunks verified to contain a quoted phrase (D-007).
+
+    `truncated` is True when the index returned as many candidates as the limit allowed, so more
+    matching chunks may exist: the caller must not treat the hits as complete.
+    """
+    rows: list[dict[str, Any]]
+    candidates: int
+    truncated: bool
 
 
 class LanceDBVectorStore:
@@ -128,7 +145,7 @@ class LanceDBVectorStore:
 
     @staticmethod
     def _create_fts(table: Any, column: str) -> None:
-        table.create_fts_index(column, replace=False, **FTS_CONFIG)
+        table.create_index(column, config=FTS(**FTS_CONFIG), replace=False)
 
     def _create_table(self, table_name: str) -> Any:
         schema, fts_column = self._layout[table_name]
@@ -226,14 +243,33 @@ class LanceDBVectorStore:
     def delete_document_chunks(self, document_id: int) -> None:
         self._delete(self._chunks_table_name, document_id)
 
-    def update_document_metadata(self, document_id: int, metadata_updates: dict[str, Any]) -> None:
-        """Update copied metadata (and the filename text) without re-embedding content.
+    def replace_filename(self, document_id: int, record: dict[str, Any]) -> None:
+        """Replace a document's filename row (text and vector together), new version first."""
+        self._replace(self._documents_table_name, document_id, [record])
 
-        Accepted keys: extension, size, created_at, modified_at, filename_text.
+    def filename_texts(self, document_id: int) -> list[str]:
+        """The filename text of every stored version of a document's filename row (usually one)."""
+        table = self._get_table(self._documents_table_name)
+        if table is None:
+            return []
+        try:
+            rows = (table.search().where(f"document_id = {int(document_id)}")
+                    .select(["filename_text"]).limit(None).to_list())
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not read filename rows ({type(error).__name__}: {error})"
+            ) from error
+        return [row["filename_text"] for row in rows]
+
+    def update_document_metadata(self, document_id: int, metadata_updates: dict[str, Any]) -> None:
+        """Update the copied metadata (extension, size, created_at, modified_at) without re-embedding.
+
+        The filename text is not accepted here: it changes only together with its vector
+        (replace_filename), so a filename row never pairs a new name with an old embedding.
         """
         if not metadata_updates:
             return
-        unknown = set(metadata_updates) - PROJECTION_COLUMNS - {"filename_text"}
+        unknown = set(metadata_updates) - PROJECTION_COLUMNS
         if unknown:
             raise ValueError(f"not a projection column: {sorted(unknown)}")
         for table_name in (self._documents_table_name, self._chunks_table_name):
@@ -293,6 +329,38 @@ class LanceDBVectorStore:
         if not query or not query.strip():
             return []
         return self._search(self._chunks_table_name, query.strip(), limit, conditions, query_type="fts")
+
+    def search_chunks_phrase(self, phrase: str, limit: int = 400,
+                             conditions: Sequence[Condition] = ()) -> PhraseHits:
+        """Chunks containing `phrase`: positional index candidates, each verified against its text."""
+        if not fold(phrase):
+            raise ValueError("a quoted phrase needs at least one word")
+        rows = self._search(self._chunks_table_name, PhraseQuery(phrase, "text"), limit, conditions,
+                            query_type="fts")
+        truncated = len(rows) >= limit
+        if self._unindexed_rows(self._chunks_table_name, "text"):
+            # Phrase queries see only indexed rows; an all-words query also scans rows written since
+            # the last re-index, so recently processed files are never silently missed.
+            extra = self._search(self._chunks_table_name,
+                                 MatchQuery(phrase, "text", operator=FullTextOperator.AND), limit, conditions,
+                                 query_type="fts")
+            truncated = truncated or len(extra) >= limit
+            seen = {(r["document_id"], r["chunk_index"], r["row_version"]) for r in rows}
+            rows += [r for r in extra if (r["document_id"], r["chunk_index"], r["row_version"]) not in seen]
+        verified = [row for row in rows if contains_phrase(row["text"] or "", phrase)]
+        return PhraseHits(rows=verified, candidates=len(rows), truncated=truncated)
+
+    def _unindexed_rows(self, table_name: str, column: str) -> int:
+        table = self._get_table_for_search(table_name)
+        if table is None:
+            return 0
+        try:
+            for index in table.list_indices():
+                if column in getattr(index, "columns", []) and str(getattr(index, "index_type", "")).upper() == "FTS":
+                    return int(table.index_stats(index.name).num_unindexed_rows)
+        except Exception as error:
+            raise ChannelUnavailable(f"Could not read index statistics ({type(error).__name__}: {error})") from error
+        return 0
 
     def search_chunks_vector(self, vector: Sequence[float], limit: int = 10,
                              conditions: Sequence[Condition] = ()) -> list[dict[str, Any]]:

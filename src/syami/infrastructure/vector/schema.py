@@ -11,8 +11,10 @@ import pyarrow as pa
 EMBEDDING_DIMENSIONS = 384  # all-MiniLM-L6-v2 (P-006)
 VECTOR_SCHEMA_VERSION = 2
 
-# D-048: positions for phrase candidates, stop words kept, English stemming, case and accent folding.
-FTS_CONFIG = {"with_position": True, "stem": True, "remove_stop_words": False, "lower_case": True,
+# D-048 as amended in S4 M2: positions for phrase candidates, stop words kept, case and accent
+# folding, and no stemming. With stemming on, the index stems accented words before folding them,
+# so "resume" never matched "Résumé"; unstemmed lexical quality showed no significant loss.
+FTS_CONFIG = {"with_position": True, "stem": False, "remove_stop_words": False, "lower_case": True,
               "ascii_folding": True}
 
 _VECTOR = pa.list_(pa.float32(), EMBEDDING_DIMENSIONS)

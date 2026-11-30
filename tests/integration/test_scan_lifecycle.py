@@ -348,5 +348,17 @@ def test_move_sync_sends_copied_metadata_and_no_paths(tree):
     index_directory(str(root), db_path=db, vector_store=store)
 
     [(_, updates)] = store.updated
-    assert updates["filename_text"] == "new name txt" and updates["extension"] == ".txt"
-    assert set(updates) == {"filename_text", "extension", "size", "created_at", "modified_at"}  # no paths (D-016)
+    assert updates["extension"] == ".txt"
+    assert set(updates) == {"extension", "size", "created_at", "modified_at"}  # no paths (D-016), no name
+
+
+def test_moves_of_indexed_files_are_flagged_for_the_filename_check(tree):
+    root, db = tree
+    (root / "old_name.txt").write_text("content", encoding="utf-8")
+    index_directory(str(root), db_path=db)
+    mark_completed(db)
+    os.rename(root / "old_name.txt", root / "new_name.txt")
+
+    index_directory(str(root), db_path=db, vector_store=RecordingStore())
+
+    assert rows(db)["new_name.txt"]["vector_sync_pending"] == 1

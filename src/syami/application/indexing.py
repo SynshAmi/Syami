@@ -35,7 +35,7 @@ from syami.infrastructure.database.db import (
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
 from syami.infrastructure.filesystem.scanner import FileMetadata, scan_directory
 from syami.infrastructure.vector.errors import VectorStoreError
-from syami.infrastructure.vector.schema import projection
+from syami.infrastructure.vector.schema import PROJECTION_COLUMNS, projection
 
 
 logger = logging.getLogger(__name__)
@@ -270,8 +270,10 @@ def _insert(connection, values: dict[str, Any]) -> int:
 
 
 def _vector_projection(file: FileMetadata) -> dict[str, Any]:
-    # LanceDB copy of the filterable metadata and filename text (D-049); no paths (D-016).
-    return projection(file.filename, file.extension, file.size, file.created_at, file.modified_at)
+    # The copied metadata only (D-049); no paths (D-016). The filename text and its vector are
+    # rewritten together by the reconciler, which re-embeds only if the name actually changed.
+    copy = projection(file.filename, file.extension, file.size, file.created_at, file.modified_at)
+    return {key: copy[key] for key in PROJECTION_COLUMNS}
 
 
 def _get_or_create_scope(connection, root_path: str) -> int:
@@ -442,6 +444,8 @@ def _reconcile_scope(
         file = _metadata(move.new_file)
         old = rows_by_id[move.document_id]
         values = _file_fields(file, move.new_file.path, scope_id, scan_id)
+        if old.indexed_content_hash is not None:
+            values["vector_sync_pending"] = 1  # the reconciler checks the filename row (S4 M2)
         content_indexed = _is_content_indexed(file.extension)
         if not content_indexed:
             values.update(content_hash=None, **_needs_processing_fields(False, False))
