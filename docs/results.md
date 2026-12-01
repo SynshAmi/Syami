@@ -26,7 +26,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-004 | Two-axis constraint model and enforcement table | decided | 2026-11-30 |
 | D-005 | Plain explicit type mention is strict-preferred | decided | 2026-11-30 |
 | D-006 | Metadata-only matches excluded from topical results | decided | 2026-11-30 |
-| D-007 | Quoted phrases are hard; all must match | decided | 2026-11-30 |
+| D-007 | Quoted phrases are hard; all must match | decided; amended (a query that is only a quoted filename or path is identity) | 2026-12-02 |
 | D-008 | V1 operator set | decided | 2026-11-30 |
 | D-009 | Clarification policy | decided | 2026-11-30 |
 | D-010 | Relative-date interpretation | decided | 2026-11-30 |
@@ -164,11 +164,17 @@ Status: decided · 2026-11-30
 A file appears in results for a query with topical content only if it has topical evidence (content, title or identity). Matching only metadata (such as file type) is not enough. Metadata-only candidate retrieval is used only for metadata-only queries ("PDFs from March"). A separately labelled use of metadata-only candidates in topical queries would need a new decision.
 
 ### D-007 Quoted phrases are hard; all must match
-Status: decided · 2026-11-30 · Related: E4
+Status: decided · 2026-11-30 · amended 2026-12-02 (owner, below) · Related: E4
 
 Every quoted phrase is a hard must-contain constraint, and all quoted phrases in a query must match. Matching folds case and punctuation and does not stem. The lexical index may propose candidates; each candidate is verified against its stored text. E4 measures the risk of excluding relevant files when wording is imperfectly remembered.
 
 Supersedes the previous IMPLEMENTATION_PLAN 2.6–2.7 treatment of quoted phrases as accumulating clues, including the canonical "Java top 50 interview questions" example, and the "partial clue matches" evaluation category in previous Plan 8.1. That category is now part of E4's exclusion-risk slice.
+
+**Amendment (owner, 2026-12-02; D-042 review of failure-bank H11, `eval/data/gold/review_log.md`).**
+- **Rule.** A query consisting entirely of one quoted filename with a known extension, or one quoted path, names a file. It is an identity probe (QUERY_ARCHITECTURE §12), not a must-contain phrase, and has no topic text.
+- **Why.** Read as a phrase, `"Annual Budget 2024 Draft.xlsx"` would be a hard filter on file *text*, so a file whose text does not contain its own name would be excluded.
+- **Narrow on purpose.** A quoted filename inside a longer query (`find "Annual Budget 2024 Draft.xlsx"`, `totals in "Annual Budget 2024 Draft.xlsx"`) is still a hard phrase under the rule above, for now. So is a quoted text that is not a filename with a known extension or a path (`".env.local"`, `"IAI_Endsem"`, `"notes about budget.xlsx"`).
+- **Implementation.** `_Planning.quoted_identity` (planner 2.1); tests in `tests/unit/test_planner_v2.py`.
 
 ### D-008 V1 operator set
 Status: decided · 2026-11-30 · Related: D-035, D-036
@@ -915,7 +921,8 @@ Status: decided (working decisions open to the owner's review) · 2026-12-01 · 
 - **E2 failure bank** (S3a task 1, not built in S3a): `eval/data/failure_bank/failure_bank.jsonl`.
   - **Contents:** 69 gold plans, H-002's 9 reproductions plus the 60 H-001 queries.
   - **Labelling:** from the labelling guide, committed (`6574d32`) before any v2 rule was written.
-  - **SHA-256 (LF):** `4be6a2a1ed2f795ad9797eabe93cb73a551135f8b587d640c1597ec315c83bef`.
+  - **Owner review (D-042), 2026-12-02:** 14 of 69 entries (20.3 %), one per category. H11 corrected to filename identity (D-007 amendment); the other 13 accepted in this review. Logged in `eval/data/gold/review_log.md`.
+  - **SHA-256 (LF):** `970a2d1dfd3dfa54be2aad170cda3c6fe4a7815d4dd04fef4b63728a2af0ae71` (after the H11 correction; before it, `4be6a2a1ed2f795ad9797eabe93cb73a551135f8b587d640c1597ec315c83bef`).
 - **E2 scoring** (`eval/syami_eval/plan_scoring.py`, `eval/run_e2.py`): the E2 metrics and the McNemar and bootstrap screen. The runner refuses the test split, which is scored once, in S9.
 
 **Working decisions** (made without the owner, low risk; each is a small change if reversed):
@@ -966,13 +973,14 @@ Status: decided (working decisions open to the owner's review) · 2026-12-01 · 
 
 | Slice | Harmful hard | Missed explicit | Enforcement correct | Ambiguity flagged | Topic recall |
 |---|---|---|---|---|---|
-| Failure bank (69) | 1.4 % → **0** | 18.8 % → 0 | 71.0 % → 100 % | 0 → 100 % (11) | 0.844 → 1.000 |
+| Failure bank (69) | 2.9 % → **0** | 18.8 % → 0 | 71.0 % → 100 % | 0 → 100 % (11) | 0.841 → 1.000 |
 | Dev, all (261) | 2.3 % → **0** | 32.6 % → 2.7 % | 44.1 % → 95.4 % | 0 → 91.2 % (68) | 0.911 → 0.986 |
 | Explicit (48) | 12.5 % → 0 | 52.1 % → 0 | 35.4 % → 95.8 % | 0 → 83.3 % (12) | 0.899 → 0.977 |
 | Descriptive (29) | 0 → 0 | 93.1 % → 13.8 % | 3.4 % → 79.3 % | 0 → 60 % (5) | 0.924 → 0.984 |
 | Ambiguous (35) | 0 → 0 | 0 → 0 | 0 → 100 % | 0 → 100 % (35) | 0.781 → 0.994 |
 | Pure topic (24) | 0 → 0 | 0 → 0 | 91.7 % → 100 % | 0 → 100 % (2) | 0.958 → 1.000 |
 
+- **Failure-bank row re-run 2026-12-02** after the H11 correction (planner 2.1). D1 is unchanged. B1's harmful rate rose from 1.4 % to 2.9 % because B1 also reads H11 as a hard quoted phrase. Its topic recall moved from 0.844 to 0.841 because H11 now has no topic tokens (52 queries scored instead of 53). The dev rows are unchanged: no dev query is only a quoted filename or path.
 - **Other figures:** date field correct 16.7 % → 100 % (24 dev queries with a date). p95 planning latency 0.29 ms (B1) and 0.22 ms (D1).
 - **Hard gate:** 0 harmful hard constraints on the failure bank. **Passed.**
 - **Regression screen** (exact McNemar per stratum and metric; bootstrap CI on the topic-recall difference): no stratum has a signal against D1.
@@ -984,9 +992,16 @@ Status: decided (working decisions open to the owner's review) · 2026-12-01 · 
 - **Fuzzing:** a seeded sweep of 300,000 generated queries produced no degraded plan. Seven overlap bugs found on the way were fixed, each now covered by the committed fuzz tests.
 
 **Limitations.**
-- The failure bank and the planner were both written by the implementer, so passing the bank is necessary but weak evidence. The owner's review of the bank labels is still to do (D-042 asks for at least 20 %).
+- The failure bank and the planner were both written by the implementer, so passing the bank is necessary but weak evidence. The owner reviewed 14 of the 69 labels on 2026-12-02 (D-042 asks for at least 20 %); one was corrected (H11). The other 55 were not reviewed individually.
 - Test-split scoring, the confirmed-regression check and E2's final status wait for S9.
 - Clarification (whether to ask), unknown-folder questions and query execution are S6.
+- **Follow-up (potential issue, found 2026-12-02; to assess in the D-055 review or S6, not an approved change).**
+  - **Example.** The unquoted query `Notes about Budget.xlsx` becomes a filename lookup for `Budget.xlsx`. The other words are dropped ("notes" and "about" are non-topic words), so the topic is empty and the mode is identity.
+  - **Risk.**
+    - Identity uses exact normalised equality (§12), so the lookup may miss a file named exactly `Notes about Budget.xlsx`.
+    - With no topic, no content search runs, so notes that discuss `Budget.xlsx` would also be missed.
+  - **Possible fix.** When other words surround a filename, keep a content-search reading alongside the filename lookup. This would revise part of working decision 2 (filename probes are removed from the topic).
+  - **Scope.** The quoted form, and the D-007 amendment for a query that is only a quoted filename, are not affected.
 
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12

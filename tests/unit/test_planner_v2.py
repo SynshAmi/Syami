@@ -320,6 +320,37 @@ def test_identity_only_queries_have_no_topic(query, kind):
     assert p.identity_probes[0].raw == query
 
 
+@pytest.mark.parametrize("query, raw, kind", [
+    ('"Annual Budget 2024 Draft.xlsx"', "Annual Budget 2024 Draft.xlsx", IdentityKind.FILENAME),
+    ("'Annual Budget 2024 Draft.xlsx'", "Annual Budget 2024 Draft.xlsx", IdentityKind.FILENAME),
+    ("\u201cAnnual Budget 2024 Draft.xlsx\u201d", "Annual Budget 2024 Draft.xlsx", IdentityKind.FILENAME),
+    ('" report.pdf "', "report.pdf", IdentityKind.FILENAME),
+    ('"C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx"',
+     "C:\\Users\\Alice Smith\\Documents\\Project Proposal.docx", IdentityKind.PATH),
+    ('"papers/deep learning/attention is all you need.pdf"', "papers/deep learning/attention is all you need.pdf",
+     IdentityKind.PATH),
+])
+def test_a_query_that_is_only_a_quoted_filename_or_path_is_identity(query, raw, kind):
+    """D-007 amendment (owner review of H11): the quotes delimit a name, so no must-contain phrase."""
+    p = plan(query)
+    assert p.mode is QueryMode.IDENTITY and p.quoted_phrases == () and p.topic.lexical_text == ""
+    assert [(probe.kind, probe.raw) for probe in p.identity_probes] == [(kind, raw)] and not p.constraints
+
+
+@pytest.mark.parametrize("query, phrase", [
+    ('find "Annual Budget 2024 Draft.xlsx"', "Annual Budget 2024 Draft.xlsx"),  # longer query: §8 phrase
+    ('budget totals in "Annual Budget 2024 Draft.xlsx"', "Annual Budget 2024 Draft.xlsx"),
+    ('"notes about budget.xlsx"', "notes about budget.xlsx"),  # a sentence, not a filename
+    ('".env.local"', ".env.local"),  # no known extension
+    ('"IAI_Endsem"', "IAI_Endsem"),  # an identifier, not a filename or path
+    ('"kalman filter"', "kalman filter"),
+])
+def test_other_quoted_text_stays_a_hard_phrase(query, phrase):
+    p = plan(query)
+    assert [q.text for q in p.quoted_phrases] == [phrase] and p.identity_probes == ()
+    assert p.mode is QueryMode.TOPICAL
+
+
 def test_a_slash_between_words_is_not_a_path():
     p = plan("notes on A/B testing")
     assert p.identity_probes == () and "a/b" in topic_words(p)

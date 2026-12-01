@@ -66,9 +66,10 @@ H001 = [
     ("H09", "multiword_filenames_paths", "Lecture 01 - Intro to AI.pdf", [], [], ["Lecture 01 - Intro to AI.pdf"], [], [], False),
     ("H10", "multiword_filenames_paths", "papers/deep learning/attention is all you need.pdf", [], [],
      ["papers/deep learning/attention is all you need.pdf"], [], [], False),
-    # A quoted filename is a quoted phrase, not identity evidence (QUERY_ARCHITECTURE §8).
-    ("H11", "multiword_filenames_paths", "\"Annual Budget 2024 Draft.xlsx\"", ["annual", "budget", "2024", "draft", "xlsx"],
-     ["Annual Budget 2024 Draft.xlsx"], [], [], [], False),
+    # A query that is only a quoted filename names a file: identity, no phrase, no topic (owner review
+    # 2026-12-02, D-007 amendment, QUERY_ARCHITECTURE §8; eval/data/gold/review_log.md).
+    ("H11", "multiword_filenames_paths", "\"Annual Budget 2024 Draft.xlsx\"", [], [],
+     ["Annual Budget 2024 Draft.xlsx"], [], [], False),
     ("H12", "short_topical_keywords", "gradient descent", ["gradient", "descent"], [], [], [], [], False),
     ("H13", "short_topical_keywords", "b-tree indexing algorithms", ["b-tree", "indexing", "algorithms"], [], [], [], [], False),
     ("H14", "short_topical_keywords", "Kubernetes", ["kubernetes"], [], [], [], [], False),

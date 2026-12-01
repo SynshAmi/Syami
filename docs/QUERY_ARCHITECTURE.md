@@ -186,6 +186,7 @@ The alternative "every explicit cue is hard" is evaluated in E3 (D-005).
 - **Matching.** Every quoted phrase is a **hard** must-contain constraint, and **all** quoted phrases in a query must match. Comparison folds case and punctuation and does **not** stem.
 - **Execution.** The lexical index proposes candidates; every candidate is verified against its stored chunk text (§14.5).
 - **Topic text.** Quoted phrases do not become identity evidence. When a query has no other topical words, the quoted phrases also form the topic text.
+- **Exception: a quoted filename or path as the whole query** (D-007 amendment, 2026-12-02). A query consisting entirely of one quoted filename with a known extension, or one quoted path, is an identity probe (§12), not a phrase, and has no topic text. A quoted filename inside a longer query remains a phrase.
 - **Risk.** E4 measures the risk of excluding relevant files when wording is imperfectly remembered.
 
 ---
@@ -262,7 +263,7 @@ These limitations are shown in the documentation and in the date-basis label (§
 - A path probe requires a drive letter, a leading separator, or at least two separators, so "A/B testing" is not a path.
 - Matching uses normalised equality on indexed keys (`filename_key`, `stem_key`, `path_key`); it is never arbitrary substring search.
 - Identity priority is **query-aware**: a path query is path-oriented, a filename query filename-oriented. There is no fixed global `path > filename > stem` order.
-- A query that is only a filename or path is identity-dominant: no topical text is derived from it.
+- A query that is only a filename or path is identity-dominant: no topical text is derived from it. This includes one wrapped in quotes (§8 exception).
 
 ---
 

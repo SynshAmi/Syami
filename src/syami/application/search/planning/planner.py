@@ -3,7 +3,8 @@
 Stages, each reading the normalised text and the spans already taken, never editing text:
 1. command prefix ("find me", "where did I save");
 2. operators (`type:`, `folder:`, `created:`, ...) and malformed-operator warnings;
-3. quoted phrases (balanced delimiters; apostrophes inside words are not quotes);
+3. quoted phrases (balanced delimiters; apostrophes inside words are not quotes), except that a
+   query consisting only of a quoted filename or path is an identity probe (D-007 amendment);
 4. identity probes (paths, filenames with known extensions, identifier sequences);
 5. sort requests, dates, sizes, folders and type cues; each cue is classified on two axes
    (interpretation and restrictiveness) and enforcement follows the D-004 table;
@@ -42,7 +43,7 @@ from syami.domain.search import normalize_filename_key, normalize_stem_key
 
 logger = logging.getLogger(__name__)
 
-PLANNER_VERSION = "2.0"
+PLANNER_VERSION = "2.1"  # 2.1: a query that is only a quoted filename or path is identity (D-007)
 
 # D-036: `name:` is supported only if a filename substring query over 100,000 rows measures p95
 # <= 50 ms (eval/measure_name_operator.py; results.md D-055).
@@ -245,8 +246,9 @@ class _Planning:
         if self.text:
             self.command_prefix()
             self.operators()
-            self.quoted_phrases()
-            self.identity_probes()
+            if not self.quoted_identity():
+                self.quoted_phrases()
+                self.identity_probes()
             self.sort_request()
             self.dates()
             self.recency_adjectives()
@@ -317,6 +319,26 @@ class _Planning:
         if name == "name":
             return Field.NAME, normalise(value).casefold()
         return None
+
+    def quoted_identity(self) -> bool:
+        """A query that is entirely one quoted filename with a known extension, or one quoted path,
+        names a file: an identity probe, not a must-contain phrase (D-007 amendment, §8). A quoted
+        filename inside a longer query stays a phrase."""
+        text = self.text
+        if len(text) < 3 or text[0] not in "\"'" or text[-1] != text[0] or text[0] in text[1:-1]:
+            return False
+        inner = text[1:-1]
+        stripped = inner.strip()
+        if not stripped or not self.free(0, len(text)):
+            return False
+        kind = self._whole_query_identity(stripped)
+        if kind not in (IdentityKind.FILENAME, IdentityKind.PATH):
+            return False
+        offset = 1 + inner.index(stripped)
+        self._probe(kind, offset, offset + len(stripped))
+        self.take(0, len(text), "identity")
+        self.identity_only = True
+        return True
 
     def quoted_phrases(self) -> None:
         candidates: list[tuple[int, int]] = []

@@ -319,7 +319,8 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - **Hard gate passed:** 0 harmful hard constraints on the failure bank. No regression signal on dev.
   - **Version 1 code:** the planner and plan types moved to `experiments/` as E2's baseline. Its 27 tests were ported to v2, and the 16 experimental-planner tests still run against B1.
   - **Moved to S6:** deciding whether to ask (top-10 membership, D-009), the unknown-folder question, and executing `name:`.
-  - **Still open:** the owner's review of the failure-bank labels and of D-055's working decisions.
+  - **Failure-bank label review (2026-12-02):** the owner reviewed 14 of 69 labels (D-042). H11 was corrected: a query that is only a quoted filename or path is now an identity probe (D-007 amendment, planner 2.1). The other 13 were accepted. The gate still passes. Log: `eval/data/gold/review_log.md`.
+  - **Still open:** the owner's review of D-055's working decisions.
 
 ### S6 Execution, ranking, groups, labels, clarification
 

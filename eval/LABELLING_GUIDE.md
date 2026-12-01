@@ -41,6 +41,7 @@ Gold plans record **what the query says**, not what the system does. Rules follo
   - *Quote-only queries:* when the query has no topical words besides its quoted phrases, the quoted words are the topic tokens (QUERY_ARCHITECTURE §8). With other topical words, the quote stays a phrase only.
   - *Filename-only queries:* a query that is only a filename or path has no topic tokens (§12, identity-dominant).
 - **quoted_phrases:** exactly the balanced quoted spans; an apostrophe inside a word is not a quote (D-007).
+  - *Exception:* a query that is entirely one quoted filename with a known extension, or one quoted path, is labelled as `identity` (the name without its quotes), with no quoted phrase and no topic tokens (D-007 amendment, §8). A quoted filename inside a longer query stays a quoted phrase.
 - **identity:** paths, filenames with known extensions, identifier tokens. "A/B" is not a path (QUERY_ARCHITECTURE §12). A filename is recorded whole, including spaces ("Kalman filters checklist.pptx", not "checklist.pptx").
 - **constraints:** fields `type`, `created`, `modified`, `size`, `folder`.
   - *Interpretation:* `explicit` (extension, format name or date in a file frame, named folder, operator) or `descriptive` ("slides", "presentation", "deck").
