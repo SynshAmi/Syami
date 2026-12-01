@@ -72,6 +72,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-050 | Index updates: in-place reprocessing; separate-index rebuild only for model or schema changes | decided | 2026-12-01 |
 | D-051 | File-type expansion order and extraction safety | decided | 2026-12-01 |
 | D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
+| D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -823,7 +824,44 @@ Status: decided · 2026-12-01 · Related: D-016, D-017, D-050; invariants 4, 5, 
   At every crash point exactly one version is valid, and a stale LanceDB copy can never satisfy a hard constraint.
 - **Processing re-hashes the file after extracting it.** If the file changed since the scan, nothing is written, and the file is retried under P-010 after the next scan records its new hash.
 
-### D-038 Dependency lock reproduces the tested environment
+### D-053 Chunk-level embedding reuse
+Status: decided · 2026-12-01 · Owner (requested in the S4 M3c work package) · Related: D-050, D-052
+
+**Problem.** Editing a large file re-embedded every chunk, even when most chunk texts were unchanged. Embedding is the dominant processing cost (about 15 ms per 200-token chunk on the development laptop).
+
+**Decision.** When a file is processed again, a chunk whose text is identical to a chunk already stored for the same file takes the stored vector; only new or changed texts are embedded, each distinct text once. The filename vector is reused the same way when the filename text is unchanged.
+
+**Safety conditions** (`DocumentProcessingService._reusable`, `prepare(reuse=...)`):
+- **The same index and the same model.** Vectors come only from the live rows (D-052) of the same document, in the index the new rows are written to.
+  - That index's model and the embedder's model must both be known and equal.
+  - During a rebuild, a file built again reuses only vectors from its earlier build in the new index, never from the old index.
+  - Any change to how vectors are computed must change `EMBEDDING_MODEL_ID`, which forces a separate index (D-050) and so also prevents reuse.
+- **Matched by exact text, never by position.** A vector depends only on its text and the model. Position, locator, unit type, content hash and copied metadata always come from the new chunk, so identical chunks at several positions share one vector and each keeps its own metadata.
+- **Stored vectors are checked.** One with the wrong length or a non-finite value is embedded again.
+- **A failed read never blocks processing.** If stored vectors cannot be read, everything is embedded, as before.
+- **Crash safety is unchanged.** Reuse only changes where a vector comes from; the write order of D-052 is untouched.
+
+**Measurement** (`eval/measure_embedding_reuse.py`; synthetic documents; real `all-MiniLM-L6-v2` on the development laptop's CPU).
+- Each row averages ten edits at different places in one document.
+- "Embedded" counts the texts sent to the model, including the filename when it changed; "reused" counts reused chunk texts plus the filename.
+- Times are to prepare the file: extract, chunk and embed, with and without reuse.
+
+| Format | Edit | Chunks | Embedded | Reused | With reuse | Without |
+|---|---|---|---|---|---|---|
+| Markdown (120 paragraphs) | word replaced | 54 | 1.0 | 54.0 | 0.14 s | 0.79 s |
+| Markdown | sentence added (~10 tokens) | 55 | 1.9 | 53.7 | 0.16 s | 0.79 s |
+| Markdown | passage added (~60 tokens) | 58 | 2.6 | 56.5 | 0.16 s | 0.84 s |
+| Word (120 paragraphs) | word replaced | 54 | 1.0 | 54.0 | 0.16 s | 0.80 s |
+| Word | sentence added | 55 | 1.9 | 53.7 | 0.16 s | 0.80 s |
+| Word | passage added | 58 | 2.6 | 56.5 | 0.17 s | 0.89 s |
+| PowerPoint (60 slides) | any of the three | 60 | 1.0 | 60.0 | 0.10–0.11 s | 0.49–0.66 s |
+
+- **Edit cost.** Per-slide and per-page formats re-embed only the edited chunk. Formats that merge paragraphs into chunks (Markdown, text, Word) re-embed one to three chunks: a length change moves the next chunk boundaries, and greedy packing realigns within one or two chunks.
+- **Reprocessing.** A reprocess with unchanged output (an extractor version bump that changes nothing for a file, D-050) embeds nothing.
+- **Limitations:**
+  - Reuse is within one document only; identical text in a copied file is embedded again.
+  - The chunker is unchanged. Content-defined chunk boundaries could reduce the merged formats' one to three chunks further, but would need a chunker version bump; not worth it at these numbers.
+
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
 **Problem.** An unconstrained `uv lock` of the declared dependencies, followed by sync, would have upgraded the environment the project was developed and measured with:

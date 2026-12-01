@@ -15,7 +15,7 @@ repeats up to `overlap_tokens` of whole sentences or words from the end of the p
 short phrase near a split point appears whole in at least one chunk. A tiny last piece is merged
 into the one before it when they fit together.
 
-Changing any rule here changes stored chunks: bump CHUNKER_VERSION (a change triggers a rebuild).
+Changing any rule here changes stored chunks: bump CHUNKER_VERSION (files are reprocessed in place, D-050).
 """
 from collections.abc import Callable
 from dataclasses import dataclass

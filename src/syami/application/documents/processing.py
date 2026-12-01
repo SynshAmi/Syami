@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import logging
+import math
 from pathlib import Path
 import time
 from typing import Any
@@ -25,7 +26,7 @@ from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
 from syami.infrastructure.vector.errors import VectorStoreError
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
-from syami.infrastructure.vector.schema import filename_text
+from syami.infrastructure.vector.schema import EMBEDDING_DIMENSIONS, filename_text
 
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,22 @@ class PreparedDocument:
     content_state: str
     content_state_reason: str | None
     pipeline: str
+    embedded: int = 0  # texts sent to the embedding model (chunks and filename)
+    reused: int = 0  # texts whose stored vector was reused instead
+
+
+@dataclass(frozen=True)
+class ReuseSource:
+    """Where a document's existing vectors may be read from: the live versions of its rows in the
+    index the new rows are written to. Either version may be None (nothing stored)."""
+    store: Any
+    chunk_version: int | None
+    filename_version: int | None
+
+
+def _valid_vector(vector: Any) -> bool:
+    return (isinstance(vector, (list, tuple)) and len(vector) == EMBEDDING_DIMENSIONS
+            and all(isinstance(x, float) and math.isfinite(x) for x in vector))
 
 
 DOCUMENT_COLUMNS = "id, path, filename, extension, size, created_at, modified_at, processing_status, content_hash"
@@ -115,10 +132,40 @@ class DocumentProcessingService:
             raise IncompatibleIndex(f"the index holds {index_model} vectors; this embedder is {model}")
         return store
 
-    def prepare(self, document) -> PreparedDocument:
+    def _reusable(self, source: ReuseSource | None, document_id: int
+                  ) -> tuple[dict[str, list[float]], tuple[str, list[float]] | None]:
+        """Stored vectors that may stand in for embedding the same text again.
+
+        Only from the index the new rows go to, and only when that index's model and this
+        embedder's model are both known and equal: a vector depends only on its text and the model
+        (S4 M3c). Any read problem means nothing is reused, never that processing fails.
+        """
+        if source is None:
+            return {}, None
+        index_model = getattr(source.store, "model_id", None)
+        model = getattr(self._embedder, "model_id", None)
+        if index_model is None or model is None or index_model != model:
+            return {}, None
+        try:
+            chunks = (source.store.chunk_embeddings(document_id, source.chunk_version)
+                      if source.chunk_version is not None else {})
+            name = (source.store.filename_embedding(document_id, source.filename_version)
+                    if source.filename_version is not None else None)
+        except (VectorStoreError, AttributeError) as error:
+            logger.warning("Stored vectors of document %s could not be read (%s); embedding all text.",
+                           document_id, type(error).__name__)
+            return {}, None
+        chunks = {text: list(vector) for text, vector in chunks.items() if _valid_vector(vector)}
+        if name is not None and not _valid_vector(name[1]):
+            name = None
+        return chunks, (name[0], list(name[1])) if name is not None else None
+
+    def prepare(self, document, reuse: ReuseSource | None = None) -> PreparedDocument:
         """Extract, check the file is unchanged since the scan, chunk and embed one document.
 
-        `document` is a SQLite row with DOCUMENT_COLUMNS. Writes nothing.
+        `document` is a SQLite row with DOCUMENT_COLUMNS. With `reuse`, chunk texts (and the
+        filename text) identical to ones already stored for this document take their stored vector;
+        only new or changed texts are embedded, each distinct text once. Writes nothing.
         """
         extension = Path(document["path"]).suffix.lower()
         no_text_reason = None
@@ -138,10 +185,16 @@ class DocumentProcessingService:
             "created_at": float(document["created_at"]),
             "modified_at": float(document["modified_at"]),
         }
+        stored_chunks, stored_name = self._reusable(reuse, document["id"])
+        missing = [text for text in dict.fromkeys(c.text for c in chunks) if text not in stored_chunks]
+        fresh = dict(zip(missing, self._embedder.embed_chunks(missing))) if missing else {}
+        embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
         if chunks:
-            embeddings = self._embedder.embed_chunks([c.text for c in chunks])
-            for chunk, vector in zip(chunks, embeddings):
+            for chunk in chunks:
+                # Position, locator and metadata always come from the new chunk; only the vector of
+                # an identical text is taken from storage.
+                vector = fresh[chunk.text] if chunk.text in fresh else stored_chunks[chunk.text]
                 chunk_records.append({
                     "document_id": document["id"],
                     "chunk_index": chunk.chunk_index,
@@ -153,8 +206,12 @@ class DocumentProcessingService:
                     "locator": _locator(chunk.source_metadata),
                 })
         name_text = filename_text(document["filename"])
+        if stored_name is not None and stored_name[0] == name_text:
+            name_vector, reused = stored_name[1], reused + 1
+        else:
+            name_vector, embedded = self._embedder.embed_text(name_text), embedded + 1
         document_record = {"document_id": document["id"], "filename_text": name_text,
-                           "filename_vector": self._embedder.embed_text(name_text), **copied}
+                           "filename_vector": name_vector, **copied}
 
         # The chunks must describe the content SQLite records. If the file changed after the scan
         # hashed it, the extracted text is newer than that hash: write nothing (retried later).
@@ -168,7 +225,8 @@ class DocumentProcessingService:
             state, reason = ContentState.CONTENT_INDEXED.value, None
         else:
             state, reason = ContentState.METADATA_ONLY.value, no_text_reason or "no_text"
-        return PreparedDocument(document_record, chunk_records, state, reason, pipeline_version(extension))
+        return PreparedDocument(document_record, chunk_records, state, reason, pipeline_version(extension),
+                                embedded=embedded, reused=reused)
 
     def process_document(self, document_id: int) -> ProcessedDocument | PreparedDocument | None:
         connection = get_connection(self._db_path)
@@ -187,7 +245,11 @@ class DocumentProcessingService:
                 return None
 
             store = self._store()
-            prepared = self.prepare(document)
+            live = connection.execute(
+                "SELECT indexed_chunk_version, indexed_filename_version FROM documents WHERE id = ?",
+                (document_id,)).fetchone()
+            prepared = self.prepare(document, ReuseSource(store, live["indexed_chunk_version"],
+                                                          live["indexed_filename_version"]))
 
             # 1. Add the new version; the previous version stays live until SQLite says otherwise.
             version = store.write_document(document_id=document["id"], document_record=prepared.document_record,

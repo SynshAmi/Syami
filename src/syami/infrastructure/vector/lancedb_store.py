@@ -306,6 +306,32 @@ class LanceDBVectorStore:
             ) from error
         return [row["filename_text"] for row in rows]
 
+    def chunk_embeddings(self, document_id: int, row_version: int) -> dict[str, list[float]]:
+        """Chunk text -> stored vector for one version of a document's chunks (for reuse when the
+        same text is embedded again). Identical texts share one entry: a vector depends only on
+        its text and the index's model."""
+        return {row["text"]: row["vector"] for row in self._version_rows(
+            self._chunks_table_name, document_id, row_version, ["text", "vector"])}
+
+    def filename_embedding(self, document_id: int, row_version: int) -> tuple[str, list[float]] | None:
+        """(filename text, vector) of one version of a document's filename row, if stored."""
+        rows = self._version_rows(self._documents_table_name, document_id, row_version,
+                                  ["filename_text", "filename_vector"])
+        return (rows[0]["filename_text"], rows[0]["filename_vector"]) if rows else None
+
+    def _version_rows(self, table_name: str, document_id: int, row_version: int,
+                      columns: list[str]) -> list[dict[str, Any]]:
+        table = self._get_table(table_name)
+        if table is None:
+            return []
+        try:
+            return (table.search().where(f"document_id = {int(document_id)} AND row_version = {int(row_version)}")
+                    .select(columns).limit(None).to_arrow().to_pylist())
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not read stored embeddings ({type(error).__name__}: {error})"
+            ) from error
+
     def update_document_metadata(self, document_id: int, metadata_updates: dict[str, Any]) -> None:
         """Update the copied metadata (extension, size, created_at, modified_at) without re-embedding.
 

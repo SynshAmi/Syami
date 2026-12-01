@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from syami.application.documents.lifecycle import MAX_ATTEMPTS, is_source_unavailable, retry_delay_seconds
-from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService
+from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService, ReuseSource
 from syami.application.index_registry import (
     CURRENT_SPEC,
     IndexRecord,
@@ -182,8 +182,13 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
     try:
         document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
                                       (document_id,)).fetchone()
+        # A file rebuilt again (it changed during the build) may reuse vectors from its earlier
+        # build in this same new index, never from the old index (another model or layout).
+        earlier = connection.execute("SELECT chunk_version, filename_version FROM rebuild_items "
+                                     "WHERE index_id = ? AND document_id = ?", (build.id, document_id)).fetchone()
         try:
-            prepared = service.prepare(document)
+            prepared = service.prepare(document, ReuseSource(store, earlier["chunk_version"],
+                                                             earlier["filename_version"]))
             version = store.write_document(document_id, prepared.document_record, prepared.chunk_records)
         except Exception as error:
             if not is_source_unavailable(error):

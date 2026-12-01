@@ -166,7 +166,9 @@ def test_cp1252_with_undefined_bytes_still_decodes():
     assert decode_text(b"price \x80 5 \x81 end") == "price € 5 \x81 end"
 
 
-@pytest.mark.parametrize("data", [bytes(range(256)) * 4, b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 50,
+@pytest.mark.parametrize("data", [bytes(range(256)) * 4, bytes(range(1, 256)) * 4,  # with and without NULs
+                                  bytes([3, 7, 18, 200, 5, 25, 31, 2, 150, 66] * 40),
+b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 50,
                                   b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff"])
 def test_binary_content_is_reported_as_undecodable(data):
     with pytest.raises(NoIndexableText) as outcome:
