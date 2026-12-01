@@ -1,6 +1,7 @@
 """S2.6 processing lifecycle: lease expiry, retry with backoff, content states."""
 import time
 
+from syami.application.documents.processor import DocumentProcessor
 from syami.application.documents.processing import DocumentProcessingService
 from syami.application.documents.worker import (
     LEASE_SECONDS,
@@ -11,8 +12,15 @@ from syami.domain.document import ContentState, ExtractionStatus, ProcessedDocum
 from syami.infrastructure.database.db import get_connection, init_db
 
 
+def _file(db_path, name):
+    """A real file beside the database: extraction checks the source exists before reading it."""
+    path = db_path.parent / name
+    path.write_text("x", encoding="utf-8")
+    return str(path)
+
+
 def insert(db_path, path, status="pending", **extra):
-    columns = {"path": path, "filename": path.rsplit("\\", 1)[-1], "extension": ".txt", "size": 1,
+    columns = {"path": path, "filename": path.rsplit("\\", 1)[-1].rsplit("/", 1)[-1], "extension": ".txt", "size": 1,
                "created_at": 1.0, "modified_at": 1.0, "processing_status": status, "content_hash": "h1"}
     columns.update(extra)
     connection = get_connection(db_path)
@@ -46,8 +54,8 @@ class FailingService:
 def test_stuck_processing_document_is_reclaimed_after_lease(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    stale = insert(db, "c:\\a.txt", status="processing", processing_started_at=time.time() - LEASE_SECONDS - 5)
-    fresh = insert(db, "c:\\b.txt", status="processing", processing_started_at=time.time())
+    stale = insert(db, _file(db, "a.txt"), status="processing", processing_started_at=time.time() - LEASE_SECONDS - 5)
+    fresh = insert(db, _file(db, "b.txt"), status="processing", processing_started_at=time.time())
 
     worker = DocumentProcessingWorker(processing_service=FailingService(db), db_path=db)
     assert worker.claim_pending_documents(batch_size=10) == [stale]
@@ -56,7 +64,7 @@ def test_stuck_processing_document_is_reclaimed_after_lease(tmp_path):
 def test_failed_document_is_retried_with_backoff_then_given_up(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    document_id = insert(db, "c:\\a.txt")
+    document_id = insert(db, _file(db, "a.txt"))
     service = DocumentProcessingService(embedder=object(), vector_store=object(), db_path=db)
     service._processors[".txt"] = _ExplodingProcessor()
     worker = DocumentProcessingWorker(processing_service=service, db_path=db)
@@ -83,7 +91,7 @@ def test_failed_document_is_retried_with_backoff_then_given_up(tmp_path):
 def test_document_without_text_is_metadata_only(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    document_id = insert(db, "c:\\scan.txt")
+    document_id = insert(db, _file(db, "scan.txt"))
     store = _RecordingVectorStore()
     service = DocumentProcessingService(embedder=_FakeEmbedder(), file_hasher=lambda path: "h1", vector_store=store, db_path=db)
     service._processors[".txt"] = _EmptyProcessor()
@@ -100,7 +108,7 @@ def test_document_without_text_is_metadata_only(tmp_path):
 def test_successful_processing_marks_content_indexed(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    document_id = insert(db, "c:\\a.txt", content_state="stale_content", indexed_content_hash="old")
+    document_id = insert(db, _file(db, "a.txt"), content_state="stale_content", indexed_content_hash="old")
     service = DocumentProcessingService(embedder=_FakeEmbedder(), file_hasher=lambda path: "h1", vector_store=_RecordingVectorStore(), db_path=db)
     service._processors[".txt"] = _TextProcessor()
 
@@ -115,7 +123,7 @@ def test_successful_processing_marks_content_indexed(tmp_path):
 def test_failure_keeps_stale_state_when_old_content_exists(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    document_id = insert(db, "c:\\a.txt", content_state="stale_content", indexed_content_hash="old")
+    document_id = insert(db, _file(db, "a.txt"), content_state="stale_content", indexed_content_hash="old")
     service = DocumentProcessingService(embedder=object(), vector_store=object(), db_path=db)
     service._processors[".txt"] = _ExplodingProcessor()
 
@@ -140,17 +148,17 @@ def _make_retry_due(db_path, document_id):
         connection.close()
 
 
-class _ExplodingProcessor:
+class _ExplodingProcessor(DocumentProcessor):
     def process(self, document_id, source_path):
         raise RuntimeError("extraction exploded")
 
 
-class _EmptyProcessor:
+class _EmptyProcessor(DocumentProcessor):
     def process(self, document_id, source_path):
         return ProcessedDocument(document_id=document_id, source_path=source_path, document_type="text", title="scan", units=[])
 
 
-class _TextProcessor:
+class _TextProcessor(DocumentProcessor):
     def process(self, document_id, source_path):
         from syami.domain.document import ContentUnit
 

@@ -15,7 +15,7 @@ Rules this module implements (D-017, D-018, D-020, IMPLEMENTATION_PLAN §4):
   reconciler.
 """
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
 import os
 import time
@@ -56,6 +56,9 @@ class ScanReport:
     kept_uncertain: int = 0  # not seen, but absence not confirmed
     errors: int = 0
     vector_sync_failures: int = 0
+    # Paths left out by each exclusion rule this scan (rule id -> folders or files skipped). A
+    # skipped folder counts once; its contents are not visited (D-051).
+    excluded: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -359,6 +362,15 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
         or float(existing["modified_at"]) != float(file.modified_at)
     )
 
+    if not metadata_changed and content_indexed and existing["content_hash"] is None:
+        # A type that gained an extractor (D-051) was recorded as unsupported, without a hash.
+        _update(connection, existing["id"], {
+            **fields,
+            "content_hash": calculate_file_hash(file.path),
+            **_needs_processing_fields(True, existing["indexed_content_hash"] is not None),
+        })
+        return "content_changed"
+
     if not metadata_changed:
         _update(connection, existing["id"], {
             "last_seen_scan_id": scan_id,
@@ -579,10 +591,16 @@ def index_directory(
             )
             logger.debug("Could not read '%s': %s", path, error)
 
+        def excluded(path: str, is_directory: bool) -> bool:
+            rule = policy.matching_rule(path, is_directory)
+            if rule is not None:
+                report.excluded[rule] = report.excluded.get(rule, 0) + 1
+            return rule is not None
+
         new_files: list[NewFile] = []
         for file in scan_directory(
             scan_root,
-            should_exclude=policy.should_exclude,
+            should_exclude=excluded,
             on_error=handle_error,
         ):
             try:
@@ -642,4 +660,8 @@ def index_directory(
         report.errors,
         report.vector_sync_failures,
     )
+    if report.excluded:
+        # Rule ids and counts only: no paths at INFO level (D-023).
+        logger.info("Scan %s left out by exclusion rules: %s.", report.scan_id,
+                    ", ".join(f"{rule} {count}" for rule, count in sorted(report.excluded.items())))
     return report

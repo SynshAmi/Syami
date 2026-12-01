@@ -134,7 +134,7 @@ def test_registry_adopts_the_existing_folder_as_the_active_index(env):
 
 def test_pipeline_change_reprocesses_in_place_and_stays_searchable(env, monkeypatch):
     before = env.documents()["notes.txt"]
-    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, "text", 3)
     assert queue_outdated(env.db) == 2
     queued = env.documents()["notes.txt"]
     assert queued["processing_status"] == "pending" and queued["content_state"] == "content_indexed"
@@ -148,7 +148,7 @@ def test_pipeline_change_reprocesses_in_place_and_stays_searchable(env, monkeypa
 
 
 def test_failed_reprocess_keeps_the_previous_content_searchable(env, monkeypatch):
-    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, "text", 3)
     queue_outdated(env.db)
     service = env.service()
 
@@ -163,7 +163,7 @@ def test_failed_reprocess_keeps_the_previous_content_searchable(env, monkeypatch
 
 
 def test_crash_during_reprocess_leaves_exactly_one_live_version(env, monkeypatch):
-    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, ".txt", 2)
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, "text", 3)
     queue_outdated(env.db)
     store = active(env.db)
     service = env.service()
@@ -278,6 +278,7 @@ def test_unavailable_searchable_file_needs_a_decision_and_uses_no_attempts(env, 
     service = env.service(new_model)
     _make_unavailable(service, monkeypatch, "notes.txt")
     notes_id = env.documents()["notes.txt"]["id"]
+    status = {}
     for _ in range(MAX_ATTEMPTS + 1):  # however many cycles pass, it is never built, failed or given up on
         status = maintain_indexes(env.db, service)
     assert status["state"] == "awaiting_decision" and status["content_loss"] == [notes_id]

@@ -1,12 +1,40 @@
 from pathlib import Path
 
-from pypdf import PdfReader
+from pypdf import PasswordType, PdfReader
+from pypdf.errors import DependencyError, FileNotDecryptedError, LimitReachedError
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import ContentUnit, ProcessedDocument
+from syami.domain.document import ContentUnit, NoIndexableText, ProcessedDocument
+
+
+def _has_images(page) -> bool:
+    """Whether a page draws images (directly or through one level of form XObjects)."""
+    try:
+        resources = page.get("/Resources")
+        resources = resources.get_object() if resources is not None else None
+        xobjects = resources.get("/XObject") if resources is not None else None
+        if xobjects is None:
+            return False
+        for reference in xobjects.get_object().values():
+            obj = reference.get_object()
+            subtype = obj.get("/Subtype")
+            if subtype == "/Image":
+                return True
+            if subtype == "/Form":
+                inner = obj.get("/Resources")
+                inner_x = inner.get_object().get("/XObject") if inner is not None else None
+                if inner_x is not None and any(
+                        x.get_object().get("/Subtype") == "/Image" for x in inner_x.get_object().values()):
+                    return True
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+    return False
 
 
 class PDFProcessor(DocumentProcessor):
+    """Text per page. A password-protected PDF is reported as `encrypted` (an empty user password
+    is tried first, as viewers do). A PDF with images but no text layer, such as a scan, is reported
+    as `no_text_layer`; OCR is not in V1."""
 
     def process(
         self,
@@ -17,30 +45,35 @@ class PDFProcessor(DocumentProcessor):
         path = Path(source_path)
 
         if not path.exists():
-            raise FileNotFoundError(
-                f"File does not exist: {path}"
-            )
+            raise FileNotFoundError(f"File does not exist: {path}")
 
         if path.suffix.lower() != ".pdf":
-            raise ValueError(
-                f"Expected a PDF file: {path}"
-            )
+            raise ValueError(f"Expected a PDF file: {path}")
 
-        reader = PdfReader(path)
+        try:
+            reader = PdfReader(path)
+            if reader.is_encrypted:
+                try:
+                    if reader.decrypt("") == PasswordType.NOT_DECRYPTED:
+                        raise NoIndexableText("encrypted")
+                except DependencyError:  # AES needs a cryptography package Syami does not ship
+                    raise NoIndexableText("encrypted") from None
 
-        units = []
+            units = []
+            image_pages = 0
+            for index, page in enumerate(reader.pages, start=1):
+                text = page.extract_text()
+                if text and text.strip():
+                    units.append(ContentUnit(text=text, unit_type="page", unit_index=index))
+                elif _has_images(page):
+                    image_pages += 1
+        except FileNotDecryptedError:
+            raise NoIndexableText("encrypted") from None
+        except LimitReachedError:  # pypdf's own decompression and size limits
+            raise NoIndexableText("decompression_limit") from None
 
-        for index, page in enumerate(reader.pages, start=1):
-            text = page.extract_text()
-
-            if text:
-                units.append(
-                    ContentUnit(
-                        text=text,
-                        unit_type="page",
-                        unit_index=index,
-                    )
-                )
+        if not units and image_pages:
+            raise NoIndexableText("no_text_layer")
 
         return ProcessedDocument(
             document_id=document_id,

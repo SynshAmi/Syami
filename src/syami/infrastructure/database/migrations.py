@@ -243,11 +243,32 @@ def _migration_4_index_versions(connection: sqlite3.Connection) -> None:
     """)
 
 
+def _migration_5_formats_and_exclusions(connection: sqlite3.Connection) -> None:
+    """File-type expansion and default exclusions (D-051).
+
+    - documents.attempted_pipeline: the pipeline of the last failed attempt; an extractor fix
+      (a newer pipeline) gives failed files a fresh set of attempts.
+    - default_exclusion_settings: the owner's choice for a built-in exclusion rule
+      (application/exclusion/policy.py DEFAULT_RULES). A rule with no row is enabled.
+    """
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(documents)")}
+    if "attempted_pipeline" not in existing:
+        connection.execute("ALTER TABLE documents ADD COLUMN attempted_pipeline TEXT")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS default_exclusion_settings (
+            rule_id TEXT PRIMARY KEY,
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            changed_at REAL NOT NULL
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
     (3, _migration_3_live_vector_versions),
     (4, _migration_4_index_versions),
+    (5, _migration_5_formats_and_exclusions),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

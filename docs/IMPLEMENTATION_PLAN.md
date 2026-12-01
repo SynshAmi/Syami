@@ -335,7 +335,8 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 
 ### S7a Format audit
 
-- **Task:** audit `.doc`, `.ppt` and other candidate extensions found in real folders (for example `.xlsx`, `.html`, `.odt`, `.tex`, `.ipynb`, `.csv`). For each, record:
+- **Done early (S4 M3c, D-051):** the gaps in the current formats, Tier 1 formats (text, code, configuration, HTML, notebooks, RTF, `.eml`), default exclusions and extraction safety limits. S7 covers what remains.
+- **Task:** audit `.doc`, `.ppt` and other candidate extensions found in real folders (for example `.xlsx`, `.odt`, `.csv`). For each, record:
   - usefulness for semantic search;
   - local extraction routes;
   - Windows compatibility;
@@ -350,7 +351,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 ### S7b Extractors
 
 - **Tasks:**
-  - implement the approved extractors;
+  - implement the approved extractors (spreadsheets first, D-051);
   - add fixtures, using public permissively licensed files with licence notices (D-019), and paired reference fixtures (D-037);
   - write tests for malformed, encrypted, truncated, zero-byte and unsupported files.
 - **Acceptance:** E12 gates per format. A format that fails stays `metadata_only` and is documented.

@@ -25,10 +25,64 @@ class ContentState(str, Enum):
     STALE_CONTENT = "stale_content"
 
 
-# Extensions that receive content extraction in V1 (QUERY_ARCHITECTURE §10,
-# D-037). Every other file gets a metadata row only (D-018). Must match the
-# processors registered in application/documents/processing.py.
-CONTENT_INDEXED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx", ".txt", ".text", ".md"})
+# Plain-text formats read by the text extractor (D-051 Tier 1): documentation, source code and
+# configuration. Spreadsheet-like text (.csv, .tsv) waits for S7. Files that usually hold secrets
+# (.env, keys) are excluded by default exclusion rules, not listed here.
+TEXT_EXTENSIONS = frozenset({
+    # documentation and notes
+    ".txt", ".text", ".md", ".markdown", ".rst", ".adoc", ".tex",
+    # source code
+    ".py", ".pyw", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".java", ".kt", ".kts", ".scala",
+    ".groovy", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".cs", ".fs", ".vb", ".go", ".rs", ".swift",
+    ".m", ".mm", ".rb", ".php", ".pl", ".pm", ".lua", ".r", ".jl", ".dart", ".sql", ".sh", ".bash", ".zsh",
+    ".ps1", ".psm1", ".bat", ".cmd", ".css", ".scss", ".sass", ".less", ".vue", ".svelte", ".hs", ".ex",
+    ".exs", ".erl", ".clj", ".elm", ".f90",
+    # configuration
+    ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".xml",
+})
+
+# Extension -> extractor family. One extractor per family; each family has its own version in
+# application/documents/processing.py (EXTRACTOR_VERSIONS).
+FORMAT_FAMILIES: dict[str, str] = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+    ".pptx": "pptx",
+    **{extension: "text" for extension in TEXT_EXTENSIONS},
+    ".html": "html", ".htm": "html", ".xhtml": "html",
+    ".ipynb": "notebook",
+    ".rtf": "rtf",
+    ".eml": "email",
+}
+
+# Extensions that receive content extraction (QUERY_ARCHITECTURE §10, D-037, D-051). Every other
+# file gets a metadata row only (D-018).
+CONTENT_INDEXED_EXTENSIONS = frozenset(FORMAT_FAMILIES)
+
+# Why a processed file has no searchable content (`documents.content_state_reason` with
+# content_state = metadata_only). The file stays findable by name and metadata (D-018).
+NO_TEXT_REASONS: dict[str, str] = {
+    "no_text": "the file contains no extractable text",
+    "no_text_layer": "the PDF's pages are images without a text layer (e.g. a scan); OCR is not in V1",
+    "encrypted": "the file is password-protected",
+    "undecodable": "the content is not text in a recognised encoding (e.g. binary data)",
+    "too_large": "the file is larger than the size limit for its type",
+    "decompression_limit": "its compressed contents unpack beyond the safety limit",
+    "text_limit": "its extracted text is longer than the safety limit",
+}
+
+
+class NoIndexableText(Exception):
+    """Extraction finished, but the file has no text that may be indexed. Not retried: the same
+    file gives the same outcome. `reason` is a NO_TEXT_REASONS key."""
+
+    def __init__(self, reason: str):
+        if reason not in NO_TEXT_REASONS:
+            raise ValueError(f"unknown reason: {reason}")
+        super().__init__(reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return NO_TEXT_REASONS[self.reason]
 
 
 @dataclass

@@ -83,6 +83,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
 | P-011 | LanceDB snapshot retention floor: 1 hour | provisional | 2026-12-01 |
+| P-012 | Extraction safety limits and per-file time limit | provisional | 2026-12-01 |
 | E1–E15 | Pre-registered experiments | planned | 2026-11-30 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
@@ -761,6 +762,49 @@ Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12
 
 Extraction stays local, and runtime dependencies stay permissive (D-034).
 
+**Implementation (S4 M3c, 2026-12-01).** Stdlib only: no new runtime dependency.
+- **Gaps in the current formats** (extractor family versions bumped to 2, so existing files are reprocessed in place, D-050):
+  - **Word:** body paragraphs and tables in document order, one line per row with cells joined by ` | `. Merged cells are read once; nested tables follow their row. Headers and footers come after the body, each distinct text once. Not read: text boxes and content controls.
+  - **PowerPoint:** grouped shapes (recursively) and tables. Speaker notes become their own unit (`unit_type = notes`) on the slide's locator.
+  - **Text encodings** (`text_decoding.py`), tried in order:
+    1. a byte-order mark (UTF-8, UTF-16, UTF-32);
+    2. UTF-16 without a mark, recognised by its NUL pattern;
+    3. strict UTF-8;
+    4. Windows-1252, with its five undefined bytes read as Latin-1.
+
+    NUL bytes or more than 1% control characters mean binary content: reason `undecodable`.
+  - **PDF:**
+    - an empty user password is tried first, as viewers do; otherwise the file is `encrypted`. AES-encrypted files are also `encrypted`, because pypdf needs a cryptography package Syami does not ship;
+    - pages that draw images but have no text: `no_text_layer` (scans; OCR is not in V1);
+    - no text and no images: `no_text`;
+    - pypdf's own limit errors: `decompression_limit`.
+- **Tier 1** (`domain/document.py` `FORMAT_FAMILIES`, `TEXT_EXTENSIONS`):
+  - **Plain text:** documentation (`.md`, `.rst`, `.adoc`, `.tex`, ...), about 60 source-code extensions, and configuration (`.json`, `.yaml`, `.toml`, `.ini`, `.xml`, ...).
+  - **HTML:** visible text and the title. Scripts, styles and `<head>` are dropped; `alt` text is kept; a declared `<meta charset>` is honoured.
+  - **RTF:** a small converter. It skips font and colour tables, pictures, field instructions, `\*` destinations, headers and footers. It honours `\ansicpg`, `\'hh` and `\uN` with `\ucN`.
+  - **Jupyter notebooks:** markdown, code and raw cells, one unit per cell. Outputs are skipped (generated and often large).
+  - **`.eml`:** Subject, From, To, Cc and Date headers, then the plain body (or the HTML body converted). Attachments contribute their names only.
+  - **Deferred:** spreadsheets and `.csv`/`.tsv` (S7).
+- **No-text states:** a file with no indexable text is `completed` and `metadata_only`, with a reason from `NO_TEXT_REASONS`: `no_text`, `no_text_layer`, `encrypted`, `undecodable`, `too_large`, `decompression_limit` or `text_limit`.
+  - These outcomes are not retried. The filename row is written, so the file stays findable by name and metadata.
+  - A missing or locked source is instead `source_unavailable` (D-050 amendment).
+- **Newly supported types:** a file recorded as unsupported (no hash) is hashed and queued at the next scan, with no change needed on disk.
+- **Extractor fixes reach failed files:** `documents.attempted_pipeline` (migration 5) records the pipeline of a failed attempt. `queue_outdated` gives a failed file a fresh set of attempts when its extractor version has changed since.
+- **Default exclusions** (`application/exclusion/policy.py` `DEFAULT_RULES`):
+  - **Named rules:** version control; Python environments (any folder containing `pyvenv.cfg` or `conda-meta`); Python caches; JavaScript dependencies; IDE folders; `build`/`dist` next to a project file; `target` next to `Cargo.toml`/`pom.xml`; `bin`/`obj` next to a .NET project; lock, minified and source-map files; credential folders (`.ssh`, `.aws`, `.kube`, ...); secret files (`.env*`, private keys, `*.pem`, `*.pfx`, `*.kdbx`, `.npmrc`, `credentials.json`, ...); Windows system folders and files; application-data folders.
+  - **Ambiguous names need evidence.** Folder names such as `build`, `venv`, `bin` or `target` are excluded only with evidence of generated output. A user's own `build` or `venv` folder is scanned. `*.key` is not excluded, because it is also Apple Keynote's extension.
+  - **Visible and configurable:** `exclusion_rules()` lists every rule with its state. `set_default_rule_enabled()` switches one, stored in `default_exclusion_settings` (migration 5). Each scan reports per-rule counts in `ScanReport.excluded`, logged as rule ids without paths.
+  - **Selected roots are unchanged:** only paths inside a selected folder are tested; a selected folder itself is never excluded.
+- **Safety limits (P-012):** file size per family; Office ZIP member count, total unpacked size and compression ratio, checked from the archive directory before parsing; extracted-text length.
+- **Isolation:** the scheduler's processing service extracts in one long-lived child process (`IsolatedExtractor`).
+  - The time limit is per file. A timeout or crash kills the child, a fresh one serves the next file, and the file is retried under P-010 with reason `timeout` or `extractor_crashed` once attempts run out.
+  - Exceptions keep their type across the process boundary, so an unavailable source is still recognised.
+  - Tests and tools use in-process extraction, where the same limits apply but there is no time limit.
+- **Not built:**
+  - **Memory limit for the extraction process:** this needs a Windows job object; the input limits bound memory instead.
+  - **OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB:** deferred, as decided.
+  - **The owner's exclusion choices are not yet exposed in a user interface:** this is S8 (CLI); the functions exist.
+
 ### D-052 Live row versions
 Status: decided · 2026-12-01 · Related: D-016, D-017, D-050; invariants 4, 5, 8
 
@@ -809,6 +853,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
 | P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
+| P-012 | Largest file opened: PDF and Word 200 MiB, PowerPoint 500 MiB, RTF, notebooks and email 50 MiB, text, code and HTML 20 MiB. Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
 
 ---
 

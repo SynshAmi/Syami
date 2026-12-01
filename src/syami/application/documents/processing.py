@@ -13,15 +13,14 @@ from syami.application.documents.lifecycle import (
 )
 from syami.domain.document import (
     CONTENT_INDEXED_EXTENSIONS,
+    FORMAT_FAMILIES,
     ContentState,
     ExtractionStatus,
+    NoIndexableText,
     ProcessedDocument,
 )
 from syami.infrastructure.database.db import get_connection
-from syami.infrastructure.documents.docx_processor import DOCXProcessor
-from syami.infrastructure.documents.pdf_processor import PDFProcessor
-from syami.infrastructure.documents.pptx_processor import PPTXProcessor
-from syami.infrastructure.documents.text_processor import TextProcessor
+from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
 from syami.infrastructure.vector.errors import VectorStoreError
@@ -31,14 +30,16 @@ from syami.infrastructure.vector.schema import filename_text
 
 logger = logging.getLogger(__name__)
 
-# Version of each extractor's output. Bump one when an extractor change alters the text it
-# produces: files of that type are then reprocessed in place (D-050).
-EXTRACTOR_VERSIONS = {".pdf": 1, ".docx": 1, ".pptx": 1, ".txt": 1, ".text": 1, ".md": 1}
+# Version of each extractor family's output (FORMAT_FAMILIES). Bump one when an extractor change
+# alters the text it produces: files of that family are then reprocessed in place (D-050).
+# 2 (D-051): PDF locked/scanned states; Word tables, headers and footers; PowerPoint groups, tables
+# and notes; text encodings.
+EXTRACTOR_VERSIONS = {"pdf": 2, "docx": 2, "pptx": 2, "text": 2, "html": 1, "rtf": 1, "notebook": 1, "email": 1}
 
 
 def pipeline_version(extension: str) -> str:
     """The compatible-change version of a file's rows: chunker plus that format's extractor."""
-    return f"chunker={CHUNKER_VERSION};extractor={EXTRACTOR_VERSIONS[extension.lower()]}"
+    return f"chunker={CHUNKER_VERSION};extractor={EXTRACTOR_VERSIONS[FORMAT_FAMILIES[extension.lower()]]}"
 
 
 class FileChangedDuringProcessing(RuntimeError):
@@ -76,22 +77,18 @@ class DocumentProcessingService:
         vector_store: LanceDBVectorStore | None = None,
         db_path=None,
         file_hasher: Callable[[str], str] = calculate_file_hash,
+        isolated_extractor: Callable[[int, str], ProcessedDocument] | None = None,
     ):
         # None means the configured data root (D-022).
         self._db_path = db_path
         self._hash_file = file_hasher
-        text_processor = TextProcessor()
+        # In-process extractors (tests and tools may replace one). With `isolated_extractor`
+        # (isolation.IsolatedExtractor, used by the scheduler), extraction runs in a child process
+        # with a time limit instead; the same limits apply in both (registry.extract_with).
+        self._processors = build_processors()
+        self._isolated_extractor = isolated_extractor
 
-        self._processors = {
-            ".pdf": PDFProcessor(),
-            ".docx": DOCXProcessor(),
-            ".pptx": PPTXProcessor(),
-            ".txt": text_processor,
-            ".text": text_processor,
-            ".md": text_processor,
-        }
-
-        if set(self._processors) != CONTENT_INDEXED_EXTENSIONS or set(EXTRACTOR_VERSIONS) != CONTENT_INDEXED_EXTENSIONS:
+        if set(self._processors) != CONTENT_INDEXED_EXTENSIONS or set(EXTRACTOR_VERSIONS) != set(FORMAT_FAMILIES.values()):
             raise RuntimeError("Processors and extractor versions must match CONTENT_INDEXED_EXTENSIONS.")
 
         self._embedder = embedder or SentenceTransformerEmbedder()
@@ -124,9 +121,15 @@ class DocumentProcessingService:
         `document` is a SQLite row with DOCUMENT_COLUMNS. Writes nothing.
         """
         extension = Path(document["path"]).suffix.lower()
-        processed: ProcessedDocument = self._processors[extension].process(
-            document_id=document["id"], source_path=document["path"])
-        chunks = self._chunker.chunk(processed)
+        no_text_reason = None
+        try:
+            if self._isolated_extractor is not None:
+                processed = self._isolated_extractor(document["id"], document["path"])
+            else:
+                processed = extract_with(self._processors, document["id"], document["path"])
+            chunks = self._chunker.chunk(processed)
+        except NoIndexableText as outcome:  # locked, scanned, undecodable or over a limit: not retried
+            no_text_reason, chunks = outcome.reason, []
 
         # Copied metadata for prefiltering (D-049); never folder paths (D-016).
         copied = {
@@ -160,11 +163,11 @@ class DocumentProcessingService:
                 "the file changed after it was scanned; it will be processed after the next scan")
 
         # A document with no extractable text (e.g. a scanned PDF) stays findable by name and
-        # metadata, and says so (D-018).
+        # metadata, and says why (D-018, NO_TEXT_REASONS).
         if chunk_records:
             state, reason = ContentState.CONTENT_INDEXED.value, None
         else:
-            state, reason = ContentState.METADATA_ONLY.value, "no_text"
+            state, reason = ContentState.METADATA_ONLY.value, no_text_reason or "no_text"
         return PreparedDocument(document_record, chunk_records, state, reason, pipeline_version(extension))
 
     def process_document(self, document_id: int) -> ProcessedDocument | PreparedDocument | None:
@@ -232,7 +235,7 @@ class DocumentProcessingService:
         A source that cannot be read (unplugged drive, locked file) uses no attempt and is retried
         every UNAVAILABLE_RETRY_SECONDS, so it recovers when the drive returns."""
         row = connection.execute(
-            "SELECT attempt_count, content_hash, indexed_content_hash, content_state, content_state_reason "
+            "SELECT attempt_count, content_hash, indexed_content_hash, content_state, content_state_reason, extension "
             "FROM documents WHERE id = ?", (document_id,),
         ).fetchone()
         if row is None:
@@ -255,34 +258,45 @@ class DocumentProcessingService:
             """
             UPDATE documents
             SET processing_status = ?, processing_error = ?, processed_at = ?, attempt_count = ?,
-                next_attempt_at = ?, content_state = ?, content_state_reason = ?
+                next_attempt_at = ?, content_state = ?, content_state_reason = ?, attempted_pipeline = ?
             WHERE id = ?
             """,
             (ExtractionStatus.FAILED.value, f"{type(error).__name__}: {error}", now, attempts,
-             next_attempt, state, reason, document_id),
+             next_attempt, state, reason, _attempted_pipeline(row["extension"]), document_id),
         )
         connection.commit()
 
 
-def queue_outdated(db_path=None) -> int:
-    """Queue processed files whose rows came from an older chunker or extractor (D-050).
+def _attempted_pipeline(extension: str | None) -> str | None:
+    extension = (extension or "").lower()
+    return pipeline_version(extension) if extension in CONTENT_INDEXED_EXTENSIONS else None
 
-    Their content state, hash and live versions are left as they are, so the old rows stay
-    searchable until the new ones are recorded. Failed files are left to the retry policy.
+
+def queue_outdated(db_path=None) -> int:
+    """Queue files whose last processing used an older chunker or extractor (D-050):
+    - completed files whose rows came from an older pipeline; their content state, hash and live
+      versions are left as they are, so the old rows stay searchable until the new ones are recorded;
+    - failed files whose last attempt used an older pipeline (an extractor fix may now read them);
+      their attempts start again. Failures under the current pipeline are left to the retry policy.
     """
+    by_pipeline: dict[str, list[str]] = {}
+    for extension in sorted(CONTENT_INDEXED_EXTENSIONS):
+        by_pipeline.setdefault(pipeline_version(extension), []).append(extension)
     connection = get_connection(db_path)
     try:
         queued = 0
-        for extension in sorted(CONTENT_INDEXED_EXTENSIONS):
+        for pipeline, extensions in by_pipeline.items():
+            placeholders = ",".join("?" for _ in extensions)
             cursor = connection.execute(
-                """
+                f"""
                 UPDATE documents
                 SET processing_status = ?, attempt_count = 0, next_attempt_at = NULL
-                WHERE deleted_at IS NULL AND processing_status = ? AND lower(extension) = ?
-                  AND (indexed_pipeline IS NULL OR indexed_pipeline <> ?)
+                WHERE deleted_at IS NULL AND lower(extension) IN ({placeholders}) AND (
+                    (processing_status = ? AND (indexed_pipeline IS NULL OR indexed_pipeline <> ?))
+                    OR (processing_status = ? AND (attempted_pipeline IS NULL OR attempted_pipeline <> ?)))
                 """,
-                (ExtractionStatus.PENDING.value, ExtractionStatus.COMPLETED.value, extension,
-                 pipeline_version(extension)),
+                (ExtractionStatus.PENDING.value, *extensions, ExtractionStatus.COMPLETED.value, pipeline,
+                 ExtractionStatus.FAILED.value, pipeline),
             )
             queued += cursor.rowcount
         connection.commit()

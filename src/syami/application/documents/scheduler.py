@@ -48,7 +48,11 @@ class DocumentProcessingScheduler:
 
         service = None
         if worker is None:
-            service = DocumentProcessingService(embedder=embedder, vector_store=vector_store, db_path=db_path)
+            # Extraction of untrusted files runs in a child process with a per-file time limit (D-051).
+            from syami.infrastructure.documents.isolation import IsolatedExtractor
+
+            service = DocumentProcessingService(embedder=embedder, vector_store=vector_store, db_path=db_path,
+                                                isolated_extractor=IsolatedExtractor())
             worker = DocumentProcessingWorker(processing_service=service, db_path=db_path)
         self._worker = worker
 

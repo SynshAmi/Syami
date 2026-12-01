@@ -1,10 +1,28 @@
 from pathlib import Path
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import ContentUnit, ProcessedDocument
+from syami.domain.document import FORMAT_FAMILIES, ContentUnit, ProcessedDocument
+from syami.infrastructure.documents.text_decoding import decode_text
+
+
+def line_units(text: str, unit_type: str = "line") -> list[ContentUnit]:
+    """One unit per non-empty line, numbered by line (the chunker merges consecutive lines)."""
+    return [
+        ContentUnit(text=line.strip(), unit_type=unit_type, unit_index=index)
+        for index, line in enumerate(text.splitlines(), start=1)
+        if line.strip()
+    ]
+
+
+def read_bytes(path: Path) -> bytes:
+    if not path.exists():
+        raise FileNotFoundError(f"File does not exist: {path}")
+    return path.read_bytes()
 
 
 class TextProcessor(DocumentProcessor):
+    """Plain text: notes, documentation, source code and configuration (D-051), in any common
+    encoding (`decode_text`)."""
 
     def process(
         self,
@@ -13,38 +31,14 @@ class TextProcessor(DocumentProcessor):
     ) -> ProcessedDocument:
 
         path = Path(source_path)
+        if FORMAT_FAMILIES.get(path.suffix.lower()) != "text":
+            raise ValueError(f"Expected a text file: {path}")
 
-        if not path.exists():
-            raise FileNotFoundError(
-                f"File does not exist: {path}"
-            )
-
-        if path.suffix.lower() not in {".txt", ".text", ".md"}:
-            raise ValueError(
-                f"Expected a text file: {path}"
-            )
-
-        units = []
-
-        with open(path, "r", encoding="utf-8") as file:
-            for index, line in enumerate(file, start=1):
-                text = line.strip()
-
-                if not text:
-                    continue
-
-                units.append(
-                    ContentUnit(
-                        text=text,
-                        unit_type="line",
-                        unit_index=index,
-                    )
-                )
-
+        text = decode_text(read_bytes(path))
         return ProcessedDocument(
             document_id=document_id,
             source_path=str(path),
             document_type="text",
             title=path.stem,
-            units=units,
+            units=line_units(text),
         )
