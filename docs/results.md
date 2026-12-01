@@ -711,7 +711,7 @@ Rebuilds are rare: changes to chunking, extraction, the embedding model or the i
   - An unavailable source file waits without using attempts.
   - **Validation:** no file waiting; every file built from its current state; no orphan or leftover rows; built rows present; a phrase smoke test on up to 20 files.
   - **Switch:** one SQLite transaction. The registry flips, and each file's state is copied from its build record.
-  - If files would lose content search, `maintain_indexes` reports `awaiting_decision`, and `switch_to_build(accept_content_loss=True)` is the owner's explicit choice.
+  - If files would lose content search, `maintain_indexes` reports `awaiting_decision`, and `switch_to_build(accept_content_loss=[ids])` is the owner's explicit choice (amended below).
   - Only `discard_previous` deletes the previous index.
 - **During a build, normal content processing pauses.** Scans continue. With a model change, processing would otherwise write new-model vectors into the old index. Processing also refuses to write into an index whose model differs from its embedder's.
 - **Limitations, not built:**
@@ -719,6 +719,20 @@ Rebuilds are rare: changes to chunking, extraction, the embedding model or the i
   - There is no free-disk-space check before a build.
   - Query-time model selection belongs to S6. During a model-change build, the active index's vector channel must be reported as degraded if the loaded model differs from the index's (`model_id` in the registry). The lexical and phrase channels need no model.
   - New and changed files become content-searchable only after the switch.
+
+**Amendment (2026-12-01): unavailable files and the content-loss decision.** Before this amendment, a file whose source could not be read (an unplugged drive, a locked file) blocked a switch indefinitely.
+- **The decision covers failed and unavailable files.** A file that is searchable now and would not be after the switch is reported with a reason, which `ValidationReport.describe_loss()` and `maintain_indexes` spell out:
+  - `failed`: its build failed on every attempt;
+  - `unavailable`: its source could not be read;
+  - `no_text`: the new build found no text.
+- **The decision names files.** `switch_to_build(accept_content_loss=[ids])` takes the document ids the owner saw. If any other file would lose content search at switch time (for example, one that became unavailable after the owner looked), the switch is refused. A boolean is rejected.
+- **Unavailable files are never treated as built:**
+  - In the build, they are retried every step without using attempts. If the drive returns before the switch, the file is built normally and nothing is lost.
+  - At an accepted switch, they become `metadata_only` with reason `rebuild_unavailable`, with no live versions, hash or pipeline recorded, and are queued for normal processing.
+  - An unavailable file that has nothing searchable to lose (already metadata-only, stale or unprocessed) does not block the switch. It takes the same `rebuild_unavailable` state.
+- **Normal processing** also treats an unreadable source (`FileNotFoundError`, `PermissionError`) as unavailable, not as a failed attempt. It is retried hourly (`UNAVAILABLE_RETRY_SECONDS`) without using attempts, with reason `source_unavailable` if it was never indexed. Before this, such a file gave up after five attempts (about 75 minutes) and never recovered when the drive returned.
+- **Safety is unchanged.** The decision and the per-file states are written in the switch's single SQLite transaction. The old index stays active until that commit, and is kept as `previous` afterwards.
+- **Automatic switching is unchanged.** When validation passes and no file would lose content search, the switch happens without a decision.
 
 ### D-051 File-type expansion and extraction safety
 Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12

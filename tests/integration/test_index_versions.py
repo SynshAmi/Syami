@@ -2,6 +2,7 @@
 index for model or layout changes, validation, switch, interruption and retention."""
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from syami.application import index_rebuild, index_registry
 from syami.application.consistency import find_inconsistencies
 from syami.application.documents import processing
 from syami.application.documents.chunker import DocumentChunker
+from syami.application.documents.lifecycle import MAX_ATTEMPTS
 from syami.application.documents.processing import DocumentProcessingService, IncompatibleIndex, queue_outdated
 from syami.application.documents.scheduler import DocumentProcessingScheduler
 from syami.application.documents.worker import DocumentProcessingWorker
@@ -251,20 +253,134 @@ def test_failed_build_waits_then_requires_a_decision_and_the_old_index_stays_usa
     with pytest.raises(SwitchRefused):
         switch_to_build(env.db)
     assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.admitted("alphaword")
-    switch_to_build(env.db, accept_content_loss=True)  # the owner's explicit decision
+    with pytest.raises(TypeError):
+        switch_to_build(env.db, accept_content_loss=True)  # type: ignore[arg-type]  # must name the files
+    switch_to_build(env.db, accept_content_loss=status["content_loss"])  # the owner's explicit decision
     notes = env.documents()["notes.txt"]
     assert notes["content_state"] == "metadata_only" and notes["content_state_reason"] == "rebuild_failed"
     assert env.admitted("betaword") and index_in_state(env.db, "previous") is not None
 
 
-def test_unavailable_file_blocks_the_switch_without_using_attempts(env, new_model, monkeypatch):
+def _make_unavailable(service, monkeypatch, *names):
+    """Simulate files on an unplugged drive: opening them fails as Windows reports it."""
+    real = service._processors[".txt"].process
+
+    def process(document_id, source_path):
+        if Path(source_path).name in names:
+            raise FileNotFoundError(2, "The system cannot find the path specified", source_path)
+        return real(document_id=document_id, source_path=source_path)
+
+    monkeypatch.setattr(service._processors[".txt"], "process", process)
+    return lambda: monkeypatch.setattr(service._processors[".txt"], "process", real)
+
+
+def test_unavailable_searchable_file_needs_a_decision_and_uses_no_attempts(env, new_model, monkeypatch):
     service = env.service(new_model)
-    monkeypatch.setattr(service._processors[".txt"], "process",
-                        lambda **kw: (_ for _ in ()).throw(PermissionError("locked")))
-    assert maintain_indexes(env.db, service)["state"] == "building"
+    _make_unavailable(service, monkeypatch, "notes.txt")
+    notes_id = env.documents()["notes.txt"]["id"]
+    for _ in range(MAX_ATTEMPTS + 1):  # however many cycles pass, it is never built, failed or given up on
+        status = maintain_indexes(env.db, service)
+    assert status["state"] == "awaiting_decision" and status["content_loss"] == [notes_id]
+    assert status["loss_reasons"] == {notes_id: "unavailable"} and status["unavailable"] == 1
+    assert "could not be read" in status["consequences"][0] and "name and metadata only" in status["consequences"][0]
     with get_connection(env.db) as connection:
-        assert {r["status"] for r in connection.execute("SELECT status, attempt_count FROM rebuild_items")} == {"unavailable"}
-        assert {r[0] for r in connection.execute("SELECT attempt_count FROM rebuild_items")} == {0}
+        item = connection.execute("SELECT * FROM rebuild_items WHERE document_id = ?", (notes_id,)).fetchone()
+    assert (item["status"], item["attempt_count"], item["chunk_version"]) == ("unavailable", 0, None)
+    # Without a decision nothing switches, and the old index keeps serving the file's content.
+    with pytest.raises(SwitchRefused) as refused:
+        switch_to_build(env.db)
+    assert refused.value.report.content_loss == [notes_id]
+    assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.admitted("alphaword")
+    assert env.documents()["notes.txt"]["content_state"] == "content_indexed"
+
+
+def test_accepted_unavailable_file_is_never_recorded_as_indexed_and_recovers_later(env, new_model, monkeypatch):
+    service = env.service(new_model)
+    restore = _make_unavailable(service, monkeypatch, "notes.txt")
+    notes_id = env.documents()["notes.txt"]["id"]
+    status = maintain_indexes(env.db, service)
+    switch_to_build(env.db, accept_content_loss=status["content_loss"])
+    notes = env.documents()["notes.txt"]
+    assert (notes["content_state"], notes["content_state_reason"], notes["processing_status"]) == (
+        "metadata_only", "rebuild_unavailable", "pending")
+    assert notes["indexed_content_hash"] is None and notes["indexed_chunk_version"] is None
+    assert notes["indexed_filename_version"] is None and notes["indexed_pipeline"] is None
+    assert active(env.db).model_id == "model-B" and env.admitted("alphaword") == [] and env.admitted("betaword")
+    assert index_in_state(env.db, "previous") is not None  # the old index is kept
+
+    # Still unplugged: normal processing waits for it without using attempts.
+    worker = DocumentProcessingWorker(processing_service=service, db_path=env.db)
+    worker.run()
+    notes = env.documents()["notes.txt"]
+    assert (notes["processing_status"], notes["attempt_count"]) == ("failed", 0)
+    assert (notes["content_state"], notes["content_state_reason"]) == ("metadata_only", "source_unavailable")
+    assert notes["next_attempt_at"] > notes["processed_at"] + 30 * 60
+
+    # The drive returns: the next due attempt indexes it into the new index.
+    restore()
+    env.set("UPDATE documents SET next_attempt_at = 0 WHERE id = ?", notes_id)
+    worker.run()
+    notes = env.documents()["notes.txt"]
+    assert notes["content_state"] == "content_indexed" and [r["document_id"] for r in env.admitted("alphaword")] == [notes_id]
+    assert find_inconsistencies(env.db, active(env.db)) == []
+
+
+def test_a_decision_covers_only_the_files_it_names(env, new_model, monkeypatch):
+    service = env.service(new_model)
+    _make_unavailable(service, monkeypatch, "notes.txt")
+    seen = maintain_indexes(env.db, service)["content_loss"]  # the owner looks: one file
+    _make_unavailable(service, monkeypatch, "notes.txt", "other.txt")
+    os.utime(env.root / "other.txt", (1_700_000_000, 1_700_000_000))
+    env.scan()  # other.txt's metadata changed (its content stays searchable), so it is rebuilt: unavailable
+    build_step(env.db, service)
+    with pytest.raises(SwitchRefused) as refused:
+        switch_to_build(env.db, accept_content_loss=seen)
+    assert "without an accepted decision" in str(refused.value)
+    assert active(env.db).model_id == "all-MiniLM-L6-v2" and env.admitted("alphaword")
+
+
+def test_drive_returning_before_the_decision_switches_without_loss(env, new_model, monkeypatch):
+    service = env.service(new_model)
+    restore = _make_unavailable(service, monkeypatch, "notes.txt")
+    assert maintain_indexes(env.db, service)["state"] == "awaiting_decision"
+    restore()  # the drive is plugged back in
+    assert maintain_indexes(env.db, service)["state"] == "switched"
+    notes = env.documents()["notes.txt"]
+    assert notes["content_state"] == "content_indexed" and notes["indexed_content_hash"] == notes["content_hash"]
+    assert env.admitted("alphaword") and active(env.db).model_id == "model-B"
+
+
+def test_unavailable_file_with_nothing_to_lose_does_not_block_the_switch(env, new_model, monkeypatch):
+    env.set("UPDATE documents SET content_state = 'metadata_only', content_state_reason = 'extraction_failed' "
+            "WHERE filename = 'notes.txt'")
+    service = env.service(new_model)
+    _make_unavailable(service, monkeypatch, "notes.txt")
+    status = maintain_indexes(env.db, service)
+    assert status["state"] == "switched"
+    notes = env.documents()["notes.txt"]
+    assert (notes["content_state"], notes["content_state_reason"], notes["indexed_content_hash"]) == (
+        "metadata_only", "rebuild_unavailable", None)
+
+
+def test_normal_processing_of_an_unavailable_file_uses_no_attempts(tmp_path):
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "a.txt").write_text("alphaword", encoding="utf-8")
+    db = tmp_path / "s.db"
+    ensure_registry(db)
+    index_directory(str(root), db_path=db, vector_store=active(db))
+    embedder = FakeEmbedder("all-MiniLM-L6-v2")
+    service = DocumentProcessingService(chunker=DocumentChunker(count_tokens=embedder.count_tokens),
+                                        embedder=embedder, db_path=db)  # type: ignore[arg-type]
+    (root / "a.txt").unlink()  # gone between the scan and processing (e.g. the drive was unplugged)
+    for _ in range(MAX_ATTEMPTS + 2):
+        with get_connection(db) as connection:
+            connection.execute("UPDATE documents SET next_attempt_at = 0 WHERE processing_status = 'failed'")
+        DocumentProcessingWorker(processing_service=service, db_path=db).run()
+    with get_connection(db) as connection:
+        row = connection.execute("SELECT * FROM documents").fetchone()
+    assert (row["processing_status"], row["attempt_count"], row["content_state_reason"]) == (
+        "failed", 0, "source_unavailable")
 
 
 def test_validation_failure_refuses_the_switch(env, new_model):

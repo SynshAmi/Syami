@@ -3,19 +3,21 @@
 The active index keeps serving searches while a new index is built in its own folder. Progress is
 kept per file in `rebuild_items`; the `documents` state columns keep describing the active index
 until the switch. The switch happens only after validation passes, in one SQLite transaction. If
-any file would lose content search, the switch waits for an explicit decision
-(`accept_content_loss=True`). The previous index is kept until the owner discards it.
+any file would lose content search (its build failed for good, it gave no text, or its source is
+unavailable, e.g. on an unplugged drive), the switch waits for an explicit decision naming those
+files (`accept_content_loss=[ids]`). The previous index is kept until the owner discards it.
 
 While a build is in progress, normal content processing pauses (the scheduler skips it): with a
 model change, it would otherwise write vectors from the new model into the old index. Scans
 continue; files that change during the build are rebuilt before validation can pass.
 """
+from collections.abc import Collection
 from dataclasses import dataclass, field
 import logging
 import time
 from typing import Any
 
-from syami.application.documents.lifecycle import MAX_ATTEMPTS, retry_delay_seconds
+from syami.application.documents.lifecycle import MAX_ATTEMPTS, is_source_unavailable, retry_delay_seconds
 from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService
 from syami.application.index_registry import (
     CURRENT_SPEC,
@@ -39,12 +41,30 @@ logger = logging.getLogger(__name__)
 SMOKE_SAMPLE = 20  # files whose own phrase must be found in the new index before a switch
 
 
+# Why a file searchable now would not be after a switch.
+LOSS_REASONS = {
+    "failed": "its build failed on every attempt",
+    "unavailable": "its source could not be read (e.g. an unplugged drive or a locked file)",
+    "no_text": "the new build found no indexable text",
+}
+
+
 @dataclass
 class ValidationReport:
+    """`ready`: the build itself is valid. A switch also needs `content_loss` to be empty, or the
+    owner's explicit acceptance of exactly those files."""
     ready: bool
     problems: list[str] = field(default_factory=list)
-    waiting: list[int] = field(default_factory=list)  # still pending or source unavailable
+    waiting: list[int] = field(default_factory=list)  # not built yet, or failed with retries left
     content_loss: list[int] = field(default_factory=list)  # searchable now, would not be after a switch
+    loss_reasons: dict[int, str] = field(default_factory=dict)  # document id -> a LOSS_REASONS key
+    unavailable: list[int] = field(default_factory=list)  # source unreadable (lost or not), retried each step
+
+    def describe_loss(self) -> list[str]:
+        """One line per file that would be absent from content search after the switch."""
+        return [f"document {document_id}: {LOSS_REASONS[self.loss_reasons[document_id]]}; after the switch it is "
+                f"found by name and metadata only until it is processed again"
+                for document_id in self.content_loss]
 
 
 class SwitchRefused(RuntimeError):
@@ -165,24 +185,15 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
         try:
             prepared = service.prepare(document)
             version = store.write_document(document_id, prepared.document_record, prepared.chunk_records)
-        except (FileNotFoundError, PermissionError) as error:  # e.g. an unplugged drive: wait, no attempt used
+        except Exception as error:
+            if not is_source_unavailable(error):
+                return _record_build_failure(connection, build, document_id, error)
+            # e.g. an unplugged drive: retried every step, no attempt used
             connection.execute("UPDATE rebuild_items SET status = 'unavailable', error = ? "
                                "WHERE index_id = ? AND document_id = ?",
                                (f"{type(error).__name__}: {error}", build.id, document_id))
             connection.commit()
             return "unavailable"
-        except Exception as error:
-            row = connection.execute("SELECT attempt_count FROM rebuild_items WHERE index_id = ? AND document_id = ?",
-                                     (build.id, document_id)).fetchone()
-            attempts = row["attempt_count"] + 1
-            connection.execute(
-                "UPDATE rebuild_items SET status = 'failed', attempt_count = ?, next_attempt_at = ?, error = ? "
-                "WHERE index_id = ? AND document_id = ?",
-                (attempts, time.time() + retry_delay_seconds(attempts), f"{type(error).__name__}: {error}",
-                 build.id, document_id))
-            connection.commit()
-            logger.warning("Rebuild of document %s failed (%s).", document_id, type(error).__name__)
-            return "failed"
         chunk_version = version if prepared.chunk_records else None
         connection.execute(
             """UPDATE rebuild_items SET status = 'done', attempt_count = 0, next_attempt_at = NULL, error = NULL,
@@ -199,6 +210,20 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
     except VectorStoreError:
         pass  # validation retires leftovers before a switch
     return "done"
+
+
+def _record_build_failure(connection, build: IndexRecord, document_id: int, error: Exception) -> str:
+    row = connection.execute("SELECT attempt_count FROM rebuild_items WHERE index_id = ? AND document_id = ?",
+                             (build.id, document_id)).fetchone()
+    attempts = row["attempt_count"] + 1
+    connection.execute(
+        "UPDATE rebuild_items SET status = 'failed', attempt_count = ?, next_attempt_at = ?, error = ? "
+        "WHERE index_id = ? AND document_id = ?",
+        (attempts, time.time() + retry_delay_seconds(attempts), f"{type(error).__name__}: {error}",
+         build.id, document_id))
+    connection.commit()
+    logger.warning("Rebuild of document %s failed (%s).", document_id, type(error).__name__)
+    return "failed"
 
 
 def validate_build(db_path=None) -> ValidationReport:
@@ -221,14 +246,23 @@ def validate_build(db_path=None) -> ValidationReport:
 
     for document_id, item in sorted(items.items()):
         searchable_now = documents[document_id]["content_state"] == ContentState.CONTENT_INDEXED.value
-        if item["status"] in ("pending", "unavailable") or (
-                item["status"] == "failed" and item["attempt_count"] < MAX_ATTEMPTS):
+        loss = None
+        if item["status"] == "pending" or (item["status"] == "failed" and item["attempt_count"] < MAX_ATTEMPTS):
             report.waiting.append(document_id)
-        elif item["status"] == "failed" or item["content_state"] != ContentState.CONTENT_INDEXED.value:
-            if searchable_now:
-                report.content_loss.append(document_id)
+        elif item["status"] == "unavailable":
+            # Never treated as built. It is retried every step; if it was searchable, switching
+            # without it needs the owner's decision.
+            report.unavailable.append(document_id)
+            loss = "unavailable"
+        elif item["status"] == "failed":
+            loss = "failed"
         elif item["signature"] != _signature(documents[document_id]):
             report.waiting.append(document_id)
+        elif item["content_state"] != ContentState.CONTENT_INDEXED.value:
+            loss = "no_text"
+        if loss is not None and searchable_now:
+            report.content_loss.append(document_id)
+            report.loss_reasons[document_id] = loss
     if report.waiting:
         report.problems.append(f"{len(report.waiting)} file(s) not built yet")
 
@@ -272,16 +306,23 @@ def _smoke_test(store: LanceDBVectorStore, items: dict[int, dict[str, Any]]) -> 
     return problems
 
 
-def switch_to_build(db_path=None, accept_content_loss: bool = False) -> IndexRecord:
+def switch_to_build(db_path=None, accept_content_loss: Collection[int] = ()) -> IndexRecord:
     """Make the validated new index active, in one SQLite transaction.
 
-    Raises SwitchRefused when validation fails, or when files would lose content search and the
-    owner has not accepted that. The old active index becomes `previous` and is kept.
+    `accept_content_loss` is the owner's decision: the ids of the files (from a validation report)
+    they accept will be absent from content search after the switch. Raises SwitchRefused when
+    validation fails, or when any file would lose content search that is not in that list (for
+    example one that became unavailable after the owner looked). The old active index becomes
+    `previous` and is kept.
     """
+    if isinstance(accept_content_loss, (bool, int)):
+        raise TypeError("accept_content_loss names the accepted files: a collection of document ids")
     report = validate_build(db_path)
-    if not report.ready or (report.content_loss and not accept_content_loss):
-        if report.content_loss and not accept_content_loss:
-            report.problems.append(f"{len(report.content_loss)} file(s) would lose content search")
+    accepted = set(accept_content_loss)
+    unaccepted = [i for i in report.content_loss if i not in accepted]
+    if not report.ready or unaccepted:
+        if unaccepted:
+            report.problems.append(f"{len(unaccepted)} file(s) would lose content search without an accepted decision")
         raise SwitchRefused(report)
     build = index_in_state(db_path, "building")
     assert build is not None
@@ -302,18 +343,24 @@ def switch_to_build(db_path=None, accept_content_loss: bool = False) -> IndexRec
                     (ExtractionStatus.COMPLETED.value, item["built_content_hash"], item["content_state"],
                      item["content_state_reason"], item["chunk_version"], item["filename_version"], item["pipeline"],
                      item["document_id"]))
-            else:  # accepted loss: no rows in the new index; normal processing keeps retrying
+            else:
+                # Failed or unavailable: no rows in the new index, never recorded as indexed. If it was
+                # searchable, the owner accepted the loss above. Normal processing tries it again.
+                reason = "rebuild_unavailable" if item["status"] == "unavailable" else "rebuild_failed"
                 connection.execute(
                     """UPDATE documents SET processing_status = ?, processing_error = ?, attempt_count = 0,
                            next_attempt_at = NULL, indexed_content_hash = NULL, content_state = ?,
-                           content_state_reason = 'rebuild_failed', indexed_chunk_version = NULL,
+                           content_state_reason = ?, indexed_chunk_version = NULL,
                            indexed_filename_version = NULL, indexed_pipeline = NULL, vector_sync_pending = 0
                        WHERE id = ?""",
-                    (ExtractionStatus.PENDING.value, item["error"], ContentState.METADATA_ONLY.value,
+                    (ExtractionStatus.PENDING.value, item["error"], ContentState.METADATA_ONLY.value, reason,
                      item["document_id"]))
         # Files of other types have no rows in any index; nothing to carry.
         connection.execute("DELETE FROM rebuild_items WHERE index_id = ?", (build.id,))
         connection.execute("COMMIT")
+        if report.content_loss:
+            logger.warning("Switched to index %s; the owner accepted that %d file(s) lose content search until "
+                           "they are processed again.", build.id, len(report.content_loss))
     except BaseException:
         connection.execute("ROLLBACK")
         raise
@@ -357,5 +404,6 @@ def maintain_indexes(db_path, service: DocumentProcessingService) -> dict[str, A
         switch_to_build(db_path)
         return {"state": "switched", "built": built}
     state = "awaiting_decision" if report.ready else "building"
-    return {"state": state, "built": built, "waiting": len(report.waiting),
-            "content_loss": report.content_loss, "problems": report.problems}
+    return {"state": state, "built": built, "waiting": len(report.waiting), "unavailable": len(report.unavailable),
+            "content_loss": report.content_loss, "loss_reasons": report.loss_reasons,
+            "consequences": report.describe_loss(), "problems": report.problems}

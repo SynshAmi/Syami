@@ -6,7 +6,11 @@ import time
 from typing import Any
 
 from syami.application.documents.chunker import CHUNKER_VERSION, DocumentChunker
-from syami.application.documents.lifecycle import retry_delay_seconds
+from syami.application.documents.lifecycle import (
+    UNAVAILABLE_RETRY_SECONDS,
+    is_source_unavailable,
+    retry_delay_seconds,
+)
 from syami.domain.document import (
     CONTENT_INDEXED_EXTENSIONS,
     ContentState,
@@ -224,17 +228,25 @@ class DocumentProcessingService:
         - the file changed since it was indexed: the old rows become stale (hidden, D-017);
         - the file is unchanged (a reprocess after a pipeline change failed): the old rows are
           still correct and stay searchable (D-050);
-        - never indexed: the file is metadata-only."""
+        - never indexed: the file is metadata-only.
+        A source that cannot be read (unplugged drive, locked file) uses no attempt and is retried
+        every UNAVAILABLE_RETRY_SECONDS, so it recovers when the drive returns."""
         row = connection.execute(
             "SELECT attempt_count, content_hash, indexed_content_hash, content_state, content_state_reason "
             "FROM documents WHERE id = ?", (document_id,),
         ).fetchone()
         if row is None:
             return
-        attempts = row["attempt_count"] + 1
         now = time.time()
+        unavailable = is_source_unavailable(error)
+        if unavailable:
+            attempts, next_attempt = row["attempt_count"], now + UNAVAILABLE_RETRY_SECONDS
+        else:
+            attempts = row["attempt_count"] + 1
+            next_attempt = now + retry_delay_seconds(attempts)
         if row["indexed_content_hash"] is None:
-            state, reason = ContentState.METADATA_ONLY.value, "extraction_failed"
+            reason = "source_unavailable" if unavailable else getattr(error, "reason", "extraction_failed")
+            state = ContentState.METADATA_ONLY.value
         elif row["indexed_content_hash"] == row["content_hash"]:
             state, reason = row["content_state"], row["content_state_reason"]
         else:
@@ -247,7 +259,7 @@ class DocumentProcessingService:
             WHERE id = ?
             """,
             (ExtractionStatus.FAILED.value, f"{type(error).__name__}: {error}", now, attempts,
-             now + retry_delay_seconds(attempts), state, reason, document_id),
+             next_attempt, state, reason, document_id),
         )
         connection.commit()
 

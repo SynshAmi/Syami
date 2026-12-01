@@ -15,6 +15,16 @@ RETRY_BASE_SECONDS = 5 * 60
 RETRY_MAX_SECONDS = 24 * 60 * 60
 
 
+# A file whose source cannot be read (unplugged drive, locked file) is retried this often without
+# using an attempt: being unreachable says nothing about whether the file can be processed.
+UNAVAILABLE_RETRY_SECONDS = 60 * 60
+
+
+def is_source_unavailable(error: BaseException) -> bool:
+    """The file could not be opened at all, as opposed to failing to process."""
+    return isinstance(error, (FileNotFoundError, PermissionError))
+
+
 def retry_delay_seconds(attempt_count: int) -> float:
     """Delay after the given number of failed attempts (attempt_count >= 1)."""
     exponent = max(0, attempt_count - 1)
