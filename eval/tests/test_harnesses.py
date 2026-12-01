@@ -63,7 +63,7 @@ def test_d1_adapter_produces_serialisable_plans():
 
 
 def test_to_plain_handles_enums_and_nesting():
-    from syami.domain.search import SearchMode
+    from experiments.legacy_plan import SearchMode
 
     assert to_plain({"m": [SearchMode.STANDARD]}) == {"m": ["standard"]}
 

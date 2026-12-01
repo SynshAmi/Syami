@@ -80,7 +80,7 @@ flowchart TD
 
 ## 5. QueryPlan contract
 
-The planner emits one immutable, typed plan. Retrieval consumes the plan and never re-reads the raw text. Field names are illustrative; the exact schema is fixed in S5 and replaces the current `SearchQueryPlan`.
+The planner emits one immutable, typed plan. Retrieval consumes the plan and never re-reads the raw text. Field names are illustrative; the exact schema was fixed in S5 in `src/syami/domain/query_plan.py` (D-055) and replaces `SearchQueryPlan`.
 
 ```text
 QueryPlan

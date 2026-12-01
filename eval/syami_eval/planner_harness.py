@@ -36,25 +36,45 @@ def to_plain(value: Any) -> Any:
     return value
 
 
+def _commit() -> str:
+    import subprocess
+
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
+                              text=True, timeout=10, check=False).stdout.strip()
+    except OSError:
+        return "unknown"
+
+
 class DeterministicPlannerAdapter:
-    """D1: the current production planner."""
+    """B1: the version 1 planner, kept in experiments/ as E2's baseline (S5)."""
+
+    name = "B1"
+
+    def __init__(self) -> None:
+        self.pins = {"planner": "experiments.b1_planning.QueryPlanner", "commit": _commit()}
+
+    def plan(self, query: str, reference_time: datetime) -> dict[str, Any]:
+        from experiments.b1_planning import QueryPlanner
+
+        return to_plain(QueryPlanner(reference_time=reference_time.timestamp()).plan(query))
+
+
+class PlannerV2Adapter:
+    """D1: planner v2, the production planner (S5)."""
 
     name = "D1"
 
     def __init__(self) -> None:
-        import subprocess
+        from syami.application.search.planning import PLANNER_VERSION
 
-        try:
-            commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
-                                    text=True, timeout=10, check=False).stdout.strip()
-        except OSError:
-            commit = "unknown"
-        self.pins = {"planner": "syami.application.search.planning.QueryPlanner", "commit": commit}
+        self.pins = {"planner": "syami.application.search.planning.QueryPlanner", "version": PLANNER_VERSION,
+                     "commit": _commit()}
 
     def plan(self, query: str, reference_time: datetime) -> dict[str, Any]:
         from syami.application.search.planning import QueryPlanner
 
-        return to_plain(QueryPlanner(reference_time=reference_time.timestamp()).plan(query))
+        return QueryPlanner(reference_time=reference_time).plan(query).to_dict()
 
 
 @dataclass

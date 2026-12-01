@@ -4,7 +4,9 @@ Code kept for reproducibility of earlier experiments. **Not part of the Syami pr
 
 | File | What it is | Record |
 |---|---|---|
-| `experimental_planning.py` | Experimental deterministic planner (subclass of the production planner) | H-001 |
+| `b1_planning.py` | The version 1 deterministic planner (B1), replaced in production by planner v2 in S5; kept as E2's baseline | E2, D-055 |
+| `legacy_plan.py` | Version 1 plan types (`SearchQueryPlan` and its parts), moved out of `syami.domain.search` in S5 | D-055 |
+| `experimental_planning.py` | Experimental deterministic planner (subclass of the B1 planner) | H-001 |
 | `llm_planning.py` | LLM planner prototype (local Ollama) with `GroundingValidator`. No LLM is selected for Syami (D-024). | H-001 |
 | `tests/` | Their unit tests; run with the main suite | — |
 

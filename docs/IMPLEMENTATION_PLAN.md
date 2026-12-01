@@ -313,6 +313,13 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - the H-002 failure bank;
   - property tests: spans in bounds and non-overlapping, determinism, no crash on arbitrary quotes.
 - **Acceptance:** E2 gates on the dev split. The test split is scored once in S9.
+- **Status (2026-12-01, D-055): complete on dev.**
+  - **Tasks 1–11 are done.** The `name:` gate passed: p95 35.7 ms against 50 ms.
+  - **The E2 failure bank**, the missing piece of S3a task 1 (H-002 plus the 60 H-001 queries, 69 gold plans), was labelled and committed before planner rule work.
+  - **Hard gate passed:** 0 harmful hard constraints on the failure bank. No regression signal on dev.
+  - **Version 1 code:** the planner and plan types moved to `experiments/` as E2's baseline. Its 27 tests were ported to v2, and the 16 experimental-planner tests still run against B1.
+  - **Moved to S6:** deciding whether to ask (top-10 membership, D-009), the unknown-folder question, and executing `name:`.
+  - **Still open:** the owner's review of the failure-bank labels and of D-055's working decisions.
 
 ### S6 Execution, ranking, groups, labels, clarification
 

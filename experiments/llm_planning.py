@@ -11,7 +11,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 
-from syami.domain.search import (
+from experiments.legacy_plan import (
     IdentityKind,
     IdentityProbe,
     ImpliedSort,

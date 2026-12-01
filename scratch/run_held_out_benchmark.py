@@ -14,8 +14,8 @@ import time
 
 from experiments.experimental_planning import ExperimentalQueryPlanner
 from experiments.llm_planning import LLMQueryPlanner
-from syami.application.search.planning import QueryPlanner
-from syami.domain.search import SearchQueryPlan
+from experiments.b1_planning import QueryPlanner
+from experiments.legacy_plan import SearchQueryPlan
 
 
 def serialize_plan(plan: SearchQueryPlan | None) -> dict | None:

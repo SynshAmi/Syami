@@ -1,6 +1,6 @@
 import pytest
 from experiments.llm_planning import GroundingValidator
-from syami.domain.search import (
+from experiments.legacy_plan import (
     IdentityKind,
     IdentityProbe,
     ImpliedSort,

@@ -1,0 +1,173 @@
+"""Closed word lists used by the planner (QUERY_ARCHITECTURE §6–§12, D-012, D-029, D-055).
+
+Everything here is a fixed vocabulary. Topic words are never listed: a word missing from these
+lists stays in the topic text (PRINCIPLES 6).
+"""
+from syami.domain.document import FORMAT_FAMILIES
+
+# --- file types (§10, D-012, D-029) -----------------------------------------------------------------
+
+PDF = (".pdf",)
+WORD = (".docx", ".doc")
+PRESENTATION = (".pptx", ".ppt")
+TEXT = (".txt",)
+MARKDOWN = (".md",)
+SPREADSHEET = (".xlsx", ".xls", ".csv")
+EXCEL = (".xlsx", ".xls")
+PYTHON = (".py",)
+NOTEBOOK = (".ipynb",)
+HTML = (".html", ".htm")
+
+FAMILY_NAMES: dict[tuple[str, ...], str] = {PDF: "pdf", WORD: "word", PRESENTATION: "presentation", TEXT: "text", MARKDOWN: "markdown",
+                SPREADSHEET: "spreadsheet", EXCEL: "excel", PYTHON: "python", NOTEBOOK: "notebook", HTML: "html"}
+
+# Extensions a type cue or a filename may name: every content-indexed extension (D-051) plus
+# common document, data, media and archive types. A type constraint on a type without content
+# extraction is still valid (§10).
+KNOWN_EXTENSIONS = frozenset(e.lstrip(".") for e in FORMAT_FAMILIES) | frozenset({
+    "doc", "ppt", "xlsx", "xls", "csv", "tsv", "odt", "ods", "odp", "epub", "msg", "zip", "rar", "7z",
+    "tar", "gz", "png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "tif", "tiff", "heic", "mp3", "wav",
+    "flac", "m4a", "mp4", "mov", "avi", "mkv", "webm", "exe", "msi", "iso", "pages", "key", "numbers",
+})
+
+# Value of an extension or format word, as used by `type:` and bare extension tokens. A family's
+# main extension stands for the family (gold-plan convention: `type:docx` means Word documents).
+EXTENSION_VALUES: dict[str, tuple[str, ...]] = {
+    "pdf": PDF, "docx": WORD, "doc": WORD, "word": WORD, "pptx": PRESENTATION, "ppt": PRESENTATION,
+    "powerpoint": PRESENTATION, "slides": PRESENTATION, "presentation": PRESENTATION, "txt": TEXT,
+    "text": TEXT, "md": MARKDOWN, "markdown": MARKDOWN, "xlsx": EXCEL, "xls": EXCEL, "excel": EXCEL,
+    "spreadsheet": SPREADSHEET, "csv": (".csv",), "py": PYTHON, "python": PYTHON, "ipynb": NOTEBOOK,
+    "html": HTML, "htm": HTML,
+}
+
+# Format words. Strong words name a format on their own (an extension or a product name); weak
+# words are ordinary English words that name a format only in a file frame.
+STRONG_FORMAT_WORDS: dict[str, tuple[tuple[str, ...], str]] = {
+    "pdf": (PDF, "explicit"), "pdfs": (PDF, "explicit"),
+    "docx": (WORD, "explicit"), "pptx": (PRESENTATION, "explicit"), "ppt": (PRESENTATION, "explicit"),
+    "powerpoint": (PRESENTATION, "explicit"), "powerpoints": (PRESENTATION, "explicit"),
+    "txt": (TEXT, "explicit"), "xlsx": (EXCEL, "explicit"), "xls": (EXCEL, "explicit"),
+    "excel": (EXCEL, "explicit"), "csv": ((".csv",), "explicit"), "ipynb": (NOTEBOOK, "explicit"),
+    "slides": (PRESENTATION, "descriptive"), "decks": (PRESENTATION, "descriptive"),
+    "presentations": (PRESENTATION, "descriptive"), "spreadsheets": (SPREADSHEET, "descriptive"),
+}
+WEAK_FORMAT_WORDS: dict[str, tuple[tuple[str, ...], str]] = {
+    "word": (WORD, "explicit"), "text": (TEXT, "explicit"), "markdown": (MARKDOWN, "explicit"),
+    "md": (MARKDOWN, "explicit"), "python": (PYTHON, "explicit"), "html": (HTML, "explicit"),
+    "presentation": (PRESENTATION, "descriptive"), "deck": (PRESENTATION, "descriptive"),
+    "slide": (PRESENTATION, "descriptive"), "spreadsheet": (SPREADSHEET, "descriptive"),
+    "notebook": (NOTEBOOK, "explicit"), "notebooks": (NOTEBOOK, "explicit"),
+}
+
+# Nouns that make a format word name a file: "Word document", "text files", "python scripts".
+FILE_NOUNS = frozenset({
+    "file", "files", "document", "documents", "doc", "docs", "script", "scripts", "presentation",
+    "presentations", "slides", "deck", "decks", "sheet", "sheets", "spreadsheet", "spreadsheets",
+    "notebook", "notebooks", "page", "pages", "version", "copy", "export", "attachment",
+})
+# File nouns that are also a format: after a format word they join its cue ("PowerPoint slides").
+GENERIC_FILE_NOUNS = frozenset({"file", "files", "document", "documents", "doc", "docs", "notes", "note",
+                                "thing", "things", "stuff", "item", "items"})
+
+# --- frames (§6.1) -----------------------------------------------------------------------------------
+
+# A cue right after one of these is part of the topic ("notes about PDF parsing").
+TOPIC_PREPOSITIONS = frozenset({
+    "about", "on", "regarding", "re", "concerning", "of", "for", "discussing", "explaining", "describing",
+    "covering", "mentioning", "containing", "into", "vs", "versus", "between", "like", "explain",
+    "explains", "describes", "covers", "discusses", "mentions", "contains", "comparing", "compare", "per",
+})
+# Words after which a format word at the end of a clause names the file ("a PDF", "maybe markdown").
+PRE_FILE_WORDS = frozenset({"a", "an", "the", "my", "our", "that", "this", "its", "it's", "only", "just", "maybe",
+                            "probably", "perhaps", "possibly", "likely", "was", "is", "think", "strictly"})
+# A format word followed by one of these (or by the end of a clause) names the file.
+FRAME_FOLLOWERS = frozenset({
+    "about", "on", "regarding", "re", "concerning", "discussing", "explaining", "describing", "covering",
+    "containing", "mentioning", "with", "that", "which", "where", "from", "in", "inside", "under",
+    "within", "created", "modified", "edited", "changed", "updated", "made", "saved", "written", "wrote",
+    "downloaded", "last", "this", "larger", "bigger", "smaller", "over", "less", "more", "i", "maybe",
+    "probably", "perhaps", "only", "named", "called", "titled", "for", "of",
+})
+STRONG_FRAME_FOLLOWERS = FRAME_FOLLOWERS | {"and", "or"}
+DETERMINERS = frozenset({"a", "an", "the", "my", "our", "some", "that", "this", "those", "these", "its", "it's"})
+
+RESTRICTIVE_WORDS = frozenset({"only", "just", "strictly", "exclusively", "solely"})
+# Words that may stand between a restrictive word and the cue it restricts ("only the PDFs",
+# "only files from last week").
+RESTRICTIVE_GAP = DETERMINERS | GENERIC_FILE_NOUNS | {"from", "in", "inside", "under", "during", "created",
+                                                       "modified", "edited", "made", "changed", "updated"}
+
+# Hedges (§6.2): stance, not topic. Phrases are matched on lower-case token sequences.
+HEDGE_PHRASES: tuple[tuple[str, ...], ...] = (
+    ("i", "think"), ("i", "believe"), ("i", "guess"), ("i", "suppose"), ("maybe",), ("probably",),
+    ("perhaps",), ("possibly",), ("might",), ("could", "be"), ("could", "have", "been"), ("pretty", "sure"),
+    ("fairly", "sure"), ("not", "sure"), ("not", "certain"), ("if", "i", "remember"), ("iirc",),
+    ("was", "it"), ("or", "something"), ("i", "reckon"), ("likely",),
+)
+
+NEGATIONS = frozenset({"not", "no", "except", "excluding", "without", "never", "isn't", "wasn't", "aren't",
+                       "weren't", "nor", "minus"})
+
+# --- topic text (§5 invariant; D-055) ---------------------------------------------------------------
+
+# Closed-class words that never carry a topic: articles, pronouns, auxiliaries, prepositions,
+# conjunctions, question words, request verbs and generic file nouns. All-capitals tokens (IT, AI)
+# are acronyms and always kept.
+NON_TOPIC_WORDS = frozenset({
+    "a", "an", "the", "this", "that", "these", "those", "my", "mine", "our", "your", "his", "her", "their",
+    "its", "it", "it's", "i", "i'm", "im", "i've", "i'd", "me", "we", "you", "he", "she", "they", "them",
+    "us", "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did", "have", "has",
+    "had", "having", "will", "would", "could", "should", "can", "to", "of", "in", "on", "at", "by", "for",
+    "with", "about", "from", "into", "onto", "as", "than", "then", "and", "or", "but", "so", "if",
+    "because", "while", "where", "when", "which", "who", "whom", "whose", "what", "how", "why", "there",
+    "here", "some", "any", "something", "anything", "regarding", "concerning", "discussing",
+    "explaining", "describing", "covering", "containing", "mentioning", "talking", "talks", "discusses",
+    "explains", "describes", "covers", "contains", "mentions", "related", "relating", "through", "please",
+    "find", "show", "locate", "look", "looking", "need", "want", "help", "saved", "wrote",
+    "written", "put", "kept", "stored", "remember", "recall", "think", "believe",
+    "guess", "maybe", "probably", "perhaps", "possibly", "might", "likely", "just", "only",
+    "also", "really", "very", "content", "named", "called", "titled", "again", "that's", "inside",
+    "within", "under",
+}) | GENERIC_FILE_NOUNS
+
+# Leading request wording removed as a command prefix (§5 invariant).
+COMMAND_PREFIX = (
+    r"^(?:(?:hey|ok|okay)[,\s]+)?(?:please\s+)?"
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:help\s+me\s+)?|help\s+me\s+)?"
+    r"(?:find(?:\s+me)?|search(?:\s+for)?|look\s+for|show(?:\s+me)?|locate|get\s+me|fetch|pull\s+up|bring\s+up"
+    r"|give\s+me|i\s+(?:need|want)(?:\s+to\s+(?:find|see|locate|get|open))?"
+    r"|i'?m\s+(?:looking|searching)\s+for|looking\s+for|searching\s+for"
+    r"|where\s+(?:is|are|was|were)|where\s+did\s+i\s+(?:put|save|keep|store|leave|write|find))\b"
+)
+
+# --- dates (§9, D-010, D-011) -----------------------------------------------------------------------
+
+MODIFIED_WORDS = frozenset({"modified", "changed", "edited", "updated", "revised"})
+CREATED_WORDS = frozenset({"created", "made", "added"})
+MONTHS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8,
+    "september": 9, "october": 10, "november": 11, "december": 12, "jan": 1, "feb": 2, "mar": 3, "apr": 4,
+    "jun": 6, "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                "eight": 8, "nine": 9, "ten": 10, "twelve": 12}
+# Recency words that are a soft signal on their own ("updated recently").
+RECENCY_ADVERBS = frozenset({"recently", "lately"})
+RECENCY_ADJECTIVES = frozenset({"recent", "latest", "newest", "new"})
+# Vague periods (D-010): no window is invented and no constraint is made; the words stay topic.
+VAGUE_PERIODS = (
+    r"a\s+while\s+(?:ago|back)", r"some\s+time\s+ago", r"long\s+ago", r"(?:a\s+few|several|some)\s+(?:days|weeks|months|years)\s+(?:ago|back)",
+    r"(?:over\s+)?(?:a|one|two|few)\s+years?\s+ago", r"the\s+other\s+day", r"back\s+then",
+    r"(?:last|this|next)\s+(?:semester|term|summer|winter|spring|fall|autumn|quarter)", r"earlier",
+)
+
+# --- sizes (§7) -------------------------------------------------------------------------------------
+
+SIZE_UNITS = {"b": 1, "byte": 1, "bytes": 1, "kb": 1024, "kib": 1024, "mb": 1024 ** 2, "mib": 1024 ** 2,
+              "gb": 1024 ** 3, "gib": 1024 ** 3}
+VAGUE_SIZE_WORDS = {"large": ">", "big": ">", "huge": ">", "massive": ">", "small": "<", "tiny": "<"}
+
+# --- folders (§11, D-013) ---------------------------------------------------------------------------
+
+# Well-known Windows folders, recognised without the word "folder" ("in my Downloads").
+KNOWN_FOLDERS = frozenset({"downloads", "desktop", "documents", "pictures", "videos", "music", "onedrive"})

@@ -1,8 +1,8 @@
 from datetime import datetime
 import unittest
 
-from syami.application.search.planning import QueryPlanner, plan_query
-from syami.domain.search import (
+from experiments.b1_planning import QueryPlanner, plan_query
+from experiments.legacy_plan import (
     IdentityKind,
     ImpliedSort,
     MetadataConfidence,

@@ -5,7 +5,7 @@ import re
 from typing import Any
 import unicodedata
 
-from syami.domain.search import (
+from experiments.legacy_plan import (
     IdentityKind,
     IdentityProbe,
     ImpliedSort,

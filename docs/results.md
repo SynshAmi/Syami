@@ -74,6 +74,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
 | D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
 | D-054 | A resource limit never replaces an unchanged file's valid content | decided | 2026-12-01 |
+| D-055 | Planner v2 (S5): schema, working decisions and the E2 dev run | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -895,6 +896,98 @@ In that case:
 - **A rebuild (D-050) cannot keep old rows:** they hold vectors from another model. A file that newly hits a limit there is content loss, which needs the owner's named decision before the switch.
 - **Limitation.** Raising a limit in P-012 does not by itself requeue files that hit it. They are tried again at their next content change or extractor version. A limit change that should reach existing files needs an extractor version bump.
 
+### D-055 Planner v2 (S5): schema, working decisions and the E2 dev run
+Status: decided (working decisions open to the owner's review) · 2026-12-01 · Related: D-004–D-013, D-029, D-036, D-042, D-047, E2
+
+**What was built.**
+- **`QueryPlan`** (`src/syami/domain/query_plan.py`) replaces `SearchQueryPlan`. It is immutable and typed, and carries:
+  - spans over the normalised text, each with a role;
+  - the topic (lexical and dense text), quoted phrases and identity probes;
+  - constraints, each with interpretation, restrictiveness, enforcement (derived from the D-004 table by one pure function) and evidence;
+  - ambiguities, sort, warnings, `degraded`, and the schema and planner versions.
+
+  `to_dict()` writes constraint values in the gold-plan shapes.
+- **Planner v2** (`src/syami/application/search/planning/`) is deterministic and pure: no I/O and no LLM (D-024).
+  - **Stages:** command prefix → operators → quotes → identity → sort → dates → recency words → sizes → folders → types.
+  - **Overlap resolver:** a stage never takes text an earlier stage took, and no stage edits text.
+  - **Validation:** a plan whose spans are out of bounds or overlapping, or whose evidence does not match the text, becomes a degraded plan. So does any exception: topic = normalised query, no constraints.
+- **Version 1 code removed from the product** (S5 task 11). The B1 planner and its plan types moved to `experiments/b1_planning.py` and `experiments/legacy_plan.py`, as E2's baseline. Its 27 tests moved with it. They were also ported to v2 (`tests/unit/test_planner_v2.py`, `test_v1_*`), each changed expectation citing its decision.
+- **E2 failure bank** (S3a task 1, not built in S3a): `eval/data/failure_bank/failure_bank.jsonl`.
+  - **Contents:** 69 gold plans, H-002's 9 reproductions plus the 60 H-001 queries.
+  - **Labelling:** from the labelling guide, committed (`6574d32`) before any v2 rule was written.
+  - **SHA-256 (LF):** `4be6a2a1ed2f795ad9797eabe93cb73a551135f8b587d640c1597ec315c83bef`.
+- **E2 scoring** (`eval/syami_eval/plan_scoring.py`, `eval/run_e2.py`): the E2 metrics and the McNemar and bootstrap screen. The runner refuses the test split, which is scored once, in S9.
+
+**Working decisions** (made without the owner, low risk; each is a small change if reversed):
+1. **Topic text.**
+   - It keeps every word outside the taken spans except a fixed list of closed-class words: articles, pronouns, auxiliaries, prepositions, request verbs, hedges and generic file nouns (`file`, `notes`, ...).
+   - All-capitals words (`IT`, `AI`) are always kept.
+   - This is how the §5 invariant ("words are removed only when they belong to a constraint, an operator or a command prefix") is read: no topic word is ever on the list.
+   - Words of a cue read as part of the topic ("about Word document templates") are always kept.
+   - A vague date's words stay in the topic, because no constraint was made from them.
+2. **Identity in mixed queries.** Path and filename probes are removed from the topic; identifier tokens (`CS601_A1`) stay in it. A query that is only an identity has no topic (§12).
+3. **Type vocabulary** (`vocabulary.py`):
+   - Word = `.docx` + `.doc` (D-029); presentation = `.pptx` + `.ppt` (D-012);
+   - "text file" = `.txt` and "markdown" = `.md` (gold convention);
+   - spreadsheet (descriptive) = `.xlsx`, `.xls` and `.csv`; Excel = `.xlsx` and `.xls`;
+   - "python scripts" = `.py`;
+   - `type:docx` stands for the Word family.
+   - Bare `doc`/`docs` is a generic noun, not Word: "the design doc" must not become a type.
+   - A bare extension token that is also a word (`java`) needs a file frame like any weak word.
+4. **Frames.**
+   - **Strong format words** (PDF, pptx, PowerPoint, plural slides) name the file. Exceptions: after a topic preposition, inside an "about …" phrase, or at the start of the topic before another topic word ("PDF parsing").
+   - **Weak words** (word, text, markdown, presentation, deck) need a file noun ("Word document"), a frame word after them ("presentation about"), or a determiner or hedge before them at the end of a clause ("maybe a Markdown").
+   - **Several type cues** are one constraint on the union of their types, enforced as the weakest of them.
+5. **Restrictiveness.**
+   - A hedge earlier in the clause, or within three words after the cue ("pdf? not sure"), makes the cue hedged.
+   - A restrictive word just before the cue (determiners and file nouns may stand between) makes it restrictive.
+   - Hedged wins.
+6. **Dates.**
+   - A trailing window covers [reference − N units, reference] in whole dates ("in the last week" = 8 calendar dates).
+   - A current period ends today.
+   - "since March" runs from 1 March to today.
+   - A date with no field word is `created` with `field_stated = false`, plus an ambiguity record. Whether to ask is decided in S6 by top-10 membership (D-009, D-046).
+   - "recent files" without a field word is a fixed question (`ask`).
+   - "recently" with a field word is a soft signal only.
+7. **Folders.**
+   - "in/inside/under/within/from … folder|directory" and "in the folder X" are folder cues. "in folder structure" (no article, plain lower-case name) is not.
+   - Known Windows folders (Downloads, Desktop, Documents in capitals, ...) count after in/inside/under/from, but not after "on". The gold labels do not treat "on my Desktop" as a folder.
+   - Whether the folder exists is checked in S6, against the index (§11).
+8. **Edge cases.**
+   - Quotes around an operator are kept as text with a warning; the operator stands.
+   - A negated cue ("not the pdf") is kept as text with a warning (D-008).
+
+**`name:` operator gate (D-036).**
+- **Measurement:** `eval/measure_name_operator.py`. It ran a `filename_key LIKE '%term%'` query over 100,000 rows with the real schema, 300 queries, on the development laptop.
+- **Result:** p50 27.3 ms, **p95 35.7 ms**, maximum 40.0 ms, against a gate of 50 ms.
+- **Outcome:** `name:` is supported (`NAME_OPERATOR_ENABLED`). It is hard and matches a case-insensitive filename substring; execution is S6.
+
+**E2, dev split and failure bank** (`eval/run_e2.py`; dataset `s3a-m4-v1`, 261 gated dev queries; planner pins in the report). B1 → D1:
+
+| Slice | Harmful hard | Missed explicit | Enforcement correct | Ambiguity flagged | Topic recall |
+|---|---|---|---|---|---|
+| Failure bank (69) | 1.4 % → **0** | 18.8 % → 0 | 71.0 % → 100 % | 0 → 100 % (11) | 0.844 → 1.000 |
+| Dev, all (261) | 2.3 % → **0** | 32.6 % → 2.7 % | 44.1 % → 95.4 % | 0 → 91.2 % (68) | 0.911 → 0.986 |
+| Explicit (48) | 12.5 % → 0 | 52.1 % → 0 | 35.4 % → 95.8 % | 0 → 83.3 % (12) | 0.899 → 0.977 |
+| Descriptive (29) | 0 → 0 | 93.1 % → 13.8 % | 3.4 % → 79.3 % | 0 → 60 % (5) | 0.924 → 0.984 |
+| Ambiguous (35) | 0 → 0 | 0 → 0 | 0 → 100 % | 0 → 100 % (35) | 0.781 → 0.994 |
+| Pure topic (24) | 0 → 0 | 0 → 0 | 91.7 % → 100 % | 0 → 100 % (2) | 0.958 → 1.000 |
+
+- **Other figures:** date field correct 16.7 % → 100 % (24 dev queries with a date). p95 planning latency 0.29 ms (B1) and 0.22 ms (D1).
+- **Hard gate:** 0 harmful hard constraints on the failure bank. **Passed.**
+- **Regression screen** (exact McNemar per stratum and metric; bootstrap CI on the topic-recall difference): no stratum has a signal against D1.
+  - B1 is better on 1 query (descriptive, enforcement) against 23 the other way.
+  - Every topic-recall CI lies above −0.04, and none has an upper bound below 0.
+  - With 5 metrics × 4 E2 strata, about one false signal would be expected at α = 0.05.
+- **Tuning on dev** (allowed by E2). After the first dev run, six general fixes were made: "write" removed from the non-topic list; a weak format word at a clause end needs a determiner or hedge ("per slide"); the month-pattern order ("in March this year"); format words deep in an "about …" phrase; hedges after "?"; no folder after "on".
+  - Remaining dev misses were left where gold relies on knowing the target document. Example: "that deck about rehearsing aloud" is gold-ambiguous because the target is about presentation skills.
+- **Fuzzing:** a seeded sweep of 300,000 generated queries produced no degraded plan. Seven overlap bugs found on the way were fixed, each now covered by the committed fuzz tests.
+
+**Limitations.**
+- The failure bank and the planner were both written by the implementer, so passing the bank is necessary but weak evidence. The owner's review of the bank labels is still to do (D-042 asks for at least 20 %).
+- Test-split scoring, the confirmed-regression check and E2's final status wait for S9.
+- Clarification (whether to ask), unknown-folder questions and query execution are S6.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -977,7 +1070,7 @@ Shared rules:
 | ID | Question | Status |
 |---|---|---|
 | E1 | How often do queries contain type, date, folder or quote cues? | planned |
-| E2 | Planner v2 vs current planner (plan level) | planned |
+| E2 | Planner v2 vs current planner (plan level) | dev run done (D-055); test scored in S9 |
 | E3 | Restrictive-only vs every-explicit-cue-hard | planned |
 | E4 | Exclusion risk of hard quoted phrases | planned |
 | E5 | Dense input: original query vs planner topic | planned |
@@ -1013,6 +1106,7 @@ Handwritten slice; share of queries containing each cue kind (type, date, folder
 
   Confirmed regressions block adoption; exploratory signals are reported and investigated.
 - **Limitation:** small strata have low power, so absence of a signal is not evidence of no regression.
+- **Dev result (S5, 2026-12-01):** hard gate passed (0 harmful hard constraints on the 69-query failure bank); no regression signal on dev. Figures in D-055. The test split is scored once in S9.
 
 ### E3 Restrictive-only vs every-explicit-cue-hard
 - **Alternatives:** R (D-005) vs E (every explicit cue hard).

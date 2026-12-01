@@ -7,13 +7,6 @@ from typing import Any
 import unicodedata
 
 
-class IdentityKind(str, Enum):
-    PATH = "path"
-    FILENAME = "filename"
-    STEM = "stem"
-    IDENTIFIER_SEQUENCE = "identifier_sequence"
-
-
 class IdentityTier(str, Enum):
     NONE = "none"
     EXACT_PATH = "exact_path"
@@ -51,74 +44,6 @@ def generate_identity_keys(file_path: str) -> tuple[str, str, str]:
     stem_key = normalize_stem_key(path_obj.stem)
     path_key = normalize_path_key(file_path)
     return filename_key, stem_key, path_key
-
-
-@dataclass
-class IdentityProbe:
-    raw_value: str
-    normalized_value: str
-    kind: IdentityKind
-    source_span: tuple[int, int] | None = None
-    specificity: float = 1.0
-    origin: str = "query"
-
-
-class MetadataConfidence(str, Enum):
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
-
-
-class MetadataEnforcement(str, Enum):
-    MANDATORY = "mandatory"
-    STRICT_PREFERRED = "strict_preferred"
-    SOFT_ONLY = "soft_only"
-
-
-class MetadataPrecision(str, Enum):
-    EXACT = "exact"
-    RANGE = "range"
-    FUZZY = "fuzzy"
-    SET = "set"
-
-
-@dataclass
-class MetadataPredicate:
-    field: str
-    operator: str
-    canonical_value: Any
-    source_span: tuple[int, int] | None = None
-    confidence: MetadataConfidence = MetadataConfidence.MEDIUM
-    enforcement: MetadataEnforcement = MetadataEnforcement.SOFT_ONLY
-    precision: MetadataPrecision = MetadataPrecision.EXACT
-    raw_text: str | None = None
-
-
-class SearchMode(str, Enum):
-    STANDARD = "standard"
-    METADATA_DOMINANT = "metadata_dominant"
-    IDENTITY_DOMINANT = "identity_dominant"
-    RECENT = "recent"
-
-
-class ImpliedSort(str, Enum):
-    RELEVANCE = "relevance"
-    RECENCY = "recency"
-    SIZE = "size"
-
-
-@dataclass
-class SearchQueryPlan:
-    original_text: str
-    normalized_text: str
-    topical_text: str | None = None
-    semantic_text: str | None = None
-    quoted_phrases: list[str] = field(default_factory=list)
-    identity_probes: list[IdentityProbe] = field(default_factory=list)
-    metadata_predicates: list[MetadataPredicate] = field(default_factory=list)
-    mode: SearchMode = SearchMode.STANDARD
-    implied_sort: ImpliedSort | None = None
-    diagnostics: list[str] = field(default_factory=list)
 
 
 class RetrievalChannel(str, Enum):

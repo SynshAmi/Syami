@@ -5,7 +5,7 @@ from experiments.experimental_planning import (
     ExperimentalQueryPlanner,
     plan_query_experimental,
 )
-from syami.domain.search import (
+from experiments.legacy_plan import (
     IdentityKind,
     ImpliedSort,
     MetadataConfidence,

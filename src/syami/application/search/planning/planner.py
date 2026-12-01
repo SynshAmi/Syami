@@ -1,0 +1,676 @@
+"""Planner v2 (QUERY_ARCHITECTURE §5–§13; S5). Deterministic, pure, no I/O.
+
+Stages, each reading the normalised text and the spans already taken, never editing text:
+1. command prefix ("find me", "where did I save");
+2. operators (`type:`, `folder:`, `created:`, ...) and malformed-operator warnings;
+3. quoted phrases (balanced delimiters; apostrophes inside words are not quotes);
+4. identity probes (paths, filenames with known extensions, identifier sequences);
+5. sort requests, dates, sizes, folders and type cues; each cue is classified on two axes
+   (interpretation and restrictiveness) and enforcement follows the D-004 table;
+6. the overlap resolver: a later stage never takes text an earlier stage took;
+7. topic text: every word outside the taken spans, less closed-class words.
+Any exception gives a degraded plan: topic = normalised query, no constraints.
+"""
+from dataclasses import dataclass
+from datetime import datetime
+import logging
+import re
+import unicodedata
+
+from syami.application.search.planning import vocabulary as V
+from syami.application.search.planning.dates import find_dates, parse_date_value
+from syami.domain.query_plan import (
+    DATE_FIELDS,
+    Ambiguity,
+    Constraint,
+    Enforcement,
+    Evidence,
+    Field,
+    IdentityKind,
+    IdentityProbe,
+    Interpretation,
+    QueryPlan,
+    QuotedPhrase,
+    Restrictiveness,
+    RoleSpan,
+    SizeBound,
+    Sort,
+    Span,
+    Topic,
+)
+from syami.domain.search import normalize_filename_key, normalize_stem_key
+
+logger = logging.getLogger(__name__)
+
+PLANNER_VERSION = "2.0"
+
+# D-036: `name:` is supported only if a filename substring query over 100,000 rows measures p95
+# <= 50 ms (eval/measure_name_operator.py; results.md D-055).
+NAME_OPERATOR_ENABLED = True
+
+_QUOTE_FOLDS = str.maketrans({
+    "“": '"', "”": '"', "„": '"', "‟": '"', "«": '"', "»": '"', "″": '"',
+    "‘": "'", "’": "'", "‚": "'", "‛": "'", "`": "'", "´": "'", "′": "'",
+})
+_WORD = re.compile(r"\w+(?:['\-./+]\w+)*\+*")
+_CLAUSE_BREAK = re.compile(r"[,;:?!]|\.(?=\s|$)|\s(?:but|although|though)\s", re.IGNORECASE)
+_OPERATOR = re.compile(r"(?<![\w-])(type|ext|folder|in|created|modified|size|name)\s*:\s*"
+                       r"(\"[^\"]*\"|'[^']*'|[^\s\"']+)?", re.IGNORECASE)
+_UNSUPPORTED_OPERATOR = re.compile(r"(?<![\w-])(before|after|author|tag|kind|datemodified|datecreated|path|"
+                                   r"under|accessed|fileext)\s*:\s*\S+", re.IGNORECASE)
+_EXCLUSION = re.compile(r"(?:(?<=\s)|^)-(?=\w)")
+_EXT = "|".join(sorted(V.KNOWN_EXTENSIONS, key=len, reverse=True))
+_PATH_TOKEN = re.compile(
+    r"(?<!\S)(?:[A-Za-z]:[\\/][^\s\"]*|\\\\[^\s\"]+|~?/[^\s\"]+|[\w.-]+(?:[\\/][\w.-]+){2,}[\\/]?"
+    rf"|[\w.-]+[\\/][\w.-]+\.(?:{_EXT}))(?=$|[\s,;?!)])", re.IGNORECASE)
+_FILENAME_TOKEN = re.compile(rf"(?<![\w.\\/-])(\w[\w.-]*\.(?:{_EXT}))(?![\w.])", re.IGNORECASE)
+_SORT = re.compile(r"\b(?:(newest|latest|most\s+recent|oldest|largest|biggest|smallest)\s+first"
+                   r"|sort(?:ed)?\s+by\s+(date|size|name|created|modified)(?:\s+(asc|desc)\w*)?)\b", re.IGNORECASE)
+_SIZE_UNITS = "|".join(sorted(V.SIZE_UNITS, key=len, reverse=True))
+_SIZE = re.compile(
+    r"\b(?:(larger|bigger|greater|more|over|above|at\s+least)|(smaller|less|under|below|at\s+most))"
+    rf"(?:\s+than)?\s+(\d+(?:\.\d+)?)\s*({_SIZE_UNITS})\b|(>=?|<=?)\s*(\d+(?:\.\d+)?)\s*({_SIZE_UNITS})\b",
+    re.IGNORECASE)
+_NOT_NAME = r"(?!(?:in|inside|under|within|from|the|my|our|about|on|of|and|with|for|a|an)\b)"
+_FOLDER_NAMED_BEFORE = re.compile(
+    rf"\b(in|inside|under|within|from)\s+(?:(?:the|my|our)\s+)?((?:{_NOT_NAME}[\w'&.+-]+\s+){{0,3}}{_NOT_NAME}[\w'&.+-]+)"
+    r"\s+(?:folder|directory|dir)\b", re.IGNORECASE)
+_FOLDER_NAMED_AFTER = re.compile(
+    r"\b(in|inside|under|within)\s+(the\s+|my\s+|our\s+)?(?:folder|directory)\s+(\"[^\"]+\"|'[^']+'|[\w.&+-]+)",
+    re.IGNORECASE)
+_KNOWN_FOLDER = re.compile(r"\b(in|inside|under|from)\s+(?:my\s+|the\s+)?(" + "|".join(V.KNOWN_FOLDERS) + r")\b",
+                           re.IGNORECASE)
+
+
+def normalise(raw: str) -> str:
+    """NFKC, smart quotes folded, whitespace collapsed (§5)."""
+    text = unicodedata.normalize("NFKC", raw).translate(_QUOTE_FOLDS)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class QueryPlanner:
+    """`plan(query) -> QueryPlan`. `reference_time` fixes relative dates; it is made time-zone aware
+    in the local zone when naive."""
+
+    def __init__(self, reference_time: datetime | None = None):
+        self._reference_time = reference_time
+
+    def plan(self, raw_query: str) -> QueryPlan:
+        reference = self._reference_time or datetime.now().astimezone()
+        if reference.tzinfo is None:
+            reference = reference.astimezone()
+        raw = raw_query or ""
+        normalised = normalise(raw)
+        try:
+            plan = _Planning(raw, normalised, reference).run()
+            validate(plan)
+            return plan
+        except Exception as error:  # fail safe: never a constraint the planner is unsure of (§5)
+            logger.warning("Query planning failed (%s); using a degraded plan.", type(error).__name__)
+            return QueryPlan(planner_version=PLANNER_VERSION, raw=raw, normalised=normalised,
+                             reference_time=reference, topic=Topic(normalised, normalised),
+                             warnings=(f"planning failed ({type(error).__name__}); searching the whole query",),
+                             degraded=True)
+
+
+def plan_query(raw_query: str, reference_time: datetime | None = None) -> QueryPlan:
+    return QueryPlanner(reference_time).plan(raw_query)
+
+
+class PlanInvalid(ValueError):
+    pass
+
+
+def validate(plan: QueryPlan) -> None:
+    """The §5 contract invariants that do not hold by construction alone."""
+    length = len(plan.normalised)
+    previous_end = -1
+    for span in sorted(plan.spans, key=lambda s: s.start):
+        if not 0 <= span.start < span.end <= length:
+            raise PlanInvalid(f"span out of bounds: {span}")
+        if span.start < previous_end:
+            raise PlanInvalid(f"overlapping spans at {span.start}")
+        previous_end = span.end
+    for constraint in plan.constraints:
+        span = constraint.evidence.span
+        if plan.normalised[span.start:span.end] != span.text:
+            raise PlanInvalid("evidence span does not match the text")
+        if constraint.field in DATE_FIELDS and constraint.value is None and constraint.interpretation is not Interpretation.VAGUE:
+            raise PlanInvalid("a date constraint without a range must be vague")
+    for ambiguity in plan.ambiguities:
+        a = ambiguity.span
+        if plan.normalised[a.start:a.end] != a.text:
+            raise PlanInvalid("ambiguity span does not match the text")
+
+
+@dataclass
+class _Token:
+    start: int
+    end: int
+    text: str
+
+    @property
+    def lower(self) -> str:
+        return self.text.lower()
+
+
+class _Planning:
+
+    def __init__(self, raw: str, text: str, reference: datetime):
+        self.raw, self.text, self.reference = raw, text, reference
+        self.tokens = [_Token(m.start(), m.end(), m.group(0)) for m in _WORD.finditer(text)]
+        self.taken: list[RoleSpan] = []
+        self.constraints: list[Constraint] = []
+        self.ambiguities: list[Ambiguity] = []
+        self.warnings: list[str] = []
+        self.quotes: list[QuotedPhrase] = []
+        self.identity: list[IdentityProbe] = []
+        self.sort: Sort | None = None
+        self.identity_only = False
+        self.clause_breaks = [m.start() for m in _CLAUSE_BREAK.finditer(text)]
+
+    # --- helpers -------------------------------------------------------------------------------------
+
+    def span(self, start: int, end: int) -> Span:
+        return Span(start, end, self.text[start:end])
+
+    def free(self, start: int, end: int) -> bool:
+        return not any(start < s.end and s.start < end for s in self.taken)
+
+    def take(self, start: int, end: int, role: str) -> None:
+        self.taken.append(RoleSpan(role, start, end))
+
+    def index_at(self, offset: int) -> int:
+        """Index of the first token starting at or after `offset`."""
+        for i, token in enumerate(self.tokens):
+            if token.start >= offset:
+                return i
+        return len(self.tokens)
+
+    def clause_start(self, offset: int) -> int:
+        return max([b for b in self.clause_breaks if b < offset], default=-1)
+
+    def clause_end(self, offset: int) -> int:
+        return min([b for b in self.clause_breaks if b >= offset], default=len(self.text))
+
+    def restrictiveness(self, start: int, end: int) -> Restrictiveness:
+        """Hedged if a hedge stands earlier in the clause or just after the cue; restrictive if a
+        restrictive word stands just before it (determiners and file nouns may intervene) or "only"
+        just after. Hedging wins: an unsure memory never becomes hard (PRINCIPLES 6)."""
+        first = self.index_at(start)
+        last = self.index_at(end)  # first token after the cue
+        clause_from = self.clause_start(start)
+        clause_to = self.clause_end(end)
+        lowers = [t.lower for t in self.tokens]
+        for i in range(first):
+            if self.tokens[i].start > clause_from and self._hedge_at(lowers, i):
+                return Restrictiveness.HEDGED
+        for i in range(last, min(last + 3, len(self.tokens))):  # "a PDF, I think" / "pdf? not sure"
+            if self._hedge_at(lowers, i):
+                return Restrictiveness.HEDGED
+        i = first - 1
+        while i >= 0 and self.tokens[i].start > clause_from:
+            word = lowers[i]
+            if word in V.RESTRICTIVE_WORDS:
+                return Restrictiveness.RESTRICTIVE
+            if word not in V.RESTRICTIVE_GAP:
+                break
+            i -= 1
+        if last < len(self.tokens) and lowers[last] in ("only", "exclusively") and self.tokens[last].start < clause_to:
+            return Restrictiveness.RESTRICTIVE
+        return Restrictiveness.PLAIN
+
+    @staticmethod
+    def _hedge_at(lowers: list[str], i: int) -> bool:
+        return any(tuple(lowers[i:i + len(phrase)]) == phrase for phrase in V.HEDGE_PHRASES)
+
+    def negated(self, start: int) -> bool:
+        first = self.index_at(start)
+        clause_from = self.clause_start(start)
+        return any(self.tokens[i].lower in V.NEGATIONS for i in range(max(0, first - 3), first)
+                   if self.tokens[i].start > clause_from)
+
+    def add(self, field: Field, value, interpretation: Interpretation, start: int, end: int, rule: str,
+            source: str = "rule", restrictiveness: Restrictiveness | None = None, take_from: int | None = None,
+            **extra) -> Constraint:
+        constraint = Constraint(field, value, interpretation, restrictiveness or self.restrictiveness(start, end),
+                                Evidence(self.span(start, end), rule, source), **extra)
+        self.constraints.append(constraint)
+        self.take(start if take_from is None else take_from, end, "operator" if source == "operator" else "constraint")
+        return constraint
+
+    # --- stages --------------------------------------------------------------------------------------
+
+    def run(self) -> QueryPlan:
+        if self.text:
+            self.command_prefix()
+            self.operators()
+            self.quoted_phrases()
+            self.identity_probes()
+            self.sort_request()
+            self.dates()
+            self.recency_adjectives()
+            self.sizes()
+            self.folders()
+            self.types()
+        constraints = self.merged_types()
+        topic = self.topic()
+        return QueryPlan(
+            planner_version=PLANNER_VERSION, raw=self.raw, normalised=self.text, reference_time=self.reference,
+            topic=topic, spans=tuple(sorted(self.taken, key=lambda s: s.start)), quoted_phrases=tuple(self.quotes),
+            identity_probes=tuple(self.identity), constraints=tuple(constraints),
+            ambiguities=tuple(sorted(self.ambiguities, key=lambda a: a.span.start)), sort=self.sort,
+            warnings=tuple(self.warnings))
+
+    def command_prefix(self) -> None:
+        match = re.match(V.COMMAND_PREFIX, self.text, re.IGNORECASE)
+        if match and match.end() > 0:
+            self.take(0, match.end(), "command")
+
+    def operators(self) -> None:
+        for match in _OPERATOR.finditer(self.text):
+            name, value = match.group(1).lower(), (match.group(2) or "")
+            if name == "name" and not NAME_OPERATOR_ENABLED:
+                self.warnings.append("operator 'name:' is not supported in V1 (D-036); kept as text")
+                continue
+            parsed = self._operator_value(name, value.strip("\"'"))
+            if parsed is None:
+                self.warnings.append(f"malformed operator '{match.group(0)}' kept as text")
+                continue
+            field, constraint_value = parsed
+            self.add(field, constraint_value, Interpretation.EXPLICIT, match.start(), match.end(),
+                     f"operator:{name}", source="operator", restrictiveness=Restrictiveness.RESTRICTIVE,
+                     **({"field_stated": True} if field in DATE_FIELDS else {}))
+        for match in _UNSUPPORTED_OPERATOR.finditer(self.text):
+            self.warnings.append(f"operator '{match.group(1).lower()}:' is not supported in V1 (D-008); kept as text")
+        if _EXCLUSION.search(self.text):
+            self.warnings.append("exclusion (-term) is not supported in V1 (D-008); kept as text")
+        if re.search(r"\s(?:OR|NOT)\s", self.text):
+            self.warnings.append("OR and NOT are not supported in V1 (D-008); kept as text")
+
+    def _operator_value(self, name: str, value: str):
+        if not value:
+            return None
+        if name in ("type", "ext"):
+            extensions: list[str] = []
+            for part in value.lower().split(","):
+                part = part.strip().lstrip(".")
+                if part in V.EXTENSION_VALUES:
+                    extensions.extend(V.EXTENSION_VALUES[part])
+                elif re.fullmatch(r"[a-z0-9]{1,8}", part):
+                    extensions.append("." + part)
+                else:
+                    return None
+            return Field.TYPE, tuple(dict.fromkeys(extensions))
+        if name in ("folder", "in"):
+            folder = normalise(value).lower().strip("\\/ ")
+            return (Field.FOLDER, folder) if folder and not re.search(r"[\\/]", folder) else None
+        if name in ("created", "modified"):
+            date_range = parse_date_value(value, self.reference)
+            return (Field(name), date_range) if date_range else None
+        if name == "size":
+            m = re.fullmatch(rf"(>=?|<=?)\s*(\d+(?:\.\d+)?)\s*({_SIZE_UNITS})", value.lower())
+            if not m:
+                return None
+            return Field.SIZE, SizeBound(">" if m.group(1).startswith(">") else "<",
+                                         int(float(m.group(2)) * V.SIZE_UNITS[m.group(3)]))
+        if name == "name":
+            return Field.NAME, normalise(value).casefold()
+        return None
+
+    def quoted_phrases(self) -> None:
+        candidates: list[tuple[int, int]] = []
+        doubles = [i for i, ch in enumerate(self.text) if ch == '"' and self.free(i, i + 1)]
+        for a, b in zip(doubles[0::2], doubles[1::2]):
+            candidates.append((a, b))
+        if len(doubles) % 2:
+            self.warnings.append("unbalanced double quote kept as text")
+        opening = None
+        for i, ch in enumerate(self.text):
+            if ch != "'" or not self.free(i, i + 1) or any(a < i < b for a, b in candidates):
+                continue
+            before = self.text[i - 1] if i else " "
+            after = self.text[i + 1] if i + 1 < len(self.text) else " "
+            if opening is None and not (before.isalnum() or before == "_") and (after.isalnum() or after in "\"("):
+                opening = i
+            elif opening is not None and not (after.isalnum() or after == "_") and not before.isspace():
+                if not any(opening < a < i for a, _ in candidates):  # never around another quote
+                    candidates.append((opening, i))
+                opening = None
+        seen: set[str] = set()
+        for a, b in sorted(candidates):
+            if not self.free(a, b + 1):  # around an operator: the operator stands, the quotes are text
+                self.warnings.append("quotes around an operator kept as text")
+                continue
+            inner = self.text[a + 1:b]
+            stripped = inner.strip()
+            self.take(a, b + 1, "quote")
+            if not stripped:
+                continue
+            key = re.sub(r"[^\w\s]", "", stripped.casefold())
+            key = re.sub(r"\s+", " ", key).strip()
+            if key in seen:
+                continue
+            seen.add(key)
+            offset = a + 1 + inner.index(stripped)
+            self.quotes.append(QuotedPhrase(stripped, self.span(offset, offset + len(stripped))))
+
+    def identity_probes(self) -> None:
+        rest_start = max([s.end for s in self.taken if s.role == "command"], default=0)
+        rest = self.text[rest_start:]
+        lead = len(rest) - len(rest.lstrip())
+        rest_start += lead
+        rest = rest.strip().rstrip("?!")
+        if rest and self.free(rest_start, rest_start + len(rest)):
+            kind = self._whole_query_identity(rest)
+            if kind is not None:
+                self._probe(kind, rest_start, rest_start + len(rest))
+                self.take(rest_start, rest_start + len(rest), "identity")
+                self.identity_only = True
+                return
+        for match in _PATH_TOKEN.finditer(self.text):
+            if self.free(match.start(), match.end()) and not re.fullmatch(r"\w+/\w+", match.group(0)):
+                self._probe(IdentityKind.PATH, match.start(), match.end())
+                self.take(match.start(), match.end(), "identity")
+        for match in _FILENAME_TOKEN.finditer(self.text):
+            if self.free(match.start(1), match.end(1)):
+                self._probe(IdentityKind.FILENAME, match.start(1), match.end(1))
+                self.take(match.start(1), match.end(1), "identity")
+        for token in self.tokens:
+            if "_" in token.text.strip("_") and self.free(token.start, token.end):
+                self._probe(IdentityKind.IDENTIFIER, token.start, token.end)  # stays in the topic too
+
+    def _whole_query_identity(self, rest: str) -> IdentityKind | None:
+        separators = len(re.findall(r"[\\/]", rest))
+        words = rest.split()
+        last = words[-1].lower() if words else ""
+        ends_with_extension = bool(re.search(rf"\.(?:{_EXT})$", last))
+        if re.match(r"(?:[A-Za-z]:[\\/]|\\\\|~?/)", rest) or (separators >= 2 and (ends_with_extension or rest[-1] in "\\/")) \
+                or (separators == 1 and ends_with_extension):
+            return IdentityKind.PATH
+        lowered = {w.lower().strip(",") for w in words}
+        frame_words = {"about", "regarding", "concerning", "discussing", "mentioning", "containing", "from",
+                       "created", "modified", "edited", "updated", "changed", "named", "called", "titled", "with",
+                       "only", "maybe", "probably", "last", "this", "yesterday", "today", "folder"}
+        if ends_with_extension and len(words) <= 10 and not lowered & frame_words:
+            return IdentityKind.FILENAME
+        if len(words) == 1 and re.search(r"\w", rest) and ("_" in rest or "." in rest.strip(".")
+                                                         or rest.startswith(".")):
+            return IdentityKind.IDENTIFIER
+        return None
+
+    def _probe(self, kind: IdentityKind, start: int, end: int) -> None:
+        raw = self.text[start:end]
+        if kind is IdentityKind.PATH:
+            key = unicodedata.normalize("NFKC", raw).casefold().replace("\\", "/")
+        elif kind is IdentityKind.FILENAME:
+            key = normalize_filename_key(raw)
+        else:
+            key = normalize_stem_key(raw)
+        self.identity.append(IdentityProbe(kind, raw, key, self.span(start, end)))
+
+    def sort_request(self) -> None:
+        for match in _SORT.finditer(self.text):
+            if not self.free(match.start(), match.end()):
+                continue
+            first, by, direction = (match.group(1) or "").lower(), (match.group(2) or "").lower(), match.group(3)
+            if first:
+                field = "size" if first in ("largest", "biggest", "smallest") else "created"
+                self.sort = Sort(field, first not in ("oldest", "smallest"))
+            else:
+                self.sort = Sort("created" if by == "date" else by,
+                                 not (direction or "").lower().startswith("asc") if by != "name" else
+                                 (direction or "").lower().startswith("desc"))
+            self.take(match.start(), match.end(), "sort")
+
+    def _date_field(self, start: int, end: int) -> tuple[Field | None, int]:
+        """The field word governing a date phrase: nearest within four words before it in the same
+        clause, or right after it ("recently modified"). Returns the field and where its words begin."""
+        first, last = self.index_at(start), self.index_at(end)
+        clause_from, clause_to = self.clause_start(start), self.clause_end(end)
+        for i in range(first - 1, max(-1, first - 5), -1):
+            token = self.tokens[i]
+            if token.start <= clause_from or not self.free(token.start, token.end):
+                break
+            if token.lower in V.MODIFIED_WORDS:
+                return Field.MODIFIED, token.start
+            if token.lower in V.CREATED_WORDS:
+                return Field.CREATED, token.start
+        if last < len(self.tokens) and self.tokens[last].start < clause_to \
+                and self.free(self.tokens[last].start, self.tokens[last].end):
+            word = self.tokens[last].lower
+            if word in V.MODIFIED_WORDS:
+                return Field.MODIFIED, -self.tokens[last].end
+            if word in V.CREATED_WORDS:
+                return Field.CREATED, -self.tokens[last].end
+        return None, start
+
+    def dates(self) -> None:
+        for cue in find_dates(self.text, self.reference, [(s.start, s.end) for s in self.taken]):
+            if cue.kind == "vague":
+                self.warnings.append(f"vague date '{self.text[cue.start:cue.end]}' is not used as a filter (D-010)")
+                continue
+            if cue.kind == "bare_year":
+                self.ambiguities.append(Ambiguity(self.span(cue.start, cue.end), ("topic", "created=year"), "topic",
+                                                  "a year without a date frame"))
+                continue
+            if self.negated(cue.start):
+                self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
+                continue
+            field, field_at = self._date_field(cue.start, cue.end)
+            take_from, take_to = cue.start, cue.end
+            if field_at < 0:
+                take_to = -field_at
+            elif field is not None:
+                take_from = field_at
+            preposition = re.search(r"\b(?:from|during|since|on|in)\s+$", self.text[max(0, take_from - 8):take_from])
+            if preposition and self.free(take_from - len(preposition.group(0)), take_from):
+                take_from -= len(preposition.group(0))
+            stated = field is not None
+            field = field or Field.CREATED  # D-011: created is the default date
+            interpretation = Interpretation.VAGUE if cue.kind == "recency" else Interpretation.EXPLICIT
+            constraint = Constraint(field, cue.value, interpretation, self.restrictiveness(cue.start, cue.end),
+                                    Evidence(self.span(cue.start, cue.end), f"date:{cue.rule}", "rule"),
+                                    field_stated=stated,
+                                    vague=self.text[cue.start:cue.end].lower() if cue.kind == "recency" else None)
+            self.constraints.append(constraint)
+            if not self.free(take_from, take_to):  # the field word or preposition lies past other evidence
+                take_from, take_to = cue.start, cue.end
+            self.take(take_from, take_to, "constraint")
+            if not stated:
+                self.ambiguities.append(Ambiguity(self.span(cue.start, cue.end), ("created", "modified"), "created",
+                                                  "date field not stated"))
+
+    def recency_adjectives(self) -> None:
+        """"recent files" asks which date (§9.2); "latest research" is a topic word (§6.1)."""
+        for i, token in enumerate(self.tokens):
+            if token.lower not in V.RECENCY_ADJECTIVES or not self.free(token.start, token.end):
+                continue
+            start = token.start
+            if token.lower == "recent" and i and self.tokens[i - 1].lower == "most" \
+                    and not self.text[self.tokens[i - 1].end:token.start].strip() \
+                    and self.free(self.tokens[i - 1].start, token.start):
+                start = self.tokens[i - 1].start
+            following = self.tokens[i + 1] if i + 1 < len(self.tokens) else None
+            nxt = following.lower if following else None
+            names_files = nxt is None or nxt in V.GENERIC_FILE_NOUNS or nxt in V.FILE_NOUNS \
+                or nxt in V.STRONG_FORMAT_WORDS or nxt in V.WEAK_FORMAT_WORDS
+            if not names_files:
+                if token.lower != "new":
+                    self.ambiguities.append(Ambiguity(self.span(start, token.end), ("topic", "recency"), "topic",
+                                                      "modifies the topic"))
+                continue
+            field, field_at = self._date_field(start, token.end)
+            constraint = Constraint(field or Field.CREATED, None, Interpretation.VAGUE, self.restrictiveness(start, token.end),
+                                    Evidence(self.span(start, token.end), "date:recency", "rule"),
+                                    field_stated=field is not None, vague=token.lower)
+            self.constraints.append(constraint)
+            take_from = start if field is None or field_at < 0 else field_at
+            take_to = -field_at if field_at < 0 else token.end
+            if not self.free(take_from, take_to):
+                take_from, take_to = start, token.end
+            self.take(take_from, take_to, "constraint")
+            if field is None:
+                self.ambiguities.append(Ambiguity(self.span(start, token.end), ("created", "modified"), "created",
+                                                  "recent_files", ask=True))
+
+    def sizes(self) -> None:
+        for match in _SIZE.finditer(self.text):
+            if not self.free(match.start(), match.end()):
+                continue
+            if match.group(5):
+                op, number, unit = (">" if match.group(5).startswith(">") else "<"), match.group(6), match.group(7)
+            else:
+                op, number, unit = (">" if match.group(1) else "<"), match.group(3), match.group(4)
+            value = SizeBound(op, int(float(number) * V.SIZE_UNITS[unit.lower()]))
+            self.add(Field.SIZE, value, Interpretation.EXPLICIT, match.start(), match.end(), "size:comparison")
+        for i, token in enumerate(self.tokens[:-1]):
+            nxt = self.tokens[i + 1].lower
+            if token.lower in V.VAGUE_SIZE_WORDS and self.free(token.start, token.end) and (
+                    nxt in V.GENERIC_FILE_NOUNS or nxt in V.STRONG_FORMAT_WORDS or nxt in ("pdf", "presentations")):
+                self.add(Field.SIZE, None, Interpretation.VAGUE, token.start, token.end, "size:vague", vague=token.lower)
+
+    def folders(self) -> None:
+        for pattern, rule in ((_FOLDER_NAMED_BEFORE, "folder:named_before"), (_FOLDER_NAMED_AFTER, "folder:named_after")):
+            for match in pattern.finditer(self.text):
+                if not self.free(match.start(), match.end()):
+                    continue
+                if rule == "folder:named_after":
+                    article, name = match.group(2), match.group(3)
+                    quoted = name[0] in "\"'"
+                    name = name.strip("\"'")
+                    if not (article or quoted or re.search(r"[_\d.]", name) or name[:1].isupper()):
+                        continue  # "in folder structure": a topic, not a folder (§11)
+                else:
+                    name = match.group(2)
+                if self.negated(match.start()):
+                    self.warnings.append(f"negated folder '{match.group(0)}' kept as text (D-008)")
+                    continue
+                self.add(Field.FOLDER, normalise(name).lower(), Interpretation.EXPLICIT, match.start(), match.end(), rule)
+        for match in _KNOWN_FOLDER.finditer(self.text):
+            name = match.group(2)
+            if not self.free(match.start(), match.end()) or (name.lower() == "documents" and not name[0].isupper()):
+                continue
+            self.add(Field.FOLDER, name.lower(), Interpretation.EXPLICIT, match.start(), match.end(), "folder:known")
+
+    def types(self) -> None:
+        tokens, i = self.tokens, 0
+        while i < len(tokens):
+            token = tokens[i]
+            word = token.lower
+            entry = V.STRONG_FORMAT_WORDS.get(word) or V.WEAK_FORMAT_WORDS.get(word)
+            if entry is None and word in V.KNOWN_EXTENSIONS and word not in V.NON_TOPIC_WORDS and len(word) >= 2 \
+                    and word not in ("key", "pages", "numbers", "doc"):
+                entry = ((f".{word}",), "explicit")  # a bare extension token: "mp4", "zip"; read as a weak word
+            if entry is None or not self.free(token.start, token.end):
+                i += 1
+                continue
+            first, last = i, i
+            extensions, interpretation = entry
+            strong = word in V.STRONG_FORMAT_WORDS
+            if first and tokens[first - 1].lower in ("ms", "microsoft", "jupyter") and self.free(tokens[first - 1].start, token.end):
+                first -= 1
+            has_noun = word in V.STRONG_FORMAT_WORDS and word.endswith("s") and word not in ("xls",)
+            if last + 1 < len(tokens) and tokens[last + 1].lower in (V.FILE_NOUNS | {"file", "files"}) \
+                    and self.free(tokens[last + 1].start, tokens[last + 1].end) \
+                    and not self.text[tokens[last].end:tokens[last + 1].start].strip():
+                follower = tokens[last + 1].lower
+                if interpretation == "descriptive" and follower in V.STRONG_FORMAT_WORDS:
+                    interpretation = V.STRONG_FORMAT_WORDS[follower][1]
+                elif follower in V.STRONG_FORMAT_WORDS and V.STRONG_FORMAT_WORDS[follower][1] == "explicit":
+                    interpretation = "explicit"
+                last += 1
+                has_noun = True
+            start, end = tokens[first].start, tokens[last].end
+            i = last + 1
+            frame = self._type_frame(first, last, strong, has_noun)
+            family = V.FAMILY_NAMES.get(extensions, word)
+            if frame == "topic":
+                self.ambiguities.append(Ambiguity(self.span(start, end), ("topic", f"type={family}"), "topic",
+                                                  "part of the topic"))
+                continue
+            if self.negated(start):
+                self.warnings.append(f"negated type '{self.text[start:end]}' kept as text (negation unsupported, D-008)")
+                continue
+            self.add(Field.TYPE, extensions, Interpretation(interpretation), start, end, f"type:{word}")
+
+    def _clause_break_between(self, a: int, b: int) -> bool:
+        return any(a <= x < b for x in self.clause_breaks)
+
+    def _type_frame(self, first: int, last: int, strong: bool, has_noun: bool) -> str:
+        """"file" when the cue names the file, "topic" when it is part of the topic (§6.1)."""
+        tokens = self.tokens
+        start, end = tokens[first].start, tokens[last].end
+        prev = tokens[first - 1].lower if first and not self._clause_break_between(tokens[first - 1].end, start) else None
+        nxt_token = tokens[last + 1] if last + 1 < len(tokens) else None
+        nxt = nxt_token.lower if nxt_token and not self._clause_break_between(end, nxt_token.start) else None
+        if self._inside_topic_phrase(first):
+            return "topic"
+        if has_noun or (nxt_token is not None and nxt is not None and not self.free(nxt_token.start, nxt_token.end)):
+            return "file"
+        if nxt is None:  # end of the clause: "..., probably a PDF", "notes, markdown maybe", not "per slide"
+            return "file" if strong or prev is None or prev in V.PRE_FILE_WORDS else "topic"
+        if strong:
+            if nxt in V.STRONG_FRAME_FOLLOWERS or prev in V.DETERMINERS or prev in V.RESTRICTIVE_WORDS:
+                return "file"
+            # Mid-query after topic words ("home network PDF mesh router") it names the file; at the
+            # start of the topic ("PDF parsing") it is part of it.
+            before = [t for t in tokens[:first] if self.free(t.start, t.end) and t.lower not in V.NON_TOPIC_WORDS]
+            return "file" if before else "topic"
+        return "file" if nxt in V.FRAME_FOLLOWERS else "topic"
+
+    def _inside_topic_phrase(self, first: int) -> bool:
+        """The cue follows a topic preposition, directly or through topic words: "notes about PDF
+        parsing", "a guide about parsing scanned PDFs" (§6.1)."""
+        clause_from = self.clause_start(self.tokens[first].start)
+        for i in range(first - 1, -1, -1):
+            token = self.tokens[i]
+            if token.start <= clause_from or not self.free(token.start, token.end):
+                return False
+            if token.lower in V.TOPIC_PREPOSITIONS:
+                return True
+            if token.lower in V.NON_TOPIC_WORDS or token.lower in V.STRONG_FORMAT_WORDS or token.lower in V.FILE_NOUNS:
+                return False
+        return False
+
+    def merged_types(self) -> list[Constraint]:
+        """Several type cues ("PDFs or Word documents") are one constraint on the union of their types,
+        enforced as the weakest of them."""
+        types = [c for c in self.constraints if c.field is Field.TYPE]
+        others = [c for c in self.constraints if c.field is not Field.TYPE]
+        if len(types) <= 1:
+            return sorted(self.constraints, key=lambda c: c.evidence.span.start)
+        extensions = tuple(dict.fromkeys(e for c in types for e in c.value))
+        order = [Restrictiveness.HEDGED, Restrictiveness.PLAIN, Restrictiveness.RESTRICTIVE]
+        restrictiveness = min((c.restrictiveness for c in types), key=order.index)
+        interpretation = Interpretation.EXPLICIT if any(c.interpretation is Interpretation.EXPLICIT for c in types) \
+            else Interpretation.DESCRIPTIVE
+        merged = Constraint(Field.TYPE, extensions, interpretation, restrictiveness, types[0].evidence)
+        return sorted(others + [merged], key=lambda c: c.evidence.span.start)
+
+    def topic(self) -> Topic:
+        if self.identity_only:
+            return Topic("", "")
+        # The words of a cue read as part of the topic ("about Word document templates") are kept whole.
+        kept = [(a.span.start, a.span.end) for a in self.ambiguities if a.chosen == "topic"]
+        words = []
+        for token in self.tokens:
+            if not self.free(token.start, token.end):
+                continue
+            text = token.text
+            if any(s <= token.start and token.end <= e for s, e in kept):
+                words.append(text)
+                continue
+            acronym = len(text) >= 2 and text.isupper() and text.isalpha() and text not in ("OR", "AND", "NOT")
+            if not acronym and text.lower() in V.NON_TOPIC_WORDS:
+                continue
+            if text in ("OR", "AND", "NOT"):
+                continue
+            words.append(text)
+        if not words and self.quotes:
+            words = [q.text for q in self.quotes]
+        text = " ".join(words)
+        return Topic(text, text)
+
+
+__all__ = ["PLANNER_VERSION", "QueryPlanner", "plan_query", "normalise", "validate"]
