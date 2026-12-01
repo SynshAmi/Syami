@@ -246,8 +246,9 @@ def _migration_4_index_versions(connection: sqlite3.Connection) -> None:
 def _migration_5_formats_and_exclusions(connection: sqlite3.Connection) -> None:
     """File-type expansion and default exclusions (D-051).
 
-    - documents.attempted_pipeline: the pipeline of the last failed attempt; an extractor fix
-      (a newer pipeline) gives failed files a fresh set of attempts.
+    - documents.attempted_pipeline: the pipeline of the latest processing attempt; an extractor fix
+      (a newer pipeline) gives failed files a fresh set of attempts, and a limit outcome that kept
+      earlier content is not retried under the same pipeline (D-054).
     - default_exclusion_settings: the owner's choice for a built-in exclusion rule
       (application/exclusion/policy.py DEFAULT_RULES). A rule with no row is enabled.
     """

@@ -73,6 +73,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-051 | File-type expansion order and extraction safety | decided | 2026-12-01 |
 | D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
 | D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
+| D-054 | A resource limit never replaces an unchanged file's valid content | decided | 2026-12-01 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -788,9 +789,10 @@ Extraction stays local, and runtime dependencies stay permissive (D-034).
   - **Deferred:** spreadsheets and `.csv`/`.tsv` (S7).
 - **No-text states:** a file with no indexable text is `completed` and `metadata_only`, with a reason from `NO_TEXT_REASONS`: `no_text`, `no_text_layer`, `encrypted`, `undecodable`, `too_large`, `decompression_limit` or `text_limit`.
   - These outcomes are not retried. The filename row is written, so the file stays findable by name and metadata.
+  - Exception (D-054): an unchanged, already-indexed file that stops at a limit keeps its earlier content.
   - A missing or locked source is instead `source_unavailable` (D-050 amendment).
 - **Newly supported types:** a file recorded as unsupported (no hash) is hashed and queued at the next scan, with no change needed on disk.
-- **Extractor fixes reach failed files:** `documents.attempted_pipeline` (migration 5) records the pipeline of a failed attempt. `queue_outdated` gives a failed file a fresh set of attempts when its extractor version has changed since.
+- **Extractor fixes reach failed files:** `documents.attempted_pipeline` (migration 5) records the pipeline of the latest attempt (of a failed one until D-054). `queue_outdated` gives a failed file a fresh set of attempts when its extractor version has changed since.
 - **Default exclusions** (`application/exclusion/policy.py` `DEFAULT_RULES`):
   - **Named rules:** version control; Python environments (any folder containing `pyvenv.cfg` or `conda-meta`); Python caches; JavaScript dependencies; IDE folders; `build`/`dist` next to a project file; `target` next to `Cargo.toml`/`pom.xml`; `bin`/`obj` next to a .NET project; lock, minified and source-map files; credential folders (`.ssh`, `.aws`, `.kube`, ...); secret files (`.env*`, private keys, `*.pem`, `*.pfx`, `*.kdbx`, `.npmrc`, `credentials.json`, ...); Windows system folders and files; application-data folders.
   - **Ambiguous names need evidence.** Folder names such as `build`, `venv`, `bin` or `target` are excluded only with evidence of generated output. A user's own `build` or `venv` folder is scanned. `*.key` is not excluded, because it is also Apple Keynote's extension.
@@ -862,6 +864,38 @@ Status: decided · 2026-12-01 · Owner (requested in the S4 M3c work package) ·
   - Reuse is within one document only; identical text in a copied file is embedded again.
   - The chunker is unchanged. Content-defined chunk boundaries could reduce the merged formats' one to three chunks further, but would need a chunker version bump; not worth it at these numbers.
 
+### D-054 A resource limit never replaces an unchanged file's valid content
+Status: decided · 2026-12-01 · Owner (clarification requested after S4 M3c) · Related: D-050, D-051, D-052, P-012
+
+**Problem.** A limit outcome (`too_large`, `decompression_limit`, `text_limit`) was treated like any no-text outcome: the file was written as `metadata_only` and its earlier chunk rows were retired. When an unchanged file was reprocessed in place after an extractor version change (D-050), a newer extractor that reads more (D-051: tables, notes, headers) or a newly added limit could remove content that was still a correct description of the file's bytes.
+
+**Decision.** The three limit reasons (`LIMIT_REASONS`) describe a safeguard, not the file. If processing stops at one of them, and all of the following hold, nothing is written and the earlier rows stay live:
+- the file's current hash equals its indexed hash;
+- it is `content_indexed`;
+- it has a live chunk version.
+
+In that case:
+- **What is recorded:**
+  - `processing_status = completed`;
+  - the content state stays `content_indexed`, with the limit as `content_state_reason`;
+  - live versions and `indexed_pipeline` are unchanged, so the rows are known to come from the older pipeline;
+  - `attempted_pipeline` is the current pipeline.
+- **No retry loop.** `queue_outdated` skips a completed file whose current pipeline was already attempted. The same bytes under the same pipeline give the same outcome. A content change or the next extractor version tries again.
+- **The safeguards are not weakened.** The over-limit extraction is still refused; only the decision about the old rows changes.
+
+**Unchanged behaviour, stated for clarity:**
+
+| Situation | Size, unpack or text limit | Timeout or crash (isolated extraction) |
+|---|---|---|
+| Unchanged file, reprocessed after an extractor change | Earlier content stays searchable; reason recorded (this decision) | Failure, retried under P-010; earlier content stays searchable throughout, also after the last attempt (D-050) |
+| Content changed since it was indexed | `metadata_only` with the reason; old rows retired, as they describe old bytes. Between the scan and processing they are `stale_content` and hidden (D-017) | Failure, retried; `stale_content` (hidden) meanwhile |
+| Never indexed | `metadata_only` with the reason; never recorded as indexed | Failure, retried; `metadata_only` with reason `timeout` or `extractor_crashed` |
+
+- **A content verdict is not a limit.** `no_text`, `no_text_layer`, `encrypted` and `undecodable` describe the file. A newer extractor's verdict replaces earlier rows: for example, binary data an older extractor indexed as text.
+- **A rebuild (D-050) cannot keep old rows:** they hold vectors from another model. A file that newly hits a limit there is content loss, which needs the owner's named decision before the switch.
+- **Limitation.** Raising a limit in P-012 does not by itself requeue files that hit it. They are tried again at their next content change or extractor version. A limit change that should reach existing files needs an extractor version bump.
+
+### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
 **Problem.** An unconstrained `uv lock` of the declared dependencies, followed by sync, would have upgraded the environment the project was developed and measured with:

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 import math
 from pathlib import Path
@@ -15,6 +15,7 @@ from syami.application.documents.lifecycle import (
 from syami.domain.document import (
     CONTENT_INDEXED_EXTENSIONS,
     FORMAT_FAMILIES,
+    LIMIT_REASONS,
     ContentState,
     ExtractionStatus,
     NoIndexableText,
@@ -61,6 +62,9 @@ class PreparedDocument:
     pipeline: str
     embedded: int = 0  # texts sent to the embedding model (chunks and filename)
     reused: int = 0  # texts whose stored vector was reused instead
+    # True when nothing was written because the file is unchanged and the new attempt stopped at a
+    # resource limit: the earlier extraction stays live (D-054).
+    kept_previous: bool = False
 
 
 @dataclass(frozen=True)
@@ -246,10 +250,33 @@ class DocumentProcessingService:
 
             store = self._store()
             live = connection.execute(
-                "SELECT indexed_chunk_version, indexed_filename_version FROM documents WHERE id = ?",
-                (document_id,)).fetchone()
+                "SELECT indexed_chunk_version, indexed_filename_version, indexed_content_hash, content_state "
+                "FROM documents WHERE id = ?", (document_id,)).fetchone()
             prepared = self.prepare(document, ReuseSource(store, live["indexed_chunk_version"],
                                                           live["indexed_filename_version"]))
+
+            if self._keeps_previous(prepared, live, document["content_hash"]):
+                # The bytes are the ones already indexed; only a resource safeguard stopped this
+                # attempt (e.g. a newer extractor now reads more text than the limit). The earlier
+                # extraction is still a correct description of the file, so its rows stay live and
+                # nothing is written. Recording the attempted pipeline stops queue_outdated from
+                # retrying the same deterministic outcome; a content change or the next extractor
+                # version tries again (D-054).
+                connection.execute(
+                    """
+                    UPDATE documents
+                    SET processing_status = ?, processed_at = ?, processing_error = NULL, attempt_count = 0,
+                        next_attempt_at = NULL, content_state_reason = ?, attempted_pipeline = ?
+                    WHERE id = ?
+                    """,
+                    (ExtractionStatus.COMPLETED.value, time.time(), prepared.content_state_reason,
+                     prepared.pipeline, document_id),
+                )
+                connection.commit()
+                logger.warning("Document %s: reprocessing stopped at a limit (%s); its earlier content stays "
+                               "searchable.", document_id, prepared.content_state_reason)
+                return replace(prepared, chunk_records=[], content_state=ContentState.CONTENT_INDEXED.value,
+                               kept_previous=True)
 
             # 1. Add the new version; the previous version stays live until SQLite says otherwise.
             version = store.write_document(document_id=document["id"], document_record=prepared.document_record,
@@ -261,11 +288,12 @@ class DocumentProcessingService:
                 SET processing_status = ?, processed_at = ?, processing_error = NULL, attempt_count = 0,
                     next_attempt_at = NULL, indexed_content_hash = ?, content_state = ?,
                     content_state_reason = ?, indexed_chunk_version = ?, indexed_filename_version = ?,
-                    indexed_pipeline = ?
+                    indexed_pipeline = ?, attempted_pipeline = ?
                 WHERE id = ?
                 """,
                 (ExtractionStatus.COMPLETED.value, time.time(), document["content_hash"], prepared.content_state,
-                 prepared.content_state_reason, chunk_version, version, prepared.pipeline, document_id),
+                 prepared.content_state_reason, chunk_version, version, prepared.pipeline, prepared.pipeline,
+                 document_id),
             )
             # 2. Record the new version as live (search admits only live versions).
             connection.commit()
@@ -286,6 +314,19 @@ class DocumentProcessingService:
 
         finally:
             connection.close()
+
+    @staticmethod
+    def _keeps_previous(prepared: PreparedDocument, live, content_hash: str | None) -> bool:
+        """Whether a limit outcome leaves the earlier extraction live instead of replacing it:
+        only for a file whose current bytes are the ones indexed, which is searchable now, and
+        only for resource limits. A content verdict from a newer extractor (no text, encrypted,
+        undecodable) describes the file itself and replaces the earlier rows."""
+        return (not prepared.chunk_records
+                and prepared.content_state_reason in LIMIT_REASONS
+                and live["content_state"] == ContentState.CONTENT_INDEXED.value
+                and live["indexed_chunk_version"] is not None
+                and content_hash is not None
+                and live["indexed_content_hash"] == content_hash)
 
     @staticmethod
     def _record_failure(connection, document_id: int, error: Exception) -> None:
@@ -337,9 +378,12 @@ def _attempted_pipeline(extension: str | None) -> str | None:
 def queue_outdated(db_path=None) -> int:
     """Queue files whose last processing used an older chunker or extractor (D-050):
     - completed files whose rows came from an older pipeline; their content state, hash and live
-      versions are left as they are, so the old rows stay searchable until the new ones are recorded;
+      versions are left as they are, so the old rows stay searchable until the new ones are recorded.
+      Not when the current pipeline was already tried and stopped at a limit (D-054): the same bytes
+      give the same outcome, so the earlier rows stay live without a retry loop;
     - failed files whose last attempt used an older pipeline (an extractor fix may now read them);
       their attempts start again. Failures under the current pipeline are left to the retry policy.
+    `attempted_pipeline` is the pipeline of the latest attempt, whatever its outcome.
     """
     by_pipeline: dict[str, list[str]] = {}
     for extension in sorted(CONTENT_INDEXED_EXTENSIONS):
@@ -354,11 +398,12 @@ def queue_outdated(db_path=None) -> int:
                 UPDATE documents
                 SET processing_status = ?, attempt_count = 0, next_attempt_at = NULL
                 WHERE deleted_at IS NULL AND lower(extension) IN ({placeholders}) AND (
-                    (processing_status = ? AND (indexed_pipeline IS NULL OR indexed_pipeline <> ?))
+                    (processing_status = ? AND (indexed_pipeline IS NULL OR indexed_pipeline <> ?)
+                        AND (attempted_pipeline IS NULL OR attempted_pipeline <> ?))
                     OR (processing_status = ? AND (attempted_pipeline IS NULL OR attempted_pipeline <> ?)))
                 """,
                 (ExtractionStatus.PENDING.value, *extensions, ExtractionStatus.COMPLETED.value, pipeline,
-                 ExtractionStatus.FAILED.value, pipeline),
+                 pipeline, ExtractionStatus.FAILED.value, pipeline),
             )
             queued += cursor.rowcount
         connection.commit()

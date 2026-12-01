@@ -70,6 +70,11 @@ NO_TEXT_REASONS: dict[str, str] = {
     "text_limit": "its extracted text is longer than the safety limit",
 }
 
+# Reasons that come from a resource safeguard rather than from the file's content. When an
+# unchanged, already-indexed file is reprocessed and stops at one of these, its earlier extraction
+# stays searchable (content_state stays content_indexed, with this reason recorded; D-054).
+LIMIT_REASONS = frozenset({"too_large", "decompression_limit", "text_limit"})
+
 
 class NoIndexableText(Exception):
     """Extraction finished, but the file has no text that may be indexed. Not retried: the same

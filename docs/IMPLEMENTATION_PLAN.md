@@ -285,6 +285,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   8. **Best-effort sync after SQLite commits;** stale copies marked and checked against SQLite at query time; the reconciler repairs them (E8).
   9. Index versioning (D-050): in-place reprocessing for chunker and extractor changes; a separate-index rebuild, validated and then switched to, for embedding-model or layout changes. The previous index is kept until discarded. A file that would lose content search at a switch (failed, no text, or source unavailable) needs the owner's decision naming it (D-050 amendment).
   10. Chunk-level embedding reuse: unchanged chunk texts keep their stored vectors when a file is processed again (D-053).
+  11. A resource limit reached while reprocessing an unchanged, already-indexed file keeps its earlier content searchable (D-054).
 - **Tests:**
   - contract tests for invariants 3, 4, 5 and 10;
   - phrase candidate and verification tests;
