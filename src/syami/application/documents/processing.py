@@ -9,7 +9,8 @@ from typing import Any
 from syami.application.documents.chunker import CHUNKER_VERSION, DocumentChunker
 from syami.application.documents.lifecycle import (
     UNAVAILABLE_RETRY_SECONDS,
-    is_source_unavailable,
+    is_embedding_model_missing,
+    uses_no_attempt,
     retry_delay_seconds,
 )
 from syami.domain.document import (
@@ -335,8 +336,9 @@ class DocumentProcessingService:
         - the file is unchanged (a reprocess after a pipeline change failed): the old rows are
           still correct and stay searchable (D-050);
         - never indexed: the file is metadata-only.
-        A source that cannot be read (unplugged drive, locked file) uses no attempt and is retried
-        every UNAVAILABLE_RETRY_SECONDS, so it recovers when the drive returns."""
+        A source that cannot be read (unplugged drive, locked file), or an embedding model that is
+        not installed (D-057), uses no attempt and is retried every UNAVAILABLE_RETRY_SECONDS, so it
+        recovers when the drive returns or the model is downloaded."""
         row = connection.execute(
             "SELECT attempt_count, content_hash, indexed_content_hash, content_state, content_state_reason, extension "
             "FROM documents WHERE id = ?", (document_id,),
@@ -344,14 +346,15 @@ class DocumentProcessingService:
         if row is None:
             return
         now = time.time()
-        unavailable = is_source_unavailable(error)
+        unavailable = uses_no_attempt(error)
         if unavailable:
             attempts, next_attempt = row["attempt_count"], now + UNAVAILABLE_RETRY_SECONDS
         else:
             attempts = row["attempt_count"] + 1
             next_attempt = now + retry_delay_seconds(attempts)
         if row["indexed_content_hash"] is None:
-            reason = "source_unavailable" if unavailable else getattr(error, "reason", "extraction_failed")
+            reason = ("embedding_model_unavailable" if is_embedding_model_missing(error) else
+                      "source_unavailable" if unavailable else getattr(error, "reason", "extraction_failed"))
             state = ContentState.METADATA_ONLY.value
         elif row["indexed_content_hash"] == row["content_hash"]:
             state, reason = row["content_state"], row["content_state_reason"]

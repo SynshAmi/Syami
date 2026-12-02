@@ -75,6 +75,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
 | D-054 | A resource limit never replaces an unchanged file's valid content | decided | 2026-12-01 |
 | D-055 | Planner v2 (S5): schema, working decisions and the E2 dev run | decided | 2026-12-01 |
+| D-056 | Search execution (S6): implementation, working decisions and acceptance | decided | 2026-12-02 |
+| D-057 | Offline model loading; the model download is an explicit setup step | decided | 2026-12-02 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -1002,6 +1004,118 @@ Status: decided (working decisions open to the owner's review) · 2026-12-01 · 
     - With no topic, no content search runs, so notes that discuss `Budget.xlsx` would also be missed.
   - **Possible fix.** When other words surround a filename, keep a content-search reading alongside the filename lookup. This would revise part of working decision 2 (filename probes are removed from the topic).
   - **Scope.** The quoted form, and the D-007 amendment for a query that is only a quoted filename, are not affected.
+
+### D-056 Search execution (S6): implementation, working decisions and acceptance
+Status: decided (working decisions open to the owner's review) · 2026-12-02 · Related: D-005-D-017, D-029, D-031, D-032, D-043, D-049, D-055, P-003-P-005, P-009
+
+**Implementation** (IMPLEMENTATION_PLAN S6 tasks 1-9):
+- `application/search/execution.py` (`SearchCoordinator`): modes, channels, lanes, admission, quote and current-content checks, groups, clarification, broader search, degradation.
+- `application/search/ranking.py` (pure): MaxP, lane merge, normalised RRF (k = 60), soft adjustment, the §15.4 order, the D-031 sections.
+- `application/search/labels.py` (pure): §17 labels and evidence.
+- `infrastructure/database/db.py`: planner-aligned predicates (exact folder segments, escaped `LIKE`, type sets, created and modified, `name:`), id sets, `metadata_documents`; identity lookups now ordered by id.
+- `domain/search.py`: result groups, constraint labels, clarification, degradation and the full `SearchResponse`.
+- Planner: `plan(query, readings)` re-plans with answered readings (§13.5); default plans are unchanged.
+- LanceDB store: `chunk_rows` (quote verification beyond the phrase budget); searches select `_score` / `_distance` explicitly.
+- Clarification policy lives in `execution.py`, not a separate `clarification.py`. The boundary is unchanged: it is orchestration over pure planner and ranking code.
+
+**Working decisions** (low risk; each is a small change if reversed):
+1. **Answers** are readings keyed by the ambiguity's span start (`answers={11: "modified"}`); the planner re-plans with them. An answered ambiguity is never asked again.
+2. **Metadata-only candidates.** Every listed file satisfies every hard constraint and at least one other non-vague stated criterion. Files meeting every strict-preferred constraint come first (D-031). A query with only vague signals lists every eligible file. Without this, a strict-preferred-only query ("PDFs in Downloads") would list the whole index after its matches.
+3. **Vague signals** ("recently", "large") have no value to match, so they get no score adjustment (§15.3 defines it for hedged constraints with a value) and are labelled `unknown`. In metadata-only mode they set the order: recency by its date field, newest first; "large"/"small" by size.
+4. **Lane merge.** The strict and relaxed lanes of one channel ran the same query, so a document keeps its better raw score from either; no extra vote (§14.3).
+5. **Low diversity** (§14.4): a full page of 200 chunks covering fewer than 10 documents is fetched again at 400.
+6. **Deterministic budget cut** (invariant 9). LanceDB breaks score ties arbitrarily; the acceptance run found a query whose 200th BM25 score was shared by 4 chunks. Each channel now fetches twice its budget, sorts by score, document and chunk, and cuts at the budget. A tie that may continue past the fetched page is dropped whole.
+7. **Alternative group with no preferred result:** the margin δ is measured from 0.
+8. **Relative paths** (S6.1): equality on the filename key, then the stored path must end with the whole relative path at a segment boundary. With several roots, every matching file is returned (as D-029 does for folders). Absolute paths use exact `path_key` equality.
+9. **Folder segments** are matched over the whole absolute path, so a folder name above a scan root matches every file below it (e.g. "Documents" when the root is inside Documents).
+10. **Material questions** (D-009): the first two pending ambiguities, in span order, are each flipped once and run internally; questions for those whose top-10 membership differs are batched into one request.
+11. **Unknown folder**: a fixed question with no options ("check the name, or search without it"); another folder is never substituted (§11).
+12. **Broader search**: soft constraints relaxed first; only if that finds nothing, strict-preferred too. Every result labels every constraint; `relaxed[]` lists the relaxed ones it misses. The stale-content group excludes files already shown.
+13. **Explicit sort in a topical query** orders results within each section; relevance breaks ties.
+14. **Search loads the embedding model from the local cache only** (`local_files_only`, invariant 11). A missing model is an embedding degradation. Indexing keeps its existing loading (open item below).
+
+**Acceptance** (`eval/run_s6_acceptance.py`; synthetic corpus, 311 files, real `all-MiniLM-L6-v2`; 261 gated dev queries; the test split is not used). Each query ran normally and again, with every clarification answer, as a broader search, and with the content-vector channel failing. Invariants 5-8 are re-derived from SQLite and stored chunk text by `syami_eval/s6_acceptance.py`.
+- 963 responses, 81,429 results: **no violations** of invariants 5, 6, 7, 8, 9 or 10 (after working decision 6).
+- Exclusion check 4 (D-043) passes, and its negative control fails as it should.
+- Warm search latency on this corpus, including clarification's internal runs: p50 49 ms, p95 120 ms, maximum 252 ms. Not comparable with P-008's 50k-chunk budget.
+
+**Limitations and open items.**
+- **Ask rate (owner decision, E9).** 85 of 261 dev queries (33 %) returned a question: 86 ambiguous-cue questions and 4 date-field questions. Gold expects 4. D-009 is unchanged; the review below gives the evidence and a proposal.
+- **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented.
+- ~~Indexing contacts the model hub when it loads the embedding model.~~ **Resolved by D-057** (2026-12-02): model loading is offline everywhere; the download is an explicit setup command.
+
+**Review of the open items (2026-12-02, owner request; nothing below changes behaviour).**
+
+*1. Clarification rate.* Method: `SearchCoordinator` on the S6 acceptance index (synthetic corpus, real model), all 261 gated dev queries; the test split was not used.
+- **Every one of the 86 ambiguous-cue questions is a type cue:** presentation 27, Word 14, Markdown 12, PDF 12, Java 11, text 10. No year or recency cue was material.
+- **Why they are material: the rule cannot tell them apart.** The constraint reading does two things, and each alone changes the top 10 in most cases:
+  - removing the word from the topic changes it in 73 of 86;
+  - adding the strict-preferred type changes it in 71 of 86, because a preference is designed to reorder.
+  
+  The default and constraint readings share a median of 3 of their top 10. A relevance-based check (E9's gold definition) would not help either: the relevant files in the top 10 differ in 83 of 90 compared readings.
+- **The default reading is usually right.**
+  - The target file is in the default top 10 in 79 of 90 compared readings, but in the constraint reading's top 10 in only 51.
+  - The constraint reading loses the target in 30 cases and gains it in 2.
+  - Examples:
+    - "presentation skills keeping one idea per slide": `presentation` → presentation files; the target is lost.
+    - "Markdown links footnotes and diagrams": `Markdown` → `.md`; the target is lost.
+    - "PDF parsing reading order in multiple columns": `PDF` → `.pdf`; 4 of 10 shared.
+- **Some ambiguity records are spurious.** For 24 of the 86 questioned cues, the owner-reviewed gold records no ambiguity:
+  - `Java` (11), e.g. "Java interview slides…";
+  - `presentation` (9);
+  - `Word` (3);
+  - `text` (1).
+
+  This is a planner precision issue for the D-055 review.
+- **Gold:** the 4 date-field questions are exactly the 4 dev queries gold expects to ask. Gold expects no ambiguous-cue question (D-046 froze these labels after owner review).
+- **Proposal (needs the owner; amends D-009 and §13.1).** Stop comparing "constraint vs topic word" readings of type, year and recency cues the planner reads as part of the topic. Instead:
+  - show the reading taken as a non-blocking interpretation label, with the explicit syntax for the other reading (`type:pdf`);
+  - keep the top-10 comparison for created vs modified dates, and the fixed questions.
+- **Expected dev effect:**
+  - 85 → 4 questions (1.5 %): necessary 4, unnecessary 0, missed 0 against gold (now 81 unnecessary);
+  - one fewer internal retrieval per ambiguous query.
+- **Cost:** a user who meant the file type gets topical results, with the type not preferred, until they rephrase or use the label's syntax. On dev, that reading would have brought the target into the top 10 in 2 cases.
+- **Narrower variants considered and rejected:**
+  - a membership-overlap threshold has no principled value (the overlaps spread from 0 to 9);
+  - a relevance-based check cannot run at query time.
+
+*2. Unsupported files and name search.* A full fix touches several S4 mechanisms, so it is proposed, not implemented:
+- the scan's queue rule for unsupported types (D-051: recorded without a hash, never queued);
+- processing (write a filename-only row with an embedded filename);
+- the rebuild work list and validation (D-050 builds only content-indexed types);
+- the reconciler's requeue of a missing filename row.
+
+Each consistency and admission check already works per `indexed_filename_version` and would need no change.
+- **Cost:** one short filename embedding per unsupported file, and rebuilds include them.
+- **Until then:** exact names and `name:` find every file, including unsupported ones (`tests/integration/test_unsupported_names.py` pins both, and the remaining gap).
+- The D-055 follow-up (`Notes about Budget.xlsx`) is unchanged.
+- Date ranges use the query time's fixed UTC offset; a range crossing a daylight-saving change can be an hour off at one end (no effect in India).
+- Folder id sets above 2,501 ids remain unmeasured (D-049).
+- δ, N, the soft adjustment, budgets and RRF k stay provisional (P-003-P-005, P-009; E10, E14).
+- The CLI and `--json` (S8) are not built; `answers` is the API the CLI will use.
+
+### D-057 Offline model loading; the model download is an explicit setup step
+Status: decided · 2026-12-02 · Owner request (S6 review) · Related: D-023, D-056, invariant 11, P-006
+
+**Problem.** `SentenceTransformer(name)` asks the model hub for updates even when the model is cached, so indexing (and search, until D-056) contacted the network, against invariant 11. A first run also downloaded the model implicitly.
+
+**Decision.**
+- **Offline by default.** `SentenceTransformerEmbedder` loads with `local_files_only=True` everywhere (processing, the scheduler, the reconciler, rebuilds, search, eval tools). The hub is never contacted.
+- **Missing model.** `EmbeddingModelUnavailable` (an `OSError`) says the model is not installed and gives the setup command.
+  - Processing: the file uses **no attempt**, its reason is `embedding_model_unavailable`, and it is retried every `UNAVAILABLE_RETRY_SECONDS`, as for an unreachable source. Rebuilds treat it the same way.
+  - Search: the vector channels are skipped and labelled degraded (§19).
+- **The download is a setup step the user runs** (the only network use, D-023):
+  - `.venv\Scripts\python -m syami.infrastructure.embedding --download`
+  - `--check` reports, without network, whether the model loads.
+- **Setup on a new computer:** `uv sync`, then the download command once. Indexing before the download records each file as waiting for the model, and nothing is lost.
+
+**Tests** (`tests/integration/test_offline_model.py`): every socket call blocked and recorded:
+- the installed model loads and embeds with no network attempt;
+- indexing and search end to end make no network attempt;
+- a missing model raises the actionable error without a download attempt;
+- indexing with a missing model records the reason and uses no attempt;
+- only `download_model` loads with `local_files_only=False`;
+- the setup check reports a missing model.
 
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12

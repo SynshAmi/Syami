@@ -1,15 +1,52 @@
+r"""The local embedding model (P-006; D-057).
+
+Loading is offline by default: the model is read from the local model cache and the model hub is
+never contacted, so indexing and search make no network connection (invariant 11). The only code
+that downloads is `download_model()`, an explicit setup action:
+
+    .venv\Scripts\python -m syami.infrastructure.embedding --download
+"""
+from pathlib import Path
 from typing import Any
+
+DEFAULT_MODEL = "all-MiniLM-L6-v2"
+DOWNLOAD_COMMAND = r".venv\Scripts\python -m syami.infrastructure.embedding --download"
+
+
+class EmbeddingModelUnavailable(OSError):
+    """The embedding model is not in the local model cache. Nothing downloads it implicitly."""
+
+
+def _missing(model_name: str) -> EmbeddingModelUnavailable:
+    return EmbeddingModelUnavailable(
+        f"The embedding model '{model_name}' is not installed on this computer. Syami does not download "
+        f"it during indexing or search. Download it once with: {DOWNLOAD_COMMAND}")
+
+
+def download_model(model_name: str = DEFAULT_MODEL, cache_folder: str | Path | None = None) -> None:
+    """Setup action: fetch the model into the local cache. The only network use in Syami (D-057)."""
+    from sentence_transformers import SentenceTransformer
+
+    options = {"cache_folder": str(cache_folder)} if cache_folder is not None else {}
+    SentenceTransformer(model_name, local_files_only=False, **options)
 
 
 class SentenceTransformerEmbedder:
 
     def __init__(
         self,
-        model_name: str = "all-MiniLM-L6-v2",
+        model_name: str = DEFAULT_MODEL,
         model: Any | None = None,
+        local_files_only: bool = True,
+        cache_folder: str | Path | None = None,
     ):
         self._model_name = model_name
         self._model = model
+        # True (the default): load only the locally cached model and never contact the model hub
+        # (invariant 11); a missing model raises EmbeddingModelUnavailable. False is for the
+        # explicit download path only.
+        self._local_files_only = local_files_only
+        self._cache_folder = str(cache_folder) if cache_folder is not None else None
 
     @property
     def model_id(self) -> str:
@@ -19,7 +56,16 @@ class SentenceTransformerEmbedder:
     def _get_model(self) -> Any:
         if self._model is None:
             from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(self._model_name)
+
+            options: dict[str, Any] = {"local_files_only": self._local_files_only}
+            if self._cache_folder is not None:
+                options["cache_folder"] = self._cache_folder
+            try:
+                self._model = SentenceTransformer(self._model_name, **options)
+            except OSError as error:
+                if self._local_files_only:
+                    raise _missing(self._model_name) from error
+                raise
 
         return self._model
 

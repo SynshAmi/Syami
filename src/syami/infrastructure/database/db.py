@@ -1,6 +1,12 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any
+import unicodedata
+
+from syami.domain.search import normalize_filename_key
 
 from syami.infrastructure.database.migrations import migrate
 from syami.infrastructure.runtime.paths import default_sqlite_path
@@ -35,58 +41,41 @@ def init_db(db_path: Path | str | None = None) -> None:
         connection.close()
 
 
+def _by_key(connection: sqlite3.Connection, column: str, value: str, limit: int | None) -> list[sqlite3.Row]:
+    """Live rows whose identity key equals `value`, in document-id order (deterministic, invariant 9).
+    `limit=None` returns every match, so callers can apply hard constraints before a budget."""
+    if not value:
+        return []
+    if column not in ("filename_key", "stem_key", "path_key"):
+        raise ValueError(f"not an identity key column: {column}")
+    sql = f"SELECT * FROM documents WHERE {column} = ? AND deleted_at IS NULL ORDER BY id"
+    if limit is None:
+        return connection.execute(sql, (value,)).fetchall()
+    return connection.execute(sql + " LIMIT ?", (value, limit)).fetchall()
+
+
 def get_documents_by_filename_key(
     connection: sqlite3.Connection,
     filename_key: str,
-    limit: int = 25,
+    limit: int | None = 25,
 ) -> list[sqlite3.Row]:
-    if not filename_key:
-        return []
-    return connection.execute(
-        """
-        SELECT *
-        FROM documents
-        WHERE filename_key = ? AND deleted_at IS NULL
-        LIMIT ?
-        """,
-        (filename_key, limit),
-    ).fetchall()
+    return _by_key(connection, "filename_key", filename_key, limit)
 
 
 def get_documents_by_stem_key(
     connection: sqlite3.Connection,
     stem_key: str,
-    limit: int = 25,
+    limit: int | None = 25,
 ) -> list[sqlite3.Row]:
-    if not stem_key:
-        return []
-    return connection.execute(
-        """
-        SELECT *
-        FROM documents
-        WHERE stem_key = ? AND deleted_at IS NULL
-        LIMIT ?
-        """,
-        (stem_key, limit),
-    ).fetchall()
+    return _by_key(connection, "stem_key", stem_key, limit)
 
 
 def get_documents_by_path_key(
     connection: sqlite3.Connection,
     path_key: str,
-    limit: int = 25,
+    limit: int | None = 25,
 ) -> list[sqlite3.Row]:
-    if not path_key:
-        return []
-    return connection.execute(
-        """
-        SELECT *
-        FROM documents
-        WHERE path_key = ? AND deleted_at IS NULL
-        LIMIT ?
-        """,
-        (path_key, limit),
-    ).fetchall()
+    return _by_key(connection, "path_key", path_key, limit)
 
 
 def get_documents_by_ids(
@@ -149,3 +138,96 @@ def get_metadata_candidates(
         LIMIT ?
     """
     return connection.execute(query, tuple(params)).fetchall()
+
+# --- planner-aligned metadata queries (S6 task 1; QUERY_ARCHITECTURE §10, §11, §14.1) ---------------
+
+@dataclass(frozen=True)
+class Predicate:
+    """One SQL condition on the documents table, with its parameters. Built only by the functions
+    below, so no caller writes SQL text."""
+    sql: str
+    params: tuple[Any, ...] = ()
+
+
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def predicate_extensions(extensions: Sequence[str]) -> Predicate:
+    values = tuple(dict.fromkeys(e.lower() for e in extensions))
+    if not values:
+        return Predicate("0")
+    return Predicate(f"extension IN ({','.join('?' for _ in values)})", values)
+
+
+def predicate_compare(column: str, op: str, value: float) -> Predicate:
+    if column not in ("size", "created_at", "modified_at") or op not in (">", "<", ">=", "<="):
+        raise ValueError(f"unsupported comparison {column} {op}")
+    return Predicate(f"{column} {op} ?", (value,))
+
+
+def folder_segment_key(name: str) -> str:
+    """A folder name in the form of a `path_key` segment (domain.search.normalize_path_key)."""
+    return unicodedata.normalize("NFKC", os.path.normcase(name)).strip().replace("\\", "/").strip("/")
+
+
+def predicate_folder(name: str) -> Predicate:
+    """Files inside a folder whose name is exactly `name`: a whole path segment, compared under
+    Windows normalisation. "notes" matches .../notes/... but never .../my notes/... or .../notes-old/...
+    Every folder with that name matches (D-013, D-029)."""
+    key = folder_segment_key(name)
+    if not key or "/" in key:
+        return Predicate("0")
+    return Predicate("path_key LIKE ? ESCAPE '\\'", (f"%/{_like_escape(key)}/%",))
+
+
+def predicate_name(term: str) -> Predicate:
+    """`name:` (D-036): a case-insensitive substring of the filename (its normalised key)."""
+    key = normalize_filename_key(term)
+    if not key:
+        return Predicate("0")
+    return Predicate("filename_key LIKE ? ESCAPE '\\'", (f"%{_like_escape(key)}%",))
+
+
+def document_ids_where(connection: sqlite3.Connection, predicate: Predicate) -> set[int]:
+    """Ids of live documents satisfying the predicate (folder and name filters resolve to id sets, D-049)."""
+    rows = connection.execute(f"SELECT id FROM documents WHERE deleted_at IS NULL AND ({predicate.sql})",
+                              predicate.params)
+    return {int(row["id"]) for row in rows}
+
+
+def any_document_where(connection: sqlite3.Connection, predicate: Predicate) -> bool:
+    return connection.execute(f"SELECT 1 FROM documents WHERE deleted_at IS NULL AND ({predicate.sql}) LIMIT 1",
+                              predicate.params).fetchone() is not None
+
+
+_ORDER_COLUMNS = {"created_at", "modified_at", "size", "filename_key", "path_key", "id"}
+
+
+def metadata_documents(
+    connection: sqlite3.Connection,
+    required: Sequence[Predicate] = (),
+    any_of: Sequence[Predicate] = (),
+    preferred: Sequence[Predicate] = (),
+    order: Sequence[tuple[str, bool]] = (("created_at", True),),
+    limit: int = 100,
+) -> list[sqlite3.Row]:
+    """Live documents satisfying every `required` predicate and, when given, at least one of `any_of`.
+    Rows satisfying every `preferred` predicate come first; then `order` ((column, descending) pairs),
+    then path and id, so the order is total and deterministic."""
+    where = ["deleted_at IS NULL"] + [f"({p.sql})" for p in required]
+    params: list[Any] = [x for p in required for x in p.params]
+    if any_of:
+        where.append("(" + " OR ".join(f"({p.sql})" for p in any_of) + ")")
+        params += [x for p in any_of for x in p.params]
+    order_sql, order_params = [], []
+    if preferred:
+        order_sql.append("(" + " AND ".join(f"({p.sql})" for p in preferred) + ") DESC")
+        order_params = [x for p in preferred for x in p.params]
+    for column, descending in order:
+        if column not in _ORDER_COLUMNS:
+            raise ValueError(f"cannot order by {column}")
+        order_sql.append(f"{column} {'DESC' if descending else 'ASC'}")
+    order_sql += ["path_key ASC", "id ASC"]
+    sql = f"SELECT * FROM documents WHERE {' AND '.join(where)} ORDER BY {', '.join(order_sql)} LIMIT ?"
+    return connection.execute(sql, (*params, *order_params, limit)).fetchall()

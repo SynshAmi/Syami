@@ -313,6 +313,12 @@ class LanceDBVectorStore:
         return {row["text"]: row["vector"] for row in self._version_rows(
             self._chunks_table_name, document_id, row_version, ["text", "vector"])}
 
+    def chunk_rows(self, document_id: int, row_version: int) -> list[dict[str, Any]]:
+        """One version of a document's chunk rows without vectors (quote verification of a candidate
+        the phrase index did not list, §14.5)."""
+        return self._version_rows(self._chunks_table_name, document_id, row_version,
+                                  ["document_id", "chunk_index", "row_version", "content_hash", "text"])
+
     def filename_embedding(self, document_id: int, row_version: int) -> tuple[str, list[float]] | None:
         """(filename text, vector) of one version of a document's filename row, if stored."""
         rows = self._version_rows(self._documents_table_name, document_id, row_version,
@@ -424,7 +430,11 @@ class LanceDBVectorStore:
             builder = table.search(query, **search_args)
             if where:
                 builder = builder.where(where, prefilter=True)  # never post-filter (D-028 item 4)
-            return builder.select([n for n in schema.names if n not in _VECTOR_COLUMNS]).limit(limit).to_list()
+            # The relevance column is selected explicitly: LanceDB stops adding it implicitly in a
+            # future version, and ranking needs it (_score for full text, _distance for vectors).
+            score = "_score" if search_args.get("query_type") == "fts" else "_distance"
+            columns = [n for n in schema.names if n not in _VECTOR_COLUMNS] + [score]
+            return builder.select(columns).limit(limit).to_list()
         except Exception as error:
             raise ChannelUnavailable(
                 f"Search on '{table_name}' failed ({type(error).__name__}: {error})"

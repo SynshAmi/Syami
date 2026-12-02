@@ -12,7 +12,8 @@ Stages, each reading the normalised text and the spans already taken, never edit
 7. topic text: every word outside the taken spans, less closed-class words.
 Any exception gives a degraded plan: topic = normalised query, no constraints.
 """
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 import logging
 import re
@@ -96,14 +97,17 @@ class QueryPlanner:
     def __init__(self, reference_time: datetime | None = None):
         self._reference_time = reference_time
 
-    def plan(self, raw_query: str) -> QueryPlan:
+    def plan(self, raw_query: str, readings: Mapping[int, str] | None = None) -> QueryPlan:
+        """`readings` chooses a reading for an ambiguity, keyed by its span start, e.g. {12: "modified"}
+        or {0: "type=pdf"} (an answer to a clarification, §13.5). Unknown keys or readings are ignored,
+        so an answer never changes how the rest of the query is read."""
         reference = self._reference_time or datetime.now().astimezone()
         if reference.tzinfo is None:
             reference = reference.astimezone()
         raw = raw_query or ""
         normalised = normalise(raw)
         try:
-            plan = _Planning(raw, normalised, reference).run()
+            plan = _Planning(raw, normalised, reference, dict(readings or {})).run()
             validate(plan)
             return plan
         except Exception as error:  # fail safe: never a constraint the planner is unsure of (§5)
@@ -114,8 +118,9 @@ class QueryPlanner:
                              degraded=True)
 
 
-def plan_query(raw_query: str, reference_time: datetime | None = None) -> QueryPlan:
-    return QueryPlanner(reference_time).plan(raw_query)
+def plan_query(raw_query: str, reference_time: datetime | None = None,
+               readings: Mapping[int, str] | None = None) -> QueryPlan:
+    return QueryPlanner(reference_time).plan(raw_query, readings)
 
 
 class PlanInvalid(ValueError):
@@ -157,8 +162,9 @@ class _Token:
 
 class _Planning:
 
-    def __init__(self, raw: str, text: str, reference: datetime):
+    def __init__(self, raw: str, text: str, reference: datetime, readings: dict[int, str] | None = None):
         self.raw, self.text, self.reference = raw, text, reference
+        self.readings = readings or {}
         self.tokens = [_Token(m.start(), m.end(), m.group(0)) for m in _WORD.finditer(text)]
         self.taken: list[RoleSpan] = []
         self.constraints: list[Constraint] = []
@@ -473,9 +479,12 @@ class _Planning:
                 self.warnings.append(f"vague date '{self.text[cue.start:cue.end]}' is not used as a filter (D-010)")
                 continue
             if cue.kind == "bare_year":
-                self.ambiguities.append(Ambiguity(self.span(cue.start, cue.end), ("topic", "created=year"), "topic",
-                                                  "a year without a date frame"))
-                continue
+                year = re.search(r"(?:19|20)\d{2}", self.text[cue.start:cue.end])
+                if self.readings.get(cue.start) != "created=year" or year is None:
+                    self.ambiguities.append(Ambiguity(self.span(cue.start, cue.end), ("topic", "created=year"),
+                                                      "topic", "a year without a date frame"))
+                    continue
+                cue = replace(cue, value=parse_date_value(year.group(0), self.reference), kind="range")
             if self.negated(cue.start):
                 self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
                 continue
@@ -489,6 +498,9 @@ class _Planning:
             if preposition and self.free(take_from - len(preposition.group(0)), take_from):
                 take_from -= len(preposition.group(0))
             stated = field is not None
+            answered = self.readings.get(cue.start)
+            if not stated and answered in ("created", "modified"):
+                field, stated = Field(answered), True
             field = field or Field.CREATED  # D-011: created is the default date
             interpretation = Interpretation.VAGUE if cue.kind == "recency" else Interpretation.EXPLICIT
             constraint = Constraint(field, cue.value, interpretation, self.restrictiveness(cue.start, cue.end),
@@ -517,12 +529,14 @@ class _Planning:
             nxt = following.lower if following else None
             names_files = nxt is None or nxt in V.GENERIC_FILE_NOUNS or nxt in V.FILE_NOUNS \
                 or nxt in V.STRONG_FORMAT_WORDS or nxt in V.WEAK_FORMAT_WORDS
-            if not names_files:
+            if not names_files and self.readings.get(start) != "recency":
                 if token.lower != "new":
                     self.ambiguities.append(Ambiguity(self.span(start, token.end), ("topic", "recency"), "topic",
                                                       "modifies the topic"))
                 continue
             field, field_at = self._date_field(start, token.end)
+            if field is None and self.readings.get(start) in ("created", "modified"):
+                field, field_at = Field(self.readings[start]), start
             constraint = Constraint(field or Field.CREATED, None, Interpretation.VAGUE, self.restrictiveness(start, token.end),
                                     Evidence(self.span(start, token.end), "date:recency", "rule"),
                                     field_stated=field is not None, vague=token.lower)
@@ -607,7 +621,7 @@ class _Planning:
             i = last + 1
             frame = self._type_frame(first, last, strong, has_noun)
             family = V.FAMILY_NAMES.get(extensions, word)
-            if frame == "topic":
+            if frame == "topic" and self.readings.get(start) != f"type={family}":
                 self.ambiguities.append(Ambiguity(self.span(start, end), ("topic", f"type={family}"), "topic",
                                                   "part of the topic"))
                 continue

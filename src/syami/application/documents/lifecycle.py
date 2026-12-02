@@ -25,6 +25,20 @@ def is_source_unavailable(error: BaseException) -> bool:
     return isinstance(error, (FileNotFoundError, PermissionError))
 
 
+def is_embedding_model_missing(error: BaseException) -> bool:
+    """The embedding model is not installed (D-057). Nothing is wrong with the file."""
+    from syami.infrastructure.embedding.embedder import EmbeddingModelUnavailable
+
+    return isinstance(error, EmbeddingModelUnavailable)
+
+
+def uses_no_attempt(error: BaseException) -> bool:
+    """Failures that say nothing about the file: its source is unreachable, or the embedding model
+    is not installed. They are retried every UNAVAILABLE_RETRY_SECONDS without using an attempt, so
+    the file recovers once the drive returns or the model is downloaded."""
+    return is_source_unavailable(error) or is_embedding_model_missing(error)
+
+
 def retry_delay_seconds(attempt_count: int) -> float:
     """Delay after the given number of failed attempts (attempt_count >= 1)."""
     exponent = max(0, attempt_count - 1)

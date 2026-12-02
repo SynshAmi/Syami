@@ -17,7 +17,7 @@ import logging
 import time
 from typing import Any
 
-from syami.application.documents.lifecycle import MAX_ATTEMPTS, is_source_unavailable, retry_delay_seconds
+from syami.application.documents.lifecycle import MAX_ATTEMPTS, retry_delay_seconds, uses_no_attempt
 from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService, ReuseSource
 from syami.application.index_registry import (
     CURRENT_SPEC,
@@ -191,9 +191,9 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
                                                              earlier["filename_version"]))
             version = store.write_document(document_id, prepared.document_record, prepared.chunk_records)
         except Exception as error:
-            if not is_source_unavailable(error):
+            if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)
-            # e.g. an unplugged drive: retried every step, no attempt used
+            # e.g. an unplugged drive or a missing embedding model: retried every step, no attempt used
             connection.execute("UPDATE rebuild_items SET status = 'unavailable', error = ? "
                                "WHERE index_id = ? AND document_id = ?",
                                (f"{type(error).__name__}: {error}", build.id, document_id))

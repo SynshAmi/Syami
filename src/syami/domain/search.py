@@ -6,6 +6,8 @@ import re
 from typing import Any
 import unicodedata
 
+from syami.domain.query_plan import QueryPlan
+
 
 class IdentityTier(str, Enum):
     NONE = "none"
@@ -73,6 +75,7 @@ class EvidenceType(str, Enum):
     TITLE_SEMANTIC = "title_semantic"
     CONTENT_SEMANTIC = "content_semantic"
     METADATA = "metadata"
+    QUOTE_MATCH = "quote_match"
     DEGRADATION = "degradation"
 
 
@@ -97,6 +100,8 @@ class PassageEvidence:
 
 @dataclass
 class DocumentMetadata:
+    """Authoritative metadata, always hydrated from SQLite (D-016). `path` is the display path,
+    in its original casing (§18.1)."""
     id: int
     path: str
     filename: str
@@ -106,6 +111,33 @@ class DocumentMetadata:
     modified_at: float = 0.0
     content_hash: str | None = None
     processing_status: str | None = None
+    content_state: str | None = None  # content_indexed | metadata_only | unsupported | stale_content (D-018)
+    content_state_reason: str | None = None
+
+
+class ResultGroup(str, Enum):
+    """§16, §17 (D-014, D-031)."""
+    PRIMARY = "primary"
+    ALTERNATIVE = "alternative"
+    BROADER = "broader"
+    STALE_CONTENT = "stale_content"
+
+
+class Satisfaction(str, Enum):
+    SATISFIED = "satisfied"
+    NOT_SATISFIED = "not_satisfied"
+    UNKNOWN = "unknown"  # a vague signal ("recently", "large") has no value to check
+
+
+@dataclass(frozen=True)
+class ConstraintLabel:
+    """One constraint as applied to a result or a response (§17): field, value, enforcement and,
+    per result, whether the file satisfies it (from SQLite values)."""
+    field: str
+    value: Any
+    enforcement: str
+    span: str = ""
+    status: Satisfaction | None = None
 
 
 @dataclass
@@ -120,3 +152,59 @@ class SearchResult:
     passages: list[PassageEvidence] = field(default_factory=list)
     channel_ranks: dict[str, int] = field(default_factory=dict)
     channel_scores: dict[str, float] = field(default_factory=dict)
+    # §17 per-result labels (D-015).
+    group: ResultGroup = ResultGroup.PRIMARY
+    constraints: list[ConstraintLabel] = field(default_factory=list)
+    relaxed: list[ConstraintLabel] = field(default_factory=list)  # broader search only
+    alternative_reason: str | None = None  # alternative group only
+    date_basis: str | None = None  # created | modified, when a date constraint applied
+
+
+class ResponseState(str, Enum):
+    """§17 response states."""
+    RESULTS = "results"
+    CLARIFICATION_REQUIRED = "clarification_required"
+    NO_RESULTS = "no_results"
+
+
+@dataclass(frozen=True)
+class ClarificationOption:
+    """One reading of one ambiguity. Passing `answer` back as `answers` re-plans the query with
+    that reading (§13.5)."""
+    label: str
+    answer: dict[int, str]
+
+
+@dataclass(frozen=True)
+class ClarificationQuestion:
+    text: str
+    reason: str  # date_field | recent_files | ambiguous_cue | unknown_folder
+    options: tuple[ClarificationOption, ...] = ()
+
+
+@dataclass(frozen=True)
+class Clarification:
+    """Asked before any result is shown (D-009). Several questions are batched into one request."""
+    questions: tuple[ClarificationQuestion, ...]
+    answer_syntax: str
+
+
+@dataclass(frozen=True)
+class Degradation:
+    """A component that failed or was skipped, and what that means for the results (§19)."""
+    component: str  # planning | embedding | lancedb | quote_verification | a RetrievalChannel value
+    effect: str
+
+
+@dataclass(frozen=True)
+class SearchResponse:
+    """One search (§17): the plan it ran, its state, its ordered results and its labels."""
+    plan: QueryPlan
+    state: ResponseState
+    results: tuple[SearchResult, ...] = ()
+    clarification: Clarification | None = None
+    interpretation: tuple[ConstraintLabel, ...] = ()  # the constraints applied, with their spans
+    sort_basis: str | None = None  # relevance | created_desc | modified_desc | <field>_<asc|desc> (D-032)
+    broader_search_available: tuple[ConstraintLabel, ...] | None = None  # constraints it would relax, in order
+    degraded: tuple[Degradation, ...] = ()
+    warnings: tuple[str, ...] = ()

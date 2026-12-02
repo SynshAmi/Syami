@@ -5,6 +5,8 @@ Checks (numbering from D-043):
   2 processing - no excluded path or marker token reached extraction, chunking or embedding
   3 index      - no LanceDB row points into an excluded folder; marker tokens are not
                  found by full-text search or in stored chunk text
+  4 search     - queries for the marker tokens and the marker filenames never return an excluded
+                 file, in any result group, normal or broader (S6)
   6 logs       - no excluded path appears in the INFO-level log
 Check 5 (exclusion added later) is exercised by the caller re-running checks 1 and 3.
 
@@ -185,6 +187,26 @@ def check_index(db_path, vector_store: Any, excluded: list[str], markers: list[s
         f"{marker_rows} chunks contain markers, "
         f"{fts_hits} full-text hits for markers ({rows_scanned} rows scanned)",
     )
+
+
+def check_search_results(coordinator: Any, excluded: list[str], markers: list[str],
+                         marker_filenames: list[str]) -> CheckResult:
+    """Check 4: every marker token, quoted marker and marker filename, searched normally and as a
+    broader search, returns no file under an excluded folder and no text containing a marker."""
+    queries = [*markers, *(f'"{m}"' for m in markers), *marker_filenames]
+    leaked_files = 0
+    marker_texts = 0
+    lowered = [m.lower() for m in markers]
+    for query in queries:
+        for broader in (False, True):
+            for result in coordinator.search(query, broader=broader).results:
+                if result.document is None or _under(result.document.path, excluded):
+                    leaked_files += 1
+                texts = [p.text for p in result.passages] + [e.snippet or "" for e in result.evidence]
+                marker_texts += sum(1 for t in texts if any(m in t.lower() for m in lowered))
+    return CheckResult("4 search", leaked_files == 0 and marker_texts == 0,
+                       f"{leaked_files} results in excluded folders, {marker_texts} result texts contain markers "
+                       f"({len(queries)} queries, normal and broader)")
 
 
 def check_logs(log_file: Path, excluded: list[str]) -> CheckResult:

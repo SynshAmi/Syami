@@ -23,8 +23,10 @@ from syami_eval.exclusion_check import (
     check_logs,
     check_metadata,
     check_processing,
+    check_search_results,
     instrument_processors,
 )
+from syami.application.search.execution import SearchCoordinator
 
 MARKER_EXPLICIT = "syamiexclmarkeralpha"
 MARKER_NESTED = "syamiexclmarkerbeta"
@@ -91,6 +93,13 @@ def _index_and_process(s):
     s["worker"].run(batch_size=50)
 
 
+def _search(s):
+    return SearchCoordinator(s["db"], store=s["store"], embedder=FakeEmbedder())
+
+
+MARKER_FILES = [f"secret_{MARKER_EXPLICIT}.txt", f"nested_{MARKER_NESTED}.md"]
+
+
 def test_excluded_folders_are_never_stored_processed_indexed_or_logged(setup):
     s = setup
     excluded = [str(s["explicit"]), str(s["nested"])]
@@ -102,11 +111,16 @@ def test_excluded_folders_are_never_stored_processed_indexed_or_logged(setup):
     assert s["store"].search_chunks_lexical(MARKER_CONTROL, limit=5)
     assert any(MARKER_CONTROL in text for text in s["log"].texts)
 
+    # Search finds the control by its token and its filename (check 4 is not vacuous).
+    assert _search(s).search(MARKER_CONTROL).results
+    assert _search(s).search(f"control_{MARKER_CONTROL}.txt").results
+
     markers = [MARKER_EXPLICIT, MARKER_NESTED]
     results = [
         check_metadata(s["db"], excluded),
         check_processing(s["log"], excluded, markers),
         check_index(s["db"], s["store"], excluded, markers),
+        check_search_results(_search(s), excluded, markers, MARKER_FILES),
         check_logs(s["log_file"], excluded),
     ]
     assert all(r.passed for r in results), [(r.check, r.detail) for r in results]
@@ -124,6 +138,7 @@ def test_checks_detect_leakage_when_folders_are_not_excluded(setup):
         check_metadata(s["db"], folders),
         check_processing(s["log"], folders, markers),
         check_index(s["db"], s["store"], folders, markers),
+        check_search_results(_search(s), folders, markers, MARKER_FILES),
     ]
     assert not any(r.passed for r in results), [(r.check, r.detail) for r in results]
 
@@ -139,5 +154,6 @@ def test_excluding_a_folder_later_removes_its_metadata_and_vectors(setup):
     results = [
         check_metadata(s["db"], [str(s["late"])]),
         check_index(s["db"], s["store"], [str(s["late"])], [MARKER_LATE]),
+        check_search_results(_search(s), [str(s["late"])], [MARKER_LATE], [f"late_{MARKER_LATE}.txt"]),
     ]
     assert all(r.passed for r in results), [(r.check, r.detail) for r in results]
