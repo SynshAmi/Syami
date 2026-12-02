@@ -33,7 +33,7 @@ Consequential choices are made through the pre-registered experiments in results
 | Domain contracts | `domain/document.py`, `domain/search.py` | Implemented; `SearchQueryPlan` is replaced in S5 |
 | SQLite schema, identity keys, lookups, hydration | `infrastructure/database/db.py` | Implemented. Metadata candidates exist, but path matching is a prefix `LIKE` the planner cannot use, and there is no created-time filter. |
 | Scan, rename and delete detection | `application/indexing.py`, `infrastructure/filesystem/*` | Implemented with known defects (§2.3) |
-| Extraction | `infrastructure/documents/*` | PDF, DOCX, PPTX, TXT, MD |
+| Extraction | `infrastructure/documents/*` | PDF, DOCX, PPTX, TXT, MD at that commit. Extended since by D-051 (S4) and D-058 (S7b); the current list is QUERY_ARCHITECTURE §10. |
 | Chunking, embedding | `application/documents/chunker.py`, `infrastructure/embedding/embedder.py` | Implemented. Character-based chunks; some exceed the model's 256-token limit. |
 | Processing worker and scheduler | `application/documents/{processing,worker,scheduler}.py` | Implemented; no crash recovery or retry |
 | LanceDB store | `infrastructure/vector/lancedb_store.py` | Four searches, raw filter strings, metadata update, delete. No copied date/size columns, no phrase support, no typed failures. |
@@ -365,6 +365,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - V1 fit.
 - **Output:** a recommended small set, plus proposed dependencies and limitations (D-019).
 - **Acceptance:** the owner approves the format set and dependencies; runtime dependencies are permissively licensed (D-034, D-037).
+- **Status (2026-12-02): complete.** The audit was delivered; the owner then asked for broad V1 format support and started S7b, which settled the audit's open choices as working decisions in D-058 (open to the owner's review). [FORMAT_AUDIT.md](FORMAT_AUDIT.md) is now the format matrix.
 
 ### S7b Extractors
 
@@ -373,6 +374,34 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - add fixtures, using public permissively licensed files with licence notices (D-019), and paired reference fixtures (D-037);
   - write tests for malformed, encrypted, truncated, zero-byte and unsupported files.
 - **Acceptance:** E12 gates per format. A format that fails stays `metadata_only` and is documented.
+- **Status (2026-12-02, D-058): implemented; acceptance partly met.** E12's gates were met on generated fixtures only; the real-file E12 run is open and moves to S9. The new dependencies were approved by the owner on 2026-12-02 (CODING_RULES §7); odfpy was not, so the OpenDocument test fixtures are written by hand (D-058).
+  - **Added:** 52 extensions.
+    - Spreadsheets: `.xlsx`, `.xlsm`, `.xltx`, `.xltm` (openpyxl), `.xls` (xlrd), `.csv`, `.tsv`, `.ods`, `.ots`.
+    - OpenDocument text and presentations: `.odt`, `.ott`, `.odp`, `.otp`.
+    - `.epub`.
+    - Word and PowerPoint variants: `.docm`, `.dotx`, `.dotm`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm`.
+    - 30 plain-text extensions.
+  - **Same lifecycle as every other format:** scan, isolated extraction, chunking, rebuild and reconciliation; no format-specific indexing.
+  - **New dependencies** (pure Python, permissive, pinned; approved by the owner on 2026-12-02): openpyxl, et-xmlfile, xlrd, defusedxml; dev-only fixture writer xlwt.
+  - **Also:**
+    - password-protected Office files are `encrypted` (Word and PowerPoint extractor version 3);
+    - a `cell_limit` reason; extraction is all or nothing;
+    - spreadsheet chunks repeat their sheet name and header row;
+    - the `office_lock_files` default exclusion;
+    - the planner vocabulary is unchanged.
+  - **Tests:**
+    - per format: success, damaged, encrypted and limits;
+    - spreadsheet chunking;
+    - lifecycle: reprocess failure, D-054 limits, newly supported types, rebuild, reconciliation, isolated extraction;
+    - lock files, offline operation and search.
+
+    `eval/run_format_check.py` passes 43 of 43 checks through the real pipeline.
+  - **Deferred** (D-058, FORMAT_AUDIT.md §4): `.doc`, `.ppt`, `.msg`, `.xlsb`, Apple iWork, OCR, archives, media.
+  - **Remaining:**
+    - **real-file E12:** an S9 task (see S9); the owner chooses the files and settles the open choices listed in results.md E12;
+    - `.doc`/`.ppt` paired fixtures from the owner (D-037), only if legacy Office support is wanted.
+
+    S8 may begin after S7b is committed and verified, while real-file E12 remains open and tracked for S9 (the owner, 2026-12-02). S7b's acceptance is therefore not fully met until the S9 run passes.
 
 ### S8 CLI
 
@@ -393,7 +422,8 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - score the frozen test split once;
   - record every result in results.md;
   - lock defaults, or keep them provisional or open where results are inconclusive;
-  - run the local-file evaluation on the configured test roots (D-043), including exclusion check 4, recording aggregate metrics only.
+  - run the local-file evaluation on the configured test roots (D-043), including exclusion check 4, recording aggregate metrics only;
+  - **E12 on real files** (carried from S7b): on files the owner chooses, with the gates of results.md E12 and the open choices listed there settled with the owner first; aggregate results only.
 - **Acceptance:** every planned experiment has a results entry.
 
 ### S10 V1 readiness

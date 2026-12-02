@@ -4,9 +4,12 @@ from pathlib import Path
 from syami.application.documents.processor import DocumentProcessor
 from syami.domain.document import FORMAT_FAMILIES, NoIndexableText, ProcessedDocument
 from syami.infrastructure.documents.docx_processor import DOCXProcessor
+from syami.infrastructure.documents.epub import EPUBProcessor
 from syami.infrastructure.documents.limits import MAX_EXTRACTED_CHARS, check_file_size
+from syami.infrastructure.documents.odf import ODFProcessor
 from syami.infrastructure.documents.pdf_processor import PDFProcessor
 from syami.infrastructure.documents.pptx_processor import PPTXProcessor
+from syami.infrastructure.documents.spreadsheets import CSVProcessor, XLSProcessor, XLSXProcessor
 from syami.infrastructure.documents.text_processor import TextProcessor
 from syami.infrastructure.documents.tier1_processors import (
     EmailProcessor,
@@ -27,6 +30,11 @@ def build_processors() -> dict[str, DocumentProcessor]:
         "rtf": RTFProcessor(),
         "notebook": NotebookProcessor(),
         "email": EmailProcessor(),
+        "xlsx": XLSXProcessor(),
+        "xls": XLSProcessor(),
+        "csv": CSVProcessor(),
+        "odf": ODFProcessor(),
+        "epub": EPUBProcessor(),
     }
     return {extension: by_family[family] for extension, family in FORMAT_FAMILIES.items()}
 

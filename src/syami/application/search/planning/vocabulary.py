@@ -3,7 +3,7 @@
 Everything here is a fixed vocabulary. Topic words are never listed: a word missing from these
 lists stays in the topic text (PRINCIPLES 6).
 """
-from syami.domain.document import FORMAT_FAMILIES
+from syami.domain.document import FORMAT_FAMILIES, EXTENSIONS_ADDED_IN_S7B
 
 # --- file types (§10, D-012, D-029) -----------------------------------------------------------------
 
@@ -21,10 +21,12 @@ HTML = (".html", ".htm")
 FAMILY_NAMES: dict[tuple[str, ...], str] = {PDF: "pdf", WORD: "word", PRESENTATION: "presentation", TEXT: "text", MARKDOWN: "markdown",
                 SPREADSHEET: "spreadsheet", EXCEL: "excel", PYTHON: "python", NOTEBOOK: "notebook", HTML: "html"}
 
-# Extensions a type cue or a filename may name: every content-indexed extension (D-051) plus
-# common document, data, media and archive types. A type constraint on a type without content
-# extraction is still valid (§10).
-KNOWN_EXTENSIONS = frozenset(e.lstrip(".") for e in FORMAT_FAMILIES) | frozenset({
+# Extensions a type cue or a filename may name: every content-indexed extension as of S6 (D-051)
+# plus common document, data, media and archive types. A type constraint on a type without content
+# extraction is still valid (§10). Extensions that gained extraction in S7b are deliberately not
+# added here (D-058): extraction must not change planner semantics ("org", "tf" or "v" would become
+# type cues). Their files are still found by `type:<ext>`, `name:` and filename words.
+KNOWN_EXTENSIONS = frozenset(e.lstrip(".") for e in FORMAT_FAMILIES if e not in EXTENSIONS_ADDED_IN_S7B) | frozenset({
     "doc", "ppt", "xlsx", "xls", "csv", "tsv", "odt", "ods", "odp", "epub", "msg", "zip", "rar", "7z",
     "tar", "gz", "png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "tif", "tiff", "heic", "mp3", "wav",
     "flac", "m4a", "mp4", "mov", "avi", "mkv", "webm", "exe", "msi", "iso", "pages", "key", "numbers",

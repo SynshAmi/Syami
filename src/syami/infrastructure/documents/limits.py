@@ -20,7 +20,23 @@ MAX_FILE_BYTES = {
     "rtf": 50 * MIB,  # embedded pictures are hex-encoded in the file
     "notebook": 50 * MIB,  # outputs (images) are stored inline; they are skipped
     "email": 50 * MIB,  # attachments are inside the file; only their names are read
+    # S7b (D-058). Spreadsheets are also bounded by MAX_SPREADSHEET_CELLS; ZIP formats by the
+    # archive limits below.
+    "xlsx": 200 * MIB,
+    "xls": 100 * MIB,  # read into memory whole by xlrd
+    "csv": 20 * MIB,  # as text files: beyond ~3 MB of text the text limit applies anyway
+    "odf": 200 * MIB,
+    "epub": 200 * MIB,  # images and fonts are inside; only the text documents are read
 }
+
+# Cells visited in one spreadsheet, counting empty cells inside rows (S7b, D-058). Bounds the work
+# on huge or sparse sheets (one cell far to the right makes every row that wide). Over the limit
+# the whole file is `cell_limit`: nothing is indexed partially.
+MAX_SPREADSHEET_CELLS = 2_000_000
+
+# Largest XML part (or EPUB chapter) parsed whole in memory (S7b, D-058). Streamed parts are not
+# bounded by this; the archive limits below apply to everything.
+MAX_XML_PART_BYTES = 64 * MIB
 
 # Office files are ZIP archives. Checked before parsing, from the archive's directory.
 MAX_ZIP_MEMBERS = 10_000

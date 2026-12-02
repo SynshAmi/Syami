@@ -242,8 +242,24 @@ These limitations are shown in the documentation and in the date-basis label (§
 
 - "Slides" and "presentation" are **descriptive** cues for `{.ppt, .pptx}`. No PDF slide detection.
 - Extensions without content extraction are still valid type constraints; their files are matched by name and metadata and labelled with their content state (§18). For example, a `.doc` file is labelled `content_indexed` only if its text was actually extracted (D-029).
-- V1 content-indexed baseline: PDF, DOCX, PPTX, TXT, MD. Other types, including `.doc` and `.ppt`, are content-indexed only after passing the S7a audit and E12 (D-019, D-037).
 - One canonical type vocabulary is used in SQLite and LanceDB (D-028).
+
+**Content-indexed formats** (D-051, D-058; the full matrix with limitations is in [FORMAT_AUDIT.md](FORMAT_AUDIT.md)):
+
+| Group | Extensions |
+|---|---|
+| PDF | `.pdf` |
+| Word | `.docx`, `.docm`, `.dotx`, `.dotm` |
+| PowerPoint | `.pptx`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm` |
+| Spreadsheets | `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, `.xls`, `.csv`, `.tsv`, `.ods`, `.ots` |
+| OpenDocument text and presentations | `.odt`, `.ott`, `.odp`, `.otp` |
+| E-books | `.epub` |
+| Web, rich text, notebooks, email | `.html`, `.htm`, `.xhtml`, `.rtf`, `.ipynb`, `.eml` |
+| Plain text | 105 extensions of notes, documentation, subtitles, references, source code and configuration (`domain/document.py` `TEXT_EXTENSIONS`) |
+
+Not content-indexed (name and metadata only): legacy `.doc` and `.ppt`, `.msg`, `.xlsb`, Apple iWork files, images (no OCR), archives and media (D-058 gives each reason).
+
+**Querying the formats by type.** The type vocabulary is unchanged by S7b (D-058): the planner's cue words and their families are as above, and "spreadsheet" means `.xlsx`, `.xls` and `.csv` (D-055). Every other extension is requested with `type:` or `ext:` (`type:xlsm`, `type:ods`, `type:ppsx`, `type:epub`). Exact-filename queries are recognised for the extensions the vocabulary lists; a newly supported variant (`deck.ppsx`) is found through its filename row instead.
 
 ---
 
@@ -481,11 +497,13 @@ LanceDB holds chunk text and vectors, filename text and vectors, the content has
 | State | Meaning | Searchable by |
 |---|---|---|
 | `content_indexed` | Text extracted and indexed | content, name, metadata |
-| `metadata_only` | Supported format without usable text (no text layer, encrypted, extraction failed) | name, metadata |
+| `metadata_only` | Supported format without usable text (no text layer, encrypted, extraction failed), or over a safety limit (`too_large`, `decompression_limit`, `text_limit`, `cell_limit`) | name, metadata |
 | `unsupported` | No extractor for the type | name, metadata |
 | `stale_content` | Content changed; replacement pending or failed (D-017) | name and metadata normally; old content only in opted-in broader search |
 
 Every file in a selected folder has a SQLite row.
+
+**Extraction is all or nothing** (D-058). A file over a limit is `metadata_only` with the limit as its reason; no part of it is indexed, so `content_indexed` always means the whole extractable text. The one exception is D-054: an unchanged, already-indexed file that stops at a limit when reprocessed keeps its earlier complete extraction, with the limit recorded as the reason. Content a format's extractor does not read (charts, comments, images, macros; listed per format in FORMAT_AUDIT.md) is a documented scope, not a partial extraction.
 
 ---
 

@@ -25,9 +25,9 @@ class ContentState(str, Enum):
     STALE_CONTENT = "stale_content"
 
 
-# Plain-text formats read by the text extractor (D-051 Tier 1): documentation, source code and
-# configuration. Spreadsheet-like text (.csv, .tsv) waits for S7. Files that usually hold secrets
-# (.env, keys) are excluded by default exclusion rules, not listed here.
+# Plain-text formats read by the text extractor (D-051 Tier 1, extended in S7b): documentation,
+# source code and configuration. Delimited data (.csv, .tsv) has its own extractor. Files that
+# usually hold secrets (.env, keys) are excluded by default exclusion rules, not listed here.
 TEXT_EXTENSIONS = frozenset({
     # documentation and notes
     ".txt", ".text", ".md", ".markdown", ".rst", ".adoc", ".tex",
@@ -39,24 +39,46 @@ TEXT_EXTENSIONS = frozenset({
     ".exs", ".erl", ".clj", ".elm", ".f90",
     # configuration
     ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".xml",
+    # S7b (D-058): notes, subtitles, references and more source code
+    ".rmd", ".qmd", ".org", ".mdx", ".bib", ".sty", ".cls", ".srt", ".vtt",
+    ".cu", ".cuh", ".ino", ".zig", ".nim", ".sol", ".ml", ".mli", ".asm", ".s", ".v", ".sv", ".vhd", ".vhdl",
+    ".proto", ".graphql", ".gql", ".tf", ".hcl", ".cmake", ".gradle",
 })
 
 # Extension -> extractor family. One extractor per family; each family has its own version in
 # application/documents/processing.py (EXTRACTOR_VERSIONS).
 FORMAT_FAMILIES: dict[str, str] = {
     ".pdf": "pdf",
-    ".docx": "docx",
-    ".pptx": "pptx",
+    # Word and PowerPoint: macro-enabled, template and slideshow variants share the reader (D-058).
+    ".docx": "docx", ".docm": "docx", ".dotx": "docx", ".dotm": "docx",
+    ".pptx": "pptx", ".pptm": "pptx", ".ppsx": "pptx", ".ppsm": "pptx", ".potx": "pptx", ".potm": "pptx",
     **{extension: "text" for extension in TEXT_EXTENSIONS},
     ".html": "html", ".htm": "html", ".xhtml": "html",
     ".ipynb": "notebook",
     ".rtf": "rtf",
     ".eml": "email",
+    # S7b (D-058)
+    ".xlsx": "xlsx", ".xlsm": "xlsx", ".xltx": "xlsx", ".xltm": "xlsx",
+    ".xls": "xls",
+    ".csv": "csv", ".tsv": "csv",
+    ".odt": "odf", ".ott": "odf", ".ods": "odf", ".ots": "odf", ".odp": "odf", ".otp": "odf",
+    ".epub": "epub",
 }
 
-# Extensions that receive content extraction (QUERY_ARCHITECTURE §10, D-037, D-051). Every other
-# file gets a metadata row only (D-018).
+# Extensions that receive content extraction (QUERY_ARCHITECTURE §10, D-037, D-051, D-058). Every
+# other file gets a metadata row only (D-018).
 CONTENT_INDEXED_EXTENSIONS = frozenset(FORMAT_FAMILIES)
+
+# Extensions that gained an extractor in S7b. The query planner's type vocabulary is not derived
+# from them (D-058): adding extraction must not turn a new word ("org", "tf") into a type cue.
+EXTENSIONS_ADDED_IN_S7B = frozenset({
+    ".rmd", ".qmd", ".org", ".mdx", ".bib", ".sty", ".cls", ".srt", ".vtt",
+    ".cu", ".cuh", ".ino", ".zig", ".nim", ".sol", ".ml", ".mli", ".asm", ".s", ".v", ".sv", ".vhd", ".vhdl",
+    ".proto", ".graphql", ".gql", ".tf", ".hcl", ".cmake", ".gradle",
+    ".docm", ".dotx", ".dotm", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm",
+    ".xlsx", ".xlsm", ".xltx", ".xltm", ".xls", ".csv", ".tsv",
+    ".odt", ".ott", ".ods", ".ots", ".odp", ".otp", ".epub",
+})
 
 # Why a processed file has no searchable content (`documents.content_state_reason` with
 # content_state = metadata_only). The file stays findable by name and metadata (D-018).
@@ -68,12 +90,14 @@ NO_TEXT_REASONS: dict[str, str] = {
     "too_large": "the file is larger than the size limit for its type",
     "decompression_limit": "its compressed contents unpack beyond the safety limit",
     "text_limit": "its extracted text is longer than the safety limit",
+    "cell_limit": "the spreadsheet has more cells than the safety limit",
 }
 
 # Reasons that come from a resource safeguard rather than from the file's content. When an
 # unchanged, already-indexed file is reprocessed and stops at one of these, its earlier extraction
 # stays searchable (content_state stays content_indexed, with this reason recorded; D-054).
-LIMIT_REASONS = frozenset({"too_large", "decompression_limit", "text_limit"})
+# A limit never leaves part of a file indexed: extraction is all or nothing (D-058).
+LIMIT_REASONS = frozenset({"too_large", "decompression_limit", "text_limit", "cell_limit"})
 
 
 class NoIndexableText(Exception):

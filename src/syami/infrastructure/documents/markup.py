@@ -60,14 +60,15 @@ class _HTMLText(HTMLParser):
             self.parts.append(data)
 
 
-def html_to_text(html: str) -> str:
+def html_to_text(html: str, with_title: bool = True) -> str:
     """Visible text of an HTML document: the title, then the body, one block per line. Scripts,
-    styles and other non-visible content are dropped; image alt text is kept."""
+    styles and other non-visible content are dropped; image alt text is kept. `with_title=False`
+    leaves the title out (an EPUB chapter's title usually repeats the book's)."""
     parser = _HTMLText()
     parser.feed(html)
     parser.close()
     lines = [" ".join(line.split()) for line in "".join(parser.parts).split("\n")]
-    title = " ".join("".join(parser.title).split())
+    title = " ".join("".join(parser.title).split()) if with_title else ""
     return "\n".join(([title] if title else []) + [line for line in lines if line.strip(" |")])
 
 

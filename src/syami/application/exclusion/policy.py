@@ -62,6 +62,15 @@ DEFAULT_RULES: tuple[ExclusionRule, ...] = (
                   ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "Cargo.lock",
                    "composer.lock", "uv.lock", "*.min.js", "*.min.css", "*.js.map", "*.css.map"),
                   "Dependency lock files and minified or source-map files"),
+    # Office writes a small "owner" file next to a document while it is open (~$udget.xlsx: the
+    # document's name with its first characters replaced by ~$); LibreOffice writes
+    # .~lock.<name>#. They hold the editing user's name, not the document (S7b, D-058).
+    ExclusionRule("office_lock_files", "generated", "file",
+                  tuple(f"~$*.{extension}" for extension in (
+                      "doc", "docx", "docm", "dot", "dotx", "dotm", "rtf", "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx",
+                      "xltm", "ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm", "odt", "ods", "odp"))
+                  + (".~lock.*#",),
+                  "Office and LibreOffice lock files written while a document is open (~$name.docx, .~lock.name#)"),
     # secrets
     ExclusionRule("credential_folders", "secrets", "directory", (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"),
                   "Folders that hold keys and cloud or container credentials"),

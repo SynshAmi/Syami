@@ -34,7 +34,8 @@ def reason(path: Path) -> str:
 def test_every_content_indexed_extension_has_a_processor():
     assert set(PROCESSORS) == CONTENT_INDEXED_EXTENSIONS
     assert {".py", ".json", ".yaml", ".html", ".ipynb", ".rtf", ".eml"} <= CONTENT_INDEXED_EXTENSIONS
-    assert not {".env", ".pem", ".csv", ".xlsx", ".doc"} & CONTENT_INDEXED_EXTENSIONS
+    assert {".csv", ".xlsx", ".odt", ".epub"} <= CONTENT_INDEXED_EXTENSIONS  # S7b (D-058)
+    assert not {".env", ".pem", ".doc", ".ppt", ".msg"} & CONTENT_INDEXED_EXTENSIONS
 
 
 # --- Word ------------------------------------------------------------------------------------------

@@ -83,7 +83,7 @@ Local commits at agreed milestones are part of the workflow and need no separate
 
 ## 7. Dependencies and architecture
 
-- **Approved runtime stack:** Python standard library, `lancedb`, `pyarrow`, `numpy`, `sentence-transformers` (with `torch` and `transformers`), `pypdf`, `python-docx`, `python-pptx`. **Dev only:** `pytest`.
+- **Approved runtime stack:** Python standard library, `lancedb`, `pyarrow`, `numpy`, `sentence-transformers` (with `torch` and `transformers`), `pypdf`, `python-docx`, `python-pptx`; for S7b's formats (D-058, approved by the owner on 2026-12-02): `openpyxl` (with `et-xmlfile`), `xlrd`, `defusedxml`. **Dev only:** `pytest`; `xlwt` (`.xls` test fixtures, D-058).
 - Anything else needs a recorded justification and approval.
 - Runtime dependencies must be permissively licensed (D-034).
 - Use the standard library first.

@@ -14,6 +14,7 @@
 > 7. R9 names `qwen3.5:4b` as the starting model and describes a non-blocking assist. No model is selected (D-024), and clarification is asked before searching (D-009).
 > 8. R7 proposes a resident local server. V1 uses an interactive CLI plus one-shot `--json`, with no server (D-021).
 > 9. §11–§12 thresholds and targets are proposals only; binding gates are pre-registered in results.md.
+> 10. The format lists here (PDF, DOCX, PPTX, TXT, Markdown) describe 2026-11-11. The content-indexed formats are now those of QUERY_ARCHITECTURE §10 (D-051, D-058).
 > 10. Several roadmap recommendations are superseded by later decisions: date default (D-011), last-week handling (D-010), hard quotes (D-007), operators (D-008), result groups (D-014). See results.md for each.
 
 | | |

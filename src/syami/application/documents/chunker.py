@@ -4,10 +4,13 @@ The embedding model reads at most 256 tokens (word pieces), two of which are its
 markers; anything longer is cut off before embedding. Every chunk is therefore measured with the
 model's own tokenizer and kept within `max_tokens`.
 
-Grouping per format (unchanged from earlier versions):
-- presentations: one chunk per slide; PDFs: one chunk per page;
-- Word documents: consecutive paragraphs merged up to `target_tokens`;
-- text and Markdown: consecutive lines merged up to `target_tokens`.
+Grouping per format (unchanged from earlier versions for the formats indexed before S7b):
+- presentations (PowerPoint, OpenDocument): one chunk per slide; PDFs: one chunk per page;
+- Word and OpenDocument text documents, EPUB chapters: consecutive paragraphs merged up to `target_tokens`;
+- text, Markdown and the other line-based formats: consecutive lines merged up to `target_tokens`;
+- spreadsheets (S7b): rows merged per sheet, each chunk repeating the sheet name and header row.
+A rule added for a document type that had no stored chunks changes no existing chunk, so it needs
+no CHUNKER_VERSION bump (D-058).
 
 A unit too long for one chunk is split at sentence boundaries, then at word boundaries, and only
 for pathological input (one enormous "word") at character boundaries. Each piece after the first
@@ -27,8 +30,13 @@ from syami.domain.document import DocumentChunk, ProcessedDocument
 CHUNKER_VERSION = 2  # 1: character-based (before S4); 2: token-aware
 MAX_CHUNK_TOKENS = 254  # all-MiniLM-L6-v2 reads 256 tokens including its two special markers (P-006)
 
-_PER_UNIT = {"pptx": "slide_index", "pdf": "page_index"}
-_MERGED = {"docx": ("paragraph_index", "paragraph_group", "\n\n"), "text": ("line_index", "section", "\n")}
+_PER_UNIT = {"pptx": "slide_index", "pdf": "page_index", "odp": "slide_index"}
+_MERGED = {"docx": ("paragraph_index", "paragraph_group", "\n\n"), "text": ("line_index", "section", "\n"),
+           "odt": ("paragraph_index", "paragraph_group", "\n\n"), "epub": ("paragraph_index", "paragraph_group", "\n")}
+SPREADSHEET = "spreadsheet"
+# A sheet's context (its name and first row) is repeated in each of its chunks only while it takes
+# at most this share of the target size; a very wide header row is not repeated.
+_CONTEXT_SHARE = 0.4
 _SENTENCE = re.compile(r"\S.*?(?:[.?!]+(?=\s)|$)")
 
 
@@ -59,7 +67,9 @@ class DocumentChunker:
 
     def chunk(self, document: ProcessedDocument) -> list[DocumentChunk]:
         doc_type = document.document_type.lower()
-        if doc_type in _PER_UNIT:
+        if doc_type == SPREADSHEET:
+            pieces = self._sheets(document)
+        elif doc_type in _PER_UNIT:
             pieces = self._per_unit(document, _PER_UNIT[doc_type])
         else:
             pieces = self._merged(document, *_MERGED.get(doc_type, _MERGED["text"]))
@@ -108,6 +118,66 @@ class DocumentChunker:
             group_tokens += tokens
         flush()
         # Tokens are counted per unit; a joined group is re-checked and split if the sum misled.
+        checked = []
+        for text, metadata in results:
+            checked.extend((piece, metadata) for piece in self.split(text))
+        return checked
+
+    def _sheets(self, document: ProcessedDocument) -> list[tuple[str, dict[str, Any]]]:
+        """Spreadsheets (S7b, D-058). Units are `sheet` markers and `row`s (spreadsheets.py).
+
+        Rows of one sheet are merged up to `target_tokens`; a chunk never spans two sheets. Every
+        chunk starts with the sheet's context: its name and its first row (usually the column
+        headers), so a chunk from the middle of a long table still says what its numbers are. The
+        first chunk of a sheet already starts with that row. A row too long for one chunk is split
+        like any long text, each piece after the sheet name.
+        Locator: the sheet's position (`sheet_index`) and the chunk's first row (`row_index`).
+        """
+        results: list[tuple[str, dict[str, Any]]] = []
+        sheet_index, name_lines, header_lines, header_index = 0, [], [], None
+        name_tokens = header_tokens = 0
+        group: list[str] = []
+        group_tokens, group_start = 0, None
+
+        def context(starts_with_header: bool) -> list[str]:
+            return name_lines + ([] if starts_with_header else header_lines)
+
+        def flush() -> None:
+            nonlocal group, group_tokens, group_start
+            if group:
+                lines = context(group_start == header_index) + group
+                results.append(("\n".join(lines), {"unit_type": "rows", "sheet_index": sheet_index,
+                                                    "row_index": group_start}))
+            group, group_tokens, group_start = [], 0, None
+
+        for unit in document.units:
+            text = unit.text.strip()
+            if unit.unit_type == "sheet":
+                flush()
+                sheet_index, name_lines, header_lines, header_index = unit.unit_index, [text] if text else [], [], None
+                name_tokens, header_tokens = self._count(text) if text else 0, 0
+                continue
+            if not text:
+                continue
+            tokens = self._count(text)
+            if header_index is None:
+                header_index = unit.unit_index
+                if name_tokens + tokens <= self._target * _CONTEXT_SHARE:
+                    header_lines, header_tokens = [text], tokens
+            context_tokens = name_tokens + header_tokens
+            if tokens > self._target - context_tokens:
+                flush()
+                metadata = {"unit_type": "rows", "sheet_index": sheet_index, "row_index": unit.unit_index}
+                results.extend(("\n".join(name_lines + [piece]), metadata) for piece in self.split(text))
+                continue
+            if group and context_tokens + group_tokens + tokens > self._target:
+                flush()
+            if group_start is None:
+                group_start = unit.unit_index
+            group.append(text)
+            group_tokens += tokens
+        flush()
+        # Tokens are counted per line; a joined chunk is re-checked and split if the sum misled.
         checked = []
         for text, metadata in results:
             checked.extend((piece, metadata) for piece in self.split(text))

@@ -1,12 +1,34 @@
 from pathlib import Path
 
-from docx import Document
+from docx.opc.constants import CONTENT_TYPE as CT
+from docx.opc.part import PartFactory
+from docx.package import Package
+from docx.parts.document import DocumentPart
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import ContentUnit, ProcessedDocument
-from syami.infrastructure.documents.limits import check_zip_archive
+from syami.domain.document import FORMAT_FAMILIES, ContentUnit, ProcessedDocument
+from syami.infrastructure.documents.containers import check_ooxml
+
+# Macro-enabled documents and templates have the same structure as a .docx; only the main part's
+# content type differs. python-docx knows the .docx type only, so the others are registered with
+# the same part class, and opening checks the type itself (D-058).
+WORD_MAIN_TYPES = (
+    CT.WML_DOCUMENT_MAIN,
+    "application/vnd.ms-word.document.macroEnabled.main+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+    "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+)
+for _content_type in WORD_MAIN_TYPES:
+    PartFactory.part_type_for.setdefault(_content_type, DocumentPart)
+
+
+def open_word(path: Path):
+    part = Package.open(str(path)).main_document_part
+    if part.content_type not in WORD_MAIN_TYPES or not isinstance(part, DocumentPart):
+        raise ValueError(f"not a Word document: {path} ({part.content_type})")
+    return part.document
 
 
 def _table_rows(table: Table, depth: int = 0) -> list[str]:
@@ -60,11 +82,11 @@ class DOCXProcessor(DocumentProcessor):
         if not path.exists():
             raise FileNotFoundError(f"File does not exist: {path}")
 
-        if path.suffix.lower() != ".docx":
-            raise ValueError(f"Expected a DOCX file: {path}")
+        if FORMAT_FAMILIES.get(path.suffix.lower()) != "docx":
+            raise ValueError(f"Expected a Word document: {path}")
 
-        check_zip_archive(str(path))
-        document = Document(str(path))
+        check_ooxml(path)  # a password-protected file is `encrypted`
+        document = open_word(path)
 
         blocks = _blocks(document)
         seen: set[str] = set()

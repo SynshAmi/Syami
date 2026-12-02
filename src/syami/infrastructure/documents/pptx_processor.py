@@ -1,11 +1,32 @@
 from pathlib import Path
 
-from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.opc.constants import CONTENT_TYPE as CT
+from pptx.opc.package import PartFactory
+from pptx.package import Package
+from pptx.parts.presentation import PresentationPart
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import ContentUnit, ProcessedDocument
-from syami.infrastructure.documents.limits import check_zip_archive
+from syami.domain.document import FORMAT_FAMILIES, ContentUnit, ProcessedDocument
+from syami.infrastructure.documents.containers import check_ooxml
+
+# Presentations, macro-enabled presentations, slideshows and templates share one structure; only
+# the main part's content type differs. python-pptx registers four of the six types; the two
+# macro-enabled slideshow and template types are registered with the same part class (D-058).
+PRESENTATION_MAIN_TYPES = (
+    CT.PML_PRESENTATION_MAIN, CT.PML_PRES_MACRO_MAIN, CT.PML_SLIDESHOW_MAIN, CT.PML_TEMPLATE_MAIN,
+    "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
+    "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+)
+for _content_type in PRESENTATION_MAIN_TYPES:
+    PartFactory.part_type_for.setdefault(_content_type, PresentationPart)
+
+
+def open_presentation(path: Path):
+    part = Package.open(str(path)).main_document_part
+    if part.content_type not in PRESENTATION_MAIN_TYPES or not isinstance(part, PresentationPart):
+        raise ValueError(f"not a PowerPoint presentation: {path} ({part.content_type})")
+    return part.presentation
 
 
 def _shape_texts(shapes, depth: int = 0) -> list[str]:
@@ -40,11 +61,11 @@ class PPTXProcessor(DocumentProcessor):
         if not path.exists():
             raise FileNotFoundError(f"File does not exist: {path}")
 
-        if path.suffix.lower() != ".pptx":
-            raise ValueError(f"Expected a PPTX file: {path}")
+        if FORMAT_FAMILIES.get(path.suffix.lower()) != "pptx":
+            raise ValueError(f"Expected a PowerPoint presentation: {path}")
 
-        check_zip_archive(str(path))
-        presentation = Presentation(str(path))
+        check_ooxml(path)  # a password-protected file is `encrypted`
+        presentation = open_presentation(path)
 
         units = []
         for slide_index, slide in enumerate(presentation.slides, start=1):

@@ -70,13 +70,14 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-048 | Lexical engine: LanceDB full-text search (E6; P-002 confirmed) | decided | 2026-12-01 |
 | D-049 | Metadata execution: copied type/size/dates, folders as SQLite id sets (E7; P-007 confirmed) | decided | 2026-12-01 |
 | D-050 | Index updates: in-place reprocessing; separate-index rebuild only for model or schema changes | decided | 2026-12-01 |
-| D-051 | File-type expansion order and extraction safety | decided | 2026-12-01 |
+| D-051 | File-type expansion order and extraction safety | decided; amended by D-058 (deferral list, default exclusions) | 2026-12-02 |
 | D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
 | D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
 | D-054 | A resource limit never replaces an unchanged file's valid content | decided | 2026-12-01 |
 | D-055 | Planner v2 (S5): schema, working decisions and the E2 dev run | decided | 2026-12-01 |
 | D-056 | Search execution (S6): implementation, working decisions and acceptance | decided | 2026-12-02 |
 | D-057 | Offline model loading; the model download is an explicit setup step | decided | 2026-12-02 |
+| D-058 | S7b format expansion: spreadsheets, OpenDocument, EPUB, Office variants; lock-file exclusion | decided at the owner's request; working decisions open to the owner's review; dependencies approved 2026-12-02 (odfpy not) | 2026-12-02 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -88,7 +89,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-009 | Alternative-group margin δ = 0.10, cap N = 2 | provisional | 2026-11-30 |
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
 | P-011 | LanceDB snapshot retention floor: 1 hour | provisional | 2026-12-01 |
-| P-012 | Extraction safety limits and per-file time limit | provisional | 2026-12-01 |
+| P-012 | Extraction safety limits and per-file time limit | provisional | 2026-12-02 |
 | E1–E15 | Pre-registered experiments | planned | 2026-11-30 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
@@ -511,7 +512,7 @@ Status: decided · 2026-11-30
 | O-008 Metadata execution | Governed by E7; P-007 until then. |
 | O-009 Dense input | Governed by E5; P-001 until then. |
 | O-010 Filename-vector channel | Governed by E11; kept until then. |
-| O-012 Content-indexed formats | An S7a deliverable. The V1 baseline is PDF, DOCX, PPTX, TXT and MD; `.doc`, `.ppt` and other audited formats are added only if they pass E12 and D-034. |
+| O-012 Content-indexed formats | An S7a deliverable. The V1 baseline is PDF, DOCX, PPTX, TXT and MD; `.doc`, `.ppt` and other audited formats are added only if they pass E12 and D-034. **Since extended** by D-051 (Tier 1) and D-058 (S7b); `.doc` and `.ppt` remain deferred (D-058). |
 | O-014 Branch | Resolved by D-026. |
 
 ### D-039 S2 lifecycle implementation choices
@@ -776,9 +777,9 @@ Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12
    - Jupyter notebooks;
    - RTF;
    - saved emails (`.eml`).
-3. Spreadsheets follow in S7.
+3. Spreadsheets follow in S7. (Done in S7b, D-058.)
 
-**Deferred, with reasons:** OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB and media (assessment of 2026-12-01).
+**Deferred, with reasons:** OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB and media (assessment of 2026-12-01). **Amended by D-058 (2026-12-02):** OpenDocument and EPUB are now content-indexed; the others stay deferred, each with the reason given there.
 
 **Default exclusions** cover development folders, generated files and secrets. The folders Syami scans are never silently broadened.
 
@@ -810,7 +811,7 @@ Extraction stays local, and runtime dependencies stay permissive (D-034).
   - **RTF:** a small converter. It skips font and colour tables, pictures, field instructions, `\*` destinations, headers and footers. It honours `\ansicpg`, `\'hh` and `\uN` with `\ucN`.
   - **Jupyter notebooks:** markdown, code and raw cells, one unit per cell. Outputs are skipped (generated and often large).
   - **`.eml`:** Subject, From, To, Cc and Date headers, then the plain body (or the HTML body converted). Attachments contribute their names only.
-  - **Deferred:** spreadsheets and `.csv`/`.tsv` (S7).
+  - **Deferred:** spreadsheets and `.csv`/`.tsv` (S7). Done in S7b (D-058).
 - **No-text states:** a file with no indexable text is `completed` and `metadata_only`, with a reason from `NO_TEXT_REASONS`: `no_text`, `no_text_layer`, `encrypted`, `undecodable`, `too_large`, `decompression_limit` or `text_limit`.
   - These outcomes are not retried. The filename row is written, so the file stays findable by name and metadata.
   - Exception (D-054): an unchanged, already-indexed file that stops at a limit keeps its earlier content.
@@ -829,7 +830,7 @@ Extraction stays local, and runtime dependencies stay permissive (D-034).
   - Tests and tools use in-process extraction, where the same limits apply but there is no time limit.
 - **Not built:**
   - **Memory limit for the extraction process:** this needs a Windows job object; the input limits bound memory instead.
-  - **OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB:** deferred, as decided.
+  - **OCR, legacy `.doc`/`.ppt`, `.msg`, archives, OpenDocument, EPUB:** deferred, as decided. OpenDocument and EPUB were added in S7b (D-058).
   - **The owner's exclusion choices are not yet exposed in a user interface:** this is S8 (CLI); the functions exist.
 
 ### D-052 Live row versions
@@ -1056,7 +1057,7 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
 
 **Limitations and open items.**
 - ~~**Ask rate (owner decision, E9).** 85 of 261 dev queries (33 %) returned a question: 86 ambiguous-cue questions and 4 date-field questions. Gold expects 4.~~ **Resolved by the D-009 amendment** (2026-12-02): 4 of 261 (1.5 %), matching gold. The S6 acceptance re-run after the amendment found no violations: 791 responses, 75,297 results. There are fewer responses than before because only 4 queries now have answers to re-run.
-- **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented.
+- **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented. Since D-058 (S7b), the 52 newly content-indexed extensions have filename rows; the limitation remains for types that are still unsupported.
 - ~~Indexing contacts the model hub when it loads the embedding model.~~ **Resolved by D-057** (2026-12-02): model loading is offline everywhere; the download is an explicit setup command.
 
 **Review of the open items (2026-12-02, owner request; nothing below changes behaviour).**
@@ -1133,6 +1134,140 @@ Status: decided · 2026-12-02 · Owner request (S6 review) · Related: D-023, D-
 - only `download_model` loads with `local_files_only=False`;
 - the setup check reports a missing model.
 
+### D-058 S7b format expansion: spreadsheets, OpenDocument, EPUB, Office variants; lock-file exclusion
+Status: decided at the owner's request (S7b: "broad file-format support for V1"); working decisions open to the owner's review (below); dependencies approved by the owner on 2026-12-02 (CODING_RULES §7), odfpy not · 2026-12-02 · Related: D-012, D-018, D-019, D-034, D-037, D-038, D-050, D-051, D-054, D-055, E12, P-012; audit and matrix: [FORMAT_AUDIT.md](FORMAT_AUDIT.md)
+
+**Decision.** Content extraction for 52 more extensions, through the existing lifecycle (scan, isolated extraction, chunking, embedding, rebuild, reconciliation). No format has its own indexing path.
+
+**What is decided and what is not.**
+- **Set by the owner (S7b request):** broad format support for V1 within the existing architecture; local, offline extraction only, with no cloud services, Office automation or external services; spreadsheets first; partial extraction never presented as complete; a precise, tested rule for Office lock files; the spreadsheet type vocabulary kept; planner semantics unchanged.
+- **Working decisions** (made during implementation; open to the owner's review, each a small change if reversed):
+  1. the readers: openpyxl and xlrd rather than python-calamine; the standard library for OpenDocument and EPUB;
+  2. spreadsheet units and chunking: one line per row, the sheet name and first row repeated in each chunk, the 40 % share above which a header row is not repeated;
+  3. limit values: 2,000,000 cells, 64 MiB per XML part, the new file-size limits (also provisional under P-012);
+  4. all-or-nothing extraction (no partial content state) as the way to keep partial content from being presented as complete;
+  5. password-protected Office files as `encrypted`, and the Word and PowerPoint extractor versions bumped to 3, which reprocesses every existing Word and PowerPoint file once;
+  6. reading a `.xls` by its content (BIFF, ZIP workbook or HTML table); reading an unparseable CSV as plain lines;
+  7. an EPUB with a missing chapter is a failure; font obfuscation alone does not block extraction;
+  8. the lock-file patterns (the Office and OpenDocument extensions covered, and LibreOffice's `.~lock.*#`);
+  9. keeping planner semantics by deriving `KNOWN_EXTENSIONS` from the extensions indexed before S7b;
+  10. which plain-text extensions were added, and which formats are deferred, with the reasons below.
+- **Approved by the owner (2026-12-02):** the runtime dependencies openpyxl, et-xmlfile, xlrd and defusedxml, and the dev-only fixture writer xlwt (CODING_RULES §7). odfpy was not approved and is not used (below).
+
+| Family (extractor version) | Extensions | Reader |
+|---|---|---|
+| `xlsx` (1) | `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | openpyxl, read-only streaming, cached values |
+| `xls` (1) | `.xls` | xlrd; a `.xls` that is really a ZIP workbook or an HTML table is read as one |
+| `csv` (1) | `.csv`, `.tsv` | standard library; existing text decoding |
+| `odf` (1) | `.odt`, `.ott`, `.ods`, `.ots`, `.odp`, `.otp` | standard library ZIP + defusedxml |
+| `epub` (1) | `.epub` | standard library ZIP + defusedxml + the existing HTML extractor |
+| `docx` (2 → 3) | adds `.docm`, `.dotx`, `.dotm` | python-docx, with the variants' content types registered |
+| `pptx` (2 → 3) | adds `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm` | python-pptx, likewise |
+| `text` (2) | adds 30 plain-text extensions: `.rmd`, `.qmd`, `.org`, `.mdx`, `.bib`, `.sty`, `.cls`, `.srt`, `.vtt` and source-code types | existing text extractor; output for existing files unchanged |
+
+**Dependencies** (runtime; all pure Python, permissive, D-034; pinned per D-038; approved by the owner on 2026-12-02, CODING_RULES §7):
+- `openpyxl` 3.1.5 (MIT) and its dependency `et-xmlfile` 2.0.0 (MIT);
+- `xlrd` 2.0.2 (BSD);
+- `defusedxml` 0.7.1 (PSF): hardened XML parsing for OpenDocument and EPUB. openpyxl uses it automatically when it is installed.
+
+**Dev-only fixture writer** (approved by the owner on 2026-12-02, CODING_RULES §7): `xlwt` 1.3.0 (BSD) writes the `.xls` test files, so those fixtures don't share the extractor's assumptions. The `.xlsx` fixtures use XlsxWriter, which python-pptx (approved stack) already installs; it is not a new dependency.
+
+**OpenDocument fixtures are written by hand; odfpy is not used.** odfpy 1.4.1 was proposed as the `.ods`/`.odt`/`.odp` fixture writer and was not approved. Its licensing, checked in the pinned distribution:
+- no licence file and no licence field; the package metadata lists Apache, GPL and LGPL classifiers without saying what each covers;
+- the file headers grant different terms: 29 of its 34 modules are LGPL-2.1-or-later only, including every module the fixtures loaded except the package's `__init__.py`; `__init__.py` and `userfield.py` are Apache or GPL-2.0-or-later; `teletype.py` and `easyliststyle.py` are GPL-2.0-or-later only; `thumbnail.py` embeds an image under CC BY-SA 3.0.
+
+The package-level licence is therefore ambiguous, and the parts used are not permissive, so odfpy was replaced, as the owner directed for that case. `tests/format_fixtures.py` now assembles ODF 1.2 packages from the specification with the standard library. Before the switch, the reader produced identical units from the odfpy-built and the hand-written files in six cases: the default, small, template and multi-sheet spreadsheets, the text document and the presentation.
+- **Trade-off:** hand-written fixtures are not independent of the reader. Both rest on the same reading of the ODF specification, so a misreading shared by both would not be caught, and they do not show that files written by other software (LibreOffice, Microsoft Office) are read correctly. That evidence belongs to the open real-file E12 run (S9). The EPUB fixtures were already written this way.
+
+Password-protected Office fixtures were generated once with msoffcrypto-tool (MIT) and committed in `tests/fixtures/encrypted/`. The tool is not a dependency: its `cryptography` dependency would let pypdf open AES-encrypted PDFs, which would change D-051's behaviour.
+
+**Spreadsheets.**
+- **Units:**
+  - a `sheet` unit (the sheet's name) for each sheet with at least one non-empty row;
+  - then one `row` unit per non-empty row, cells joined by ` | `.
+
+  Empty cells inside a row are kept, so columns line up with the header; trailing empty cells are dropped. Whitespace inside a cell becomes single spaces.
+- **Values:** what the file stores.
+  - Formulas are never evaluated: a formula contributes its cached result, or nothing.
+  - Number formats are not applied in `.xlsx`/`.xls` (0.25 stays 0.25). `.ods` stores display text, which is used.
+  - Dates are ISO dates.
+  - Hidden sheets are read. Not read: charts, images, comments, macros.
+- **Chunking** (a new rule for the new `spreadsheet` document type):
+  - rows are merged per sheet up to the target size, and a chunk never spans sheets;
+  - every chunk starts with the sheet name and the sheet's first row (usually the headers), unless that row would take over 40 % of the target;
+  - a row too long for one chunk is split, each piece after the sheet name;
+  - locator: `sheet_index`, `row_index`. CSV has no sheet name.
+
+  Rules were added only for document types that had no stored chunks, so `CHUNKER_VERSION` is unchanged and no existing chunk changes.
+- **Cell limit:** at most 2,000,000 visited cells per file. Empty cells inside rows count, and a forged sheet dimension is ignored. Over the limit, the file is `metadata_only` with the new reason `cell_limit`, a limit reason for D-054.
+
+**No partial extraction.** Every limit stops the whole file: nothing is indexed and the reason is recorded. `content_indexed` therefore always means the file's complete extractable text.
+- A `.ods` repeat attribute is expanded only for cells with text, and counts towards the cell limit.
+- An EPUB whose spine names a missing chapter is a failure, never a book indexed without that chapter.
+
+**Encryption and damaged files.**
+- **Password-protected Office files** (`.docx`, `.xlsx`, `.pptx` and variants) are OLE2 files with an `EncryptedPackage` stream. They are now `encrypted`.
+  - **This changes existing behaviour:** they used to be extraction failures, retried five times.
+  - The `docx` and `pptx` extractor versions were bumped to 3, so existing Word and PowerPoint files are reprocessed in place (D-050).
+  - Unchanged output embeds nothing (D-053). Failed encrypted files get fresh attempts and reach `encrypted`.
+- **Other encrypted formats** also become `encrypted`:
+  - `.xls`: xlrd's "Workbook is encrypted";
+  - OpenDocument: `encryption-data` in the manifest;
+  - EPUB: `rights.xml`, or `encryption.xml` covering a chapter. Font obfuscation alone does not stop extraction.
+- **Damaged files:**
+  - Damaged, truncated or zero-byte ZIP formats are failures retried under P-010, and are listed as `metadata_only` (`extraction_failed`) meanwhile. PDF, Word and PowerPoint already behaved this way.
+  - A zero-byte `.xls` or `.csv` has no text (`no_text`); a binary `.csv` is `undecodable`.
+  - A CSV the csv module cannot parse is read as plain lines.
+- **XML safety:**
+  - XML with entity declarations is refused (defusedxml).
+  - XML parts read whole (OpenDocument text and presentations, EPUB chapters) are bounded at 64 MiB each; spreadsheets stream.
+
+**Office lock files** (amends D-051's default exclusions). New default rule `office_lock_files`, in category `generated` and switchable like the others. It matches:
+- `~$*.<ext>` for the Word, Excel, PowerPoint and OpenDocument extensions;
+- LibreOffice's `.~lock.*#`.
+
+Before the rule, the owner file Office writes next to an open `.docx`/`.pptx` (`~$name.docx`, about 160 bytes) was queued as a document, failed extraction and used retry attempts (reproduced in `test_s7b_lifecycle.py`). Now these files are:
+- excluded and counted per scan;
+- removed at the next scan if already indexed (D-039).
+
+A real file whose name starts with `~$` but has another extension (`~$notes.txt`) is still scanned.
+
+**Planner unchanged** (no change to D-055).
+- The planner's `KNOWN_EXTENSIONS` is no longer derived from every content-indexed extension. It is built from the extensions indexed before S7b plus its fixed list, verified identical (125 entries).
+- Otherwise extraction would have turned words such as "org", "tf", "v" or "s" into type cues.
+
+Consequences:
+- **Type families are unchanged:** "spreadsheet" is `.xlsx`/`.xls`/`.csv`, Excel `.xlsx`/`.xls`, presentation `.pptx`/`.ppt` (D-012), Word `.docx`/`.doc`.
+- **Other extensions are queried with `type:` or `ext:`** (`type:xlsm`, `type:ods`, `type:ppsx`). `type:xls` names the Excel family (an existing convention).
+- **Exact-filename queries** are recognised only for listed extensions. `deck.ppsx` is found through its filename row instead.
+- **Filename rows:** newly content-indexed files get one, which ends the D-056 name limitation for these types.
+
+**Deferred, with reasons** (amends D-051, and closes D-019's investigation for now):
+- **`.doc`, `.ppt`:** no permissive, maintained, local reader exists.
+  - antiword and catdoc are GPL (D-034).
+  - LibreOffice and Apache Tika are external installs; Tika's client downloads a server.
+  - Office automation is excluded.
+  - A custom OLE parser (D-019) could only be validated against files saved by Office, which needs the owner's paired fixtures (D-037). Fixtures made by the parser's own author would share its assumptions.
+
+  These files stay findable by name and metadata.
+- **`.msg`:** extract-msg is GPL, and a custom MAPI parser has the same validation problem.
+- **`.xlsb`:** the only readers are LGPL (pyxlsb) or native (python-calamine), for a rare format.
+- **Apple `.pages`/`.key`/`.numbers`:** no maintained permissive reader (protobuf inside ZIP).
+- **OCR, archives, media:** out of V1 (D-051).
+- **`.log` and other generated text:** not added; usually large, generated and noisy.
+
+**Validation.**
+- **Tests:** `tests/unit/test_formats_s7b.py`, `tests/unit/test_spreadsheet_chunks.py`, `tests/integration/test_s7b_lifecycle.py` and `tests/integration/test_s7b_search.py`. They cover, per format, success, failures and limits, plus encryption, chunking, rebuild, reconciliation, isolated extraction, lock files, offline operation and search.
+- **Real pipeline** (`eval/run_format_check.py`): one file per extension through isolated extraction, the real model loaded offline, and search. 43 of 43 checks passed:
+  - every format's unique word returned its file first;
+  - encrypted, damaged, binary and lock files ended in the expected states.
+- **E12 status: partial.** Extraction matched the expected text exactly on generated fixtures (100 % token recall on those), and every damaged, encrypted, empty or binary fixture failed gracefully. That does not satisfy E12: its representative files were not measured, and no real files were read. The real-file run is open (results.md E12; IMPLEMENTATION_PLAN S9).
+
+**Limitations.**
+- Fixtures for the Office variants differ from their base format only in the main content type, as Office's own do (plus a macro part Syami never reads). Files saved by Office itself were not tested.
+- Not read from `.xlsx`/`.xls`: number formats, charts, comments, text boxes in sheets, pivot caches.
+- Extraction cost: every existing Word and PowerPoint file is reprocessed once after the version bump.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -1163,7 +1298,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-009 | Alternative-group margin δ = 0.10 of the normalised fused-score range; cap N = 2 | E10 | The middle of the E10 grid; D-031, D-037 |
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
 | P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
-| P-012 | Largest file opened: PDF and Word 200 MiB, PowerPoint 500 MiB, RTF, notebooks and email 50 MiB, text, code and HTML 20 MiB. Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
+| P-012 | Largest file opened: PDF, Word, Excel 2007+, OpenDocument and EPUB 200 MiB, PowerPoint 500 MiB, Excel 97-2003 100 MiB, RTF, notebooks and email 50 MiB, text, code, HTML, CSV and TSV 20 MiB. At most 2,000,000 spreadsheet cells visited per file (empty cells inside rows count). XML parts and EPUB chapters parsed whole: at most 64 MiB each (D-058). Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
 
 ---
 
@@ -1225,7 +1360,7 @@ Shared rules:
 | E9 | Clarification rate and necessity | planned |
 | E10 | Alternative-group margin and cap | planned |
 | E11 | Filename-vector channel ablation | planned |
-| E12 | Format extraction quality, per format | planned |
+| E12 | Format extraction quality, per format | partial: generated fixtures only (D-058); real-file run open (S9) |
 | E13 | Performance at scale | planned |
 | E14 | Metadata adjustment parameters | planned |
 | E15 | Local-LLM query interpretation (E15a pilot, E15b decision run) | planned |
@@ -1413,6 +1548,18 @@ Gated per format.
 - **Reference text:** paired legacy/modern fixtures (D-037).
 - **Fixture coverage:** tables, headers and footers, speaker notes (presentations), non-ASCII text, multiple sections, embedded objects, password-protected, truncated, corrupt and zero-byte files.
 - **Also recorded:** throughput, dependencies, licence, security notes and maintenance assessment.
+
+**Status (2026-12-02): partial; the real-file run is open.**
+- **Done (D-058):** every content-indexed format passed both gates on generated fixtures: the expected text was extracted exactly, and every damaged, encrypted, empty or binary fixture failed gracefully. The reference text there is the text the fixture generator wrote, not the D-037 method; generated fixtures do not satisfy this experiment.
+- **Open:** the run on representative real files.
+  - **Stage and owner:** S9 (evaluation runs). The owner chooses the files; the run is local, and only aggregate results are recorded (D-043).
+  - **Criterion:** the gates above, unchanged: ≥ 95 % token-level recall against reference text, and 100 % graceful failure.
+  - **Choices to settle with the owner before the run** (this entry does not define them):
+    1. the reference text for formats that have no legacy/modern pair: D-037 defines the reference only for legacy formats (the modern file's text, read by python-docx/python-pptx);
+    2. what counts as representative: which files, and how many per format;
+    3. whether recall is required per file or aggregated per format;
+    4. the token definition for token-level recall.
+  - Legacy `.doc`/`.ppt` stay deferred (D-058); their pairs (D-037) are needed only if legacy support is taken up.
 
 ### E13 Performance at scale
 - **Conditions:** 10k / 50k / 100k / 250k chunks, then the real indexed corpus.

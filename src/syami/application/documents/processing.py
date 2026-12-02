@@ -37,7 +37,11 @@ logger = logging.getLogger(__name__)
 # alters the text it produces: files of that family are then reprocessed in place (D-050).
 # 2 (D-051): PDF locked/scanned states; Word tables, headers and footers; PowerPoint groups, tables
 # and notes; text encodings.
-EXTRACTOR_VERSIONS = {"pdf": 2, "docx": 2, "pptx": 2, "text": 2, "html": 1, "rtf": 1, "notebook": 1, "email": 1}
+EXTRACTOR_VERSIONS = {"pdf": 2, "docx": 3, "pptx": 3, "text": 2, "html": 1, "rtf": 1, "notebook": 1, "email": 1,
+                      "xlsx": 1, "xls": 1, "csv": 1, "odf": 1, "epub": 1}
+# docx and pptx 3 (S7b, D-058): password-protected files are `encrypted` instead of failures, and
+# the macro-enabled, template and slideshow variants are read. Existing files are reprocessed in
+# place (D-050); embedding reuse (D-053) makes an unchanged result free to re-record.
 
 
 def pipeline_version(extension: str) -> str:
