@@ -347,7 +347,7 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - **Acceptance passed:** `eval/run_s6_acceptance.py` ran 261 gated dev queries on the synthetic corpus (963 responses) with no violation of invariants 5-10. Exclusion check 4 passes.
   - **Tests:** invariants 6, 7, 9 and 10; one test per §19 row; label correctness against SQLite; clarification triggers and non-triggers; the relaxation order.
   - **For the owner** (D-056, review of 2026-12-02):
-    - the 33 % clarification rate on dev queries: D-009 as written; analysis and a proposed amendment (85 → 4 questions on dev);
+    - ~~the 33 % clarification rate on dev queries~~ **resolved by the D-009 amendment** (2026-12-02): a format word in the topic is labelled with `type:` syntax instead of asked about; 85 → 4 questions on the 261 dev queries (1.5 %), matching gold;
     - unsupported files lack filename rows: an S4 change, proposed; exact names and `name:` work today.
   - **Resolved:** model loading is offline everywhere, and the download is an explicit setup step (D-057). Setup: `uv sync`, then `.venv\Scripts\python -m syami.infrastructure.embedding --download`.
 

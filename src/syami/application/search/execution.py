@@ -12,7 +12,8 @@
    SQLite's values, quoted phrases verified in stored text (§14.2, §14.5, §14.6);
 5. ranking.py orders the results and places them in groups (§15, §16);
 6. material ambiguities are compared by top-10 membership; if they differ, a question is returned
-   instead of results (D-009);
+   instead of results (D-009). A format word read as part of the topic is not compared: the topic
+   reading is taken and the file-type reading is labelled with its syntax (D-009 amendment);
 7. labels.py builds the per-result and per-response labels (§17).
 
 Failures (§19): a failed channel is labelled and leaves the fusion denominator; an embedding
@@ -22,7 +23,7 @@ the stores and the embedder raise are caught; anything else is a bug and propaga
 """
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 import logging
 import os
@@ -250,24 +251,30 @@ class SearchCoordinator:
         plan = self._planner.plan(raw_query, answered)
         connection = get_connection(self._db_path)
         try:
-            questions = self._fixed_questions(plan, answered, connection)
-            if questions:
-                return self._clarification(plan, questions)
-            if broader:
-                return self._broader(plan, connection)
-            outcome = self._run(plan, connection)
-            questions = self._material_questions(raw_query, plan, answered, outcome, connection)
-            if questions:
-                return self._clarification(plan, questions, outcome.degraded)
-            return self._response(plan, outcome)
+            return replace(self._search(raw_query, plan, answered, broader, connection),
+                           alternative_readings=L.alternative_readings(plan, answered))
         finally:
             connection.close()
+
+    def _search(self, raw_query: str, plan: QueryPlan, answered: Mapping[int, str], broader: bool,
+                connection: sqlite3.Connection) -> SearchResponse:
+        questions = self._fixed_questions(plan, answered, connection)
+        if questions:
+            return self._clarification(plan, questions)
+        if broader:
+            return self._broader(plan, connection)
+        outcome = self._run(plan, connection)
+        questions = self._material_questions(raw_query, plan, answered, outcome, connection)
+        if questions:
+            return self._clarification(plan, questions, outcome.degraded)
+        return self._response(plan, outcome)
 
     def execute(self, plan: QueryPlan) -> SearchResponse:
         """Run one plan as it is: no clarification, no broader search."""
         connection = get_connection(self._db_path)
         try:
-            return self._response(plan, self._run(plan, connection))
+            return replace(self._response(plan, self._run(plan, connection)),
+                           alternative_readings=L.alternative_readings(plan, {}))
         finally:
             connection.close()
 
@@ -614,8 +621,12 @@ class SearchCoordinator:
     def _material_questions(self, raw_query: str, plan: QueryPlan, answers: Mapping[int, str],
                             outcome: _Outcome, connection: sqlite3.Connection) -> list[ClarificationQuestion]:
         """D-009: at most two alternative readings, each changing one ambiguity, are run internally;
-        a question is asked only for those whose top-10 membership differs from the default's."""
-        pending = [a for a in plan.ambiguities if not a.ask and a.span.start not in answers]
+        a question is asked only for those whose top-10 membership differs from the default's.
+
+        A format word read as part of the topic is not compared (D-009 amendment, 2026-12-02): its
+        topic reading is taken, and the file-type reading is shown as a label (`alternative_readings`)."""
+        pending = [a for a in plan.ambiguities
+                   if not a.ask and a.span.start not in answers and not L.is_type_cue(a)]
         questions = []
         for ambiguity in pending[:MAX_READINGS - 1]:
             alternative = next(r for r in ambiguity.readings if r != ambiguity.chosen)

@@ -190,6 +190,18 @@ class Clarification:
 
 
 @dataclass(frozen=True)
+class AlternativeReading:
+    """A reading Syami did not take and does not ask about (D-009 amendment, 2026-12-02): a format
+    word in the topic ("PDF parsing") is read as a topic word, and this label shows the file-type
+    reading and how to request it explicitly."""
+    span: str  # the words, e.g. "PDF"
+    reading: str  # the reading not taken, e.g. "type=pdf"
+    text: str  # user-facing explanation
+    syntax: str  # add to the query to keep only that type (hard, D-004), e.g. "type:pdf"
+    answer: dict[int, str]  # pass as `answers` to re-plan the words as a type preference instead (§13.5)
+
+
+@dataclass(frozen=True)
 class Degradation:
     """A component that failed or was skipped, and what that means for the results (§19)."""
     component: str  # planning | embedding | lancedb | quote_verification | a RetrievalChannel value
@@ -204,6 +216,7 @@ class SearchResponse:
     results: tuple[SearchResult, ...] = ()
     clarification: Clarification | None = None
     interpretation: tuple[ConstraintLabel, ...] = ()  # the constraints applied, with their spans
+    alternative_readings: tuple[AlternativeReading, ...] = ()  # file-type readings not taken (D-009)
     sort_basis: str | None = None  # relevance | created_desc | modified_desc | <field>_<asc|desc> (D-032)
     broader_search_available: tuple[ConstraintLabel, ...] | None = None  # constraints it would relax, in order
     degraded: tuple[Degradation, ...] = ()

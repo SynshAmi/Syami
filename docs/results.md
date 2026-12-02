@@ -28,7 +28,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-006 | Metadata-only matches excluded from topical results | decided | 2026-11-30 |
 | D-007 | Quoted phrases are hard; all must match | decided; amended (a query that is only a quoted filename or path is identity) | 2026-12-02 |
 | D-008 | V1 operator set | decided | 2026-11-30 |
-| D-009 | Clarification policy | decided | 2026-11-30 |
+| D-009 | Clarification policy | decided; amended (a format word in the topic is labelled, not asked about) | 2026-12-02 |
 | D-010 | Relative-date interpretation | decided | 2026-11-30 |
 | D-011 | Created date is the default date | decided | 2026-11-30 |
 | D-012 | Presentation formats | decided | 2026-11-30 |
@@ -191,7 +191,7 @@ Not in V1:
 `name:` is gated on a measurement (D-036). Operator names were checked against Microsoft Advanced Query Syntax; no compatibility is claimed (D-035).
 
 ### D-009 Clarification policy
-Status: decided · 2026-11-30 · Related: E9
+Status: decided · 2026-11-30 · amended 2026-12-02 · Related: E9, D-056
 
 - Ask only when plausible interpretations materially change results.
 - At most two or three interpretations are compared internally.
@@ -199,6 +199,21 @@ Status: decided · 2026-11-30 · Related: E9
 - Ask before searching: no provisional results are shown while a material clarification is pending.
 - Combine questions where practical, minimise burden, and do not ask questions unlikely to change the result.
 - In non-interactive mode (`--json`), return a structured `clarification_required` response with the question and options and no results.
+
+**Amendment (2026-12-02, owner decision after the S6 review; QUERY_ARCHITECTURE §13.1).** A format word the planner reads as part of the topic ("PDF parsing", "presentation skills", "Java interview") is no longer compared as "file type vs topic word":
+- **Default:** the topic-word reading, with no question.
+- **Label:** the response's `alternative_readings[]` shows the file-type reading and how to request it:
+  - `syntax`: `type:<format>` (e.g. `type:pdf`); an operator keeps only that type (hard, D-004);
+  - `answer`: passed as `answers`, re-plans the word as a file-type preference (§13.5).
+  - No label when the word was answered, or when another cue in the query already applies that type.
+- **Unchanged:** the top-10 comparison for created vs modified dates, and for year and recency cues; the fixed questions ("recent files", an unknown folder).
+- **Rationale** (dev split only, S6 acceptance index):
+  - the file-type reading removes the word from the topic and adds a preference; each alone changes the top 10 in most cases (73 and 71 of 86), so membership could not separate useful questions from useless ones;
+  - 81 of the 85 questions were of this kind, and the owner-reviewed gold expects none;
+  - in the 86 compared file-type readings, the target was in the topic reading's top 10 in 76 and in the file-type reading's in 47 (lost in 30, gained in 1).
+- **Effect on the 261 gated dev queries:** 85 → 4 questions (32.6 % → 1.5 %), all 4 date-field questions gold expects; 0 unnecessary, 0 missed. This is a dev-set result, not a production guarantee.
+- **Cost:** a user who meant the file type gets topical results until they use the label's syntax or answer. On dev, the file-type reading would have brought the target into the top 10 in 1 of the 86 compared readings.
+- **Scope note:** the review's proposal also covered year and recency cues. The approved decision covers format words only, so those are still compared; on dev none was material.
 
 ### D-010 Relative-date interpretation
 Status: decided · 2026-11-30
@@ -1028,7 +1043,7 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
 7. **Alternative group with no preferred result:** the margin δ is measured from 0.
 8. **Relative paths** (S6.1): equality on the filename key, then the stored path must end with the whole relative path at a segment boundary. With several roots, every matching file is returned (as D-029 does for folders). Absolute paths use exact `path_key` equality.
 9. **Folder segments** are matched over the whole absolute path, so a folder name above a scan root matches every file below it (e.g. "Documents" when the root is inside Documents).
-10. **Material questions** (D-009): the first two pending ambiguities, in span order, are each flipped once and run internally; questions for those whose top-10 membership differs are batched into one request.
+10. **Material questions** (D-009): the first two pending ambiguities, in span order, are each flipped once and run internally; questions for those whose top-10 membership differs are batched into one request. Since the D-009 amendment (2026-12-02), format words in the topic are not among them, so the two comparisons go to date, year and recency ambiguities.
 11. **Unknown folder**: a fixed question with no options ("check the name, or search without it"); another folder is never substituted (§11).
 12. **Broader search**: soft constraints relaxed first; only if that finds nothing, strict-preferred too. Every result labels every constraint; `relaxed[]` lists the relaxed ones it misses. The stale-content group excludes files already shown.
 13. **Explicit sort in a topical query** orders results within each section; relevance breaks ties.
@@ -1040,7 +1055,7 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
 - Warm search latency on this corpus, including clarification's internal runs: p50 49 ms, p95 120 ms, maximum 252 ms. Not comparable with P-008's 50k-chunk budget.
 
 **Limitations and open items.**
-- **Ask rate (owner decision, E9).** 85 of 261 dev queries (33 %) returned a question: 86 ambiguous-cue questions and 4 date-field questions. Gold expects 4. D-009 is unchanged; the review below gives the evidence and a proposal.
+- ~~**Ask rate (owner decision, E9).** 85 of 261 dev queries (33 %) returned a question: 86 ambiguous-cue questions and 4 date-field questions. Gold expects 4.~~ **Resolved by the D-009 amendment** (2026-12-02): 4 of 261 (1.5 %), matching gold. The S6 acceptance re-run after the amendment found no violations: 791 responses, 75,297 results. There are fewer responses than before because only 4 queries now have answers to re-run.
 - **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented.
 - ~~Indexing contacts the model hub when it loads the embedding model.~~ **Resolved by D-057** (2026-12-02): model loading is offline everywhere; the download is an explicit setup command.
 
@@ -1054,8 +1069,9 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
   
   The default and constraint readings share a median of 3 of their top 10. A relevance-based check (E9's gold definition) would not help either: the relevant files in the top 10 differ in 83 of 90 compared readings.
 - **The default reading is usually right.**
-  - The target file is in the default top 10 in 79 of 90 compared readings, but in the constraint reading's top 10 in only 51.
-  - The constraint reading loses the target in 30 cases and gains it in 2.
+  - In the 86 compared file-type readings, the target file is in the default top 10 in 76, but in the constraint reading's top 10 in only 47.
+  - The constraint reading loses the target in 30 cases and gains it in 1.
+  - (Corrected 2026-12-02: the first version, "79 of 90 against 51, gains 2", mixed in the 5 compared date readings.)
   - Examples:
     - "presentation skills keeping one idea per slide": `presentation` → presentation files; the target is lost.
     - "Markdown links footnotes and diagrams": `Markdown` → `.md`; the target is lost.
@@ -1068,13 +1084,13 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
 
   This is a planner precision issue for the D-055 review.
 - **Gold:** the 4 date-field questions are exactly the 4 dev queries gold expects to ask. Gold expects no ambiguous-cue question (D-046 froze these labels after owner review).
-- **Proposal (needs the owner; amends D-009 and §13.1).** Stop comparing "constraint vs topic word" readings of type, year and recency cues the planner reads as part of the topic. Instead:
+- **Proposal (approved 2026-12-02 for format words only, and implemented as the D-009 amendment; year and recency cues stay compared).** Stop comparing "constraint vs topic word" readings of type, year and recency cues the planner reads as part of the topic. Instead:
   - show the reading taken as a non-blocking interpretation label, with the explicit syntax for the other reading (`type:pdf`);
   - keep the top-10 comparison for created vs modified dates, and the fixed questions.
 - **Expected dev effect:**
   - 85 → 4 questions (1.5 %): necessary 4, unnecessary 0, missed 0 against gold (now 81 unnecessary);
   - one fewer internal retrieval per ambiguous query.
-- **Cost:** a user who meant the file type gets topical results, with the type not preferred, until they rephrase or use the label's syntax. On dev, that reading would have brought the target into the top 10 in 2 cases.
+- **Cost:** a user who meant the file type gets topical results, with the type not preferred, until they rephrase or use the label's syntax. On dev, that reading would have brought the target into the top 10 in 1 case.
 - **Narrower variants considered and rejected:**
   - a membership-overlap threshold has no principled value (the overlaps spread from 0 to 9);
   - a relevance-based check cannot run at query time.

@@ -5,9 +5,11 @@ user-facing text (S8) is generated from these fields.
 """
 from collections.abc import Mapping, Sequence
 
+from syami.application.search.planning.vocabulary import EXTENSION_VALUES, FAMILY_NAMES
 from syami.application.search.ranking import Hit
-from syami.domain.query_plan import DATE_FIELDS, Constraint, DateRange, Field, SizeBound
+from syami.domain.query_plan import DATE_FIELDS, Ambiguity, Constraint, DateRange, Field, QueryPlan, SizeBound
 from syami.domain.search import (
+    AlternativeReading,
     ConstraintLabel,
     EvidenceItem,
     EvidenceType,
@@ -36,6 +38,42 @@ def constraint_label(constraint: Constraint, status: Satisfaction | None = None)
 def interpretation(constraints: Sequence[Constraint]) -> tuple[ConstraintLabel, ...]:
     """The constraints applied to a search, with the words they came from."""
     return tuple(constraint_label(c) for c in constraints)
+
+
+_TYPE_READING = "type="
+
+
+def is_type_cue(ambiguity: Ambiguity) -> bool:
+    """A format word read as part of the topic, whose other reading is a file type (§6.1)."""
+    return ambiguity.chosen == "topic" and any(r.startswith(_TYPE_READING) for r in ambiguity.readings)
+
+
+def alternative_readings(plan: QueryPlan, answers: Mapping[int, str]) -> tuple[AlternativeReading, ...]:
+    """The file-type readings not taken (D-009 amendment): never compared or asked about, but shown
+    with the syntax that requests them. Omitted when the words were answered, or when the query
+    already keeps that type."""
+    applied = {e for c in plan.constraints if c.field is Field.TYPE for e in c.value}
+    readings = []
+    for ambiguity in plan.ambiguities:
+        if not is_type_cue(ambiguity) or ambiguity.span.start in answers:
+            continue
+        reading = next(r for r in ambiguity.readings if r.startswith(_TYPE_READING))
+        family = reading[len(_TYPE_READING):]
+        extensions = _FAMILY_EXTENSIONS.get(family, (f".{family}",))
+        if set(extensions) <= applied:
+            continue
+        # The family name when `type:` reads it as these extensions ("type:pdf"), else the
+        # extensions themselves ("notebook" -> "type:ipynb").
+        value = family if EXTENSION_VALUES.get(family) == extensions else ",".join(e.lstrip(".") for e in extensions)
+        span = ambiguity.span.text
+        readings.append(AlternativeReading(
+            span=span, reading=reading, syntax=f"type:{value}", answer={ambiguity.span.start: reading},
+            text=f"'{span}' was read as part of what the file is about, not as a file type. "
+                 f"To search only {family} files, add type:{value}."))
+    return tuple(readings)
+
+
+_FAMILY_EXTENSIONS = {name: extensions for extensions, name in FAMILY_NAMES.items()}
 
 
 def date_basis(constraints: Sequence[Constraint]) -> str | None:

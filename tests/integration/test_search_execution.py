@@ -244,7 +244,7 @@ def test_an_unfielded_date_is_asked_only_when_the_readings_change_the_top_10(sha
 
 
 def test_no_question_when_the_readings_give_the_same_top_10(shared):
-    response = shared.search("text classification survey")
+    response = shared.search("kalman notes from last week")  # both date readings give the same top 10
     assert response.state is ResponseState.RESULTS and response.clarification is None
 
 
@@ -257,8 +257,11 @@ def test_at_most_two_alternative_readings_are_run(shared, monkeypatch):
         return original(self, plan, connection, relaxed, broader)
 
     monkeypatch.setattr(execution.SearchCoordinator, "_run", counting)
-    plan = shared.search("pdf word text 2024 survey").plan
-    assert len(plan.ambiguities) == 4 and len(calls) == 3  # the default and two alternatives
+    plan = shared.search("latest kalman 2024 notes from last week").plan
+    assert len(plan.ambiguities) == 3 and len(calls) == 3  # the default and two alternatives
+    calls.clear()
+    plan = shared.search("pdf word text 2024 survey").plan  # format words in the topic are not compared
+    assert len(plan.ambiguities) == 4 and len(calls) == 2  # the default and the year reading
 
 
 # --- no results and broader search (§16.3) ---------------------------------------------------------------

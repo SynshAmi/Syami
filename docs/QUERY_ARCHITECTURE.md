@@ -146,7 +146,7 @@ How strongly the user limits results.
 |---|---|---|---|
 | explicit | **hard** | **strict-preferred** | **soft** |
 | descriptive | **hard** | **strict-preferred** | **soft** |
-| ambiguous | no constraint; ambiguity record; clarification only if material (§13) | same | same |
+| ambiguous | no constraint; ambiguity record; clarification only if material (§13). A format word in the topic is never asked about; its file-type reading is labelled (§13.1) | same | same |
 
 | Enforcement | Retrieval effect |
 |---|---|
@@ -273,7 +273,16 @@ A clarification is asked **before** searching when plausible interpretations mat
 
 1. **Readings.** At most three readings are compared internally:
    - for a created/modified ambiguity, the two fields;
-   - for an ambiguous cue, "constraint" vs "topic word".
+   - for an ambiguous year or recency cue ("2024 election", "latest research"), "constraint" vs "topic word".
+
+   **A format word the planner reads as part of the topic is not compared** ("PDF parsing", "presentation skills"; D-009 amendment, 2026-12-02):
+   - the topic-word reading is taken, with no question;
+   - the response labels the file-type reading (`alternative_readings[]`, §17) with two ways to request it:
+     - the syntax `type:<format>` (e.g. `type:pdf`), which keeps only that type (an operator is hard, §6.3);
+     - an `answer` that re-plans the word as a file-type preference (item 5);
+   - no label is given when the word was answered, or when the query already keeps that type through another cue ("PowerPoint on presentation skills").
+
+   Why: the constraint reading both removes the word from the topic and adds a preference, and either change alone alters the top 10 in most cases, so every such word counted as material. On the 261 gated dev queries, 81 of the 85 questions were of this kind and gold expects none. In the 86 compared file-type readings, the target was in the topic reading's top 10 in 76 and in the file-type reading's in 47. The 85 → 4 reduction is a dev-set result, not a production guarantee (results.md, D-009).
 2. **Materiality.** Each reading is run internally. The question is asked only if the readings' **top-10 membership** differs. Ordering differences alone do not count. Internal results are never shown.
 3. **Fixed questions.** An unknown folder (§11) and "recent files" (§9.2) always lead to a question.
 4. **Batching.** Several ambiguities are combined into one concise question where practical. Questions unlikely to change results are not asked.
@@ -420,6 +429,8 @@ Per response:
 state                     results | clarification_required | no_results
 clarification             question, options[], answer_syntax        (if required)
 interpretation[]          applied constraints: field, value, enforcement, source span
+alternative_readings[]    file-type readings not taken (§13.1): span, reading, text,
+                          syntax (e.g. type:pdf), answer
 sort_basis                relevance | created_desc | modified_desc | explicit sort (D-032)
 broader_search_available  constraints that would be relaxed, in order (if no results)
 degraded[]                failed channels and their effect
