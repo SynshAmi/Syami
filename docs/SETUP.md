@@ -1,6 +1,6 @@
 # Setup
 
-How to install Syami on a Windows computer and run it offline. The user interface (a conversational REPL) arrives in milestone M2 ([ROADMAP.md](ROADMAP.md)); until then Syami is used through its Python API, tests and evaluation scripts. M2 also moves the model download into Syami's model manager, with a consent step (ASSISTANT_TASKS_MODELS §13); the command below is the current, interim route.
+How to install Syami on a Windows computer and run it offline. Later in M2 ([ROADMAP.md](ROADMAP.md)) the model download moves into Syami's model manager, with a consent step (ASSISTANT_TASKS_MODELS §13); the download command below is the current, interim route.
 
 ## Requirements
 
@@ -19,10 +19,25 @@ uv sync
 ```
 
 1. **`uv sync`** installs the exact versions in `uv.lock`; `pyproject.toml` pins every package (D-038).
-   - Runtime: the embedding model's stack, LanceDB, and the document readers: pypdf, python-docx, python-pptx, openpyxl, xlrd, defusedxml (FORMAT_AUDIT.md §5).
+   - Runtime: the embedding model's stack, LanceDB, the document readers (pypdf, python-docx, python-pptx, openpyxl, xlrd, defusedxml; FORMAT_AUDIT.md §5), and the terminal stack (rich, prompt_toolkit, wcwidth; D-075).
+   - It also installs the `syami` command into the environment (`.venv\Scripts\syami.exe`).
    - Dev group (installed by default): pytest, pyrefly, and the `.xls` test-fixture writer xlwt.
    - `uv sync --no-dev` installs the runtime only.
 2. **The model download** fetches `all-MiniLM-L6-v2` into the local model cache. It is the only step in Syami that uses the network (D-057); nothing downloads it implicitly.
+
+## Use
+
+```text
+.venv\Scripts\syami lockin                           # start a session (Windows Terminal recommended)
+.venv\Scripts\syami search pdfs about kalman --json  # search once, for scripts
+```
+
+In a session:
+- type what you remember about a file to search; `more` pages, `details <n>` shows one result in full;
+- `/folders add <path>` adds a folder and indexes it in the background; `/status` shows progress;
+- `/help` lists everything; `/quit` (or Ctrl+C twice on an empty line) leaves.
+
+The greeting appears at once. The search model loads in the background, so the first search of a session can take a few seconds longer. Requests are not saved: input history lasts for the session only.
 
 ## Offline from then on
 
@@ -49,6 +64,7 @@ uv sync
 .venv\Scripts\pyrefly check                       # type check (55 known errors, none in src/: all in tests, eval and experiments)
 .venv\Scripts\python eval\run_format_check.py     # every file format through the real pipeline
 .venv\Scripts\python eval\run_s6_acceptance.py    # search invariants on the synthetic corpus
+.venv\Scripts\python eval\run_e16_baseline.py     # E16 retrieval baseline on the dev split
 ```
 
 The evaluation scripts write only to `eval\local\` (git-ignored).

@@ -264,12 +264,21 @@ def _migration_5_formats_and_exclusions(connection: sqlite3.Connection) -> None:
     """)
 
 
+def _migration_6_folder_display_paths(connection: sqlite3.Connection) -> None:
+    """The folder as the user typed it, for display (M2 folder service). `scan_scopes.path` stays the
+    normalised key every scan uses; NULL here means the folder predates M2 and is shown by its key."""
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(scan_scopes)")}
+    if "display_path" not in existing:
+        connection.execute("ALTER TABLE scan_scopes ADD COLUMN display_path TEXT")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
     (3, _migration_3_live_vector_versions),
     (4, _migration_4_index_versions),
     (5, _migration_5_formats_and_exclusions),
+    (6, _migration_6_folder_display_paths),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

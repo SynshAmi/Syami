@@ -153,6 +153,67 @@ def set_default_rule_enabled(db_path, rule_id: str, enabled: bool) -> None:
         connection.close()
 
 
+class ExclusionError(ValueError):
+    """An exclusion that cannot be added or removed; the message says why."""
+
+
+def add_user_exclusion(db_path, pattern: str) -> dict:
+    """Add one of the owner's exclusions and return it as `exclusion_rules` lists it.
+
+    `pattern` is either a path or a filename glob:
+    - an existing folder: everything inside it is left out (`directory`);
+    - an existing file: that file (`file`);
+    - a name with `*` or `?` and no folder separator (`*.tmp`, `~*`): files whose name matches (`glob`).
+
+    A path that does not exist is refused rather than guessed. The change takes effect at the next
+    scan, which removes newly excluded files from the index (D-039).
+    """
+    text = pattern.strip().strip('"')
+    if not text:
+        raise ExclusionError("Give a folder, a file, or a name pattern such as *.tmp.")
+    if any(ch in text for ch in "*?") and not any(sep in text for sep in ("/", "\\")):
+        match_type, stored = "glob", text
+    elif os.path.isdir(text):
+        match_type, stored = "directory", os.path.abspath(text)
+    elif os.path.isfile(text):
+        match_type, stored = "file", os.path.abspath(text)
+    else:
+        raise ExclusionError("That path does not exist. Give an existing folder or file, or a name pattern such as *.tmp.")
+    connection = get_connection(db_path)
+    try:
+        row = connection.execute("SELECT id, enabled FROM user_exclusions WHERE pattern = ? AND match_type = ?",
+                                 (stored, match_type)).fetchone()
+        if row is not None:
+            if row["enabled"]:
+                raise ExclusionError("That exclusion already exists.")
+            connection.execute("UPDATE user_exclusions SET enabled = 1 WHERE id = ?", (row["id"],))
+            exclusion_id = row["id"]
+        else:
+            exclusion_id = connection.execute(
+                "INSERT INTO user_exclusions (pattern, match_type, enabled, created_at) VALUES (?, ?, 1, ?)",
+                (stored, match_type, time.time())).lastrowid
+        connection.commit()
+    finally:
+        connection.close()
+    return {"id": f"user:{exclusion_id}", "source": "user", "category": "user", "applies_to": match_type,
+            "patterns": [stored], "description": "Your exclusion", "enabled": True}
+
+
+def remove_user_exclusion(db_path, exclusion_id: str) -> None:
+    """Delete one of the owner's exclusions (`user:<n>`). Files it left out are added at the next scan."""
+    number = exclusion_id.removeprefix("user:")
+    if not number.isdigit():
+        raise ExclusionError("Only your own exclusions (user:<n>) can be removed; default rules can be switched off.")
+    connection = get_connection(db_path)
+    try:
+        deleted = connection.execute("DELETE FROM user_exclusions WHERE id = ?", (int(number),)).rowcount
+        connection.commit()
+    finally:
+        connection.close()
+    if not deleted:
+        raise ExclusionError(f"There is no exclusion {exclusion_id}.")
+
+
 class ExclusionPolicy:
     """Decides whether a path is left out of indexing. Evaluates paths only: it neither scans nor
     changes the database."""

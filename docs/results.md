@@ -108,6 +108,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-086 | VERITAS reference copy removed (closes O-032) | decided | 2026-12-04 |
 | D-087 | Recycle Bin overflow: refuse (closes O-033) | decided | 2026-12-04 |
 | D-088 | Project scope and architecture direction (M1 owner review) | decided | 2026-12-04 |
+| D-089 | M2 scope: the production conversational assistant (LLM moved into M2; gate; model source; mascot; language) | decided | 2026-12-04 |
+| D-090 | M2 chunks 1–3: retrieval baseline, deterministic REPL, session coordinator, services | decided; checkpoint review done (defaults kept; two corrections) | 2026-12-04 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -1938,6 +1940,126 @@ Status: decided · 2026-12-04 · Owner · Amends D-059 and D-066 (wording on vis
   - The entry's "S9" stage now means ROADMAP M9 (D-059); a note was added to E12.
   - Its four method choices still need the owner before M9.
 
+### D-089 M2 scope: the production conversational assistant
+Status: decided · 2026-12-04 · Owner (answers to Q0–Q6 of the M2 interaction review) · Amends ROADMAP (M2, M3, M5) · Related: D-060, D-061, D-072–D-074, D-077, D-078, D-082, D-084; ASSISTANT_TASKS_MODELS §2, §13, §17; EVALUATION §3.4
+
+**M1 closed.** The M0+M1 documentation and spikes were committed locally as `074005f` on 2026-12-04, after the stale `.gitignore` entry was verified absent (D-026; not pushed).
+
+**M2 builds the production conversational assistant:**
+- the production conversational REPL, launched with `syami lockin`;
+- the local `llama-server` integration with `qwen3.5:4b` (D-072, D-073), moved here from M5;
+- natural-language interpretation of search, refinement, chat, help, status and out-of-scope requests;
+- questions about Syami itself, answered from a deterministic capability and status registry;
+- recognition of file-operation requests, with an honest reply that execution is not available yet;
+- the minimal session-scoped result references that conversational refinement needs.
+
+**It does not pull in:**
+- the full result-handle system and result actions (M3);
+- task execution (M4);
+- task interpretation, full E18 and its tuning (M5);
+- visual search, OCR, and the desktop companion.
+
+The broader milestones are unchanged.
+
+**LLM default gate (Q2).**
+- **Data:** a development set of about 60 non-task requests, plus the file-operation requests needed to measure recognition.
+- **Metrics:** request-type accuracy, the Task → Search and Search → Task rates (EVALUATION §3.4), and structured-output validity.
+- **Thresholds:** those of D-082.
+- **Default:** the LLM may be on by default on machines with at least 16 GB RAM only if this gate passes. On 8 GB it stays off by default (D-074), and the core works without it.
+- The full E18 targets are not claimed until the complete E18 evaluation runs (M5).
+
+**Model source (Q3).**
+- The exact `qwen3.5:4b` bytes benchmarked in M1: GGUF Q4_K_M, 2,648,593,216 bytes, SHA-256 `a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50` (re-hashed locally on 2026-12-04; Ollama library `qwen3.5:4b`).
+- Before downloads are implemented, the exact source and retrieval method, licence and redistribution terms, and download reliability are established and reported.
+- Until then, a verified local import (by SHA-256) is supported first.
+- No other Hugging Face or Ollama file is substituted.
+
+**Mascot and startup identity (Q4, Q5):**
+- **Visible by default** in supported terminals: after startup, a compact companion with subtle idle behaviour and task-aware expressions. A compact layout is preferred over a permanent multi-row strip, and must not interfere with typing, resizing or results.
+- **Controls:** `/sleep` and `/wake`, and a persistent setting to change or disable the presentation, with fallbacks for unsupported terminals and non-interactive output.
+- **Presentation only**, driven by genuine application events. It never controls application logic or bypasses safety.
+- **Artwork:** initial sprites are hand-authored from the owner's reference, in a replaceable format. The reference and derived artwork are **not published** (nothing pushed or released) until ownership and licensing are confirmed.
+- **Startup is fast and non-blocking:** the greeting "Syami locked in." and the prompt appear without waiting for the embedding model or the LLM.
+
+**Personality and language (Q6).**
+- Syami matches the user's language and register: English, Hinglish, casual Indian English. It never forces Hinglish on an English speaker.
+- Personality stays out of factual errors, warnings, previews and confirmations (D-060, ASSISTANT_TASKS_MODELS §3.4).
+- The clickable desktop companion stays separate from M2.
+
+### D-090 M2 chunks 1–3: retrieval baseline, the deterministic REPL, session coordinator and services
+Status: decided; checkpoint review 2026-12-04 (below) · 2026-12-04 · Related: D-084, D-089, D-075, D-076, D-077, D-039, D-057, E16; ROADMAP M2 (1)–(4), (6), (7)
+
+**Built:**
+
+| Part | Where |
+|---|---|
+| E16 dev baseline (results: E16) | `eval/run_e16_baseline.py`, `eval/syami_eval/e16_baseline.py` |
+| `syami lockin`, `syami search [--json] [--broader] [--answer]` | `interface/cli.py` (`[project.scripts]`) |
+| REPL: prompt_toolkit input line, Rich output, Ctrl+C rules, non-blocking start | `interface/repl.py`, `interface/console.py` |
+| Rendering per D-077, `--json` schema `syami.search/1` | `interface/render.py`, `interface/json_output.py` |
+| Emoji input fix (M1 findings §16) | `interface/win_input.py` |
+| Structured request; deterministic router | `domain/request.py`, `application/session/router.py` |
+| Session coordinator: turns, minimal result references (`R1`…), clarification answers, paging, notices | `application/session/coordinator.py` |
+| Activity events (for the mascot, chunk 5) | `application/session/events.py` |
+| Background lane: pausable, stoppable, yields to turns, exclusive sections | `application/session/lane.py`; checkpointed cycle in `application/documents/scheduler.py` |
+| Folders (add, list, remove), status, user exclusions (add, remove) | `application/folders.py`, `application/status.py`, `application/exclusion/policy.py` |
+| Thread-safe embedding-model loading (one model shared by search and the lane) | `infrastructure/embedding/embedder.py` |
+| Schema migration 6: `scan_scopes.display_path` | `infrastructure/database/migrations.py` |
+| Dependencies declared and pinned: `rich`, `prompt_toolkit` 3.0.53, `wcwidth` 0.9.5 (the pure-Python wheel, pinned by URL), `certifi` | `pyproject.toml`, `uv.lock` |
+
+**Working decisions** (low risk; each a small change if reversed):
+1. **Results are paged 10 at a time;** `more` shows the next page, and numbering stays global within a result set.
+2. **The results table shows each file's folder relative to the indexed folder it is in,** as a breadcrumb (`Documents › College › NLP`) that wraps between parts. `details <n>` shows the exact path. Columns hide in the order match, then date, then type, at widths below 100, 76 and 56.
+3. **Folders do not overlap.** Adding a folder inside, or containing, one already indexed is refused with the reason. Every file then belongs to one folder, and removing a folder is unambiguous.
+4. **Removing a folder** tombstones its rows, deletes their vectors, then deletes the rows (D-039's path); the files are never touched. A vector deletion that fails leaves the tombstone for the reconciler; the folder stays disabled until its last row is gone. Re-adding it meanwhile is refused.
+5. **`/exclude add`** takes an existing folder, an existing file, or a name pattern with `*`/`?` and no separator. A path that does not exist is refused rather than guessed. Exclusion changes and new folders trigger a background scan.
+6. **Router word list** (ASSISTANT_TASKS_MODELS §2 working default): a leading action word (move, copy, delete, rename, organise, sort, clean up, create or make a folder, undo, find duplicates) is a file-operation request, answered honestly that execution is not available yet. "copy of …" and words like "open source" stay searches. `open <n>` and `show <n> in explorer` are recognised and answered as arriving in M3 (D-083). Everything else is a plain search.
+7. **Input history is kept in memory for the session only** (D-064: requests are not stored).
+8. **Ctrl+C** follows D-077. A command that changes Syami's own data (adding or removing a folder or an exclusion) runs to completion even if Ctrl+C is pressed, because it is short and must not stop half-way.
+9. **The background lane** runs a cycle at start, when triggered, and every 30 minutes (the scheduler's existing interval). It yields to the user's turn at every checkpoint: before each folder's scan and between processing batches of 10. A single folder scan or batch is not interrupted.
+10. **`syami lockin` refuses to run without an interactive terminal** and points to `syami search --json`.
+
+**Tests** (84 new; 794 in total, all passing):
+- the router, the lane, the scheduler checkpoint, and the emoji input fix with recorded console events;
+- the session end to end on a real index: references, paging, clarification answers, broader search, honest replies, activity events, folders with overlap refusal and row and vector removal, exclusions, status, JSON keys in every state;
+- rendering at 40, 60 and 100 columns, with bracketed and non-Latin names shown literally;
+- UTF-8 redirected output, the CLI, and the REPL loop including both Ctrl+C rules;
+- the real background lane indexing a folder added in the session.
+
+A manual run of `syami lockin` in a Windows pseudoconsole (ConPTY) showed the greeting at once, the emoji typed intact, paging, details and status.
+
+**Checkpoint review (2026-12-04, owner request).** Each working decision classified. None changes an approved decision, so the recommended defaults were adopted without separate approval:
+
+| # | Decision | Affects | Outcome |
+|---|---|---|---|
+| 1 | Paging 10 results | UX | Kept |
+| 2 | Relative folder breadcrumb; column hiding order | UX | Kept |
+| 3 | Folders may not overlap | Architecture: every file belongs to one folder, so removal is unambiguous | Kept. Overlap would need ownership rules for shared files; reconsidered only with a need. |
+| 4 | Removal: tombstone → vectors → rows; files untouched | Safety (index consistency; D-039) | Kept, with correction A below |
+| 5 | `/exclude add` refuses a path that does not exist | Safety: nothing is guessed | Kept |
+| 6 | Router action-word list | Architecture boundary (D-061); UX | Kept. Measured by the M2 gate's Task → Search and Search → Task rates (EVALUATION §3.5). |
+| 7 | Input history in memory only | Privacy (D-064) | Kept; required by D-064 |
+| 8 | Data-changing commands finish despite Ctrl+C | Safety | Kept |
+| 9 | Lane interval 30 minutes; yields between steps | Resources; UX | Kept |
+| 10 | `syami lockin` needs a terminal | UX | Kept |
+
+**Corrections made in this review:**
+- **A. A removed folder could come back.**
+  - The scheduler read the list of enabled folders once per cycle. A folder removed while the cycle waited at a checkpoint (the lane's exclusive section) was still scanned afterwards, and `index_directory` re-created its scope: the folder and its files returned to the index.
+  - The scheduler now re-checks that a folder is still enabled after each checkpoint, before scanning it.
+  - The regression test (`tests/integration/test_folder_consistency.py`) reproduces the old behaviour as a failure.
+  - **Waiting for a running scan is itself safe.** The scan finishes and commits; removal then tombstones and deletes every row, including any the scan just added. Processing never claims tombstoned rows, and a rebuild drops rows that have gone. Interrupting the scan instead would leave a partial scan to reconcile, so waiting is kept. The prompt now says it is waiting for background indexing to reach a safe point.
+- **B. Folder display paths.**
+  - New folders are stored with their spelling on disk: Windows reports a folder's true casing for an existing path, even one typed in lower case.
+  - Folders scanned before M2 (no stored spelling) are shown with their current spelling on disk while the folder exists. Otherwise the spelling recorded for one of their files at the last scan is used.
+  - A resolved path is accepted only when it differs by casing alone, so a junction or link is never shown as its target.
+  - Scans that create a folder record its spelling too.
+
+**Limitations:**
+- A folder scan that is already running finishes before a turn or an exclusive section proceeds; on a very large folder, removal waits for it.
+- The legacy console (`conhost.exe`) was not checked (D-075).
+- Not built yet (M2 chunks 4–8): the model manager, the mascot, the LLM runtime and the interpreter.
+
 ---
 
 ## Provisional defaults
@@ -2322,12 +2444,32 @@ So with any feasible test size, a threshold of 0.01 is below the experiment's re
 
 
 ### E16 End-to-end retrieval baseline
-Status: planned · M2 (dev), M9 (test, once) · Related: D-069, D-048, D-056
+Status: dev baseline recorded 2026-12-04 (M2); test scored once in M9 · Related: D-069, D-048, D-056
 
 - **Question:** how well does the full S6 search pipeline retrieve the target on the frozen set, before any change in this cycle?
 - **Setup:** `s3a-m4-v1`, the 261 gated dev queries; the synthetic corpus indexed with the real embedding model; `eval/run_retrieval_eval.py` with a `query → ranked ids` adapter over `SearchCoordinator`. Clarifications are answered with gold answers where gold has them, and the policy is recorded.
 - **Metrics:** nDCG@10, MRR@10, Recall@10 and @50, Success@1, overall and by stratum, with paired-bootstrap CIs.
 - **Use:** the reference for every later change to search (M3 vocabulary, M7 routing). **Proposed non-regression rule** (O-028): the paired 95 % CI of a change's nDCG@10 difference on dev must not lie entirely below 0. The test split is scored once in M9.
+- **Dev baseline (2026-12-04; `eval/run_e16_baseline.py`, report `eval/local/reports/e16_20261204_031814.json`).**
+  - **Setup:** product code at `074005f` (the uncommitted changes at the time were documentation and the new E16 runner only); `s3a-m4-v1`, 261 gated dev queries; a fresh index of the synthetic corpus (311 files) built with the current extractors and the real `all-MiniLM-L6-v2`, in 84 s.
+  - **Clarification policy:** answer once with the option matching the gold plan (the gold date field), otherwise the first option. 4 queries asked; all 4 were answered by gold match.
+  - **CIs:** bootstrap of the per-query mean, 10,000 resamples, seed 0.
+
+  | Metric (n = 261) | Mean | 95 % CI |
+  |---|---|---|
+  | nDCG@10 | 0.690 | 0.667–0.713 |
+  | MRR@10 | 0.589 | 0.542–0.636 |
+  | Recall@10 | 0.405 | 0.375–0.434 |
+  | Recall@50 | 0.701 | 0.653–0.746 |
+  | Success@1 | 0.448 | 0.391–0.510 |
+
+  By stratum (nDCG@10 · MRR@10 · Success@1): ambiguous (35) 0.859 · 0.433 · 0.286; clarification-needed (4) 0.424 · 0.750 · 0.750; descriptive (29) 0.616 · 0.817 · 0.724; explicit restrictive (18) 0.589 · 0.833 · 0.667; folder (18) 0.724 · 0.588 · 0.444; hedged (24) 0.856 · 0.487 · 0.208; out-of-scope probes (12) 0.696 · 0.402 · 0.250; paraphrase (30) 0.741 · 0.306 · 0.133; plain explicit (30) 0.604 · 0.686 · 0.500; pure topical (24) 0.778 · 0.167 · 0.042; quotes and identity (17) 0.459 · 1.000 · 1.000; temporal (20) 0.557 · 0.950 · 0.900. Per-stratum CIs are in the report.
+  - **Latency:** warm search p50 42 ms, p95 73 ms, maximum 224 ms on this corpus.
+  - **Reading (for later comparisons, not a judgement):**
+    - Relevance is graded by construction: target 2, every same-topic document 1 (D-042).
+    - Queries with explicit constraints rightly exclude same-topic documents of other types or folders. Their Recall@50 is therefore low (plain explicit 0.278, explicit restrictive 0.194, quotes and identity 0.065) while MRR and Success@1 are high.
+    - Purely topical and paraphrase queries find the topic (Recall@50 ≈ 1.0) but rarely rank the exact target first among same-topic documents (Success@1 0.042 and 0.133). The synthetic corpus has about ten documents per topic.
+  - **Use:** the reference for M3's planner vocabulary change and any later search change (non-regression rule still proposed, O-028).
 
 ### E17 LLM runtime and model selection
 Status: M1 rounds 1–3 done, not complete (see below) · M1 spike, time-boxed · Related: D-060, D-065, O-020, O-021, O-022

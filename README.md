@@ -4,9 +4,9 @@ A Windows-first, privacy-first, local-first AI assistant for your files. You tal
 
 ## Status (2026-12-04)
 
-- **Built:** the local index and retrieval engine: safe incremental indexing of selected folders, content extraction for 136 file extensions, a deterministic query planner, and hybrid search with clarification and labelled results. 710 tests.
-- **Not built yet:** the user interface, the conversational assistant, file operations, model management, visual search and OCR. They are planned in [docs/ROADMAP.md](docs/ROADMAP.md) (milestones M1–M10).
-- Today Syami is used through its Python API, its tests and its evaluation scripts.
+- **Built:** the local index and retrieval engine: safe incremental indexing of selected folders, content extraction for 136 file extensions, a deterministic query planner, and hybrid search with clarification and labelled results. 794 tests.
+- **Started (M2):** the terminal session `syami lockin` (search, folders, exclusions, status, background indexing) and `syami search --json`. See [docs/SETUP.md](docs/SETUP.md).
+- **Not built yet:** the local language model and natural-language conversation, the model manager, the mascot, file operations, visual search and OCR. They are planned in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Technical choices made (M1, 2026-12-03 and 2026-12-04):**
   - file operations through the Windows Recycle Bin, with safety checks (a recycle that could make Windows purge older bin items is refused), an operation journal, and undo for 30 days;
   - the local model `qwen3.5:4b` in llama.cpp's `llama-server`, off by default on 8 GB machines; no smaller model tier;

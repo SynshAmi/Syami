@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Product vision and capability scope for the current cycle (D-059). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 reflected. Version 1.1, 2026-12-03: D-071–D-077. |
+| Status | Product vision and capability scope for the current cycle (D-059). Version 1.3, 2026-12-04: M2 scope (D-089). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 reflected. Version 1.1, 2026-12-03: D-071–D-077. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Behaviour contracts | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md), [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) |
 | Delivery | [ROADMAP.md](ROADMAP.md) |
@@ -47,11 +47,11 @@ Syami is meant to be usable by other people, not just demonstrable.
 |---|---|---|
 | Local index of selected folders: metadata for every file, content for 136 file extensions | **Built** (S1–S7b) | QUERY_ARCHITECTURE §10, §18; FORMAT_AUDIT.md |
 | Hybrid search: identity, lexical and semantic channels, metadata constraints, operators, quoted phrases, clarification, labelled result groups, opt-in broader search | **Built** (S5–S6) | QUERY_ARCHITECTURE |
-| Conversational REPL with search, status, folder and exclusion management, background indexing in the session | This cycle (M2) | ASSISTANT_TASKS_MODELS §14, §17 |
+| Conversational REPL (`syami lockin`) with search, status, folder and exclusion management, background indexing in the session, and the Syami mascot | This cycle (M2) | ASSISTANT_TASKS_MODELS §14, §17 |
 | Model management: consent, integrity, storage, enable/disable/remove (embedding model first) | This cycle (M2) | ASSISTANT_TASKS_MODELS §13 |
 | Result-set references; result actions (open with the normal/risky/blocked policy, show in File Explorer, details); image and age vocabulary for metadata discovery | This cycle (M3) | ASSISTANT_TASKS_MODELS §5; QUERY_ARCHITECTURE §10 |
 | File tasks: create folders, copy, move, rename, send to Recycle Bin (refused when Windows could delete the item or older bin items permanently); preview, approval, journal, undo for 30 days with a check of what is still recoverable, crash recovery | This cycle (M4) | ASSISTANT_TASKS_MODELS §6–§11 |
-| Local LLM (`qwen3.5:4b` in `llama-server`): interpretation, clarification, follow-ups, refinement, conversational replies | This cycle (M5); optional install; off by default on 8 GB machines; no smaller model tier (D-078) | ASSISTANT_TASKS_MODELS §2–§4, §13, §14 |
+| Local LLM (`qwen3.5:4b` in `llama-server`): interpretation, clarification, follow-ups, refinement, conversational replies | This cycle: search, refinement, chat, help and status in M2 (D-089); file tasks in M5; optional install; off by default on 8 GB machines; no smaller model tier (D-078) | ASSISTANT_TASKS_MODELS §2–§4, §13, §14 |
 | Organising: gather; organise and sort by extension, type, date (year, month), size and other metadata; batch rename (prefix, suffix, text replacement, numbering, metadata date); folder structures; exact duplicates; old/large files; guided cleanup; batch requests and follow-up refinements in natural language (D-079) | This cycle (M6) | ASSISTANT_TASKS_MODELS §7, §12 |
 | Visual search: images by description, similar images | This cycle (M7); optional install; model chosen by benchmark (D-080) | ASSISTANT_TASKS_MODELS §15 |
 | OCR: text in screenshots, photos of documents and scanned PDFs | This cycle (M8); optional install; engine and renderer chosen by a spike (D-081) | ASSISTANT_TASKS_MODELS §16 |

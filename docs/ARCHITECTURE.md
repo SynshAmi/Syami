@@ -67,14 +67,14 @@ flowchart TD
 | Exclusion policy | `application/exclusion/` | Built (user exclusions read-only) |
 | Planner v2 | `application/search/planning/` | Built |
 | Search execution, ranking, labels, clarification | `application/search/` | Built |
-| Processing scheduler | `application/documents/scheduler.py` | Built, not started by anything |
-| Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`) | `interface/` | Planned, M2 |
-| Session coordinator (lifecycle, background lane, LLM load and idle unload, shutdown; D-084) | `application/session/` | Planned, M2 |
-| Router, result handles, result actions (open under D-083, show in Explorer, details) | `application/session/`, `application/assistant/` | Planned, M3, M5 |
-| Folder, exclusion and status services | `application/` | Planned, M2 |
+| Processing scheduler | `application/documents/scheduler.py` | Built; run by the session's background lane (D-090) |
+| Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`; the mascot as a presentation component, D-089) | `interface/` | Built: `syami lockin`, `syami search --json`, rendering (D-090). Mascot planned (M2) |
+| Session coordinator (lifecycle, background lane, LLM load and idle unload, shutdown; D-084) | `application/session/` | Built: lifecycle, turns, lane, events (D-090). LLM residency planned (M2) |
+| Router and interpreter (search, refinement, chat, help, status: M2; tasks: M5), result handles and actions (M3) | `application/session/`, `application/assistant/` | Planned, M2, M3, M5 |
+| Folder, exclusion and status services | `application/folders.py`, `application/status.py`, `application/exclusion/` | Built (D-090) |
 | Model manager (catalog, consent, `certifi`-verified downloads, D-076) | `application/models/`, `infrastructure/models/` | Planned, M2 |
 | Task engine and journal (Recycle Bin policy and journal states, D-071) | `domain/tasks.py`, `application/tasks/`, `infrastructure/filesystem/operations.py` | Planned, M4, M6 |
-| LLM runtime adapter (`llama-server` lifecycle, D-072; model `qwen3.5:4b`, D-073) | `infrastructure/llm/` | Planned, M5 |
+| LLM runtime adapter (`llama-server` lifecycle, D-072; model `qwen3.5:4b`, D-073) | `infrastructure/llm/` | Planned, M2 (D-089) |
 | Image lane and visual index | `application/images/`, `infrastructure/vision/` | Planned, M7 |
 | OCR | `infrastructure/ocr/` | Planned, M8 |
 

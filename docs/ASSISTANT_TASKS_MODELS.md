@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Binding** behaviour contract for the conversational assistant, the file-management task system, model management, resource use, visual search and OCR. Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 incorporated (§3.3, §5.3, §5.5, §7, §8, §10.4, §11.2, §12, §13.1, §14–§16, §18–§20). Version 1.1, 2026-12-03: D-071–D-077. |
+| Status | **Binding** behaviour contract for the conversational assistant, the file-management task system, model management, resource use, visual search and OCR. Version 1.3, 2026-12-04: M2 scope and the mascot (D-089; §2, §17.1). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 incorporated (§3.3, §5.3, §5.5, §7, §8, §10.4, §11.2, §12, §13.1, §14–§16, §18–§20). Version 1.1, 2026-12-03: D-071–D-077. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Companion contract | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md): query interpretation, retrieval, ranking and results. This document never redefines retrieval. |
 | Decisions and evidence | [results.md](results.md) (D-059 to D-088 record the decisions behind this document); M1 evidence in [spikes/](spikes/) |
@@ -51,6 +51,7 @@ Every user turn takes one of three paths. All three produce the **same structure
 3. Everything else goes to the LLM when it is installed and loaded.
 4. **Without the LLM** Syami still supports search (path 1), every file task through structured syntax (path 3), and slash commands. A free-form action request then gets a reply that names the equivalent structured form; it is never guessed.
 5. The experience is one continuous assistant: all three paths share the session, the result handles and the same rendering. The user never has to know which path ran.
+6. **Delivery** *(D-089)*: M2 builds paths 1 and 2 for search, refinement, chat, help, status and out-of-scope requests. A file-operation request is recognised and answered honestly (execution arrives with M4); task interpretation follows in M5. Slash commands build the same structured request and call the same services as natural language.
 
 ---
 
@@ -577,7 +578,7 @@ Ollama is an experimental comparison only, not a production dependency.
 ## 17. Interface (D-068)
 
 - **A conversational REPL** is the primary interface: natural language first, with inline results, previews, confirmations, progress and clarifications in one scrolling session. Not a full-screen TUI.
-- **Affordances:** slash commands for status, folders and exclusions, models, undo, help and exit; structured task syntax (§2). Exact command names are fixed in M2–M4, not here.
+- **Affordances:** slash commands for status, folders and exclusions, models, undo, help and exit; structured task syntax (§2). Exact command names are fixed in M2–M4. **Fixed in M2 so far (D-090):** `/help`, `/status`, `/folders [add|remove]`, `/exclude [add|remove|on|off]`, `/scan`, `/pause`, `/resume`, `/broader`, `/more`, `/details`, `/clear`, `/quit`, plus the fast-path forms `more`, `details <n>`, a number to answer a question, and `cancel`.
 - **One-shot mode** for scripts: search with `--json` (D-021, D-009), and **working default:** task *previews* only. Executing a task requires the interactive session in this cycle.
 - **Libraries** *(D-075)*: **Rich** renders all output; **prompt_toolkit** (with wcwidth) handles the input line only (history, editing, completion, key handling), not full-screen layout.
 - **Rendering requirements** *(D-077; from the owner's M1 check)*:
@@ -590,6 +591,17 @@ Ollama is an experimental comparison only, not a production dependency.
   - **Ctrl+C.** On a typed line it clears the line; on an empty line, the first press shows a hint and the second leaves; during progress it cancels cleanly at a safe boundary, and a running task follows §10.2.
 - **Conversational quality** *(D-077)*: contextual replies, natural clarification questions (§4.1), meaningful progress, actionable errors, clear previews and approval prompts, a consistent style, and correct follow-ups. Facts about safety and outcomes always come from deterministic logic (§3.4).
 - **Legacy console** (`conhost.exe`): **unverified.** Rich detects it and degrades. prompt_toolkit's behaviour there has not been checked.
+### 17.1 Start-up identity and the mascot *(D-089)*
+
+- **Launch:** `syami lockin`. Start-up is non-blocking: the greeting **"Syami locked in."** and the prompt appear without waiting for any model. Only genuine notices follow (for example a missing model); counts and diagnostics belong to `/status`.
+- **The mascot (Syami)** is a presentation component. It is visible by default in supported terminals: a brief wake animation at start-up, then a compact companion with subtle idle behaviour and task-aware expressions.
+- **Expressions follow genuine activity events** published by the session (starting, idle, searching, interpreting, indexing, success, error, off-topic). The mascot never calls a service, never changes a decision, and never delays work. Turning it off changes no behaviour.
+- **Layout:** compact. It must not interfere with typing, resizing or results; nothing animated is written into the scrollback.
+- **Controls:** `/sleep` and `/wake`, plus a persistent setting to change or disable the presentation.
+- **Fallbacks:** a simpler rendering where colour or block characters are limited; no mascot for non-interactive output or `--json`.
+- **Artwork:** hand-authored sprites in a replaceable format, based on the owner's reference. They are not published until ownership and licensing are confirmed.
+- **Personality** stays out of factual errors, warnings, previews and confirmations (§3.4). Syami matches the user's language and register (English, Hinglish, casual Indian English).
+
 - **Installation:** the reproducible `uv` setup stays the supported path. A standalone Windows executable is a later packaging goal that never bundles multi-gigabyte models (D-023 amended by D-068).
 
 ---

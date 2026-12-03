@@ -279,7 +279,7 @@ def _vector_projection(file: FileMetadata) -> dict[str, Any]:
     return {key: copy[key] for key in PROJECTION_COLUMNS}
 
 
-def _get_or_create_scope(connection, root_path: str) -> int:
+def _get_or_create_scope(connection, root_path: str, display_path: str | None = None) -> int:
     existing = connection.execute(
         "SELECT id FROM scan_scopes WHERE path = ?",
         (root_path,),
@@ -289,8 +289,8 @@ def _get_or_create_scope(connection, root_path: str) -> int:
         return existing["id"]
 
     cursor = connection.execute(
-        "INSERT INTO scan_scopes (path, enabled, created_at) VALUES (?, 1, ?)",
-        (root_path, time.time()),
+        "INSERT INTO scan_scopes (path, display_path, enabled, created_at) VALUES (?, ?, 1, ?)",
+        (root_path, display_path, time.time()),
     )
     return cursor.lastrowid
 
@@ -574,7 +574,7 @@ def index_directory(
     tombstoned: list[int] = []
 
     try:
-        scope_id = _get_or_create_scope(connection, root_key)
+        scope_id = _get_or_create_scope(connection, root_key, scan_root)
         scan_id = _create_scan_session(connection, scope_id)
         report = ScanReport(scan_id=scan_id)
 

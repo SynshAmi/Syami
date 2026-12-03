@@ -1,0 +1,428 @@
+"""Rendering typed outcomes for the terminal (D-077; ASSISTANT_TASKS_MODELS §17).
+
+Rules this module implements:
+- **Fits the window.** Result tables adapt to the console width and never overflow it. Lower-priority
+  columns are hidden first at narrow widths (working default: match, then date, then type); names
+  and folders fold instead of being cut, and dates are never cut.
+- **File text is data.** Every filename, path and snippet is a `Text` object: never parsed as markup.
+- **Facts are plain.** Errors and warnings carry no personality (D-060).
+- **Details on demand.** `details <n>` shows one result in full.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+import os
+from pathlib import PureWindowsPath
+
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
+from syami.application.search.labels import describe_value
+from syami.application.session.coordinator import (
+    PAGE_SIZE,
+    DetailsOutcome,
+    ExclusionsOutcome,
+    FolderAdded,
+    FolderRemoved,
+    FoldersOutcome,
+    Message,
+    ModelState,
+    Quit,
+    SearchOutcome,
+    StatusOutcome,
+)
+from syami.domain.search import EvidenceType, IdentityTier, ResponseState, ResultGroup, SearchResult
+from syami.interface import copy
+
+# Width thresholds for the result table's optional columns (working default, D-077).
+WIDE, MEDIUM, NARROW = 100, 76, 56
+
+_GROUP_HEADINGS = {
+    ResultGroup.ALTERNATIVE: "Also relevant, but missing something you preferred",
+    ResultGroup.BROADER: "Broader matches (preferences relaxed)",
+    ResultGroup.STALE_CONTENT: "Changed since indexing (content not re-read yet)",
+}
+_FIELD_NAMES = {"type": "type", "extension": "type", "created": "created", "modified": "modified",
+                "folder": "folder", "size": "size", "name": "name"}
+_IDENTITY = {IdentityTier.EXACT_PATH: "exact path", IdentityTier.EXACT_FILENAME: "exact name",
+             IdentityTier.EXACT_STEM: "exact name", IdentityTier.IDENTIFIER: "identifier"}
+_EVIDENCE_WORDS = {EvidenceType.TITLE_LEXICAL: "name", EvidenceType.TITLE_SEMANTIC: "name",
+                   EvidenceType.CONTENT_LEXICAL: "content", EvidenceType.CONTENT_SEMANTIC: "content",
+                   EvidenceType.QUOTE_MATCH: "phrase", EvidenceType.METADATA: "details"}
+
+
+def render(console: Console, outcome) -> None:
+    if isinstance(outcome, SearchOutcome):
+        render_search(console, outcome)
+    elif isinstance(outcome, DetailsOutcome):
+        render_details(console, outcome)
+    elif isinstance(outcome, StatusOutcome):
+        render_status(console, outcome)
+    elif isinstance(outcome, FoldersOutcome):
+        render_folders(console, outcome.folders)
+    elif isinstance(outcome, FolderAdded):
+        console.print(Text.assemble(("Added ", "ok"), (outcome.folder.path, "")))
+        if outcome.scanning:
+            console.print(Text("Indexing it in the background; /status shows progress.", "muted"))
+    elif isinstance(outcome, FolderRemoved):
+        removal = outcome.removal
+        console.print(Text.assemble(("Removed ", "ok"), (removal.folder.path, ""),
+                                    (f" from the index ({removal.documents_removed} files). ", ""),
+                                    ("Your files are untouched.", "muted")))
+        if removal.pending_vector_cleanup:
+            console.print(Text(f"{removal.pending_vector_cleanup} entries finish cleaning up in the background.", "muted"))
+    elif isinstance(outcome, ExclusionsOutcome):
+        render_exclusions(console, outcome)
+    elif isinstance(outcome, Message):
+        render_message(console, outcome)
+    elif isinstance(outcome, Quit):
+        pass
+
+
+# --- small helpers ------------------------------------------------------------------------------
+
+def _date(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d") if seconds else ""
+
+
+def _datetime(seconds: float | None) -> str:
+    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M") if seconds else "never"
+
+
+def human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{int(value)} bytes" if unit == "bytes" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{size} bytes"
+
+
+BREADCRUMB = " › "
+
+
+def folder_label(path: str, roots: tuple[str, ...] = ()) -> str:
+    """The containing folder for the results table, relative to the indexed folder it is in
+    ("Documents › College › NLP"), with separators that wrap cleanly. Display only: `details`
+    shows the exact path."""
+    parent = PureWindowsPath(path).parent
+    for root in sorted(roots, key=len, reverse=True):
+        root_path = PureWindowsPath(root)
+        try:
+            relative = parent.relative_to(root_path)
+        except ValueError:
+            if os.path.normcase(str(parent)) == os.path.normcase(str(root_path)):
+                relative = PureWindowsPath()
+            else:
+                continue
+        parts = [root_path.name or str(root_path)] + [p for p in relative.parts if p not in (".", "")]
+        return BREADCRUMB.join(parts)
+    home = PureWindowsPath(os.path.expanduser("~"))
+    try:
+        return BREADCRUMB.join(["~", *parent.relative_to(home).parts])
+    except ValueError:
+        return BREADCRUMB.join(parent.parts)
+
+
+def _type(result: SearchResult) -> str:
+    extension = (result.document.extension or "") if result.document else ""
+    return extension.lstrip(".").lower() or "-"
+
+
+def _match(result: SearchResult) -> str:
+    words = []
+    if result.identity_tier in _IDENTITY:
+        words.append(_IDENTITY[result.identity_tier])
+    for item in result.evidence:
+        word = _EVIDENCE_WORDS.get(item.evidence_type)
+        if word and word not in words:
+            words.append(word)
+    return ", ".join(words) or "-"
+
+
+def _label(field: str, value, span: str = "") -> str:
+    name = _FIELD_NAMES.get(field, field)
+    text = f"{name} {describe_value(field, value)}"
+    return f"{text} (“{span}”)" if span else text
+
+
+def columns_for(width: int) -> list[str]:
+    columns = ["#", "name", "folder", "type", "date", "match"]
+    if width < WIDE:
+        columns.remove("match")
+    if width < MEDIUM:
+        columns.remove("date")
+    if width < NARROW:
+        columns.remove("type")
+    return columns
+
+
+def results_table(results: list[tuple[int, SearchResult]], width: int, date_basis: str,
+                  roots: tuple[str, ...] = ()) -> Table:
+    columns = columns_for(width)
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    for column in columns:
+        if column == "#":
+            table.add_column("#", justify="right", no_wrap=True, style="muted")
+        elif column == "name":
+            table.add_column("Name", overflow="fold", min_width=8, ratio=3)
+        elif column == "folder":
+            table.add_column("Folder", overflow="fold", min_width=6, ratio=2, style="muted")
+        elif column == "type":
+            table.add_column("Type", no_wrap=True)
+        elif column == "date":
+            table.add_column("Created" if date_basis == "created" else "Modified", no_wrap=True, min_width=10)
+        else:
+            table.add_column("Match", overflow="fold", ratio=1, style="muted")
+    for number, result in results:
+        document = result.document
+        cells = {
+            "#": Text(str(number)),
+            "name": Text(document.filename if document else f"document {result.document_id}"),
+            "folder": Text(folder_label(document.path, roots) if document else ""),
+            "type": Text(_type(result)),
+            "date": Text(_date((document.created_at if date_basis == "created" else document.modified_at)
+                               if document else 0)),
+            "match": Text(_match(result)),
+        }
+        table.add_row(*(cells[c] for c in columns))
+    return table
+
+
+# --- search -------------------------------------------------------------------------------------
+
+def render_search(console: Console, outcome: SearchOutcome) -> None:
+    result_set = outcome.result_set
+    response = result_set.response
+    width = console.width
+
+    if response.state is ResponseState.CLARIFICATION_REQUIRED and response.clarification is not None:
+        render_clarification(console, outcome)
+        return
+
+    count = len(response.results)
+    start = min(outcome.start, count)
+    end = min(start + PAGE_SIZE, count)
+    header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"),
+                           (f"{count} result{'s' if count != 1 else ''}", ""))
+    if start:
+        header.append(f"  (showing {start + 1} to {end})", "muted")
+    if result_set.broader:
+        header.append("  (broader search)", "muted")
+    console.print(header)
+
+    if response.interpretation and not start:
+        understood = ", ".join(_label(c.field, c.value, c.span) for c in response.interpretation)
+        console.print(Text.assemble(("Understood: ", "muted"), (understood, "")))
+    if response.sort_basis and response.sort_basis != "relevance" and not start:
+        console.print(Text.assemble(("Sorted by: ", "muted"), (response.sort_basis.replace("_", " "), "")))
+
+    if count:
+        date_basis = next((r.date_basis for r in response.results if r.date_basis), None) or "modified"
+        groups: list[tuple[ResultGroup, list[tuple[int, SearchResult]]]] = []
+        for number, result in enumerate(response.results[start:end], start + 1):
+            if not groups or groups[-1][0] is not result.group:
+                groups.append((result.group, []))
+            groups[-1][1].append((number, result))
+        for group, rows in groups:
+            if group in _GROUP_HEADINGS:
+                console.print(Text(_GROUP_HEADINGS[group], "brand.soft"))
+                reason = rows[0][1].alternative_reason if group is ResultGroup.ALTERNATIVE else None
+                if reason:
+                    console.print(Text(reason, "muted"))
+            console.print(results_table(rows, width, date_basis, outcome.roots))
+    else:
+        console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
+
+    first_page = not start
+    for reading in response.alternative_readings if first_page else ():
+        console.print(Text.assemble(("Note: ", "muted"), (reading.text, ""), ("  ", ""), (reading.syntax, "brand.soft")))
+    if response.broader_search_available and first_page:
+        relaxable = ", ".join(_label(c.field, c.value, c.span) for c in response.broader_search_available)
+        console.print(Text.assemble(("/broader", "brand.soft"), (" relaxes: ", "muted"), (relaxable, "")))
+    for degradation in response.degraded:
+        console.print(Text.assemble(("Limited search: ", "warn"), (degradation.effect, "")))
+    for warning in response.warnings:
+        console.print(Text(warning, "muted"))
+    if end < count:
+        console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}; "
+                           "details <n> shows one in full.", "muted"))
+    elif count:
+        console.print(Text("details <n> shows one result in full.", "muted"))
+
+
+def render_clarification(console: Console, outcome: SearchOutcome) -> None:
+    clarification = outcome.result_set.response.clarification
+    assert clarification is not None
+    questions = clarification.questions
+    console.print(Text("Quick question before I search:" if len(questions) == 1 else "Quick questions before I search:",
+                       "brand.soft"))
+    for index, question in enumerate(questions, 1):
+        prefix = f"{index}. " if len(questions) > 1 else ""
+        console.print(Text(prefix + question.text))
+        if question.options:
+            options = Table(box=None, show_header=False, pad_edge=False, expand=False, padding=(0, 1))
+            options.add_column(no_wrap=True, style="brand.soft", justify="right", min_width=4)
+            options.add_column(overflow="fold")
+            for number, option in enumerate(question.options, 1):
+                options.add_row(Text(str(number)), Text(option.label))
+            console.print(options)
+    if any(q.options for q in questions):
+        hint = "Reply with the number." if len(questions) == 1 else "Reply with one number per question, e.g. 1 2."
+        console.print(Text(hint + "  (cancel drops the question)", "muted"))
+    else:
+        console.print(Text("Rephrase the search, or search without that part.", "muted"))
+
+
+def render_details(console: Console, outcome: DetailsOutcome) -> None:
+    result = outcome.result
+    document = result.document
+    console.print(Text.assemble((f"{outcome.handle}.{outcome.number}", "handle"), ("  ", ""),
+                                (document.filename if document else f"document {result.document_id}", "bold")))
+    table = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    table.add_column(style="muted", no_wrap=True)
+    table.add_column(overflow="fold")
+    if document is not None:
+        table.add_row("Path", Text(document.path))
+        table.add_row("Type", Text(_type(result)))
+        table.add_row("Size", Text(human_size(document.size)))
+        table.add_row("Created", Text(_datetime(document.created_at)))
+        table.add_row("Modified", Text(_datetime(document.modified_at)))
+        content = (document.content_state or "not processed yet").replace("_", " ")
+        if document.content_state_reason:
+            content += f" ({document.content_state_reason.replace('_', ' ')})"
+        table.add_row("Content", Text(content))
+    matched = [item.description for item in result.evidence] or ["-"]
+    table.add_row("Matched", Text("; ".join(matched)))
+    for label in result.constraints:
+        status = label.status.value.replace("_", " ") if label.status else "applied"
+        table.add_row("Condition", Text(f"{_label(label.field, label.value, label.span)}: {status}"))
+    if result.passages:
+        table.add_row("Passage", Text(" ".join(result.passages[0].text.split())[:400]))
+    console.print(table)
+    if not outcome.exists:
+        console.print(Text("This file is no longer at that path: it was moved or deleted since it was indexed.", "warn"))
+
+
+# --- status, folders, exclusions ----------------------------------------------------------------
+
+_LANE_WORDS = {"not_started": "not started", "starting": "starting", "idle": "idle", "scanning": "scanning folders",
+               "maintaining": "checking the index", "processing": "reading files", "reconciling": "tidying the index",
+               "waiting": "waiting for you", "paused": "paused", "stopped": "stopped"}
+_MODEL_WORDS = {ModelState.NOT_LOADED: "installed check pending (loads on first search)", ModelState.LOADING: "loading",
+                ModelState.READY: "ready", ModelState.MISSING: "not installed", ModelState.FAILED: "failed to load"}
+
+
+def render_status(console: Console, outcome: StatusOutcome) -> None:
+    index = outcome.index
+    render_folders(console, index.folders)
+    table = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    table.add_column(style="muted", no_wrap=True)
+    table.add_column(overflow="fold")
+    content = index.content
+    table.add_row("Files", Text(f"{index.files} in the index"))
+    table.add_row("Content", Text(f"{content.get('content_indexed', 0)} readable, {content.get('metadata_only', 0)} "
+                                  f"name and details only, {content.get('unsupported', 0)} unsupported type, "
+                                  f"{content.get('stale_content', 0)} changed since read, "
+                                  f"{content.get('not_processed', 0)} not read yet"))
+    table.add_row("Queue", Text(f"{index.queued} waiting to be read, {index.failed} failed"
+                                + (f", {index.awaiting_cleanup} being removed" if index.awaiting_cleanup else "")))
+    if outcome.lane is not None:
+        lane = outcome.lane
+        background = _LANE_WORDS.get(lane.state.value, lane.state.value)
+        if lane.paused and lane.state.value != "paused":
+            background += " (pausing)"
+        background += f"; last run {_datetime(lane.last_cycle_at)}"
+        if lane.last_error:
+            background += f"; last error: {lane.last_error}"
+        table.add_row("Background", Text(background))
+    table.add_row("Search model", Text(f"{index.index_model or 'none'}: {_MODEL_WORDS[outcome.embedding]}"
+                                       + ("; a new index is being built" if index.index_building else "")))
+    table.add_row("Conversation", Text("local language model not set up yet"))
+    console.print(table)
+
+
+def render_folders(console: Console, folders) -> None:
+    if not folders:
+        render_message(console, Message("no_folders"))
+        return
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    table.add_column("#", justify="right", no_wrap=True, style="muted")
+    table.add_column("Folder", overflow="fold", min_width=10)
+    table.add_column("Files", justify="right", no_wrap=True)
+    if console.width >= MEDIUM:
+        table.add_column("Last scan", no_wrap=True, style="muted")
+    for number, folder in enumerate(folders, 1):
+        row = [Text(str(number)), Text(folder.path), Text(str(folder.documents))]
+        if console.width >= MEDIUM:
+            row.append(Text(_datetime(folder.last_scan_at) + (" (with errors)" if folder.last_scan_status == "failed" else "")))
+        table.add_row(*row)
+    console.print(table)
+
+
+def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
+    if outcome.changed is not None:
+        console.print(Text.assemble(("Updated ", "ok"), (outcome.changed["id"], "brand.soft"),
+                                    (". It applies from the next scan, which has started.", "muted")))
+    if outcome.removed is not None:
+        console.print(Text.assemble(("Removed ", "ok"), (outcome.removed, "brand.soft"),
+                                    (". Files it left out come back at the next scan, which has started.", "muted")))
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    table.add_column("Rule", no_wrap=True, style="brand.soft")
+    table.add_column("On", no_wrap=True)
+    table.add_column("Leaves out", overflow="fold")
+    wide = console.width >= MEDIUM
+    if wide:
+        table.add_column("What", overflow="fold", style="muted")
+    for rule in outcome.rules:
+        row = [Text(rule["id"]), Text("yes" if rule["enabled"] else "no"), Text(", ".join(rule["patterns"]))]
+        if wide:
+            row.append(Text(rule["description"]))
+        table.add_row(*row)
+    console.print(table)
+
+
+# --- messages, help, banner ----------------------------------------------------------------------
+
+def render_message(console: Console, message: Message) -> None:
+    if message.code == "clear":
+        console.clear()
+        return
+    if message.code == "help":
+        render_help(console)
+        return
+    if message.code == "task_unavailable":
+        text = copy.task_unavailable(message.data.get("task", "change"))
+    elif message.code == "action_unavailable":
+        text = copy.action_unavailable(message.data["action"], message.data["handle"], message.data["number"])
+    elif message.code == "chat":
+        text = copy.chat_reply(message.data.get("text", ""))
+    else:
+        template = copy.MESSAGES.get(message.code, message.code)
+        try:
+            text = template.format(**message.data)
+        except (KeyError, IndexError):
+            text = template
+    console.print(Text(text, "error" if message.error else ""))
+
+
+def render_help(console: Console) -> None:
+    console.print(Text(copy.HELP_INTRO))
+    table = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    table.add_column(style="brand.soft", no_wrap=True)
+    table.add_column(overflow="fold")
+    for command, meaning in copy.HELP_COMMANDS:
+        table.add_row(Text(command), Text(meaning))
+    console.print(table)
+
+
+def render_banner(console: Console) -> None:
+    """The start-up identity (D-089): wordmark, tagline, greeting. No counts or diagnostics."""
+    console.print()
+    console.print(Text.assemble(("Syami", "brand"), (" ✦", "flame")))
+    console.print(Text(copy.TAGLINE, "muted"))
+    console.print()
+    console.print(Text.assemble(("> ", "brand.deep"), (copy.GREETING, "brand.soft")))
+    console.print()

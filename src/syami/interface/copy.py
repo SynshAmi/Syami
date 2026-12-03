@@ -1,0 +1,79 @@
+"""Syami's fixed wording for deterministic replies (D-089).
+
+Personality lives in the light replies (greetings, help, "not yet" answers). Errors, warnings,
+previews and confirmations are plain and factual (D-060; ASSISTANT_TASKS_MODELS §3.4).
+"""
+from __future__ import annotations
+
+TAGLINE = "Local File Intelligence"
+GREETING = "Syami locked in."
+
+HELP_INTRO = ("Tell me what you remember about a file (words in it, its name, type, folder or dates) "
+              "and I'll find it. Everything stays on this computer.")
+HELP_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("<anything>", "search, e.g. pdfs about transformers from last month"),
+    ("1, 2, ...", "answer a question I asked"),
+    ("more", "the next results of the latest search"),
+    ("details <n>", "everything about result n of the latest results"),
+    ("/broader", "search again with the preferences relaxed"),
+    ("/folders", "list indexed folders  ·  /folders add <path>  ·  /folders remove <n|path>"),
+    ("/exclude", "list exclusions  ·  /exclude add <path|*.ext>  ·  /exclude remove user:<n>  ·  /exclude on|off <rule>"),
+    ("/scan", "scan the folders now (indexing runs in the background)"),
+    ("/pause, /resume", "pause or resume background indexing"),
+    ("/status", "folders, index, queue and models"),
+    ("/clear", "clear the screen"),
+    ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
+)
+
+_TASK_NAMES = {"delete": "delete", "find duplicates": "find duplicates", "clean up": "clean up"}
+
+MESSAGES = {
+    "no_folders": "No folders yet. Add one with /folders add <path>, and I'll index it in the background.",
+    "embedding_missing": ("The embedding model isn't installed, so search runs on names, words and dates only "
+                          "(no meaning-based matching). Install it with: "
+                          ".venv\\Scripts\\python -m syami.infrastructure.embedding --download"),
+    "embedding_failed": "The embedding model failed to load; search runs without meaning-based matching. See the log.",
+    "cancelled": "Okay, dropped it.",
+    "nothing_to_answer": "There's no open question to answer.",
+    "answer_count": "Give one number per question ({expected}), e.g. 1 2.",
+    "answer_no_options": "That question has no numbered options: {question}",
+    "answer_range": "There's no option {number}; pick 1 to {count}.",
+    "no_results_yet": "No results to refer to yet. Search for something first.",
+    "item_range": "{handle} has {count} results; pick a number from 1 to {count}.",
+    "broader_unavailable": "{handle} has nothing to relax: every result already meets only what you asked.",
+    "no_more": "That's all of {handle} ({count} results).",
+    "scan_started": "Scanning your folders in the background. /status shows progress.",
+    "background_paused": "Background indexing paused. /resume continues it.",
+    "background_resumed": "Background indexing resumed.",
+    "background_off": "Background indexing isn't running in this mode.",
+    "unknown_command": "I don't know /{command}. /help lists what I can do.",
+    "folder_error": "{reason}",
+    "exclusion_error": "{reason}",
+    "usage": "That's not quite the form for /{command}. /help shows it.",
+    "not_supported": "I can't handle that kind of request yet.",
+}
+
+
+def task_unavailable(task: str) -> str:
+    action = _TASK_NAMES.get(task, task)
+    return (f"I can't {action} files yet: file operations arrive with the task engine, with a preview and your "
+            "approval before anything changes. I can find the files for you now, though. "
+            "If you meant a search, start with \"find\".")
+
+
+def action_unavailable(action: str, handle: str, number: int) -> str:
+    what = "Opening files" if action == "open" else "Showing a file in File Explorer"
+    return (f"{what} from results arrives in a later step (with a warning for risky file types). "
+            f"For now, details {number} shows where {handle}.{number} lives.")
+
+
+def chat_reply(text: str) -> str:
+    lowered = text.lower()
+    if any(word in lowered for word in ("thank", "thx", "shukriya", "dhanyavaad")) or lowered.strip(" !.") == "ty":
+        return "Anytime."
+    if any(phrase in lowered for phrase in ("who are you", "what are you", "what is syami", "who is syami",
+                                            "about yourself")):
+        return ("I'm Syami, a file assistant that runs on this computer. I find files from whatever you remember "
+                "about them, and nothing leaves your machine. Conversation in plain language and file operations "
+                "are on their way; /help shows what works right now.")
+    return "Hey. What are we looking for?"

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Binding** evaluation strategy for the current cycle (D-069). Version 1.2, 2026-12-04: the initial acceptance targets approved by the owner (D-082, §3.3); the remaining proposals stay open (O-028). Version 1.1, 2026-12-03: M1 status and the threshold proposal. |
+| Status | **Binding** evaluation strategy for the current cycle (D-069). Version 1.3, 2026-12-04: the M2 LLM default gate (D-089, §3.5). Version 1.2, 2026-12-04: the initial acceptance targets approved by the owner (D-082, §3.3); the remaining proposals stay open (O-028). Version 1.1, 2026-12-03: M1 status and the threshold proposal. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) 1, 2 and 12 |
 | Methods and results | [results.md](results.md): every experiment is pre-registered there (E1–E22) and its result recorded there |
 | When each runs | [ROADMAP.md](ROADMAP.md) |
@@ -38,6 +38,7 @@ This document says **what** is evaluated, **with what data**, and **how**. resul
 | Statistics | Paired bootstrap, McNemar, Wilson, E15 classification | `eval\syami_eval\stats.py` |
 | Performance harness and scale data | 10k–250k chunks | `eval\syami_eval\perf.py`, `scale_data.py` |
 | Exclusion check | Exclusion verification on a local root (D-043) | `python eval\local_exclusion_check.py` |
+| E16 retrieval baseline | Full S6 pipeline on the frozen dev split; fresh index of the synthetic corpus; bootstrap CIs (results.md E16) | `python eval\run_e16_baseline.py [--rebuild]` |
 
 All runners write only to `eval\local\` (git-ignored).
 
@@ -133,6 +134,31 @@ Both are computed on the E18 labelled requests, from the gold `kind` and the int
 - **Measured on interpreter output.** Plain searches the deterministic router sends past the LLM are covered by the separate router-misroute metric.
 - **Chat is evaluated separately.** Chat classification is covered by request-type accuracy (≥ 90 %), which includes every kind; it gets no threshold of its own.
 - Each metric is reported per split (dev, test) with its n. The M1 probe figures in §3.3 used the earlier, wider definition and are not comparable.
+
+### 3.5 M2 LLM default gate (D-089)
+
+- **Data (approved by the owner, 2026-12-04):** one versioned dev set with two labelled populations. Labels (the gold `kind`, and the search text where there is one) are written before any prompt work.
+  - **Population N (non-task), about 60 requests:**
+    - searches, about 20;
+    - refinements of a shown search, about 10;
+    - chat and questions about Syami, about 10;
+    - help and status requests, about 10;
+    - out-of-scope requests, about 10.
+
+    English, Hinglish and casual Indian English, as users write (D-089).
+  - **Population T (file operations), about 20 requests, representative of D-079's workflows:** move, copy, delete or recycle, rename (single and batch), create folders and structures, organise or sort by type or date, gather, find duplicates, clean up, undo; in the same registers.
+- **Metrics, numerators and denominators** (thresholds from D-082; definitions as §3.4):
+
+  | Metric | Numerator | Denominator | Threshold |
+  |---|---|---|---|
+  | Structured-output validity | Schema-valid outputs | Every request in N and T | 100 % |
+  | Request-type accuracy | Predicted kind equals gold kind | Every request in N and T | ≥ 90 % |
+  | Task → Search | T requests predicted `search` or `refine_search` | Every request in T | ≤ 10 % |
+  | Search → Task | N requests with gold `search` or `refine_search` predicted `task` | N requests with gold `search` or `refine_search` | ≤ 2 % |
+
+  Chat stays out of both misread rates (§3.4); it counts in request-type accuracy. Each rate is reported with its n and a Wilson 95 % CI. With about 20 task requests, one miss is 5 %, so the result is read as a gate for the default setting, not as a precise estimate.
+- **Use:** the LLM is on by default on machines with at least 16 GB RAM only if this gate passes. On 8 GB machines it stays off by default (D-074).
+- **Not a claim of E18:** the full E18 targets are claimed only after the complete E18 evaluation (M5).
 
 ---
 

@@ -7,6 +7,7 @@ that downloads is `download_model()`, an explicit setup action:
     .venv\Scripts\python -m syami.infrastructure.embedding --download
 """
 from pathlib import Path
+import threading
 from typing import Any
 
 DEFAULT_MODEL = "all-MiniLM-L6-v2"
@@ -47,6 +48,14 @@ class SentenceTransformerEmbedder:
         # explicit download path only.
         self._local_files_only = local_files_only
         self._cache_folder = str(cache_folder) if cache_folder is not None else None
+        # One embedder is shared by the session's search and its background lane (M2), so the
+        # first load is serialised: the model is never loaded twice.
+        self._load_lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        """True once the model is in memory."""
+        return self._model is not None
 
     @property
     def model_id(self) -> str:
@@ -54,6 +63,12 @@ class SentenceTransformerEmbedder:
         return self._model_name
 
     def _get_model(self) -> Any:
+        if self._model is not None:
+            return self._model
+        with self._load_lock:
+            return self._load()
+
+    def _load(self) -> Any:
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 

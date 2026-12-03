@@ -140,16 +140,37 @@ class DocumentProcessingScheduler:
 
         return active_store(self._db_path)
 
-    def run_cycle(self) -> dict[str, Any]:
+    def run_cycle(self, checkpoint: Callable[[str], bool] | None = None) -> dict[str, Any]:
         """Scan, maintain the index, process, reconcile.
 
         While a separate index is being built (D-050), normal processing pauses: scans still record
         changes, and the build picks them up before it can be switched to.
+
+        With `checkpoint` (the session's background lane, M2), `checkpoint(stage)` is called before
+        each step (`scan` before each folder, `maintain`, `process`, `reconcile`) and between
+        processing batches.
+        It may block (pause, or yield to an interactive turn); returning False stops the cycle
+        there, leaving every completed step in place (`result["stopped"]`).
+
+        Without `checkpoint` the worker drains the queue in one call, as before.
         """
         result: dict[str, Any] = {"scans": 0, "scan_failures": 0, "processing": None, "index": {"state": "current"}}
+
+        def proceed(stage: str) -> bool:
+            if checkpoint is None or checkpoint(stage):
+                return True
+            result["stopped"] = stage
+            return False
+
         store = self._store()
 
         for path in self._enabled_scope_paths():
+            if not proceed("scan"):
+                return result
+            # Re-check after the checkpoint: a folder removed while the cycle waited there (the lane's
+            # exclusive section) must not be scanned, or index_directory would re-create its scope.
+            if path not in self._enabled_scope_paths():
+                continue
             try:
                 self._scan(path, db_path=self._db_path, vector_store=store)
                 result["scans"] += 1
@@ -159,6 +180,8 @@ class DocumentProcessingScheduler:
                 result["scan_failures"] += 1
                 logger.warning("A scope scan failed (%s); continuing.", type(error).__name__)
 
+        if not proceed("maintain"):
+            return result
         if self._index_maintenance is not None:
             try:
                 result["index"] = self._index_maintenance(db_path=self._db_path)
@@ -171,8 +194,14 @@ class DocumentProcessingScheduler:
             from syami.application.documents.processing import queue_outdated
 
             result["reprocess_queued"] = queue_outdated(self._db_path)
-            result["processing"] = self._worker.run(batch_size=self._batch_size)
+            if not proceed("process"):
+                return result
+            result["processing"] = self._process(proceed if checkpoint is not None else None)
+            if "stopped" in result:
+                return result
 
+        if not proceed("reconcile"):
+            return result
         store = self._store()  # the active index may have changed at a switch
         if store is not None:
             try:
@@ -181,6 +210,21 @@ class DocumentProcessingScheduler:
                 logger.warning("Reconciliation failed (%s); it will run again next cycle.", type(error).__name__)
 
         return result
+
+    def _process(self, proceed: Callable[[str], bool] | None) -> dict[str, Any]:
+        """The worker drains the queue (`run`). With `proceed`, it goes one batch at a time
+        (`run_once`), asking `proceed` before each further batch."""
+        if proceed is None:
+            return self._worker.run(batch_size=self._batch_size)
+        total = {"claimed": 0, "completed": 0, "unsupported": 0, "failed": 0}
+        while True:
+            batch = self._worker.run_once(batch_size=self._batch_size)
+            if not batch.get("claimed"):
+                return total
+            for key in total:
+                total[key] += batch.get(key, 0)
+            if not proceed("process"):
+                return total
 
     def trigger_now(self) -> dict[str, Any]:
         try:

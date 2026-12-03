@@ -12,12 +12,19 @@ dependencies = [
     "defusedxml>=0.7.1",
     "lancedb>=0.37.1",
     "openpyxl>=3.1.5",
+    "prompt_toolkit>=3.0.53",  # interactive input line (D-075)
     "pypdf>=6.21.1",
     "python-docx>=1.2.0",
     "python-pptx>=1.0.2",
+    "rich>=15.0.0",  # terminal output (D-075)
     "sentence-transformers>=5.7.0",
+    "wcwidth>=0.9.5",  # prompt_toolkit's character widths (D-075)
     "xlrd>=2.0.2",
+    "certifi>=2026.7.22",  # TLS trust for model downloads (D-076)
 ]
+
+[project.scripts]
+syami = "syami.interface.cli:main"
 
 [dependency-groups]
 dev = [
@@ -37,6 +44,8 @@ constraint-dependencies = [
     # S7b (D-058): spreadsheet readers, hardened XML parsing and the .xls test-fixture writer.
     "defusedxml==0.7.1", "et-xmlfile==2.0.0", "openpyxl==3.1.5",
     "xlrd==2.0.2", "xlwt==1.3.0",
+    # M2 (D-075, D-076): the interface stack. rich and certifi were already installed transitively.
+    "prompt-toolkit==3.0.53", "wcwidth==0.9.5",
     "annotated-doc==0.0.5", "annotated-types==0.8.0", "anyio==4.14.2",
     "certifi==2026.7.22", "click==8.4.2", "colorama==0.4.6",
     "deprecation==2.1.0", "filelock==3.32.3", "fsspec==2026.7.0",
@@ -59,6 +68,10 @@ constraint-dependencies = [
     "typer==0.27.1", "typing-extensions==4.16.0",
     "typing-inspection==0.4.4", "urllib3==2.7.0", "xlsxwriter==3.2.9",
 ]
+
+[tool.uv.sources]
+# D-075: the pure-Python wheel (the licence was checked on it); compiled wheels also exist for this version.
+wcwidth = { url = "https://files.pythonhosted.org/packages/ca/77/61587cff9534a911b3116009f42de1edb2fa12bbb7c45ca92c4a415993f1/wcwidth-0.9.5-py3-none-any.whl" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
