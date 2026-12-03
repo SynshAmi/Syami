@@ -1,0 +1,88 @@
+{
+  "machine": {
+    "os": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10"
+  },
+  "results": [
+    {
+      "id": "R1",
+      "scenario": "Recycle a local file (IFileOperation + refusing sink)",
+      "expected": "recycled; bin item reported; content intact in bin",
+      "observed": "exists_after=False, pre_delete_flags=['0x282'], bin_item_reported=True, bin_content_equal=True",
+      "as_expected": true,
+      "bin_item": "<bin>\\$RDOZFOB.txt"
+    },
+    {
+      "id": "R2",
+      "scenario": "Restore by moving $R back (no replace) and removing $I",
+      "expected": "original path restored, same content, bin entry gone",
+      "observed": "error=0, content_equal=True, info_removed=True",
+      "as_expected": true
+    },
+    {
+      "id": "R3",
+      "scenario": "Recycle a folder with nested files",
+      "expected": "folder recycled as one bin item",
+      "observed": "exists_after=False, bin_item_is_dir=True, pre_delete_calls=1",
+      "as_expected": true
+    },
+    {
+      "id": "R3b",
+      "scenario": "Restore the folder by moving $R back",
+      "expected": "tree identical",
+      "observed": "error=0, tree_equal=True",
+      "as_expected": true
+    },
+    {
+      "id": "R4",
+      "scenario": "UNC path (no Recycle Bin) with the refusing sink",
+      "expected": "PreDeleteItem lacks the recycle flag; sink returns E_ABORT; file kept",
+      "observed": "file_kept=True, aborted=False, pre_delete_flags=['0x202'], hr=0x80004004",
+      "as_expected": true
+    },
+    {
+      "id": "R5",
+      "scenario": "UNC path, FOFX_RECYCLEONDELETE, sink not refusing",
+      "expected": "HAZARD: permanently deleted without any prompt",
+      "observed": "file_exists=False, in_bin=False, pre_delete_flags=['0x202']",
+      "as_expected": true
+    },
+    {
+      "id": "R6",
+      "scenario": "UNC path, SHFileOperationW with FOF_ALLOWUNDO|FOF_NOCONFIRMATION",
+      "expected": "HAZARD: permanently deleted, result code 0",
+      "observed": "result=0, file_exists=False, in_bin=False",
+      "as_expected": true
+    },
+    {
+      "id": "R7",
+      "scenario": "Locked file (open with no sharing)",
+      "expected": "not deleted; failure reported",
+      "observed": "file_kept=True, post_delete_hr=['0x80270027'], performed_hr=0x80270027, aborted=False",
+      "as_expected": true
+    },
+    {
+      "id": "R8",
+      "scenario": "Restore when the original path is occupied",
+      "expected": "refused (ERROR_ALREADY_EXISTS); occupant untouched; item stays in bin",
+      "observed": "error=183, occupant_unchanged=True, bin_item_kept=True",
+      "as_expected": true
+    },
+    {
+      "id": "R9",
+      "scenario": "Restore with the shell verb 'undelete' (Shell.Application)",
+      "expected": "restored without UI",
+      "observed": "invoked=1, restored=True, seconds=3.5, stderr=no, orphaned_$I_after_3s=1",
+      "as_expected": true
+    },
+    {
+      "id": "R10",
+      "scenario": "Path of 329 characters (> 260)",
+      "expected": "either recycled or refused; never permanently deleted",
+      "observed": "exists_after=False, performed_hr=0x0, pre_delete_flags=['0x282'], in_bin=True",
+      "as_expected": true
+    }
+  ],
+  "bin_items_left_behind": 0,
+  "temp_root_removed": true
+}

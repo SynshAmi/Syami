@@ -1,7 +1,7 @@
 # Syami Engineering Roadmap
 
 > **Document status (added 2026-11-30): supporting research, non-binding.**
-> This roadmap is kept as written on 2026-11-11 and is not maintained. Binding documents are [PRINCIPLES.md](PRINCIPLES.md), [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); decisions and evidence are in [results.md](results.md). Where this roadmap and a binding document disagree, the binding document wins. Its measurements were taken with temporary scripts and are **not** established evidence until re-measured under the project harness (see results.md, "Unverified observations").
+> This roadmap is kept as written on 2026-11-11 and is not maintained. Binding documents are [PRINCIPLES.md](../PRINCIPLES.md), [QUERY_ARCHITECTURE.md](../QUERY_ARCHITECTURE.md) and [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md); decisions and evidence are in [results.md](../results.md). Where this roadmap and a binding document disagree, the binding document wins. Its measurements were taken with temporary scripts and are **not** established evidence until re-measured under the project harness (see results.md, "Unverified observations").
 >
 > **Errata** (the text below is left unchanged):
 >

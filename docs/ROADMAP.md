@@ -1,0 +1,288 @@
+# Syami Roadmap
+
+| | |
+|---|---|
+| Status | **Binding** delivery plan for the current development cycle (D-059). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 reflected in M1–M8. Version 1.1, 2026-12-03: D-071–D-077. Replaces IMPLEMENTATION_PLAN.md stages S8–S10. |
+| Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
+| What is built | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) (search) and [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) (assistant, tasks, models, visual search, OCR) |
+| How work is done | [CODING_RULES.md](CODING_RULES.md) |
+| How it is evaluated | [EVALUATION.md](EVALUATION.md); results and decisions in [results.md](results.md) |
+| Earlier stages | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): S0–S7b (the retrieval engine), its invariants and data-consistency rules, which stay binding |
+
+There are no dates. The order follows dependencies, and each milestone ends when its definition of done is met (D-059). Syami is one complete project: the milestones phase its implementation, and the final product includes every approved capability, visual search and OCR included (D-088). No release labels are used.
+
+---
+
+## 1. Current state (verified 2026-12-03, commit `cbef7dd`)
+
+| Area | State | Evidence |
+|---|---|---|
+| Indexing lifecycle: scan, move/copy resolution, safe deletion, isolated extraction, chunking, embedding, reconciliation, rebuild | Built (S1–S4) | `application/indexing.py`, `application/documents/*`, `application/reconciliation.py`, `application/index_rebuild.py`; D-039, D-050–D-054 |
+| Content extraction | Built for 136 extensions (`CONTENT_INDEXED_EXTENSIONS`; S4, S7b) | QUERY_ARCHITECTURE §10, FORMAT_AUDIT.md; `eval/run_format_check.py` 43/43 |
+| Planner v2 | Built (S5) | D-055; E2 dev run: 0 harmful hard constraints on the failure bank |
+| Search execution, ranking, groups, labels, clarification, broader search | Built (S6) | D-056; `eval/run_s6_acceptance.py` passed (261 dev queries, no invariant violations) |
+| Offline model loading; explicit download command | Built | D-057; `python -m syami.infrastructure.embedding --download / --check` |
+| Tests | 710 passed (2 warnings on the 2026-12-03 re-runs); pyrefly 55 errors, none in `src/` (baseline) | C3 verification 2026-12-02; re-verified 2026-12-03 |
+| **User interface** | **None.** No CLI, REPL or `--json` mode exists; there is no `[project.scripts]` entry. The only command is the embedding download/check. | `pyproject.toml`; `src/syami` has no `interface/` |
+| Background processing | `DocumentProcessingScheduler` exists (interval 1800 s) but nothing starts it | `application/documents/scheduler.py`; no caller in `src/` |
+| Folder and exclusion management | Scopes are created implicitly by a scan; no list or remove service. User exclusions are read but there is no service to add or remove them. Default rules can be switched (`set_default_rule_enabled`). No status service. | `application/indexing.py` `_get_or_create_scope`; `application/exclusion/policy.py` |
+| File operations, task journal, undo | None | no file-operation code in `src/` |
+| Search caps | Metadata-only results capped at 100; topical retrieval ranked and capped by channel budgets (P-005) | `application/search/execution.py` |
+| Images | Recorded by name and metadata (`unsupported`); not content-hashed; no image vocabulary in the planner (`png`, `jpg` work as extensions) | `domain/document.py`, `planning/vocabulary.py` |
+| Retrieval quality baseline | Not recorded for the full pipeline. A lexical-only measurement exists (D-048). | results.md |
+| Evaluation still open from earlier stages | Real-file E12 (4 choices to settle); the test split is unscored; E1, E3–E5, E9–E11, E13, E14 planned | results.md |
+| Owner reviews still open | D-055 working decisions; D-058 working decisions | results.md |
+
+---
+
+## 2. Milestones
+
+```mermaid
+flowchart TD
+    M0["M0 Docs and decisions"] --> M1["M1 Technical spikes"]
+    M1 --> M2["M2 Foundation + retrieval baseline"]
+    M2 --> M3["M3 Search experience + result handles"]
+    M2 --> M4["M4 Task core, journal, undo"]
+    M3 --> M5["M5 Local LLM + conversation"]
+    M4 --> M5
+    M4 --> M6["M6 Organising breadth"]
+    M3 --> M6
+    M5 --> CP{{"Stability checkpoint"}}
+    M6 --> CP
+    CP --> M7["M7 Visual search"]
+    M7 --> M8["M8 OCR"]
+    M2 -.-> M8
+    M8 --> M9["M9 Evaluation and hardening"]
+    M9 --> M10["M10 Showcase and setup"]
+```
+
+**Sequencing notes (changes from the outline agreed in planning, with reasons):**
+- **M3 and M4 can proceed in parallel** after M2: they touch different modules (search rendering and handles vs the task engine). M6 needs M3's result handles and M4's engine.
+- **The retrieval baseline is the first task of M2**, before any change to search code, so later changes can be compared with it.
+- **M8 depends on M2's model manager and background lane, not on M7's model.** OCR stays after M7 only to share the image-decoding work built there; if M7's spike stalls, M8 can go first (D-066: OCR does not depend on visual search).
+- **The M7 and M8 spikes may run early** (during M4–M6) when there is spare capacity; their implementation waits for the checkpoint.
+- **Owner reviews already open** (D-055, D-058 working decisions; E12 choices) are scheduled: D-055/D-058 at the M3 review (M3 touches the planner vocabulary), E12 choices before M9.
+
+Every milestone ends with its acceptance checks, a report (CODING_RULES §9), the owner's review, and a local milestone commit on `master` (D-026).
+
+---
+
+### M0 Documentation and decision consolidation
+
+| | |
+|---|---|
+| **Objective** | One coherent, internally consistent set of documents and decisions for the new cycle |
+| **Scope** | README; PRODUCT; ARCHITECTURE; ASSISTANT_TASKS_MODELS; ROADMAP; EVALUATION; amendments to PRINCIPLES, CODING_RULES, QUERY_ARCHITECTURE, IMPLEMENTATION_PLAN, SETUP, FORMAT_AUDIT; decision records D-059–D-070; archive of superseded research; repository hygiene |
+| **Dependencies** | — |
+| **Deliverables** | The documents above; results.md entries; open questions O-020–O-032; `.gitignore` entries for the owner's raw files |
+| **Modules/files** | `README.md`, `docs/*`, `.gitignore` |
+| **Tests and acceptance** | No code changes; the full test suite is unaffected. The owner reviews and approves the diff. |
+| **Risks / unresolved** | Every working default marked in ASSISTANT_TASKS_MODELS needs the owner's review; open items O-020–O-032 |
+| **Definition of done** | Owner approval of the documents and decisions; the M0 commit |
+
+---
+
+### M1 Technical spikes
+
+| | |
+|---|---|
+| **Objective** | Settle with evidence the choices that would be expensive to reverse: the LLM runtime and model, the Windows file-operation mechanisms, the terminal stack, and the resource envelope |
+| **Scope** | Four time-boxed spikes (D-047). Spike code lives in `spikes/` (reports in `docs/spikes/`); nothing enters `src/syami`. |
+| **Dependencies** | M0. Downloads (runtimes, models) and new packages need approval first (CODING_RULES §6, §7). |
+| **Deliverables** | (1) **E17 LLM runtime and model:** llama-cpp-python in-process vs `llama-server` child process vs ONNX Runtime GenAI (if viable) vs Ollama (baseline); 2–4 candidate models with verified licences; measured install steps on a clean Windows account, cold and warm latency, schema-valid output under constrained decoding, intent accuracy on a small dev set (~60 requests), RAM/VRAM, crash isolation, clean shutdown, antivirus and firewall behaviour. (2) **E19 platform proof for file operations:** no-replace rename and move, same- and cross-volume; recycle with "refuse if it would delete permanently"; programmatic restore from the Recycle Bin; case-only rename; long paths; locked, read-only and OneDrive placeholder files; fingerprints via file id. (3) **Terminal:** Rich and prompt_toolkit in Windows Terminal and the legacy console: colour, Unicode, Ctrl+C during long work, progress redraw, history. (4) **E22 resource envelope:** peak RAM with MiniLM + the candidate LLM, cold start (the ~12 s torch import), and how the 8 GB and 16 GB profiles will be measured. |
+| **Modules/files** | `spikes/` (spike scripts and raw results), `docs/spikes/` (reports); results.md entries E17, E19 (platform part), E22 (baseline part) |
+| **Tests and acceptance** | Each spike has a results.md entry with alternatives, setup, measurements, limitations and a recommendation. Acceptance thresholds for the decision are fixed before the spike runs (O-028). |
+| **Risks / unresolved** | No runtime may meet both Windows packaging and isolation; the Recycle Bin "never delete permanently" guarantee may need a specific shell API; restore may be unreliable (then undo of recycle is reported, not automatic, ASSISTANT_TASKS_MODELS §11.2) |
+| **Definition of done** | The owner decides O-020 (runtime, CODING_RULES §7 exception if needed), O-021 (model and tiers), O-022 (minimum hardware), O-023 (interface dependencies), O-024 (file-operation mechanism) |
+
+**Status (2026-12-04): investigation done; the owner's decisions are recorded (D-071–D-077 on 2026-12-03, D-078–D-088 after the owner's review on 2026-12-04); M1 is not yet closed.** Findings: [docs/spikes/M1_TECHNICAL_FINDINGS.md](spikes/M1_TECHNICAL_FINDINGS.md) (decision table §12, the owner's CLI check §15).
+
+| Part | State |
+|---|---|
+| E19 platform proof and journal | Done: one NTFS volume (round 1) and across volumes on a disposable VHDX (round 2). **Decided: D-071** (mechanism, Recycle Bin safety policy, journal). Still untested, now M4 work: removable, network and OneDrive paths, a disabled bin, power loss, separate physical disks. |
+| E17 LLM runtime and model | `llama-server` and Ollama measured with `qwen3.5:4b`, `qwen3.5:0.8b` and (round 3) `qwen3.5:2b`. **Decided: D-072** (runtime), **D-073** (`qwen3.5:4b` default; 0.8b rejected), **D-078** (2b rejected: it failed to recognise delete, rename, duplicate, organise and cleanup requests; no lower-resource tier). Open: the ~60-request set, a clean-account install, antivirus and firewall checks by a person. |
+| Terminal | The owner's interactive check passed in Windows Terminal with partial findings (findings §15). **Decided: D-075** (Rich, prompt_toolkit) and **D-077** (product requirements). Round 3: the emoji loss is located in prompt_toolkit's Windows input reader (findings §16); the correction is documented, not implemented. The legacy console is unverified. |
+| E22 resource envelope | The 24 GB profile and the footprints are measured; 8 and 16 GB are estimated only. **Decided: D-074** (8 GB policy). |
+| Model management and downloads | **Decided: D-076** (`certifi` trust); runtime binaries pinned and verified (D-072) |
+| Decided after the owner's review (2026-12-04) | D-078 (O-021), D-079 (O-025 direction), D-080 (O-026 policy), D-081 (O-027 policy), D-082 (O-028 initial targets), D-083 (O-029), D-084 (O-030), D-085 (O-031), D-086 (O-032), D-087 (O-033), D-088 (project scope and architecture direction) |
+| Still open | O-025 (two details, before M4); O-026 and O-027 (model, engine and renderer, from E20 and E21); O-028 (the thresholds still proposed in EVALUATION §3.3). Parameters to measure: the Recycle Bin safety margin (E19, M4) and the LLM idle-unload timeout (E22). |
+
+**Closure checklist** (M1 closes when every item is ticked and the owner has reviewed the M0 and M1 diff):
+
+| # | Item | State |
+|---|---|---|
+| 1 | Approved decisions recorded (D-071–D-077; D-078–D-088 after the owner's review) and reflected in the binding documents | Done, awaiting the owner's review |
+| 2 | Unresolved decisions listed accurately (O-025–O-028 remainders) | Done (2026-12-04) |
+| 3 | CLI test results and the resulting product requirements documented | Done (findings §15; D-077) |
+| 4 | Recycle Bin safety policy, llama-server architecture, model policy, certificate policy documented | Done (D-071–D-076; ASSISTANT_TASKS_MODELS §10–§14) |
+| 5 | O-028 thresholds proposed; approval before M2/M4/M5 rely on them | Initial targets **approved (D-082)**; the remaining proposals are needed before M3 (E16 rule) and M5 |
+| 6 | O-033 (the eviction choice) answered, or explicitly deferred to M4 | **Decided (D-087):** refuse; the margin is validated in M4 |
+| 7 | The owner reviews and approves the M0 + M1 documents; the M0/M1 commit (D-026) | **Owner** |
+| 8 | Optional: the legacy-console check (findings §15.4); the `qwen3.5:2b` benchmark | 2b benchmarked and rejected (D-078); the legacy-console check is still optional and does not block M2 |
+| 9 | The VERITAS reference copy (O-032) | **Removed (D-086)** |
+
+---
+
+### M2 Shared foundation
+
+| | |
+|---|---|
+| **Objective** | A runnable Syami: a conversational session shell with search, folder and exclusion management, status, background indexing inside the session, and the model manager; plus the recorded retrieval baseline |
+| **Scope** | (1) **E16 retrieval baseline first:** dev-split nDCG@10, MRR@10, Recall@10/50 of the full S6 pipeline, before any search change. (2) **Session core:** composition root, turn loop, routing skeleton (fast path + structured syntax; the LLM slot stays empty), the structured request (§4 of the contract). (3) **Services:** add, list and remove folders; add and remove user exclusions (the default-rule switch exists); status (scopes, counts by content state, queue, failures, models); scan now. (4) **Session coordinator and background lane** (D-084): the coordinator owns start-up, recovery, the background lane and shutdown; start the processing scheduler inside the session, pausable and stoppable; yields to interactive turns; one heavy job at a time; clean shutdown, cancellation and task-state reporting defined (ASSISTANT_TASKS_MODELS §14). (5) **Model manager:** catalog, consent screen with size and an honest time estimate, resumable download verified with `certifi` TLS (D-076) and SHA-256, storage under `%LOCALAPPDATA%\Syami\models`, enable/disable/remove; migrate MiniLM into it (pinned by hash, which closes a PRINCIPLES 12 gap); keep offline loading (D-057). (6) **REPL shell** (Rich output, prompt_toolkit input line; D-075) with search rendering (groups, labels, clarification, broader-search offer) that meets the D-077 rendering requirements (width-adaptive tables without clipping, details view, escaping, graceful glyph fallback, UTF-8 when redirected, Ctrl+C during progress), and one-shot `search --json`. (7) Declare and pin `rich`, `prompt_toolkit`, `wcwidth` and `certifi` (D-038). |
+| **Dependencies** | M1 closed (checklist above). Uses D-075 (Rich, prompt_toolkit), D-074 (resource defaults), D-076 (`certifi`). |
+| **Deliverables** | `syami` entry point; session shell; services; model manager; E16 result; SETUP.md updated |
+| **Modules/files** | new `src/syami/interface/` (REPL, rendering, `--json`), `application/session/`, `application/folders.py`, `application/status.py`, `application/models/` (manager, catalog), `infrastructure/models/` (download, verification, store); changes to `infrastructure/embedding/` (model path), `application/documents/scheduler.py` (session-run lane), `pyproject.toml` (`[project.scripts]`) |
+| **Tests and acceptance** | End to end: add a fixture folder, index, search, answer a clarification, opt into broader search, remove the folder (rows and vectors removed, D-039). JSON schema of every search response state. Rendering: result tables at 40, 60 and 100 columns never exceed the width, and paths in previews are never cut; non-Latin names survive redirected output. Model manager: consent required, hash mismatch rejected, offline load with every socket blocked, missing model degrades search (D-057). Background lane yields during a turn (test with an instrumented job). E16 recorded. All existing tests pass. |
+| **Risks / unresolved** | Moving the embedding model's storage must not trigger a separate-index rebuild (the model id is unchanged; verify the registry spec); scheduler shutdown latency (it stops only between cycles today) |
+| **Definition of done** | A new user can install with `uv`, install the embedding model through the consent flow, add a folder, index it and find files using only documented commands; E16 recorded |
+
+---
+
+### M3 Search experience and result handles
+
+| | |
+|---|---|
+| **Objective** | Search results become session objects the user can refer to; metadata discovery covers images and age |
+| **Scope** | Result handles R1, R2… with `complete` and `ranked` kinds, stable item references resolving to document ids, derived handles (exclude item, filter); uncapped complete resolution for metadata selections (separate from the 100-result display cap); result actions per D-077: open with the default application under D-083 (normal, risky with warning and confirmation, blocked; the exact risky and blocked lists fixed here for the owner's review; no generated shell command launches a file), show in File Explorer with the file selected, and details, all through document ids; image vocabulary in the planner (images, photos, pictures, screenshots → image type family) and "not modified since" age phrasing, with an E2 dev re-run and the failure bank; D-055 and D-058 working-decision reviews |
+| **Dependencies** | M2 |
+| **Deliverables** | Handles in the session; reference resolution; vocabulary change with its results.md entry; E2 re-run |
+| **Modules/files** | `application/session/` (handles), `application/search/execution.py` (complete resolution path), `application/search/planning/vocabulary.py`, `domain/document.py` (image family), `interface/` |
+| **Tests and acceptance** | Handle and reference unit tests (out-of-range, moved and vanished files, derived handles); complete resolution equals an independent SQL reference on fixture data; E2 dev: 0 harmful hard constraints on the failure bank, no regression on the gated dev metrics; E16 re-run shows no significant dev regression (paired CI includes 0 or is positive) |
+| **Risks / unresolved** | Image words may collide with topical uses ("image processing notes"): handled by the D-009 amendment's labelled topic-word default; measured in the E2 re-run |
+| **Definition of done** | Follow-ups such as "open 2", "exclude 3" and "all PDFs in R1" work through the fast path; the planner change is recorded and gated |
+
+---
+
+### M4 Task core
+
+| | |
+|---|---|
+| **Objective** | Safe, previewed, journaled, undoable file operations through structured syntax |
+| **Scope** | The four operations; tasks: create folder(s), copy, move, rename one item, recycle; selection resolution (§8 of the contract); validation (§9); deterministic preview and approval; execution with fingerprints and preconditions; cross-volume copy → verify → publish → journal `recycle_started` → re-check source → recycle (D-071); the Recycle Bin policy of §10.4: drive-type, disabled-bin and capacity pre-checks, stop-explain-alternatives-approval, refusal when older bin items could be purged (D-087; the safety margin validated by an E19 experiment before recycling ships), post-check (T10); journal tables and states (§11.1); 30-day undo retention, clear-history and the four undo states (D-085); validated `$R` restore for undo; start-up recovery; targeted rescan; structured task syntax (exact form fixed here) |
+| **Dependencies** | M2; D-071, D-079, D-085 (retention), D-087 (overflow refusal), all decided; O-025's two details answered before their parts are built. M3 for acting on result handles (can be wired at the end of M4 or in M6). |
+| **Deliverables** | Task engine; journal migration; undo; recovery; safety suite (E19) |
+| **Modules/files** | new `src/syami/domain/tasks.py` (pure task and operation types, generators), `application/tasks/` (resolution, validation, preview, executor, journal, undo, recovery), `infrastructure/filesystem/operations.py` (Windows file operations, Recycle Bin), `infrastructure/database/migrations.py` (journal tables), `interface/` (preview and confirmation rendering) |
+| **Tests and acceptance** | Contract tests T1–T9; E19 fault injection on temporary trees (locked, read-only, changed, vanished, permission denied, destination appeared, disk full, long paths, cross-volume, cancellation, kill at each journal step); undo round trips restore the original tree when preconditions hold and report precisely when not; selection exact match against an SQL reference. **All E19 safety scenarios pass (pass/fail; no threshold).** Tests use temporary roots only (CODING_RULES §4.5); cross-volume tests need a second volume (a VHDX created with `spikes/m1/xdrive/vhd_setup.ps1` after the owner's approval, or a USB drive; skipped with a visible reason when absent). The suite includes M1's untested cases: removable media, a disabled bin, and a power-loss test on a VM where available. |
+| **Risks / unresolved** | Recycle Bin behaviour on untested drive types (refused until tested); the undocumented `$R`/`$I` layout (restore fails safe); antivirus holding new files briefly (looks like a lock); O-025's open details (a named folder outside the selected folders; existing destination folders); the safety margin's experiment may show no margin is reliable on small drives (then recycling there is refused) |
+| **Definition of done** | Every task in scope works end to end in the REPL through structured syntax, with preview, approval, report and undo; E19 core suite green |
+
+---
+
+### M5 Local LLM and conversational orchestration
+
+| | |
+|---|---|
+| **Objective** | Natural language as the primary interface, with the LLM interpreting requests into the structured request and deterministic code keeping authority |
+| **Scope** | Runtime integration per D-072 (`llama-server` child process: lifecycle, Job Object, loopback and key, explicit device choice, warm-up, pinned build and SHA-256, licence notices) under the model manager; default model `qwen3.5:4b` (D-073); the 8 GB policy (D-074: off by default, warning before enabling); conditional request schema (ASSISTANT_TASKS_MODELS §4); clarification policy §4.1 (D-077); prompts, schemas, few-shot examples and personality as versioned files; the router; conversation state summary; clarification and follow-up handling; refinement of a visible search (new search text, planner plans it); out-of-scope replies; deterministic rendering of every confirmation and report; load/unload and memory checks; E18 intent evaluation |
+| **Dependencies** | M3 (handles), M4 (tasks to interpret into), D-072–D-074 and D-078 (decided; no lower-resource tier), D-082 (initial targets approved); the router-misroute and start-to-ready thresholds approved before tuning (O-028); D-084 (load on demand, idle unload; the timeout measured in E22) |
+| **Deliverables** | Assistant layer; prompt package; E18 dataset (dev/test frozen before prompt tuning) and results |
+| **Modules/files** | new `application/assistant/` (router, interpreter, state summary, validation of LLM output), `infrastructure/llm/` (runtime adapter), `src/syami/assistant_prompts/` (versioned prompts and examples), `interface/` |
+| **Tests and acceptance** | Unit tests with a scripted fake model: every LLM output passes the same validation as structured syntax (T9); ungrounded paths and unknown handles rejected; no execution without approval. E18 on dev during tuning, test scored once: intent accuracy, parameter exact match, schema-valid rate, clarification precision and recall, follow-up reference resolution, harmful-proposal rate, validator catch rate, latency p50/p95 and memory per hardware profile. Thresholds fixed before tuning starts (O-028). |
+| **Risks / unresolved** | CPU-only latency on 8 GB machines (the LLM is off by default there); unsigned runtime binaries blocked on managed PCs (degrade to "assistant unavailable"); prompt fragility across model or runtime updates (mitigated by pinning); misrouting between plain search and actions (measured in E18) |
+| **Definition of done** | The planned demo conversations (PRODUCT.md §4) work with the default model on the reference machine and on a CPU-only profile; E18 recorded against its thresholds |
+
+---
+
+### M6 Organising breadth
+
+| | |
+|---|---|
+| **Objective** | The common organising workflows people ask for |
+| **Scope** | The D-079 workflows: gather; organise and sort by extension, type, date (year, month), size and other available metadata; batch rename (prefix, suffix, literal replacement, numbering, metadata date); folder structures; exact duplicates (size prefilter, SHA-256, hard links, placeholders); old and large files with explicit thresholds; guided cleanup; natural-language batch requests and follow-up refinements. All composed from the four operations through the task engine, reachable by structured syntax and the LLM. A workflow the operations cannot express safely is recorded as a proposed extension, not built. |
+| **Dependencies** | M4; M3 (handles); M5 for natural-language access (structured syntax works without it) |
+| **Deliverables** | Generators with golden tests; duplicate finder; cleanup guide; E19 extensions |
+| **Modules/files** | `domain/tasks.py` (generators), `application/tasks/duplicates.py`, `application/tasks/cleanup.py`, `interface/` |
+| **Tests and acceptance** | Golden tests per generator; rename invariants (no collisions, extensions kept unless asked, swaps via temporaries, Windows-invalid names refused); duplicates: equal-content groups exact against a reference, hard links labelled not duplicated, placeholders not hashed without opt-in; E19 suite extended and green |
+| **Risks / unresolved** | Hashing large folders is slow: progress, cancellation and the background lane rules apply |
+| **Definition of done** | Each workflow works end to end with preview, approval, report and undo |
+
+---
+
+### Stability checkpoint
+
+A complete, demoable assistant: search, conversation, every core file workflow, undo and recovery. Before M7 starts:
+
+- the full test suite and the E19 safety suite are green;
+- E16, the E2 re-run and E18 are recorded;
+- a recorded run of the demo script (PRODUCT.md §4) works on the reference machine and on a CPU-only profile;
+- known limitations are written down;
+- the owner confirms the checkpoint.
+
+The checkpoint is a quality gate, not the end of the project: visual search (M7) and OCR (M8) are part of the complete product (D-080, D-081, D-088).
+
+---
+
+### M7 Visual search
+
+| | |
+|---|---|
+| **Objective** | Find images by description and by similarity, locally |
+| **Scope** | Benchmark first (E20, D-080: CLIP-family (OpenAI CLIP, OpenCLIP) and SigLIP 2 variants; retrieval quality on a public labelled set; CPU indexing throughput including decoding; RAM; model size; licence and model-card review). No model is selected without this evidence. Then: image hashing and decoding limits; image vector space registered per model; background image-encoding lane; image-intent routing; a separate, labelled "visual matches" group; "similar to this" from a result or a path; model installed through the model manager |
+| **Dependencies** | Stability checkpoint; M2 (model manager, lane); M3 (image vocabulary); D-080; the model selected from E20 (O-026) |
+| **Deliverables** | Visual index and search; E20 results |
+| **Modules/files** | `application/images/` (lane, encoding), `infrastructure/vision/` (encoder adapter), `infrastructure/vector/` (image table schema), `application/index_registry.py` (more than one vector space), `application/search/` (image-intent path) |
+| **Tests and acceptance** | Image vectors valid only for the current content hash; document search results and E16 unchanged (no regression); visual results always labelled and `ranked`; E20: Recall@10, nDCG@10, Precision@10 on the public set, images per second on CPU, peak RAM; thresholds set before implementation (O-028) |
+| **Risks / unresolved** | Licence restrictions on some CLIP weights; CPU encoding time for large photo folders |
+| **Definition of done** | Visual search works on a real photo folder through the assistant; E20 recorded |
+
+---
+
+### M8 OCR
+
+| | |
+|---|---|
+| **Objective** | Text in screenshots, photos of documents and scanned PDFs becomes searchable |
+| **Scope** | Controlled spike first (E21, D-081: OCR engines such as Windows OCR and RapidOCR; scanned-PDF page images from pypdf's embedded images vs a renderer, with pypdfium2 a candidate and PyMuPDF excluded unless its AGPL implications are resolved; accuracy, speed, languages, dependencies, hardware requirements, licensing). No unvalidated dependency enters production. Then: OCR lane feeding the existing chunk pipeline; OCR evidence labels; limits; installation through the model manager |
+| **Dependencies** | M2; M7's image decoding (or built here if M8 goes first); D-081; the engine and renderer selected from E21 (O-027) |
+| **Deliverables** | OCR pipeline; E21 results |
+| **Modules/files** | `infrastructure/ocr/` (engine adapter), `infrastructure/documents/` (image and scanned-PDF units), `application/documents/processing.py` (OCR source), labels in `application/search/labels.py` |
+| **Tests and acceptance** | OCR text flows through the same lifecycle (D-050 reprocessing, D-054 limits, reconciliation); labels mark OCR evidence; E21: character error rate, word recall, extraction success and failure handling on public screenshots and scans, and end-to-end retrieval of screenshots by their text; thresholds set before implementation (O-028) |
+| **Risks / unresolved** | Windows OCR language packs vary by machine; a renderer dependency may be needed for scanned PDFs |
+| **Definition of done** | A screenshot and a scanned PDF are found by words they contain; E21 recorded |
+
+---
+
+### M9 Evaluation and hardening
+
+| | |
+|---|---|
+| **Objective** | Final, reproducible evidence for every capability, and reliability on real folders |
+| **Scope** | Score the frozen retrieval test split once (E16 test); the remaining pre-registered retrieval experiments where still useful (E1, E3–E5, E9–E11, E14; each confirmed or explicitly dropped with a reason); real-file E12 (owner chooses files, choices settled first); E18 test; E20 and E21 finals; E13 performance and E22 hardware profiles; real-root reliability on owner-confirmed folders (D-043, D-044); no-network test of the whole workflow; log-privacy check |
+| **Dependencies** | M7, M8 (or the checkpoint, for the parts that do not involve them) |
+| **Deliverables** | Updated results.md entries; an evaluation summary in EVALUATION.md |
+| **Modules/files** | `eval/` runners and datasets |
+| **Tests and acceptance** | Every planned evaluation has a results entry: complete, inconclusive with the missing evidence, or dropped with a reason |
+| **Risks / unresolved** | Real-file runs need the owner's files and agreed procedures (no scan without confirmed scope) |
+| **Definition of done** | The evaluation summary is complete and every number in it is reproducible by a documented command |
+
+---
+
+### M10 Showcase, documentation and reproducible setup
+
+| | |
+|---|---|
+| **Objective** | Syami is usable by other people and presentable |
+| **Scope** | User guide (how requests are interpreted, operators, content states, safety model, undo limits, known limitations); README demo; architecture diagrams per data flow; evaluation report; a clean-machine setup test; decide with the owner about the old repository `data/` directory (D-022); packaging assessment for a later standalone executable (not built) |
+| **Dependencies** | M9 |
+| **Deliverables** | Documentation; demo recording; setup verified on a clean Windows account |
+| **Modules/files** | `README.md`, `docs/` |
+| **Tests and acceptance** | Someone following only the documentation installs Syami, installs models with consent, and completes the demo |
+| **Risks / unresolved** | — |
+| **Definition of done** | The owner accepts the release |
+
+---
+
+## 3. Cycle definition of done
+
+- Every invariant (IMPLEMENTATION_PLAN §4) and task invariant (ASSISTANT_TASKS_MODELS §19) has passing contract tests.
+- Every capability in PRODUCT.md §3 marked "this cycle" is built. Visual search and OCR are part of the project (D-088); deferring any approved capability needs the owner's decision, recorded in results.md.
+- Every evaluation in EVALUATION.md has a results entry.
+- The no-network and log-privacy checks pass.
+- User documentation states behaviour and limitations.
+- Open items are listed as open.
+
+---
+
+## 4. Deferred (not in this cycle)
+
+Recorded in D-059, D-063 and D-066, with reasons: LLM fine-tuning; document summarisation with the LLM; cloud providers of any kind; near-duplicate images and files; content- or image-based automatic categorisation; regex renames; folder merging; archiving; permanent deletion and overwrite options; access-time queries; image captioning; face recognition; a CUDA build of PyTorch; a standalone executable and installer; legacy `.doc`/`.ppt`, `.msg`, `.xlsb`, iWork, archives and media content (D-058); a full-screen TUI; a resident service.

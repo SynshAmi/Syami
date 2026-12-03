@@ -1,0 +1,107 @@
+{
+  "python": "3.12.10",
+  "results": [
+    {
+      "id": "F1",
+      "scenario": "os.rename onto an existing file",
+      "observed": "FileExistsError(winerror=183); destination unchanged=True",
+      "finding": "os.rename / MoveFileExW without REPLACE_EXISTING refuses to overwrite: usable as the no-overwrite primitive"
+    },
+    {
+      "id": "F2",
+      "scenario": "os.replace onto an existing file",
+      "observed": "ok; destination now holds source=True",
+      "finding": "HAZARD: os.replace silently overwrites; must never be used on user files"
+    },
+    {
+      "id": "F3",
+      "scenario": "shutil.move onto an existing file",
+      "observed": "ok; source exists=False; destination now holds source=True",
+      "finding": "shutil.move must not be used: its result depends on fallbacks (copy then delete across volumes, move-into for directories)"
+    },
+    {
+      "id": "F3b",
+      "scenario": "shutil.move onto an existing folder",
+      "observed": "file ended inside the folder=True",
+      "finding": "shutil.move silently changes meaning when the destination is a folder"
+    },
+    {
+      "id": "F4",
+      "scenario": "Case-only rename (report.txt -> Report.TXT)",
+      "observed": "ok; listed as ['Report.TXT']",
+      "finding": "Case-only renames work with one rename call on NTFS"
+    },
+    {
+      "id": "F5",
+      "scenario": "Rename b.txt -> A.TXT while a.txt exists",
+      "observed": "FileExistsError(winerror=183); files=['a.txt', 'b.txt']",
+      "finding": "Collision checks must be case-insensitive (NTFS default)"
+    },
+    {
+      "id": "F6",
+      "scenario": "Swap a.txt and b.txt through a temporary name",
+      "observed": "a=b'B', b=b'A'",
+      "finding": "Swaps and cycles need 3 renames; a crash in between leaves a recoverable temporary name (journal it)"
+    },
+    {
+      "id": "F7",
+      "scenario": "Create files with invalid or normalised names",
+      "observed": "results={'trailing.': 'ok', 'trailing ': 'ok', 'CON.txt': 'ok', 'aux': 'ok', 'a<b.txt': 'OSError(winerror=None)', 'a:b.txt': 'FileNotFoundError(winerror=None)', 'nul.txt': 'ok'}; folder now lists ['CON.txt', 'aux', 'nul.txt', 'trailing']",
+      "finding": "Trailing dots/spaces are silently stripped (creating 'trailing' instead), device names do not create files, ':' creates an alternate data stream; Syami must validate names itself and never rely on the OS to reject them"
+    },
+    {
+      "id": "F8",
+      "scenario": "Rename a file held open by another handle",
+      "observed": "PermissionError(winerror=32)",
+      "finding": "Open files usually cannot be moved or renamed; report as 'in use' and skip"
+    },
+    {
+      "id": "F9",
+      "scenario": "Rename a folder while a file inside it is open",
+      "observed": "PermissionError(winerror=5)",
+      "finding": "A folder move fails as a whole when any file inside is open; nothing is half-moved"
+    },
+    {
+      "id": "F10",
+      "scenario": "Move a folder into its own subfolder",
+      "observed": "PermissionError(winerror=5)",
+      "finding": "The OS refuses; Syami should still refuse earlier (validation)"
+    },
+    {
+      "id": "F11",
+      "scenario": "File id across rename, move, copy and atomic save",
+      "observed": "id kept by rename+move=True; copy has new id=True; copy2 keeps mtime=True; atomic save changes id=True; st_dev nonzero=True",
+      "finding": "Fingerprint = volume serial + file id + size + mtime; a copy matches size+mtime, so the file id is required"
+    },
+    {
+      "id": "F12",
+      "scenario": "Same-size edit with the modified time restored",
+      "observed": "id/size/mtime all equal=True; hash differs=True",
+      "finding": "Metadata fingerprints miss deliberate timestamp resets; hash where content equality matters (copy verification, duplicates)"
+    },
+    {
+      "id": "F13",
+      "scenario": "Copy to a temporary name, fsync, verify SHA-256, publish by no-replace rename",
+      "observed": "verified=True; publish=ok; 8 MiB in 0.04s",
+      "finding": "The final name appears only with verified content"
+    },
+    {
+      "id": "F14",
+      "scenario": "Copy process killed mid-copy",
+      "observed": "final name exists=False; partial exists=True; partial size=24117248 of 67108864",
+      "finding": "A crash never leaves an incomplete file under the final name; recovery deletes Syami's own '.syami-partial'"
+    },
+    {
+      "id": "F15",
+      "scenario": "MoveFileExW(MOVEFILE_WRITE_THROUGH) without REPLACE_EXISTING",
+      "observed": "onto existing: error 183; onto free name: error 0",
+      "finding": "Error 183 (ERROR_ALREADY_EXISTS) on collision; success otherwise"
+    },
+    {
+      "id": "F16",
+      "scenario": "Cross-volume rename",
+      "observed": "other volumes available: none",
+      "finding": "Not testable here (only C: exists). Expected: rename fails with ERROR_NOT_SAME_DEVICE (17); see the test plan"
+    }
+  ]
+}

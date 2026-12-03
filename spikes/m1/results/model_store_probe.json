@@ -1,0 +1,104 @@
+{
+  "minilm": {
+    "present": true,
+    "revision_main": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "snapshots": [
+      "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    ],
+    "file_count": 11,
+    "total_mb": 91.6,
+    "weight_files": [
+      "model.safetensors"
+    ],
+    "cache_path_length": 137,
+    "files": [
+      {
+        "file": "1_Pooling\\config.json",
+        "bytes": 190,
+        "is_symlink": false,
+        "sha256": "4be450dde3b0273b\u2026"
+      },
+      {
+        "file": "config.json",
+        "bytes": 612,
+        "is_symlink": false,
+        "sha256": "953f9c0d463486b1\u2026"
+      },
+      {
+        "file": "config_sentence_transformers.json",
+        "bytes": 116,
+        "is_symlink": false,
+        "sha256": "061ca9d39661d6c6\u2026"
+      },
+      {
+        "file": "model.safetensors",
+        "bytes": 90868376,
+        "is_symlink": false,
+        "sha256": "53aa51172d142c89\u2026"
+      },
+      {
+        "file": "modules.json",
+        "bytes": 349,
+        "is_symlink": false,
+        "sha256": "84e40c8e006c9b1d\u2026"
+      },
+      {
+        "file": "README.md",
+        "bytes": 10502,
+        "is_symlink": false,
+        "sha256": "dcd602d2fd35c203\u2026"
+      },
+      {
+        "file": "sentence_bert_config.json",
+        "bytes": 53,
+        "is_symlink": false,
+        "sha256": "fc1993fde0a95c24\u2026"
+      },
+      {
+        "file": "special_tokens_map.json",
+        "bytes": 112,
+        "is_symlink": false,
+        "sha256": "303df45a03609e4e\u2026"
+      },
+      {
+        "file": "tokenizer.json",
+        "bytes": 466247,
+        "is_symlink": false,
+        "sha256": "be50c3628f2bf5bb\u2026"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "bytes": 350,
+        "is_symlink": false,
+        "sha256": "acb92769e8195aab\u2026"
+      },
+      {
+        "file": "vocab.txt",
+        "bytes": 231508,
+        "is_symlink": false,
+        "sha256": "07eced375cec144d\u2026"
+      }
+    ]
+  },
+  "hash_throughput": {
+    "present": true,
+    "blob_gb": 2.65,
+    "digest_matches_name": true,
+    "seconds": 2.19,
+    "mb_per_s": 1208
+  },
+  "locking": {
+    "delete_while_mapped": "refused (winerror 32)",
+    "rename_while_mapped": "refused (winerror 32)",
+    "replace_while_mapped": "refused (winerror 5)",
+    "delete_after_unmap": "allowed"
+  },
+  "path_budget": {
+    "base": "%USERPROFILE%\\AppData\\Local\\Syami\\models",
+    "base_length": 42,
+    "example_file_length": 146,
+    "max_path": 260,
+    "note": "a longer Windows user name than this machine's; each extra character of the profile path reduces the budget"
+  },
+  "disk_free_gb": 85.0
+}

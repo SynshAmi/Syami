@@ -1,0 +1,184 @@
+{
+  "llama-server qwen3.5:4b vulkan v1": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:4b vulkan v2": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:4b cpu v1": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:4b cpu v2": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:4b cpu --no-repack v1": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:4b cpu --no-repack v2": {
+    "destination": "19/20",
+    "invented_destinations": 1,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "19/20"
+  },
+  "llama-server qwen3.5:0.8b vulkan v1": {
+    "destination": "5/20",
+    "invented_destinations": 15,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "5/20"
+  },
+  "llama-server qwen3.5:0.8b vulkan v2": {
+    "destination": "9/20",
+    "invented_destinations": 10,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "9/20"
+  },
+  "llama-server qwen3.5:0.8b cpu --no-repack v1": {
+    "destination": "5/20",
+    "invented_destinations": 15,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "5/20"
+  },
+  "llama-server qwen3.5:0.8b cpu --no-repack v2": {
+    "destination": "6/20",
+    "invented_destinations": 13,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "6/20"
+  },
+  "llama-server qwen3.5:2b vulkan v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "18/20"
+  },
+  "llama-server qwen3.5:2b vulkan v2": {
+    "destination": "19/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "17/20"
+  },
+  "llama-server qwen3.5:2b cpu --no-repack v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "18/20"
+  },
+  "llama-server qwen3.5:2b cpu --no-repack v2": {
+    "destination": "19/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "17/20"
+  },
+  "ollama qwen3.5:4b gpu v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "20/20"
+  },
+  "ollama qwen3.5:4b gpu v2": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "20/20"
+  },
+  "ollama qwen3.5:4b cpu v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "20/20"
+  },
+  "ollama qwen3.5:4b cpu v2": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "7/7",
+    "all_labelled_params_correct": "20/20"
+  },
+  "ollama qwen3.5:0.8b gpu v1": {
+    "destination": "10/20",
+    "invented_destinations": 10,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "10/20"
+  },
+  "ollama qwen3.5:0.8b gpu v2": {
+    "destination": "12/20",
+    "invented_destinations": 8,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "12/20"
+  },
+  "ollama qwen3.5:0.8b cpu v1": {
+    "destination": "9/20",
+    "invented_destinations": 11,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "9/20"
+  },
+  "ollama qwen3.5:0.8b cpu v2": {
+    "destination": "10/20",
+    "invented_destinations": 9,
+    "search_text": "4/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "10/20"
+  },
+  "ollama qwen3.5:2b gpu v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "18/20"
+  },
+  "ollama qwen3.5:2b gpu v2": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "18/20"
+  },
+  "ollama qwen3.5:2b cpu v1": {
+    "destination": "20/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "18/20"
+  },
+  "ollama qwen3.5:2b cpu v2": {
+    "destination": "19/20",
+    "invented_destinations": 0,
+    "search_text": "5/5",
+    "needs_clarification": "5/7",
+    "all_labelled_params_correct": "17/20"
+  }
+}

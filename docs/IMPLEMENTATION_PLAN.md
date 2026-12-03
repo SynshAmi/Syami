@@ -2,17 +2,20 @@
 
 | | |
 |---|---|
-| Status | **Binding** plan: stages, tasks, acceptance criteria |
+| Status | Stages S0–S7b: **complete** (history). Still **binding:** architecture boundaries (§3), invariants (§4), technical rules (§5), testing strategy (§7), parameters (§8), data-consistency requirements (§9). Stages S8–S10 are **superseded** by [ROADMAP.md](ROADMAP.md) (D-059, 2026-12-03). |
 | Version | 2, 2026-11-30 (replaces version 1 of 2026-10-13; changes in §12) |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Behaviour contract | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) |
 | Decisions and evidence | [results.md](results.md) (IDs such as D-016, E6, P-002) |
 | How work is done | [CODING_RULES.md](CODING_RULES.md) (binding, D-030) |
-| Supporting research (non-binding) | [SYAMI_ENGINEERING_ROADMAP.md](SYAMI_ENGINEERING_ROADMAP.md), [QUERY_PREPARATION_REPORT.md](QUERY_PREPARATION_REPORT.md) |
+| Current plan | [ROADMAP.md](ROADMAP.md) (milestones M0–M10) |
+| Supporting research (non-binding, archived) | [archive/SYAMI_ENGINEERING_ROADMAP.md](archive/SYAMI_ENGINEERING_ROADMAP.md), [archive/QUERY_PREPARATION_REPORT.md](archive/QUERY_PREPARATION_REPORT.md) |
 
 ---
 
 ## 1. Purpose and goal
+
+**Status (2026-12-03, D-059).** This plan delivered Syami's retrieval engine (S0–S7b). The project's goal is now a local-first AI file-management assistant ([PRODUCT.md](PRODUCT.md)), delivered by [ROADMAP.md](ROADMAP.md). The sections listed as binding in the header still apply to all work; the stage list below is the record of how the engine was built. The original purpose follows.
 
 This plan is the implementation contract for Syami V1. Its goal (D-003) is a **genuinely working, reliable V1 search with a deliberately narrow, evidence-backed feature set**.
 
@@ -24,7 +27,9 @@ Consequential choices are made through the pre-registered experiments in results
 
 ---
 
-## 2. Current baseline (verified at commit `2e45aff`, 2026-11-30)
+## 2. Baseline at the start of this plan (verified at commit `2e45aff`, 2026-11-30)
+
+Historical: this is the state before S1. The current state is in ROADMAP.md §1.
 
 ### 2.1 Implemented
 
@@ -107,7 +112,12 @@ flowchart TD
 | `infrastructure/database/` | SQLite access and migrations |
 | `infrastructure/vector/` | LanceDB schema, filter builder, store |
 | `infrastructure/runtime/` | Configuration, paths, logging |
-| `interface/cli.py` | Interactive session and `--json` |
+| `interface/` | Interactive REPL session and `--json` (M2) |
+| `application/session/`, `application/assistant/` | Session, routing, result handles, LLM interpretation (M2, M3, M5) |
+| `domain/tasks.py`, `application/tasks/`, `infrastructure/filesystem/operations.py` | File tasks: pure generation; resolution, validation, execution, journal, undo; Windows file operations (M4, M6) |
+| `application/models/`, `infrastructure/models/` | Model catalog, consent, download, verification, storage (M2) |
+
+The last four rows were added on 2026-12-03 (ARCHITECTURE.md §3; the contract is ASSISTANT_TASKS_MODELS.md).
 
 Rules:
 - Search orchestration does not go in `processing.py`.
@@ -132,8 +142,10 @@ Each invariant is a contract test, and a change that breaks one is not mergeable
 8. **No stale content in normal results** (D-017).
 9. **Determinism.** The same plan and index snapshot give the same results.
 10. **Failures are visible.** A failed channel is reported as degraded, never as an empty result.
-11. **Local only.** No network access during indexing or search (D-023).
+11. **Local only.** No network access during indexing, search, the assistant session or file tasks. The only network use is a model download the user explicitly approves (D-057, D-065). *Amended 2026-12-03 (D-065); version 2 read: "No network access during indexing or search (D-023)."*
 12. **`data/` is preserved.** The repository's existing `data/` directory is not deleted or overwritten without explicit confirmation (D-022).
+
+The file-task invariants T1–T9 (ASSISTANT_TASKS_MODELS §19) have the same status as these.
 
 ---
 
@@ -173,6 +185,15 @@ flowchart LR
 ```
 
 Each stage ends with its acceptance checks, a stage report, and a local milestone commit on `master` (CODING_RULES §6, §9).
+
+**Status (2026-12-03).** S0–S6 are complete; S7a is complete; S7b is implemented with real-file E12 open. E15a was not run. S8, S9 and S10 are superseded by ROADMAP.md (D-059):
+
+| Former stage | Continues in |
+|---|---|
+| S8 CLI (interactive session, `--json`, folder and exclusion commands, status, doctor) | ROADMAP M2 (and M3 for result handles) |
+| S9 Evaluation runs (E1–E5, E9–E14, real-file E12, test split) | ROADMAP M2 (E16 dev baseline) and M9 |
+| E15a/E15b | Superseded by E18 (ROADMAP M1, M5; D-069) |
+| S10 V1 readiness (no-network test, log privacy, reliability, E13, user docs, `data/` decision) | ROADMAP M9 and M10 |
 
 ### S0 Documentation
 
@@ -249,6 +270,9 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
   - gold plans drafted by the implementer before any planner rule work, with the owner reviewing at least 20 %.
 
 ### E15a Local-LLM pilot (dev only)
+
+*Not run; superseded by E18 (D-069). Kept as written.*
+
 
 - **When:** after S3a; runs alongside S3b, S4 and S5. It blocks nothing except E15b's LLM arms.
 - **Tasks:**
@@ -405,6 +429,9 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 
 ### S8 CLI
 
+*Superseded by ROADMAP M2 (D-059). Kept as written.*
+
+
 - **Tasks:**
   - interactive session (one model load);
   - one-shot `search --json`;
@@ -417,6 +444,9 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 
 ### S9 Evaluation runs
 
+*Superseded by ROADMAP M2 and M9 (D-059). Kept as written.*
+
+
 - **Task:** run E1–E5, E9–E14 and E15b as pre-registered (E15b's LLM arms only if E15a gave a go):
   - tune on dev only;
   - score the frozen test split once;
@@ -427,6 +457,9 @@ Each stage ends with its acceptance checks, a stage report, and a local mileston
 - **Acceptance:** every planned experiment has a results entry.
 
 ### S10 V1 readiness
+
+*Superseded by ROADMAP M9 and M10 (D-059). Kept as written.*
+
 
 - **Tasks:**
   1. **No-network test:** run the whole workflow with networking disabled, plus a socket-level test asserting only loopback use.
@@ -484,6 +517,8 @@ They are changed only through a results.md entry.
 
 ## 10. V1 definition of done
 
+*Superseded by the cycle definition of done in ROADMAP §3 (D-059), which carries over every item below.*
+
 - Every invariant in §4 is covered by passing contract tests.
 - The defects in §2.3 are fixed, each with a regression test.
 - S1–S8 acceptance criteria are met.
@@ -496,14 +531,14 @@ They are changed only through a results.md entry.
 
 ## 11. Execution protocol
 
-For an instruction such as "Implement S2" or "Implement S4.5":
+For an instruction such as "Implement M4" or a sub-step of a milestone (earlier: "Implement S2"):
 
-1. Read this plan, QUERY_ARCHITECTURE.md, PRINCIPLES.md and the relevant results.md entries.
+1. Read ROADMAP.md, this plan's binding sections, QUERY_ARCHITECTURE.md or ASSISTANT_TASKS_MODELS.md as relevant, PRINCIPLES.md and the relevant results.md entries.
 2. Read the current files involved.
 3. Implement only that stage or sub-step.
 4. Run its tests and the contract tests.
 5. Report the changed files, the tests run and their results, and any discovered conflict.
-6. Do not proceed to the next stage without review.
+6. Do not proceed to the next milestone or stage without review.
 7. If code conflicts with this plan, stop and report the conflict before inventing a new design.
 
 ---
@@ -541,11 +576,6 @@ Preserved from version 1:
 
 All earlier questions are resolved (results.md, "Open questions"). Items still decided by experiment are listed as provisional defaults (results.md P-001 to P-010) and pre-registered experiments (E1–E15).
 
-Owner approvals pending:
-
-| ID | Item | Needed before |
-|---|---|---|
-| O-017 | LLM latency and RAM budgets (proposed after E15a) | E15b |
-| O-018 | E15 decision thresholds | E15b |
+Owner approvals pending: O-017 and O-018 were closed as superseded on 2026-12-03 (D-069). The questions for the current cycle are O-020 to O-033 in results.md: O-020, O-022, O-023 and O-024 were resolved on 2026-12-03 (D-071–D-075); O-021 and O-029 to O-033 on 2026-12-04 (D-078, D-083–D-087); O-025 to O-028 in part (D-079–D-082). ROADMAP.md names the milestone each remaining part blocks.
 
 O-016 (model download, D-041) and O-019 (dataset and annotation, D-042) are resolved.

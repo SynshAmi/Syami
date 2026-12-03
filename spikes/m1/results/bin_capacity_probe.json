@@ -1,0 +1,18 @@
+{
+  "bin_bytes": 146800640,
+  "bin_items": 3,
+  "settings": {
+    "MaxCapacity": 153,
+    "NukeOnDelete": 0
+  },
+  "precheck": {
+    "10 MB": "ok",
+    "40 MB": "warn: Windows will permanently remove older Recycle Bin items",
+    "120 MB": "warn: Windows will permanently remove older Recycle Bin items",
+    "160 MB": "refuse: larger than the Recycle Bin"
+  },
+  "nuke_warning": {
+    "child": "timed out (a dialog was probably waiting); child killed",
+    "file_kept": true
+  }
+}

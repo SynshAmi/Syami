@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+.r1 {color: #7f7f7f; text-decoration-color: #7f7f7f}
+.r2 {color: #008080; text-decoration-color: #008080; font-weight: bold}
+.r3 {color: #800080; text-decoration-color: #800080; font-weight: bold}
+.r4 {font-weight: bold}
+.r5 {color: #800080; text-decoration-color: #800080; font-weight: bold; font-style: italic}
+.r6 {font-style: italic}
+.r7 {color: #008000; text-decoration-color: #008000}
+.r8 {color: #bf7fbf; text-decoration-color: #bf7fbf}
+.r9 {color: #ff7fff; text-decoration-color: #ff7fff}
+.r10 {color: #3a3a3a; text-decoration-color: #3a3a3a}
+.r11 {color: #808000; text-decoration-color: #808000}
+.r12 {color: #f92672; text-decoration-color: #f92672}
+.r13 {color: #729c1f; text-decoration-color: #729c1f}
+.r14 {color: #008000; text-decoration-color: #008000; font-weight: bold}
+body {
+    color: #000000;
+    background-color: #ffffff;
+}
+</style>
+</head>
+<body>
+    <pre style="font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><code style="font-family:inherit"><span class="r1">┌──────────────────────────────────────────────────────────────┐</span>
+<span class="r1">│ Syami (spike mock-up)  ·  local only  ·  /help  /undo  /exit │</span>
+<span class="r1">└──────────────────────────────────────────────────────────────┘</span>
+<span class="r2">you › find my notes about transformers</span>
+<span class="r3">syami Do you mean when the notes were created or last modified? It changes the results.</span>
+   <span class="r2">1</span> Any date <span class="r4">(</span>no date filter<span class="r4">)</span>
+   <span class="r2">2</span> Created recently
+   <span class="r2">3</span> Modified recently
+<span class="r2">you › 1</span>
+<span class="r3">syami Searching: </span><span class="r5">notes about transformers</span><span class="r3">  (choice 1)</span>
+<span class="r6">R1 · 4 results · ranked by relevance (not a complete list)                                  </span>
+┌───┬───────────────────────────────┬──────────────────────┬─────────────────────┬─────────┐
+│<span class="r4"> # </span>│<span class="r4"> Name                          </span>│<span class="r4"> Folder               </span>│<span class="r4"> Date                </span>│<span class="r4"> Matched </span>│
+├───┼───────────────────────────────┼──────────────────────┼─────────────────────┼─────────┤
+│ 1 │<span class="r4"> Transformers notes.md         </span>│ D:\Study\ML          │ modified 2026-11-28 │ content │
+│ 2 │<span class="r4"> attention-is-all-you-need.pdf </span>│ D:\Study\Papers      │ created 2026-10-02  │ content │
+│ 3 │<span class="r4"> transformer_lab.ipynb         </span>│ D:\Study\ML\labs     │ modified 2026-09-15 │ content │
+│ 4 │<span class="r4"> [red]not markup[/] notes.txt  </span>│ D:\Study\Odd [names] │ created 2026-08-01  │ name    │
+└───┴───────────────────────────────┴──────────────────────┴─────────────────────┴─────────┘
+<span class="r2">you › move the first two to Archive\ML</span>
+<span class="r6">Plan T1 · move 2 files · nothing has changed yet                                                    </span>
+┌───┬───────────────────────────────────────────┬──────────────────────────────────────────┬───────┐
+│<span class="r4"> # </span>│<span class="r4"> From                                      </span>│<span class="r4"> To                                       </span>│<span class="r4"> Check </span>│
+├───┼───────────────────────────────────────────┼──────────────────────────────────────────┼───────┤
+│ 1 │ D:\Study\ML\Transformers notes.md         │ D:\Archive\ML\Transformers notes.md      │ <span class="r7">ok</span>    │
+│ 2 │ D:\Study\Papers\attention-is-all-you-need │ D:\Archive\ML\attention-is-all-you-need. │ <span class="r7">ok</span>    │
+│   │ .pdf                                      │ pdf                                      │       │
+└───┴───────────────────────────────────────────┴──────────────────────────────────────────┴───────┘
+   <span class="r1">Creates folder D:\Archive\ML. Same drive: each move is a single rename. Undo: </span><span class="r8">/</span><span class="r9">undo.</span>
+<span class="r2">Type [yes] to run plan T1, anything else cancels › yes</span>
+Moving <span class="r10">----------------------------------------</span> <span class="r7">0/2</span> <span class="r11">0:00:00</span>Moving <span class="r10">----------------------------------------</span> <span class="r7">0/2</span> <span class="r11">0:00:00</span>Moving <span class="r10">----------------------------------------</span> <span class="r7">0/2</span> <span class="r11">0:00:00</span>Moving <span class="r10">----------------------------------------</span> <span class="r7">0/2</span> <span class="r11">0:00:00</span>Moving <span class="r12">--------------------</span><span class="r10"> -------------------</span> <span class="r7">1/2</span> <span class="r11">0:00:00</span>Moving <span class="r12">--------------------</span><span class="r10"> -------------------</span> <span class="r7">1/2</span> <span class="r11">0:00:00</span>Moving <span class="r12">--------------------</span><span class="r10"> -------------------</span> <span class="r7">1/2</span> <span class="r11">0:00:00</span>Moving <span class="r12">--------------------</span><span class="r10"> -------------------</span> <span class="r7">1/2</span> <span class="r11">0:00:00</span>Moving <span class="r13">----------------------------------------</span> <span class="r7">2/2</span> <span class="r11">0:00:00</span>
+<span class="r3">syami </span><span class="r14">Done.</span><span class="r3"> 2 moved, 0 skipped, 0 failed. Undo with /undo (task T1).</span>
+<span class="r2">you › /exit</span>
+<span class="r3">syami Bye.</span>
+</code></pre>
+</body>
+</html>

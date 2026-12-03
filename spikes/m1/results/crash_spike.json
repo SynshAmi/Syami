@@ -1,0 +1,211 @@
+{
+  "python": "3.12.10",
+  "crash_matrix": [
+    {
+      "kind": "rename",
+      "kill_at": "after_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "rename",
+      "kill_at": "after_rename",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "copy",
+      "kill_at": "after_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "copy",
+      "kill_at": "mid_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "copy",
+      "kill_at": "after_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "copy",
+      "kill_at": "after_verified",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "copy",
+      "kill_at": "after_publish",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "mid_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_verified",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "not_done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_publish",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "interrupted_both_exist",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_recycle",
+      "child_exit": 137,
+      "journal_state_at_crash": "recycle_started",
+      "state_after_recovery": "done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_source_removed",
+      "child_exit": 137,
+      "journal_state_at_crash": "source_removed",
+      "state_after_recovery": "done",
+      "no_data_loss": true,
+      "no_incomplete_file_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    }
+  ],
+  "batch_and_undo": {
+    "outcomes": [
+      "done",
+      "done",
+      "done",
+      "skipped",
+      "skipped",
+      "done"
+    ],
+    "undo": [
+      "undone",
+      "undone",
+      "undone",
+      "undone"
+    ],
+    "undone_files_restored_exactly": true,
+    "pre_existing_destination_untouched": true,
+    "changed_source_left_in_place": true
+  },
+  "journal_cost": {
+    "renames": 300,
+    "ms_per_rename_bare": 0.193,
+    "ms_per_rename_journaled_sync_full": 2.305
+  }
+}

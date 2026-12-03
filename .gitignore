@@ -30,3 +30,7 @@ Thumbs.db
 eval/local/
 # Deterministically rebuilt evaluation corpus (eval/build_corpus.py)
 eval/data/generated/
+# Owner's files kept in place, deliberately untracked (results.md D-070):
+# raw query-generator outputs, preserved unchanged (D-045); tracked byte-identical copies are in eval/data/generated_queries/
+/astra_response/
+/opus_response/

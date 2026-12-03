@@ -1,7 +1,7 @@
 # Syami — Query Understanding & Preparation Architecture
 
 > **Document status (added 2026-11-30): supporting research, non-binding.**
-> Binding behaviour is defined in [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md); decisions and evidence are recorded in [results.md](results.md). The report's original text below is unchanged. It was renamed from `Syami — Query Understanding & Preparation Architecture.md`.
+> Binding behaviour is defined in [QUERY_ARCHITECTURE.md](../QUERY_ARCHITECTURE.md); decisions and evidence are recorded in [results.md](../results.md). The report's original text below is unchanged. It was renamed from `Syami — Query Understanding & Preparation Architecture.md`.
 >
 > **Where the binding decisions differ from this report:**
 >

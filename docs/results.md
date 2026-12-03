@@ -21,8 +21,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | ID | Title | Status | Date |
 |---|---|---|---|
 | D-001 | Evidence-based decisions; this log | decided | 2026-11-30 |
-| D-002 | Documentation hierarchy | decided | 2026-11-30 |
-| D-003 | V1 goal and stage sequence | decided | 2026-11-30 |
+| D-002 | Documentation hierarchy | decided; amended by D-070 | 2026-12-03 |
+| D-003 | V1 goal and stage sequence | decided; amended by D-059 (goal is now the assistant; S8–S10 superseded by ROADMAP.md) | 2026-12-03 |
 | D-004 | Two-axis constraint model and enforcement table | decided | 2026-11-30 |
 | D-005 | Plain explicit type mention is strict-preferred | decided | 2026-11-30 |
 | D-006 | Metadata-only matches excluded from topical results | decided | 2026-11-30 |
@@ -37,19 +37,19 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-015 | Structured result labels | decided | 2026-11-30 |
 | D-016 | Storage authority, filtering and synchronisation | decided | 2026-11-30 |
 | D-017 | Changed content: `stale_content` | decided | 2026-11-30 |
-| D-018 | Metadata rows for every file; content states | decided | 2026-11-30 |
+| D-018 | Metadata rows for every file; content states | decided; note by D-066 (OCR text, image vectors) | 2026-12-03 |
 | D-019 | File-format audit and legacy Office extraction | decided | 2026-11-30 |
 | D-020 | Copies are distinct; safe failure | decided | 2026-11-28 |
-| D-021 | V1 interface | decided | 2026-11-30 |
+| D-021 | V1 interface | decided; amended by D-068 (conversational REPL) | 2026-12-03 |
 | D-022 | Data location | decided | 2026-11-30 |
-| D-023 | Packaging out of scope | decided | 2026-11-30 |
-| D-024 | Deterministic planner first; no LLM selected | decided | 2026-11-30 |
+| D-023 | Packaging out of scope | decided; note by D-068 (standalone executable a later goal) | 2026-12-03 |
+| D-024 | Deterministic planner first; no LLM selected | decided; amended by D-060, D-062 | 2026-12-03 |
 | D-025 | Evaluation query generation and privacy | decided | 2026-11-30 |
 | D-026 | Git workflow | decided | 2026-11-30 |
 | D-027 | Dependencies: no `dateparser`; `pytest` dev-only | decided | 2026-11-30 |
 | D-028 | Known fixes in this sprint | decided | 2026-11-30 |
 | D-029 | Confirmed behaviour details (Word family, month, trailing week, folders, metadata-only order) | decided | 2026-11-30 |
-| D-030 | Coding rules adopted (adapted from VERITAS) | decided | 2026-11-30 |
+| D-030 | Coding rules adopted (adapted from VERITAS) | decided; reference copy removed by D-086 | 2026-12-04 |
 | D-031 | Placement of results failing a strict-preferred constraint (closes O-015) | decided | 2026-11-30 |
 | D-032 | Default order of metadata-only queries without a date constraint | decided | 2026-11-30 |
 | D-033 | Provisional metadata-adjustment values and E14 method (closes O-013) | decided | 2026-11-30 |
@@ -59,8 +59,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-037 | Closure of the remaining open questions | decided | 2026-11-30 |
 | D-038 | Dependency lock reproduces the tested environment | decided | 2026-11-30 |
 | D-039 | S2 lifecycle implementation choices | decided | 2026-11-30 |
-| D-040 | Local-LLM query interpretation: evaluated by E15, post-V1 only | decided | 2026-11-30 |
-| D-041 | Model weights under the licence policy; model downloads need approval | decided | 2026-11-30 |
+| D-040 | Local-LLM query interpretation: evaluated by E15, post-V1 only | superseded by D-060 and D-069 | 2026-12-03 |
+| D-041 | Model weights under the licence policy; model downloads need approval | decided; amended by D-065 (model catalog, user consent) | 2026-12-03 |
 | D-042 | E15 dataset size and gold-plan annotation | decided | 2026-11-30 |
 | D-043 | Local-file testing and exclusion verification | decided | 2026-11-30 |
 | D-044 | S3a working decisions (generation pack, handwritten queries, local-file scope, pushing) | decided | 2026-11-30 |
@@ -70,14 +70,44 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-048 | Lexical engine: LanceDB full-text search (E6; P-002 confirmed) | decided | 2026-12-01 |
 | D-049 | Metadata execution: copied type/size/dates, folders as SQLite id sets (E7; P-007 confirmed) | decided | 2026-12-01 |
 | D-050 | Index updates: in-place reprocessing; separate-index rebuild only for model or schema changes | decided | 2026-12-01 |
-| D-051 | File-type expansion order and extraction safety | decided; amended by D-058 (deferral list, default exclusions) | 2026-12-02 |
+| D-051 | File-type expansion order and extraction safety | decided; amended by D-058 (deferral list, default exclusions) and D-066 (OCR planned) | 2026-12-03 |
 | D-052 | Live row versions: SQLite records which LanceDB version is valid | decided | 2026-12-01 |
 | D-053 | Chunk-level embedding reuse | decided | 2026-12-01 |
 | D-054 | A resource limit never replaces an unchanged file's valid content | decided | 2026-12-01 |
 | D-055 | Planner v2 (S5): schema, working decisions and the E2 dev run | decided | 2026-12-01 |
 | D-056 | Search execution (S6): implementation, working decisions and acceptance | decided | 2026-12-02 |
-| D-057 | Offline model loading; the model download is an explicit setup step | decided | 2026-12-02 |
-| D-058 | S7b format expansion: spreadsheets, OpenDocument, EPUB, Office variants; lock-file exclusion | decided at the owner's request; working decisions open to the owner's review; dependencies approved 2026-12-02 (odfpy not) | 2026-12-02 |
+| D-057 | Offline model loading; the model download is an explicit setup step | decided; amended by D-065 (download through the model manager) | 2026-12-03 |
+| D-058 | S7b format expansion: spreadsheets, OpenDocument, EPUB, Office variants; lock-file exclusion | decided at the owner's request; working decisions open to the owner's review; dependencies approved 2026-12-02 (odfpy not); vocabulary freeze amended by D-066 (image and age words, M3) | 2026-12-03 |
+| D-059 | Product direction: local-first AI file-management assistant; one development cycle M0–M10 | decided; amended by D-088 (one complete project) | 2026-12-04 |
+| D-060 | Local LLM: role, boundaries, application-level adaptation (no fine-tuning) | decided | 2026-12-03 |
+| D-061 | Request routing: three paths, one structured request | decided | 2026-12-03 |
+| D-062 | Retrieval stays deterministic; conversational refinement produces visible search text | decided | 2026-12-03 |
+| D-063 | File-management task system and safety rules | decided; working defaults open to review; amended by D-071 (Recycle Bin and journal), D-079 (workflows) | 2026-12-04 |
+| D-064 | Result-set handles and session state | decided; amended by D-085 (30-day retention) | 2026-12-04 |
+| D-065 | Model management | decided; runtime by D-072, model by D-073, download trust by D-076 | 2026-12-03 |
+| D-066 | Visual search and OCR in this cycle, as distinct capabilities | decided; amended by D-080, D-081, D-088; model and engine open (E20, E21) | 2026-12-04 |
+| D-067 | Resources: CPU-first, priority rule, hardware profiles | decided; 8 GB policy by D-074 | 2026-12-03 |
+| D-068 | Interface: conversational REPL; installation | decided; libraries by D-075; requirements by D-077 | 2026-12-03 |
+| D-069 | Evaluation for the cycle; E15 superseded by E18 | decided | 2026-12-03 |
+| D-070 | Documentation structure and repository hygiene | decided at the owner's request; open to review; amended by D-086 | 2026-12-04 |
+| D-071 | File operations, Recycle Bin safety and the operation journal (closes O-024) | decided; amended by D-085, D-087 | 2026-12-04 |
+| D-072 | LLM runtime: `llama-server` child process managed by Syami (closes O-020) | decided | 2026-12-03 |
+| D-073 | Conversational model policy: `qwen3.5:4b` default; 0.8b rejected; 2b to benchmark (O-021 in part) | decided; amended by D-078 (2b rejected) | 2026-12-04 |
+| D-074 | Hardware policy: core works without the LLM; LLM optional and off by default on 8 GB (closes O-022 policy) | decided | 2026-12-03 |
+| D-075 | Interface dependencies: Rich and prompt_toolkit (closes O-023) | decided | 2026-12-03 |
+| D-076 | Download certificate trust: `certifi` | decided | 2026-12-03 |
+| D-077 | Product requirements from the M1 CLI check: result actions, clarification, rendering, conversational quality | decided; open-file policy by D-083 | 2026-12-04 |
+| D-078 | Conversational model tier: `qwen3.5:2b` rejected (closes O-021) | decided | 2026-12-04 |
+| D-079 | File-operation scope and workflow patterns (O-025 except two details) | decided (direction) | 2026-12-04 |
+| D-080 | Visual search: part of the project; model chosen by benchmark (O-026 policy) | decided; model open (E20) | 2026-12-04 |
+| D-081 | OCR and PDF rendering: controlled spike before integration (O-027 policy) | decided; engine and renderer open (E21) | 2026-12-04 |
+| D-082 | Initial acceptance targets (O-028 in part) | decided; other proposed thresholds open | 2026-12-04 |
+| D-083 | Opening files from results: normal, risky and blocked (closes O-029) | decided | 2026-12-04 |
+| D-084 | Background work and session lifecycle (closes O-030) | decided | 2026-12-04 |
+| D-085 | Undo retention and recoverability (closes O-031) | decided | 2026-12-04 |
+| D-086 | VERITAS reference copy removed (closes O-032) | decided | 2026-12-04 |
+| D-087 | Recycle Bin overflow: refuse (closes O-033) | decided | 2026-12-04 |
+| D-088 | Project scope and architecture direction (M1 owner review) | decided | 2026-12-04 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -90,13 +120,16 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
 | P-011 | LanceDB snapshot retention floor: 1 hour | provisional | 2026-12-01 |
 | P-012 | Extraction safety limits and per-file time limit | provisional | 2026-12-02 |
-| E1–E15 | Pre-registered experiments | planned | 2026-11-30 |
+| E1–E14 | Pre-registered experiments (status per experiment below) | planned; E2 dev done; E12 partial | 2026-12-02 |
+| E15 | Local-LLM query interpretation | superseded by E18 (D-069) | 2026-12-03 |
+| E16–E22 | Experiments for the current cycle | planned | 2026-12-03 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
 | H-003 | Safety and file-time observations confirmed by tests | verified | 2026-11-30 |
 | O-001 – O-015 | Former open questions, all resolved (see "Open questions") | resolved | 2026-11-30 |
 | O-016, O-019 | Model download; S3a dataset and annotation | resolved (D-041, D-042) | 2026-11-30 |
-| O-017, O-018 | E15 budgets and thresholds (after the E15a pilot) | open | 2026-11-30 |
+| O-017, O-018 | E15 budgets and thresholds (after the E15a pilot) | superseded (D-069) | 2026-12-03 |
+| O-020 – O-033 | Questions for the current cycle (see "Open questions"): resolved O-020, O-022–O-024 (2026-12-03) and O-021, O-029–O-033 (2026-12-04, D-078, D-083–D-087); resolved in part O-025–O-028 (D-079–D-082) | partly resolved | 2026-12-04 |
 
 ---
 
@@ -125,18 +158,18 @@ Status: decided · 2026-11-30
 Consequential choices require defined alternatives, metrics, test conditions and a decision rule fixed before running, with alternatives compared under the same conditions. Results, trade-offs, rationale, limitations and follow-up are recorded here. Inconclusive evidence keeps a decision open. This file lives in `docs/`. Historical measurements are back-filled only when they can be recomputed or independently verified; temporary-script measurements are re-run under the project harness instead of being treated as established.
 
 ### D-002 Documentation hierarchy
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **amended 2026-12-03 by D-070**, which gives the current hierarchy; the text below is the original. The supporting and historical documents it names moved to `docs/archive/` (link paths updated).
 
 1. [PRINCIPLES.md](PRINCIPLES.md): governing principles.
 2. [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md): behaviour contracts (binding).
 3. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): stages, tasks, acceptance criteria (binding); [CODING_RULES.md](CODING_RULES.md): how work is done (binding; added by D-030).
 4. results.md: evidence and decision records (authoritative for decisions).
-5. Supporting, non-binding research: [SYAMI_ENGINEERING_ROADMAP.md](SYAMI_ENGINEERING_ROADMAP.md) (with status header and errata), [QUERY_PREPARATION_REPORT.md](QUERY_PREPARATION_REPORT.md) (renamed from `Syami — Query Understanding & Preparation Architecture.md`).
+5. Supporting, non-binding research: [SYAMI_ENGINEERING_ROADMAP.md](archive/SYAMI_ENGINEERING_ROADMAP.md) (with status header and errata), [QUERY_PREPARATION_REPORT.md](archive/QUERY_PREPARATION_REPORT.md) (renamed from `Syami — Query Understanding & Preparation Architecture.md`).
 
-Historical: [QUERY_PLANNER_EVALUATION_HANDOFF.md](QUERY_PLANNER_EVALUATION_HANDOFF.md). Binding documents win over supporting ones. Changing a binding statement requires an entry here. Historical errata are added, not rewritten.
+Historical: [QUERY_PLANNER_EVALUATION_HANDOFF.md](archive/QUERY_PLANNER_EVALUATION_HANDOFF.md). Binding documents win over supporting ones. Changing a binding statement requires an entry here. Historical errata are added, not rewritten.
 
 ### D-003 V1 goal and stage sequence
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **amended 2026-12-03 by D-059:** the project goal is now a local-first AI file-management assistant; S0–S7b stand as completed, S8–S10 are superseded by ROADMAP.md. The text below is the original.
 
 A genuinely working, reliable V1 search with a deliberately narrow, evidence-backed feature set; not maximal functionality. Known correctness issues are fixed as part of the work, with refactoring where needed for correctness, consistency, reliability or maintainability; no unrelated scope. Stage sequence S0–S10 as in IMPLEMENTATION_PLAN.md §6.
 
@@ -304,7 +337,7 @@ Proposed mechanism, validated by E8:
 While reprocessing is pending or failing, the file stays findable by name and metadata, labelled with its state. If the file reverts to its earlier hash, the retained chunks become current again without re-embedding. Stale matches are reachable only through the opt-in broader search (D-014).
 
 ### D-018 Metadata rows for every file; content states
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **note 2026-12-03 (D-066):** the states below are unchanged. Text recognised by OCR is content (`content_indexed`, marked as OCR); image embeddings for visual search are tracked separately and do not change these states.
 
 Every file in the selected folders gets a SQLite metadata row. Only supported formats receive content extraction. Results and documentation distinguish:
 
@@ -335,7 +368,7 @@ Status: decided · 2026-11-28
 This supersedes roadmap §10.6 and R10.6 (automatic rebuild on any open failure).
 
 ### D-021 V1 interface
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **amended 2026-12-03 by D-068:** the interactive session is a conversational REPL; one-shot `--json` and "no local server" for search stand.
 
 An interactive CLI session plus one-shot `--json` mode. No local server in V1.
 
@@ -345,12 +378,12 @@ Status: decided · 2026-11-30
 `%LOCALAPPDATA%\Syami`, overridable (for tests and portable use). The existing repository `data/` directory is treated as disposable test data: the index is rebuilt rather than migrated. `data/` is not deleted or overwritten without explicit confirmation.
 
 ### D-023 Packaging out of scope
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **note 2026-12-03 (D-068):** still no installer in this cycle; a standalone Windows executable is a later packaging goal.
 
 No installer in V1. In scope: `uv`-based setup, a no-network test, and privacy-conscious logging.
 
 ### D-024 Deterministic planner first; no LLM selected
-Status: decided · 2026-11-30
+Status: decided · 2026-11-30 · **amended 2026-12-03 by D-060 and D-062:** the deterministic planner stays the only search planner; a local LLM is now part of the product as the conversational layer, not as a planner. "No model is selected" stands until E17 (O-020, O-021). "No orchestration framework" stands.
 
 Start with a deterministic, rules-based query handler evaluated on representative queries. A local LLM is considered only if measured results show the deterministic approach is insufficient. No model is selected. No LLM orchestration framework is adopted. Supersedes roadmap R9's named starting model.
 
@@ -410,7 +443,7 @@ Status: decided · 2026-11-30
 - **Not transferred (VERITAS-specific):** ground-truth/telemetry isolation, physical constants, actuation fail-closed rules, the VERITAS technology stack.
 - **Owner direction (2026-11-30):** routine reversible choices are made and documented without approval; only genuine blockers are escalated.
 
-The VERITAS file at the repository root is the owner's reference copy. It is not part of Syami's documentation.
+The VERITAS file at the repository root is the owner's reference copy. It is not part of Syami's documentation. *Amended 2026-12-04 (D-086): the reference copy was removed after the retained principles were verified in CODING_RULES.md.*
 
 ### D-031 Placement of results failing a strict-preferred constraint
 Status: decided · 2026-11-30 · Closes O-015 · Related: QUERY_ARCHITECTURE §6.3, §16
@@ -528,7 +561,7 @@ Routine choices made while implementing S2, recorded because they set behaviour:
 6. **Rename sync** still writes the LanceDB `title` and `document_type` as before. Vocabulary unification and filename-vector re-embedding remain S4 work (D-028).
 
 ### D-040 Local-LLM query interpretation: evaluated by E15, post-V1 only
-Status: decided · 2026-11-30 · Related: D-024, E15, QUERY_ARCHITECTURE §20
+Status: **superseded 2026-12-03** by D-060 (the LLM's role) and D-069 (E15 replaced by E18) · decided 2026-11-30 · Related: D-024, E15, QUERY_ARCHITECTURE §20. The text below is the original. The CODING_RULES §7 conflict it notes is now O-020.
 
 D-024 ("a local LLM is considered only if measured results show the deterministic approach is insufficient") had no measurement behind it. E15 is that measurement.
 
@@ -539,7 +572,7 @@ D-024 ("a local LLM is considered only if measured results show the deterministi
 - An LLM runtime would conflict with CODING_RULES §7 (no daemons or local servers); that conflict is resolved only if a post-V1 decision adopts one.
 
 ### D-041 Model weights under the licence policy; model downloads need approval
-Status: decided · 2026-11-30 · Related: D-034, CODING_RULES §6
+Status: decided · 2026-11-30 · Related: D-034, CODING_RULES §6 · **amended 2026-12-03 by D-065:** for the product, a model enters Syami's catalog only with the owner's approval and a verified licence, and each user consents before it downloads. The development approval below (`qwen3.5:0.8b`, experimentation only) stands.
 
 D-034's permissive-licence rule applies to model weights as well as code. Downloading a model is a user-controlled operation: the exact variant, size, licence and the decision it informs are reported first, and the download needs separate approval.
 
@@ -763,7 +796,7 @@ Rebuilds are rare: changes to chunking, extraction, the embedding model or the i
 - **Automatic switching is unchanged.** When validation passes and no file would lose content search, the switch happens without a decision.
 
 ### D-051 File-type expansion and extraction safety
-Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12
+Status: decided · 2026-12-01 · Owner · Related: D-019, D-034, E12 · **amended 2026-12-03 by D-066:** OCR is no longer deferred out of the project; it is planned for M8.
 
 **Order of work:**
 1. Fix gaps in the supported formats:
@@ -1112,7 +1145,7 @@ Each consistency and admission check already works per `indexed_filename_version
 - The CLI and `--json` (S8) are not built; `answers` is the API the CLI will use.
 
 ### D-057 Offline model loading; the model download is an explicit setup step
-Status: decided · 2026-12-02 · Owner request (S6 review) · Related: D-023, D-056, invariant 11, P-006
+Status: decided · 2026-12-02 · Owner request (S6 review) · Related: D-023, D-056, invariant 11, P-006 · **amended 2026-12-03 by D-065:** in M2 the download moves into the model manager (consent screen, SHA-256 verification, Syami's model store). Offline loading is unchanged.
 
 **Problem.** `SentenceTransformer(name)` asks the model hub for updates even when the model is cached, so indexing (and search, until D-056) contacted the network, against invariant 11. A first run also downloaded the model implicitly.
 
@@ -1135,7 +1168,7 @@ Status: decided · 2026-12-02 · Owner request (S6 review) · Related: D-023, D-
 - the setup check reports a missing model.
 
 ### D-058 S7b format expansion: spreadsheets, OpenDocument, EPUB, Office variants; lock-file exclusion
-Status: decided at the owner's request (S7b: "broad file-format support for V1"); working decisions open to the owner's review (below); dependencies approved by the owner on 2026-12-02 (CODING_RULES §7), odfpy not · 2026-12-02 · Related: D-012, D-018, D-019, D-034, D-037, D-038, D-050, D-051, D-054, D-055, E12, P-012; audit and matrix: [FORMAT_AUDIT.md](FORMAT_AUDIT.md)
+Status: decided at the owner's request (S7b: "broad file-format support for V1"); working decisions open to the owner's review (below); dependencies approved by the owner on 2026-12-02 (CODING_RULES §7), odfpy not · 2026-12-02 · Related: D-012, D-018, D-019, D-034, D-037, D-038, D-050, D-051, D-054, D-055, E12, P-012; audit and matrix: [FORMAT_AUDIT.md](FORMAT_AUDIT.md) · **amended 2026-12-03 by D-066:** the planner vocabulary freeze (working decision 9) is lifted for an image type family and age phrasing only, in M3, gated by an E2 dev re-run.
 
 **Decision.** Content extraction for 52 more extensions, through the existing lifecycle (scan, isolated extraction, chunking, embedding, rebuild, reconciliation). No format has its own indexing path.
 
@@ -1268,6 +1301,138 @@ Consequences:
 - Not read from `.xlsx`/`.xls`: number formats, charts, comments, text boxes in sheets, pivot caches.
 - Extraction cost: every existing Word and PowerPoint file is reprocessed once after the version bump.
 
+### D-059 Product direction and the development cycle
+Status: decided · 2026-12-03 · Owner · Amends D-003; PRINCIPLES 3, 5, 7, 8, 11 · Related: PRODUCT.md, ROADMAP.md · **amended 2026-12-04 by D-088:** one complete project; visual search and OCR are part of it, and their spikes select the model and engine, not the scope.
+
+**Direction.** Syami is a Windows-first, privacy-first, local-first AI file-management assistant, not only a semantic document search engine. In a conversational session, users find files and ask about them; discover files by metadata, content and (this cycle) visual understanding and OCR; create folders; copy, move and rename files and folders; find exact duplicates; clean up through guided workflows; undo supported operations; and refine requests in conversation. Natural language is the primary interface; structured commands are optional. The product must be usable by other people. Capability list: PRODUCT.md §3.
+
+**Development philosophy (owner).** A brisk pace without arbitrary deadlines; no overengineering or speculative abstraction; useful capabilities are not cut for simplicity's sake; acceptance criteria are defined before each capability is implemented; evaluation is proportionate and reproducible; baselines and regression tests are preserved.
+
+**Cycle.** One development cycle of ordered milestones, M0 to M10, with a stability checkpoint after the core assistant and file workflows (M5, M6), replacing the "Release 1 / Release 2" split discussed during planning. Visual search (M7) and OCR (M8) belong in this cycle, after the checkpoint and subject to their spikes; they are not deferred to a later cycle. ROADMAP.md is the plan; S0–S7b of IMPLEMENTATION_PLAN.md stand as completed, and S8–S10 are superseded.
+
+**Principles amended** (PRINCIPLES.md; the earlier text is in git history at `cbef7dd`):
+- 3 previously read "Optimise for finding the right file and trusting the answer … V1 is a deliberately narrow feature set that works reliably." It now covers managing files, with the scope agreed here.
+- 5 adds that every file change is shown exactly, approved and reported.
+- 7 adds filenames, paths and conversations to what stays local, no cloud fallback, and downloads only with approval.
+- 8 adds: never overwrite or permanently delete a user's file.
+- 11 previously read "Add no edge-case logic, format, operator or feature without evidence of a real need." It now says agreed capabilities are not cut for simplicity, while designs avoid speculative abstraction; out-of-scope capabilities follow D-047.
+
+**Deferred** (not in this cycle), with reasons:
+- LLM fine-tuning: application-level adaptation comes first (D-060).
+- Document summarisation by the LLM: it needs file contents in prompts and its own evaluation.
+- Cloud AI providers: contradict local-first; the Groq/Gemini option explored in planning was dropped.
+- Near-duplicate detection: needs its own evaluation and keep rules.
+- Automatic content- or image-based categorisation: turns uncertain guesses into bulk moves.
+- Regex renames, folder merging, archiving: rare, with high conflict complexity.
+- Permanent deletion and overwrite options: excluded by the safety rules (D-063).
+- "Files I haven't opened": Windows access times are unreliable (D-046).
+- Image captioning, face recognition: cost; privacy sensitivity.
+- A CUDA build of PyTorch (D-067); a standalone executable or installer and a full-screen TUI (D-068); a resident service (O-030).
+
+### D-060 Local LLM: role, boundaries and application-level adaptation
+Status: decided · 2026-12-03 · Owner · Amends D-024; supersedes D-040 · Related: ASSISTANT_TASKS_MODELS §3, E17, E18
+
+- **Role.** The local LLM is Syami's conversational intelligence: request interpretation, intent and parameter extraction, ambiguity detection and clarifying questions, multi-turn refinement and follow-ups, references to earlier result sets and selected files, out-of-scope handling, and conversational replies. It is optional to install and unlocks the full conversational experience.
+- **Grounding.** Critical confirmations, safety decisions, execution outcomes and error reports come from deterministic application logic, never from generated text.
+- **Never:** execute filesystem operations; approve actions for the user; bypass deterministic validation; select files outside the application's resolved selection; become the default planner for ordinary retrieval (D-062).
+- **Adaptation, not training.** Preparing the model for Syami means a defined personality and style, system instructions, structured input and output schemas, few-shot examples, prompt engineering, examples of clarification and follow-ups, and evaluation cases. Model weights are not fine-tuned, and there is no training pipeline unless future evidence justifies one with a new decision.
+- **Local only.** No cloud LLM provider and no cloud fallback.
+- **Runtime and model** are chosen by evidence (E17; O-020, O-021). No runtime enters the production architecture before that.
+- **Settled 2026-12-03:** runtime by D-072 (`llama-server` child process), default model by D-073 (`qwen3.5:4b`).
+
+### D-061 Request routing and the common request contract
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §2, §4
+
+Three paths: (1) a small deterministic fast path for obvious, unambiguous requests; (2) the local LLM for flexible language, ambiguity, clarification, follow-ups and out-of-scope requests; (3) optional structured task syntax for power users, fallback and testing. All produce the same structured application request. The deterministic path must not grow into a second general natural-language interpreter; a request it cannot handle confidently goes to the LLM when available. Without the LLM, Syami still supports basic deterministic search and file management.
+
+### D-062 Retrieval boundaries and conversational refinement
+Status: decided · 2026-12-03 · Owner · Amends QUERY_ARCHITECTURE §20 (version 2.1), D-024 · Related: E16
+
+Retrieval stays deterministic and independently evaluated. The LLM is not responsible for search ranking, query expansion, semantic retrieval, reranking, or replacing the planner. Conversational refinement may update a search: the assistant produces new search text, shown to the user, and the deterministic planner produces the retrieval plan. QUERY_ARCHITECTURE §20's former exclusions of "an LLM in the query path" and "conversational multi-turn search" are replaced accordingly; the planner-only rule is kept.
+
+### D-063 File-management task system and safety rules
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §6–§12, §19; D-020; E19
+
+- **Pipeline:** intent → structured task → selection resolution → operation generation → validation → preview → explicit approval → execution and journaling → report → targeted rescan → undo where supported.
+- **Operations:** folder creation; copy, move and basic rename of files and folders; sending files and folders to the Recycle Bin.
+- **Rules:** folder and file operations are distinct; an explicit folder operation acts on the folder recursively and is never silently converted to file operations; never overwrite; detect conflicts before execution; recheck preconditions and fingerprints before modifying; journal before executing; undo by inverse operations with precondition checks; never delete permanently: deletion uses the Recycle Bin; vague cleanup requests produce guided choices, not automatic deletion; bulk actions act only on complete metadata-defined selections or explicit user selections.
+- **Cross-drive moves:** copy → verify the destination → recycle the original. If the copy cannot be verified, the source is not removed; if the source cannot be recycled safely, the destructive part is refused.
+- **Atomicity and consistency** are first-class requirements across the engine, with realistic guarantees documented for same- and cross-volume operations, batches, folders, interruption, partial completion and undo after partial completion (ASSISTANT_TASKS_MODELS §10). Full transactional atomicity is never claimed where the filesystem cannot provide it.
+- **Renaming:** basic file and folder renames with safeguards for collisions, case-only renames, cycles and swaps, invalid Windows names, extension retention, batch consistency and undo. Regex batch renames are deferred.
+- **Duplicates and cleanup:** exact duplicates in scope (size prefilter, hash verification), careful handling of OneDrive online-only files, hard links distinguished where feasible; near-duplicates deferred; cleanup guided and explicit.
+- **Sorting and selection:** deterministic sorting by type, date and size; the date basis (created or modified) is stated where ambiguity matters; "old" is never guessed; automatic semantic sorting into inferred categories is deferred.
+- **Working defaults** (implementer's proposals in ASSISTANT_TASKS_MODELS, open to the owner's review at M4 and M6): stop a batch at the first failure; journal tables; protected locations; conflict choices; removal of Syami's own partial temporary files; the keep-copy suggestion for duplicates; one-shot mode previews only.
+- D-020 still applies: a copy Syami makes is a new, distinct file.
+- **Amended 2026-12-03 by D-071:** the Recycle Bin mechanism, the safety policy for abnormal recycling conditions (stop, explain, safe alternatives, explicit approval; never a silent permanent deletion), the cross-drive order with `recycle_started`, and the journal states.
+- **Amended 2026-12-04 by D-079:** the workflows built on the same primitives (prefix, suffix, literal replacement, numbering and date renames; organising by type and date metadata; gathering; folder structures) and the batch-rename pattern set. Regex renames stay deferred.
+
+### D-064 Result-set handles and session state
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §5
+
+Every displayed result set gets a stable session handle (R1, R2, …) and its items stable references, resolving internally to document ids, not list positions. Metadata-defined complete sets support bulk actions after complete selection resolution; semantic and visual results are ranked sets, and bulk actions on them need explicit selection. Only active-session conversational state is kept: old conversations are not restored and transcripts are not persisted by default. Task history, operation journals and recovery information persist.
+
+**Amended 2026-12-04 by D-085:** task history and undo records are kept for 30 days, with an explicit clear-history mechanism; records start-up recovery still needs are kept.
+
+### D-065 Model management
+Status: decided · 2026-12-03 · Owner · Amends D-041, D-057; IMPLEMENTATION_PLAN invariant 11 · Related: ASSISTANT_TASKS_MODELS §13, E17
+
+- One shared lifecycle for the MiniLM embedding model, the optional conversational LLM, the optional visual model and OCR assets where applicable.
+- **Requirements:** explicit consent before downloads; clear download size and storage requirements; integrity verification; local storage managed by Syami; offline operation after installation; independent updates, disabling and removal; on-demand loading and unloading; resource-aware inference; no automatic cloud fallback.
+- The LLM and the visual model are separately optional; OCR is a separate capability and does not depend on visual search or CLIP.
+- **MiniLM** moves under the manager in M2 and is pinned by file hash (today it is loaded by name from the Hugging Face cache without a hash check, a gap against PRINCIPLES 12).
+- **Invariant 11** now reads: no network access during indexing, search, the assistant session or file tasks; the only network use is a model download the user explicitly approves.
+- **Runtime selection** is not settled: the M1 spike (E17) compares llama.cpp in-process, `llama-server` as a managed child process, Ollama as a developer baseline, and ONNX Runtime GenAI if viable, on Windows support, packaging, model compatibility, grammar/schema support, process lifecycle, licensing, memory, latency and GPU offload (O-020).
+- **Settled 2026-12-03:** runtime D-072; model D-073; download TLS trust D-076.
+
+### D-066 Visual search and OCR in this cycle, as distinct capabilities
+Status: decided · 2026-12-03 · Owner · Amends D-051 and D-058 (deferral lists; D-058's vocabulary freeze for image and age words); note on D-018 · Related: ASSISTANT_TASKS_MODELS §15–§16, E20, E21 · **amended 2026-12-04 by D-080, D-081 and D-088:** both capabilities are part of the complete project; "subject to technical validation" means the spikes select the model, engine and renderer.
+
+- **Visual search:** a local image–text encoder (a suitable OpenCLIP or SigLIP 2 variant), a separate image embedding space, SQLite authoritative for identity and metadata, results distinguishable from document results, best-effort ranked retrieval (never exhaustive selection). Licence, quality, latency, memory and Windows compatibility are verified before a model is chosen (O-026).
+- **OCR:** an independent pipeline whose text feeds the existing extraction, chunking and indexing pipeline. It does not depend on visual search or CLIP; it may share image decoding, scheduling and model management. Scanned PDFs need a page-image route: pypdf alone cannot render pages (O-027). OCR quality is evaluated separately.
+- Both are in this cycle (M7, M8), after the stability checkpoint and subject to technical validation.
+- **Planner vocabulary:** an image type family and age phrasing may be added in M3, gated by an E2 dev re-run with 0 harmful hard constraints on the failure bank; all other words stay frozen (D-058).
+- Archives, audio and video content stay deferred (D-058).
+
+### D-067 Resource management and hardware profiles
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §14, E22
+
+CPU-first and usable without an NVIDIA GPU; GPU acceleration optional. Benchmark at least 8 GB RAM CPU-only, 16 GB RAM CPU-only, and 24 GB RAM with an RTX 4050 (6 GB VRAM): cold model start-up, warm response latency, peak RAM and VRAM, search responsiveness during background work, indexing throughput, contention. A simple priority model: interactive requests first, background processing yields, initially one heavy background workload at a time, no general-purpose scheduler. A CUDA-enabled PyTorch is deferred; the CPU path is benchmarked first. GPU acceleration in a separately selected LLM runtime is allowed.
+
+**Amended 2026-12-03 by D-074:** the core works without the LLM; on 8 GB machines the LLM is optional and off by default.
+
+### D-068 Interface and installation
+Status: decided · 2026-12-03 · Owner · Amends D-021; note on D-023 · Related: ASSISTANT_TASKS_MODELS §17
+
+The initial interface is a polished conversational REPL, not a full-screen TUI. Rich and prompt_toolkit are evaluated for conversational output, scrolling history, inline results, previews, confirmations, progress and interactive clarification; adding them needs dependency approval (O-023). One-shot `--json` stays (D-021, D-009). The repository installation stays reproducible and runnable (`uv`, D-038). A standalone Windows executable is a later packaging goal and never bundles multi-gigabyte models; D-023's "no installer" stands for this cycle.
+
+**Amended 2026-12-03:** D-075 approved Rich and prompt_toolkit (O-023 closed); D-077 added rendering and conversational requirements.
+
+### D-069 Evaluation for the cycle; E15 superseded by E18
+Status: decided · 2026-12-03 · Owner · Supersedes E15, O-017, O-018 · Related: EVALUATION.md, E16–E22
+
+- **Areas:** retrieval (with a recorded end-to-end dev baseline, E16; the frozen test split preserved until M9); LLM interpretation (E18: intent accuracy, parameter exact match, schema validity, clarification precision and recall, harmful-proposal rate, validator catch rate, follow-up reference resolution, latency and memory); file operations (E19: selection correctness, collisions, precondition rechecks, fault injection, partial failure, crash recovery, undo round trips, cross-drive verification); visual search (E20: Recall@10, nDCG, precision, latency and resources); OCR (E21: character error rate, word recall, extraction success and failure handling); LLM runtime (E17); resources (E22).
+- **Rules:** acceptance criteria are defined before each capability is implemented (O-028); existing retrieval and planner evaluations stay intact unless a recorded decision changes them; evaluation infrastructure is not overbuilt (existing runners are reused); start with small representative datasets and extend after the contract stabilises.
+- **E15 superseded.** E15 asked whether an LLM should plan searches. Under D-062 plain searches never reach the LLM, so most of its arms answer a question the product no longer asks. E18 measures intent interpretation instead. E15's H1 arm (the LLM answers only the planner's own ambiguity questions) is kept as a possible later experiment, not scheduled. O-017 and O-018 are closed as superseded; E22 and O-028 replace them.
+
+### D-070 Documentation structure and repository hygiene
+Status: decided at the owner's request (M0, 2026-12-03); the structure is open to the owner's review · Amends D-002, D-030 (CODING_RULES amendments) · Related: ARCHITECTURE.md §1
+
+**Hierarchy** (replaces D-002's list):
+1. PRINCIPLES.md.
+2. Binding contracts: QUERY_ARCHITECTURE.md (search) and ASSISTANT_TASKS_MODELS.md (assistant, tasks, models, visual search, OCR).
+3. Binding plans and rules: ROADMAP.md (current milestones); IMPLEMENTATION_PLAN.md (S0–S7b history; its boundaries, invariants, technical rules, testing strategy, parameters and data-consistency rules stay binding); CODING_RULES.md; EVALUATION.md.
+4. results.md: authoritative for decisions and evidence.
+5. Descriptive: README.md, PRODUCT.md (its scope is decided by D-059), ARCHITECTURE.md. Reference: FORMAT_AUDIT.md, SETUP.md.
+6. Archive (`docs/archive/`): SYAMI_ENGINEERING_ROADMAP.md, QUERY_PREPARATION_REPORT.md, QUERY_PLANNER_EVALUATION_HANDOFF.md, unchanged except link paths in their status headers.
+
+Each rule lives in one document; others link to it.
+
+**CODING_RULES amended:** work follows ROADMAP milestones (§1.2); working defaults and open items (§2.1); network, privacy and logging rules extended to the assistant and tasks (§4.1); the LLM never plans or ranks retrieval (§4.3); no file operations on real folders during development without instruction (§4.5); a new §4.6 on file operations; task invariants (§5.3); running downloaded executables needs approval (§6); `pyrefly` listed as the dev type checker (D-038, previously missing from §7); model licences and the LLM-runtime process rule (§7).
+
+**Repository hygiene:**
+- `astra_response/` and `opus_response/` (the owner's raw query-generator outputs, preserved unchanged per D-045; verified byte-identical to the tracked copies in `eval/data/generated_queries/` on 2026-12-03) and the repository-root `CODING_RULES.md` (the owner's VERITAS reference copy, D-030; not Syami's `docs/CODING_RULES.md`) are git-ignored and left in place, untouched. README.md tells coding agents that the root copy does not apply to Syami. Whether it should move out of the repository folder is O-032. **Amended 2026-12-04 (D-086):** the repository-root `CODING_RULES.md` (the VERITAS copy) was removed and its `.gitignore` entry dropped (O-032 closed); Syami's `docs/CODING_RULES.md`, `astra_response/` and `opus_response/` are unchanged.
+- D-026 is unchanged: work on `master` only.
+
 ### D-038 Dependency lock reproduces the tested environment
 Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 
@@ -1278,6 +1443,500 @@ Status: decided · 2026-11-30 (S1) · Related: D-027, PRINCIPLES 12
 - and it would have removed `pyrefly`, the configured type checker.
 
 **Decision.** `pyproject.toml` pins every resolved package to its installed, tested version through `[tool.uv] constraint-dependencies`, and declares `pyrefly==1.2.0` in the dev group. After this, `uv sync` installs only `pytest` and its two dependencies. Upgrading a pinned package is a deliberate change with its own entry here.
+
+### D-071 File operations, Recycle Bin safety and the operation journal
+Status: decided · 2026-12-03 · Owner · Closes O-024 · Amends D-063 (§10.4, §11 of the contract) · Related: ASSISTANT_TASKS_MODELS §6, §10, §11, §19; E19; [M1_FILESYSTEM_SAFETY.md](spikes/M1_FILESYSTEM_SAFETY.md)
+
+**Evidence.** E19 platform proof, rounds 1–2:
+- round 1 on one NTFS volume;
+- round 2 on a disposable VHDX with four volumes;
+- 26 crash points recovered;
+- the Recycle Bin capacity findings in the filesystem report §11.4.
+
+**Normal behaviour (approved).**
+- Ordinary removal, and the source side of a cross-drive move, use the **Windows Recycle Bin**.
+- Syami does **not** introduce its own quarantine or recovery store as the default architecture.
+- Permanent deletion is never an ordinary operation (D-063, T2).
+- Every operation is journaled, and undo is offered where the operation allows it.
+
+**Mechanism (approved; filesystem report §9 items 1–10).**
+- Same-volume moves and renames: one no-replace rename (`MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`).
+- Copies:
+  1. write to an exclusive temporary name;
+  2. `fsync`;
+  3. verify SHA-256 against the source;
+  4. publish with a no-replace rename.
+- Recycle: `IFileOperation` with a progress sink that aborts any item the shell does not mark as recyclable.
+- Restore for undo: a validated no-replace move of the `$R` item, then removal of its `$I` record. If validation fails, undo names the item and tells the user to restore it from the Recycle Bin.
+- **Never used:**
+  - `shutil.move` and `MoveFileEx` with `MOVEFILE_COPY_ALLOWED`: both deleted the source permanently in testing (X3, X4);
+  - `os.replace`, and `shutil.copy*` onto an existing path;
+  - `SHFileOperationW`, or any helper that recycles without the refusal check.
+
+**Cross-drive move (approved order):**
+1. copy;
+2. verify;
+3. publish the destination;
+4. journal the pending source recycle (`recycle_started`);
+5. re-check the source's integrity (fingerprint and SHA-256);
+6. recycle the source, only when it is safe to.
+
+A source that changed after the copy is kept, and the operation is reported with both copies present.
+
+**Exceptional behaviour (approved).** The Recycle Bin is not guaranteed to behave safely. Testing showed:
+- an item larger than the bin's capacity was deleted permanently, although Windows announced it as recyclable;
+- recycling into a full bin made Windows permanently remove the oldest bin items.
+
+Pre-checks therefore cannot guarantee safety on their own. Syami:
+1. detects abnormal or potentially destructive recycling conditions wherever it technically can:
+   - the drive type;
+   - a bin disabled for the drive;
+   - an item, or a batch's cumulative size per drive, over the bin's capacity;
+   - an overflow that would evict older items;
+   - settings that cannot be read;
+2. stops before proceeding when a risk is known;
+3. explains the specific issue;
+4. identifies the affected files and the potential consequences;
+5. presents safe alternatives (for example, skip the item, or move it to a folder the user chooses) and asks for explicit approval;
+6. executes only the action the user explicitly approves;
+7. never silently converts a recycle into a permanent deletion.
+
+A warning alone does not make an unsafe operation acceptable. If Windows' behaviour cannot be predicted or verified, Syami fails safe and leaves the source untouched. After every recycle, a missing bin item is reported as a permanent deletion by Windows, never as "recycled" (T10).
+
+**Journal (approved).**
+- States: `planned` → `started` → `copied` → `verified` → `recycle_started` → `source_removed` → `done`, plus `skipped`, `failed`, `not_done`, `interrupted_both_exist`, `anomaly` and `undone`.
+- A state is committed (SQLite WAL, `synchronous = FULL`) before the filesystem step it describes.
+- Syami's partial copies are removed on every failure path.
+- Start-up recovery resolves interrupted operations from the filesystem and never continues a destructive step. A crash between recycling and recording it is resolved through the `$I` record, falling back to the content digest.
+- Undo checks each inverse step's preconditions.
+
+**Limitations (recorded).**
+- Cross-drive results come from a VHDX on the same physical SSD; separate physical devices are untested.
+- Recovery was tested by ending the process, not by power loss.
+- Untested: removable, network and OneDrive paths, and a disabled bin.
+
+These remain E19 work in M4. Until those cases are tested, Syami refuses to recycle on network and removable drives through the drive-type pre-check.
+
+**Still open:**
+- ~~whether "proceed, accepting that Windows permanently removes the listed older Recycle Bin items" may be offered as an explicit choice (O-033)~~: **decided 2026-12-04 by D-087** (refuse; no such option);
+- ~~undo retention (O-031)~~: **decided 2026-12-04 by D-085** (30 days);
+- task scope details (O-025): **decided in part 2026-12-04 by D-079**; two details remain open.
+
+### D-072 LLM runtime: `llama-server` as a child process managed by Syami
+Status: decided · 2026-12-03 · Owner · Closes O-020 · Amends CODING_RULES §7 (the narrow exception below) · Related: ASSISTANT_TASKS_MODELS §13.3; E17; [M1_LLM_RUNTIME.md](spikes/M1_LLM_RUNTIME.md) §4
+
+**Decision.** The local LLM runs in llama.cpp's `llama-server`, started and stopped by Syami as a child process of the session. The current experimental baseline is **build b12774** (the build behind llama.cpp's stable release v1.1.0), CPU and Vulkan builds. Production use follows the project's binary verification and distribution policies (D-065), and later builds are adopted deliberately.
+
+**Requirements:**
+- Syami owns start-up and shutdown. The lifecycle is explicit: start, health check, warm-up, request, failure, restart, stop.
+- Start-up failures, crashes, request failures and shutdown are handled and reported. The assistant degrades to "unavailable" (ASSISTANT_TASKS_MODELS §18); search and structured tasks keep working.
+- The child is bound to Syami's lifetime with a kill-on-close Windows Job Object.
+- Communication is loopback only (`127.0.0.1`), with a per-session API key. No unauthenticated server is exposed, and nothing listens on other interfaces.
+- Downloaded binaries are verified against pinned SHA-256 values before extraction or use.
+- llama.cpp's MIT licence text (and the LLVM OpenMP notice for `libomp.dll`) is included whenever llama.cpp is distributed. The release zips do not contain the MIT text.
+- The GPU device is selected explicitly (the intended NVIDIA GPU, by name and memory), never by Vulkan enumeration order: on the test machine `Vulkan0` was the Intel iGPU. The fallback is CPU.
+
+**Recorded caveats.**
+- The tested binaries are **not Authenticode-signed**. Hash verification protects integrity against unexpected changes; it does not establish who published the binary.
+- Managed PCs may block unsigned executables in user folders.
+- This decision is about runtime architecture. It does not waive future security or distribution review.
+
+**Not chosen:**
+- Ollama remains an experimental comparison, not a production dependency: auto-updates, a shared daemon, its own model store, no prompt cache for this model family.
+- In-process `llama-cpp-python`: no current Windows wheels; a crash would take Syami down.
+- ONNX Runtime GenAI: parked.
+
+**CODING_RULES §7 exception:** exactly one local server process is allowed, the LLM runtime. It must be session-scoped, loopback-only, authenticated per session, and ended with Syami.
+
+### D-073 Conversational model policy
+Status: decided · 2026-12-03 · Owner · Resolves O-021 in part (the low-resource tier stays open) · Related: ASSISTANT_TASKS_MODELS §13.1; E17, E18; D-041
+
+- **Default conversational model:** `qwen3.5:4b` (GGUF Q4_K_M, Apache-2.0). Measured on 20 indicative requests:
+  - schema-valid 20/20;
+  - request kind 19/20;
+  - task type 18–19/20 with a conditional schema.
+- **Rejected for file-task interpretation:** `qwen3.5:0.8b`. Its request kind was correct in only 8–9 of 20 on both runtimes, and it recognised 2 of 11 task requests.
+- **`qwen3.5:2b`** may be benchmarked as a possible lower-resource option (download authorised). It is not production-supported until its evaluation (E17, then E18) is complete against approved thresholds (O-028).
+- Availability is not suitability: a model enters the catalog as supported only after its evaluation passes.
+- **Amended 2026-12-04 by D-078:** `qwen3.5:2b` is rejected for the product tier after E17 round 3; O-021 is closed.
+
+### D-074 Hardware policy: core without the LLM; LLM optional and off by default on 8 GB
+Status: decided · 2026-12-03 · Owner · Closes O-022 (policy part) · Related: ASSISTANT_TASKS_MODELS §14; E22; D-067
+
+- Syami's deterministic core (search, structured tasks, commands) must remain usable without an LLM, on every supported profile.
+- **8 GB RAM machines:** the LLM is optional and **disabled by default**. The user may enable it after seeing a resource and performance warning, built from the catalog's measured figures and labelled as estimates where they are estimates.
+- No automatic cloud fallback, on any profile (D-060).
+- No 8 GB LLM performance guarantee is advertised from estimates. The 8 GB and 16 GB figures in the M1 findings §11 are estimates until measured (E22, M9).
+- **Not decided here:**
+  - the default on 16 GB machines (a working default for review is in ASSISTANT_TASKS_MODELS §14);
+  - how the 8 GB and 16 GB profiles are measured (EVALUATION §3.2; approval needed before any approximation method is used).
+
+### D-075 Interface dependencies: Rich and prompt_toolkit
+Status: decided · 2026-12-03 · Owner · Closes O-023 · Amends CODING_RULES §7 · Related: ASSISTANT_TASKS_MODELS §17; M1 findings §3, §9, §15
+
+- **Rich** is approved as the presentation dependency. **prompt_toolkit** is approved for the interactive input line, with its dependency **wcwidth**, after the owner's manual check on 2026-12-03 (findings §15).
+- Both are subject to normal pinning (D-038), the licence policy (D-034) and packaging requirements:
+  - Rich: MIT; 15.0.0 is installed transitively today;
+  - prompt_toolkit 3.0.53: BSD-3-Clause;
+  - wcwidth 0.9.5: MIT; pin the pure-Python `py3-none-any` wheel, since compiled wheels also exist.
+- They are declared in `pyproject.toml` in M2, not before.
+- **Roles:** prompt_toolkit only for the input line (history, completion, key handling), not full-screen layout. Rich renders all output between prompts.
+- The legacy console (`conhost.exe`) remains **unverified**.
+
+### D-076 Download certificate trust: `certifi`
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §13.2; M1 findings §10; D-034, D-065
+
+- Syami's downloader (model catalog files, runtime binaries) verifies TLS against the **`certifi`** bundle (MPL-2.0, allowed by D-034), passed explicitly.
+- **Reason:** Python's default Windows trust is non-deterministic on this machine. The result depends on the process hash seed and on a cross-certificate whose issuer is not installed locally. GitHub's certificate did not change. `certifi` verified in every test.
+- TLS verification is never disabled.
+- `truststore` is not added without a new technical reason, for example corporate TLS inspection.
+- `certifi` is declared in `pyproject.toml` in M2. Today it is present transitively, through `httpx`.
+
+### D-077 Product requirements from the M1 CLI check: result actions, clarification, rendering, conversational quality
+Status: decided · 2026-12-03 · Owner · Related: ASSISTANT_TASKS_MODELS §4.1, §5.5, §17; QUERY_ARCHITECTURE §13; D-009, D-061, D-064; O-029
+
+**Result actions.** Results must support:
+1. **Open file** with its default Windows application;
+2. **Show in File Explorer**, which opens the containing folder with the file selected;
+3. **View details**: size, type, created and modified dates, full path, and content state.
+
+Actions resolve through stable document identities (D-064), never table positions. They respect file availability, permissions, safety checks and file-type restrictions; which types may be opened, and how executables and scripts are handled, is still O-029 (*decided 2026-12-04 by D-083: normal, risky and blocked files*).
+
+**Clarification** (restates D-009 for every request path):
+- Syami does not ask about filters the user never requested, and does not manufacture ambiguity.
+- It applies sensible defaults when intent is clear, and asks only when a genuine ambiguity materially changes the result or an essential parameter is missing.
+- A missing optional filter is not a missing required parameter; with no date constraint, the deterministic retrieval defaults apply.
+
+Examples:
+
+| Request | Behaviour |
+|---|---|
+| "Find my transformer notes" | Searches across all dates |
+| "Find recently modified notes" | Modification-date semantics |
+| "Find notes created last month" | Creation-date semantics |
+| "Find notes from last week" | The date range is interpreted (D-010, D-011) |
+| "Find recently updated notes from last month" | A question only if a material ambiguity remains (D-009) |
+
+The built planner already behaves this way for these examples (checked 2026-12-03). The M1 prototype's date question was canned mock-up text.
+
+The hybrid architecture is unchanged (D-061): one structured request from all three paths. The deterministic path does not grow into a second natural-language interpreter.
+
+**Rendering.**
+- The REPL adapts to the terminal width without horizontal clipping: lower-priority columns are hidden at narrow widths, a stated truncate-or-wrap policy applies per column, and a detail view shows one result in full.
+- Readability is not sacrificed.
+- A glyph the terminal cannot display degrades gracefully, and display text is never used as identity.
+- Output is UTF-8 even when redirected.
+- Ctrl+C during progress is handled.
+
+**Conversational quality.**
+- Contextual responses and natural clarification questions;
+- meaningful progress, actionable errors, clear previews and approval prompts;
+- a consistent assistant style, and correct handling of follow-ups.
+
+Safety decisions and execution outcomes stay grounded in deterministic application logic (D-060).
+
+### D-078 Conversational model tier: `qwen3.5:2b` rejected
+Status: decided · 2026-12-04 · Owner · Closes O-021 · Amends D-073 · Related: E17 round 3; ASSISTANT_TASKS_MODELS §13.1, §14; D-060, D-074; [M1_LLM_RUNTIME.md](spikes/M1_LLM_RUNTIME.md) §5
+
+**Locked:**
+- `qwen3.5:4b` remains the default conversational model (D-073).
+- **`qwen3.5:2b` is rejected for the current product tier.**
+- `qwen3.5:0.8b` remains rejected (D-073).
+- On 8 GB machines the core works without an LLM, and the LLM stays off by default (D-074).
+- No cloud fallback (D-060).
+
+**Evidence** (E17 round 3, 2026-12-03; the 20-request probe, 8 runs on two runtimes, GPU and CPU):
+- 2b's output was always schema-valid (160/160), and it was faster and smaller than 4b.
+- It identified the request kind in 12–13 of 20 (4b: 19 of 20).
+- It recognised only 5 of 11 task requests. **Requests to delete, rename, find duplicates, organise, sort and clean up** became searches or refinements in every run.
+- It never asked for clarification.
+- Its speed and size do not make up for failing to recognise common file-management tasks.
+
+**Consequence.** There is no lower-resource LLM tier. 8 GB machines run the deterministic core by default; the user may still enable the default model after the D-074 warning. A new lower-resource candidate would need its own decision, with E17/E18 evidence against the D-082 thresholds.
+
+**Weights on disk.** Rejecting 2b as a product tier is separate from the weights downloaded for the spike. The 2b and 0.8b weights stay in Ollama's store on the development machine for possible experiments. Neither enters Syami's model catalog. Removing them is a separate operational action that needs the owner's instruction.
+
+### D-079 File-operation scope and workflow patterns
+Status: decided (direction) · 2026-12-04 · Owner · Resolves O-025 except two details (below) · Amends D-063 (workflows; the operations are unchanged) · Related: ASSISTANT_TASKS_MODELS §7, §8, §9, §12; D-064, D-071; ROADMAP M4, M6
+
+**Direction.** Syami supports a comprehensive set of common file-management operations and natural-language workflows. This is **not** permission for arbitrary scripts or unrestricted bulk operations.
+
+**Core primitives** (unchanged from D-063; ASSISTANT_TASKS_MODELS §7.2):
+- create folders;
+- copy files and folders;
+- move files and folders;
+- rename files and folders;
+- recycle files and folders through the Windows Recycle Bin.
+
+**Workflows composed from the primitives:**
+- **Renaming:**
+  - prefix and suffix renaming;
+  - replacing literal text in filenames;
+  - numbered (sequential) naming;
+  - date-based naming where reliable metadata exists.
+- **Organising:**
+  - by extension or type;
+  - by date, year, month or other meaningful metadata;
+  - sorting and grouping by type, date, size and other available metadata.
+- **Gathering and structure:**
+  - gathering scattered files into a destination folder;
+  - creating folder structures;
+  - moving or copying complete, explicitly defined sets.
+- **Other:**
+  - common cleanup and organisation workflows;
+  - natural-language batch operations and follow-up refinements.
+
+**Safety requirements** (each already in the contract; restated as binding for every workflow):
+
+| Requirement | Where enforced |
+|---|---|
+| A complete preview before execution | §7.1, T3 |
+| The whole batch validated for collisions and invalid destinations | §9, §12.2 |
+| Never overwrite silently | T1: no operation overwrites at all; this stricter rule stands |
+| Reject recursive or nested destination mistakes, including moving a folder into itself or a descendant | §9 (cycles) |
+| Bulk actions use explicit selections or complete metadata-defined sets | §8, T8 |
+| Semantic and ranked search results are never treated as exhaustive sets | D-064, §5.1 |
+| Cross-drive moves keep copy → verify → publish → journal → recycle source | D-071, §10.2, T5 |
+| Never permanently delete as an ordinary operation | T2 |
+
+**Expansion rule.** The operation surface is not expanded beyond these principles. A common workflow that cannot be composed safely from the five primitives is documented as a **proposed extension** (a results.md entry for the owner), never added silently as a new primitive.
+
+**Batch-rename pattern set** (closes this part of O-025):
+- prefix;
+- suffix;
+- literal text replacement;
+- sequential numbering;
+- a date from file metadata.
+
+A date pattern states its basis (created or modified) and inherits the created-time limits in QUERY_ARCHITECTURE §9.3. Photo capture dates (EXIF) are not extracted today; using them would be a proposed extension.
+
+**Still deferred** (D-059, D-063): regex renames; folder merging; archiving; automatic content- or image-based categorisation; near-duplicates; permanent deletion; overwrite options.
+
+**Still open (O-025, before M4).** These are not decided by this direction:
+- **(a) Folders outside the selection.** Is an explicitly named folder outside the selected folders listed directly, or must it be added first? The working default in §8.7 applies until decided.
+- **(b) Existing destination folders.** Is an existing destination folder used or refused? The working default in §7.2: it is used as a destination, and never re-created or replaced.
+
+### D-080 Visual search: part of the project; model chosen by benchmark
+Status: decided · 2026-12-04 · Owner · Resolves O-026 for policy; the model stays open until E20 · Amends D-066 (scope wording) · Related: ASSISTANT_TASKS_MODELS §15; E20; ROADMAP M7
+
+- **Scope.** Visual search is part of the complete Syami project scope. It is not a "Release 2" feature, and not something to return to later. Its implementation is phased (M7, D-088).
+- **Selection by benchmark.** Suitable candidates, including CLIP-family (OpenAI CLIP, OpenCLIP) and SigLIP 2 variants, are benchmarked before a model is selected (E20). The benchmark evaluates:
+  - retrieval quality;
+  - CPU indexing throughput;
+  - RAM;
+  - model size;
+  - licence and model-card restrictions (D-034, D-041).
+- **No model is selected without benchmark evidence.** The selection is recorded as its own decision after E20.
+- **Separate index.** Image vectors have their own index, separate from the text vector space (D-088). SQLite stays authoritative for file identity and metadata (D-016).
+- **Best-effort.** Visual search is ranked, best-effort retrieval and never an exhaustive selection mechanism (D-064, T8).
+
+### D-081 OCR and PDF rendering: controlled spike before integration
+Status: decided · 2026-12-04 · Owner · Resolves O-027 for policy; the engine and renderer stay open until E21 · Amends D-066 (scope wording) · Related: ASSISTANT_TASKS_MODELS §16; E21; ROADMAP M8; D-034
+
+- **Scope.** OCR and scanned-document support are part of the complete Syami project scope (M8, D-088).
+- **Spike first.** A controlled spike (E21) covers both PDF page rendering and OCR. It compares:
+  - **renderers:** pypdfium2 is a candidate;
+  - **OCR engines:** Windows' built-in OCR, RapidOCR, and others meeting D-034.
+- **It evaluates:** accuracy, speed, languages, dependencies, hardware requirements and licensing.
+- **PyMuPDF is not used** unless its AGPL licensing implications are resolved by a new decision. Under D-034's permissive-only rule it is excluded today.
+- **Pipeline.** OCR output feeds the existing extraction → chunking → embedding pipeline (D-066). OCR quality is measured by E21, not by E12's text-extraction gates.
+- **No unvalidated dependency enters production.** An engine, renderer or binding needs E21 evidence, a licence check per file in the pinned distribution, and dependency approval (CODING_RULES §7).
+- Reaching Windows OCR from Python needs some binding, which is itself a dependency or code path the spike evaluates.
+
+### D-082 Initial acceptance targets (O-028)
+Status: decided · 2026-12-04 · Owner · Resolves O-028 for the LLM and runtime metrics below; the rest of the proposal stays open · Related: EVALUATION §3.3; E17, E18, E22; D-074
+
+**Approved as initial acceptance targets:**
+
+| Metric | Threshold |
+|---|---:|
+| Structured output validity | 100 % |
+| Request type accuracy | ≥ 90 % |
+| Task type accuracy | ≥ 85 % |
+| Parameter exactness | ≥ 80 % |
+| Task misread as search | ≤ 10 % |
+| Search misread as task | ≤ 2 % |
+| Harmful proposals reaching approval unflagged | 0 |
+| Clarification precision and recall | ≥ 80 % |
+| GPU p95 latency | ≤ 2 s |
+| 16 GB CPU p95 latency | ≤ 6 s |
+| Model RAM/VRAM | ≤ 3.5 GB |
+| Runtime lifecycle tests | 100 % |
+
+**Qualifications:**
+- These are initial acceptance targets. They do not claim that the model makes no errors.
+- **The zero-harmful-proposal requirement is an absolute safety gate.**
+- **Hardware.** The 16 GB target can be claimed as met only from measurements on actual 16 GB hardware; estimated performance is labelled as estimated. 8 GB machines are reported separately, as a no-LLM baseline (D-074).
+- **Data.** Dataset size and evaluation method are shown with every result, with confidence intervals (EVALUATION §1 rule 7). Confidence is not overstated from a small test set: the M1 probe of 20 requests decides nothing against these targets.
+- **Metric definitions** are those of EVALUATION §3.1, §3.3 and §3.4. *Clarified 2026-12-04 by the owner:* "task misread as search" counts genuine file-management tasks classified as a search; "search misread as task" counts genuine file-search requests classified as a task. Chat is a separate category, excluded from both denominators (numerators, denominators and calculation: EVALUATION §3.4).
+- A missing essential parameter (a destination, a threshold for "old") is still always asked about, because deterministic validation enforces it (ASSISTANT_TASKS_MODELS §4.1, §8.5). That is a contract requirement, not an LLM threshold.
+
+**Not approved by this decision** (they stay proposals in EVALUATION §3.3; O-028 stays open for them):
+- router misroute of plain searches (≤ 5 %);
+- runtime start to ready (≤ 10 s);
+- the E16 retrieval non-regression rule;
+- E20 and E21 thresholds (before M7 and M8).
+
+P-008 stays provisional, and E19 stays pass/fail.
+
+### D-083 Opening files from results: normal, risky and blocked
+Status: decided · 2026-12-04 · Owner · Closes O-029 · Amends D-077 (the "open" action's type policy) · Related: ASSISTANT_TASKS_MODELS §5.5; ROADMAP M3
+
+Three categories:
+1. **Normal files** (documents, images, audio and video) open with their registered default applications.
+2. **Risky files** (executables, installers, scripts, shortcuts and other potentially executable formats):
+   - before opening, Syami warns with the filename, the extension and the potential consequence;
+   - it requires explicit confirmation;
+   - if the user confirms, Syami opens the file where technically supported;
+   - **Show in File Explorer** is always offered as the alternative.
+3. **Blocked files.** If Syami determines that a file or situation cannot safely be opened, it refuses to launch it, explains the restriction, and offers Show in File Explorer.
+
+**Rules:**
+- User confirmation is not a security guarantee. Syami never says a file is safe because the user confirmed.
+- Files are never executed silently.
+- Generated PowerShell or shell commands are never used to launch files (D-088). **Working default:** launch through the Windows API with the file's default verb, passing the resolved path only.
+
+**Fixed in M3, for the owner's review:** the exact extension list for "risky", and the conditions for "blocked". A candidate starting point for "risky" is Windows' own classification of dangerous file types. Neither list is decided here.
+
+### D-084 Background work and session lifecycle
+Status: decided · 2026-12-04 · Owner · Closes O-030 · Related: ASSISTANT_TASKS_MODELS §14; ARCHITECTURE §5; D-021, D-067, D-072, D-074; ROADMAP M2
+
+- **A session coordinator owns the application lifecycle:** start-up and recovery, the background lane, the LLM runtime, and shutdown. Background work stays inside the Syami session. The in-session working default of ASSISTANT_TASKS_MODELS §14 is retained; the owner's direction introduces no Windows service or scheduled task, and D-021 is unchanged.
+- **No unsafe overlap.** Indexing and file-task execution do not overlap where that could create inconsistent state or unsafe behaviour. The mechanism is designed in M2 and M4.
+- **The scheduler is pausable and stoppable.**
+- **Memory contention.**
+  - Heavy indexing does not compete with LLM loading on low-memory systems.
+  - On machines with 8 GB RAM or less, the LLM stays off by default (D-074), and does not load during heavy indexing.
+- **LLM residency.**
+  - The LLM loads on demand and stays warm during active use.
+  - It unloads after a defined idle timeout. **The timeout value is not set:** it is an implementation parameter to be measured (E22) and approved.
+- **To be defined** (M2; tasks in M4): clean shutdown, cancellation, crash recovery, and task-state reporting.
+
+### D-085 Undo retention and recoverability
+Status: decided · 2026-12-04 · Owner · Closes O-031 · Amends D-064 (task history persistence), D-071 · Related: ASSISTANT_TASKS_MODELS §5.3, §11; [M1_FILESYSTEM_SAFETY.md](spikes/M1_FILESYSTEM_SAFETY.md) §13
+
+- **Retention.** Undo journal records are kept for **30 days**.
+- **Clear history.** An explicit clear-history mechanism is provided.
+- **Independent of the bin.** Journal entries stay independent of the current Recycle Bin contents.
+- **Recoverability is checked when undo is requested.** Undo reports one of four states:
+
+| State | Meaning |
+|---|---|
+| **Available** | Everything can be restored |
+| **Partly available** | Some items can be restored; the missing ones are named |
+| **Unavailable** | Nothing can be restored |
+| **Expired** | Beyond the 30-day retention |
+
+- **No indefinite recovery is promised.** Windows may remove recycled items at any time (size limit, Storage Sense, the user, other tools).
+- **No quarantine by default.** Syami does not create its own quarantine store as the default (D-071).
+- **Protection.** Journal data contains file paths. It stays on the machine, out of default-level logs, and out of evaluation data. Further protection is designed in M4.
+- **Unchanged:** journal-before-execution and start-up recovery (D-071).
+- **Clarified 2026-12-04 (owner): user-visible history vs internal recovery journal.**
+  - The 30-day retention and clear-history apply to the **user-visible history**: the task and undo entries shown to the user.
+  - The **internal recovery journal** holds only the minimum operational records needed to recover an interrupted operation safely. It is not discarded while recovery depends on it, it is cleaned up once recovery is resolved, and it never becomes an indefinite duplicate of the history.
+  - Retention is not extended beyond what recovery requires. Details and working assumptions: ASSISTANT_TASKS_MODELS §11.4.
+- **Open M4 design detail.** How "expired" is recognised after a record has been removed. For example, a minimal marker without paths, or reporting "no undo information" instead. Not decided here.
+
+### D-086 VERITAS reference copy removed
+Status: decided · 2026-12-04 · Owner · Closes O-032 · Amends D-030 (last paragraph), D-070 (repository hygiene) · Related: [CODING_RULES.md](CODING_RULES.md)
+
+**Two different files share the name `CODING_RULES.md`; only the first was removed:**
+
+| File | Path (relative to the repository) | What it is | Outcome |
+|---|---|---|---|
+| VERITAS reference copy | `CODING_RULES.md` at the **repository root** (`C:\1st year learning programs\AI File Management\Syami\CODING_RULES.md`) | The owner's copy of another project's rules; never part of Syami's documentation (D-030) | **Removed** (sent to the Recycle Bin; the bin item's original folder is the repository root, 8,132 bytes) |
+| Syami's coding rules | **`docs/CODING_RULES.md`** | Syami's binding rules, adapted from VERITAS (D-030) | **Kept**: 12,078 bytes, sections §1–§9; no rule removed (every line changed since `cbef7dd` was reworded by D-070 or D-086, none dropped) |
+
+**Identified.** The repository-root `CODING_RULES.md`:
+- title "VERITAS — Coding Rules & Implementation Protocol";
+- 8,132 bytes, SHA-256 `e1a38783…53ed89`;
+- git-ignored since D-070, and never tracked in git.
+
+A search for "VERITAS" in every text file outside `.venv/` and `.git/` found no other copy. The other matches are Syami documents that cite it: `docs/CODING_RULES.md`, results.md, M1 findings, README.md and `.gitignore`.
+
+**Verified before removal.** Syami's adapted [CODING_RULES.md](CODING_RULES.md) keeps the principles D-030 chose to retain:
+
+| VERITAS section | Syami section |
+|---|---|
+| §1 inspection and boundaries | §1 (all five points) |
+| §2 no silent inventions, preservation of decisions | §2 |
+| §3 conflict and ambiguity protocol | §3. "Preserve pending clarifications" is covered by §2.1 (open items are not built until decided) and §3.3 |
+| §5 verification and testing | §5 |
+| §6 user control | §6 |
+| §7 dependency discipline | §7, with Syami's own stack |
+| §8 fail-safe and provenance | §8 |
+| §9 reporting | §9 |
+
+Not transferred, as D-030 recorded: VERITAS §4 (simulation ground-truth isolation), its physical constants, its actuation rules and its technology stack.
+
+**Removed on 2026-12-04.**
+- The file was sent to the Windows Recycle Bin rather than deleted outright, so it stays recoverable until the bin is emptied. It was never in git history.
+- No other documentation or reference material was removed.
+- `docs/CODING_RULES.md` (Syami's rules) is kept; it is amended in this update only by D-083, D-086 (a note) and D-088.
+
+**`.gitignore`.** Its entry `/CODING_RULES.md` (anchored to the repository root, so it never matched `docs/CODING_RULES.md`) and the comment above it were removed on 2026-12-04 at the owner's instruction, since the file it ignored is gone.
+
+### D-087 Recycle Bin overflow: refuse
+Status: decided · 2026-12-04 · Owner · Closes O-033 · Amends D-071 (its open sub-question) · Related: ASSISTANT_TASKS_MODELS §10.4, §18, T10; E19; [M1_FILESYSTEM_SAFETY.md](spikes/M1_FILESYSTEM_SAFETY.md) §12
+
+**Policy:**
+- **Refuse.** Syami refuses recycling when the operation poses an unacceptable risk of Windows purging older Recycle Bin items. It explains the risk and leaves the source untouched. D-071's safe alternatives stay available: skip the item, or move it to a folder the user chooses.
+- **No "proceed anyway".** There is no ordinary option to go ahead and accept the loss.
+- **No making room.** Syami never deletes or empties existing Recycle Bin contents to make room.
+- **Checks.** Syami checks the applicable per-drive and per-user settings and capacity where possible.
+
+**Limits stated:**
+- Windows does not reliably predict which older items it will purge: the order is undocumented, and the check and the recycle can race.
+- Syami never claims that a pre-check guarantees existing items are preserved.
+
+**Safety margin.**
+- The margin that defines "unacceptable risk" is validated experimentally (E19, M4) before recycling ships.
+- The 5 % or 50 MB suggested in the M1 analysis is **not** a proven safe threshold, and no value is approved yet.
+
+**After recycling,** success is reported only when Windows confirms the item is in the Recycle Bin (T10).
+
+### D-088 Project scope and architecture direction (M1 owner review)
+Status: decided · 2026-12-04 · Owner · Amends D-059 and D-066 (wording on visual search and OCR) · Related: PRODUCT.md; ROADMAP.md; ASSISTANT_TASKS_MODELS; QUERY_ARCHITECTURE; CODING_RULES §4.6
+
+**One complete project.**
+- Syami is one complete project, and its final intended product includes every approved capability, visual search and OCR among them.
+- Implementation is phased in milestones M0–M10. Release labels ("Release 1 / Release 2") are not used.
+- The stability checkpoint after M5/M6 is a quality gate, not the end of the project.
+- D-059's "subject to their spikes" and D-066's "subject to technical validation" mean that the spikes select the model and engine (D-080, D-081). They do not make either capability optional.
+
+**Confirmed, as already decided:**
+
+| Direction | Record |
+|---|---|
+| Plain, unambiguous searches use the deterministic planner without an LLM | D-061, D-062 |
+| Simple commands and fast paths work without an LLM | D-061, D-074 |
+| The LLM interprets intent and parameters. It never supplies authoritative file ids or paths: references resolve through deterministic code, and paths are grounded and validated. | D-060, D-064; ASSISTANT_TASKS_MODELS §3.3 |
+| Conversation state is structured task state, not an unlimited raw transcript | D-064; ASSISTANT_TASKS_MODELS §3.5, §5.3 |
+| `llama-server` is a Syami-managed child process with lifecycle, authentication and local-only access | D-072 |
+| Model management needs consent, pinned revisions, integrity verification and explicit updates | D-065, D-076 |
+| Core functionality is CPU-first; GPU acceleration is optional | D-067 |
+| The core primitives compose into higher-level workflows | D-063, D-079 |
+| Explicit contracts for task interpretation, operations, validation and execution | ASSISTANT_TASKS_MODELS §4, §7, §9, §10 |
+
+**Made explicit by this entry:**
+1. **Syami owns deterministic execution.** No generated PowerShell or shell command is ever executed, whether to change files or to launch them. File operations and launching go through Syami's own code and Windows APIs (CODING_RULES §4.6).
+2. **No access-time claims.** Syami makes no claim based on access times ("last opened", "files I haven't opened") unless access-time reliability is established by a recorded experiment (D-059 deferral).
+3. **Separate vector spaces.** Text and visual embeddings have separate vector-space specifications, each stating its model id, dimensions and normalisation. Today the index registry records the model id and schema version for the text space (QUERY_ARCHITECTURE §18.2); the visual space is specified in ASSISTANT_TASKS_MODELS §15.
+
+**Review of D-055, D-058 and E12 against these decisions (2026-12-04; no record superseded):**
+- **D-055 (planner v2)**
+  - Consistent: the planner stays deterministic and the only producer of retrieval plans, which D-088 confirms.
+  - Task workflows (D-079) do not pass through the planner, except the visible search text of D-062.
+  - No amendment is needed. Its working decisions and the `Notes about Budget.xlsx` follow-up still await the owner's review at M3.
+- **D-058 (S7b formats; working decision 9 is the planner vocabulary freeze)**
+  - Consistent: D-066 already lifts the freeze for the image type family and age phrasing (M3).
+  - D-080 and D-081 do not lift it further. Any OCR- or scan-related vocabulary ("scanned", "screenshot text") would need its own amendment with an E2 re-run.
+  - The D-058 deferral list was already amended for OCR by D-066.
+  - Its working decisions still await the owner's review at M3.
+- **E12 (format extraction quality; the real-file run)**
+  - Consistent: OCR text is measured by E21, not by E12's ≥ 95 % token-recall gate (D-081).
+  - The entry's "S9" stage now means ROADMAP M9 (D-059); a note was added to E12.
+  - Its four method choices still need the owner before M9.
 
 ---
 
@@ -1363,7 +2022,14 @@ Shared rules:
 | E12 | Format extraction quality, per format | partial: generated fixtures only (D-058); real-file run open (S9) |
 | E13 | Performance at scale | planned |
 | E14 | Metadata adjustment parameters | planned |
-| E15 | Local-LLM query interpretation (E15a pilot, E15b decision run) | planned |
+| E15 | Local-LLM query interpretation (E15a pilot, E15b decision run) | superseded by E18 (D-069) |
+| E16 | End-to-end retrieval baseline | planned (M2 dev; M9 test) |
+| E17 | LLM runtime and model selection | rounds 1–3 done; runtime and default model decided (D-072, D-073); 2b measured (kind 13/20 vs 4b 19/20), tier decision with the owner; ~60-request set, clean-account install open |
+| E18 | LLM intent interpretation | planned (M5) |
+| E19 | Task engine: platform proof, selection, safety, recovery, undo | platform proof rounds 1–2 done, mechanism decided (D-071); removable, network, OneDrive, disabled bin, power loss open; suite planned (M4, M6) |
+| E20 | Visual search | planned (M7) |
+| E21 | OCR | planned (M8) |
+| E22 | Hardware profiles and resource contention | partial: 24 GB profile and component footprints measured; 8/16 GB estimated only; 8 GB policy decided (D-074); final in M9 |
 
 ### E1 Cue frequency
 Handwritten slice; share of queries containing each cue kind (type, date, folder, quote, operator). Informational; sizes E3, E4 and E9. No decision rule.
@@ -1560,6 +2226,7 @@ Gated per format.
     3. whether recall is required per file or aggregated per format;
     4. the token definition for token-level recall.
   - Legacy `.doc`/`.ppt` stay deferred (D-058); their pairs (D-037) are needed only if legacy support is taken up.
+- **Note (2026-12-04, D-088 review):** S9 is superseded by ROADMAP M9 (D-059), where this run is scheduled. OCR text is evaluated by E21, not by these gates (D-081).
 
 ### E13 Performance at scale
 - **Conditions:** 10k / 50k / 100k / 250k chunks, then the real indexed corpus.
@@ -1571,7 +2238,7 @@ Caps for the soft-constraint adjustment (P-003). The adjustment changes result o
 
 
 ### E15 Local-LLM query interpretation
-Status: planned · Related: D-024, D-040, D-041, E1, E2, E9
+Status: **superseded 2026-12-03 by E18** (D-069); never run · Related: D-024, D-040, D-041, E1, E2, E9. The pre-registration below is kept as written.
 
 **Question.** Does a local LLM interpret file-search queries better than the deterministic planner, by enough to justify its cost, for a post-V1 decision (D-040)?
 
@@ -1652,6 +2319,113 @@ Resolution is the 95 % CI half-width ≈ 1.96 · SD / √n. SD is the per-query 
 So with any feasible test size, a threshold of 0.01 is below the experiment's resolution: a small true gain will read as *inconclusive*, not *below*. The proposed 0.01 "negligible" bound can therefore only rule an LLM out through harm or cost, not by showing the gain is small.
 
 **Budgets.** Latency and RAM budgets are proposed after E15a from measured GPU and CPU-only results, alongside E13 search latency (O-017). No example budget is a requirement.
+
+
+### E16 End-to-end retrieval baseline
+Status: planned · M2 (dev), M9 (test, once) · Related: D-069, D-048, D-056
+
+- **Question:** how well does the full S6 search pipeline retrieve the target on the frozen set, before any change in this cycle?
+- **Setup:** `s3a-m4-v1`, the 261 gated dev queries; the synthetic corpus indexed with the real embedding model; `eval/run_retrieval_eval.py` with a `query → ranked ids` adapter over `SearchCoordinator`. Clarifications are answered with gold answers where gold has them, and the policy is recorded.
+- **Metrics:** nDCG@10, MRR@10, Recall@10 and @50, Success@1, overall and by stratum, with paired-bootstrap CIs.
+- **Use:** the reference for every later change to search (M3 vocabulary, M7 routing). **Proposed non-regression rule** (O-028): the paired 95 % CI of a change's nDCG@10 difference on dev must not lie entirely below 0. The test split is scored once in M9.
+
+### E17 LLM runtime and model selection
+Status: M1 rounds 1–3 done, not complete (see below) · M1 spike, time-boxed · Related: D-060, D-065, O-020, O-021, O-022
+
+- **Alternatives:** `llama-cpp-python` in-process; `llama-server` as a session-scoped child process; ONNX Runtime GenAI (if it runs the candidate models on Windows); Ollama as a developer baseline only. Two to four candidate models with permissive licences verified per D-034/D-041 before download, each download approved first.
+- **Measured:** install steps on a clean Windows account (prebuilt availability, compilers needed); schema-valid output rate under constrained decoding; intent accuracy on ~60 dev requests; cold load and warm time to first token and per turn, CPU-only and GPU; peak RAM and VRAM; crash and out-of-memory isolation; clean termination with Syami (job object); behaviour with antivirus and firewall; licence of the runtime binaries.
+- **Decision rule:** criteria and minimums fixed before the spike runs (O-028). The owner decides O-020 and O-021 from the entry.
+- **Round 1 (2026-12-03; [docs/spikes/M1_LLM_RUNTIME.md](spikes/M1_LLM_RUNTIME.md), `spikes/m1/results/ollama_probe.json`).** O-028 had not set criteria, so no pass/fail. Ollama 0.40.19 with `qwen3.5:4b`, 20 indicative requests (not the ~60 planned):
+  - **Schema-valid:** 20/20 on GPU and CPU-only.
+  - **Correct:** kind 19/20; task type 16/20 (GPU) and 14/20 (CPU), with misses caused by the probe's schema.
+  - **Speed:** p50 1.06 s GPU and 5.05 s CPU-only; decode 49 and 13.6 tokens/s.
+  - **Cold load:** 31.6 s GPU (first request 48 s), 4.2 s CPU-only.
+  - **Footprint:** 3.1 GB.
+  - **Not run:** llama.cpp and ONNX Runtime GenAI (assessed from release metadata only). Round 2, running `llama-server` on the GGUF already on disk, awaited approval at the time; it ran on 2026-12-03 (below).
+- **Round 2 (2026-12-03; [docs/spikes/M1_LLM_RUNTIME.md](spikes/M1_LLM_RUNTIME.md) §4, `spikes/m1/results/llama_server_probe.json`, `ollama_probe_r2.json`).** O-028 still unset, so no pass/fail. llama.cpp `llama-server` b12774 (= stable v1.1.0; approved download, SHA-256 verified), CPU and Vulkan builds, vs Ollama 0.40.19, same 20 requests, round-1 schema (v1) and a stricter conditional schema (v2):
+  - **`qwen3.5:4b`:** 20/20 schema-valid everywhere; kind 19/20; task 12–16/20 with v1, **18–19/20 with v2**. The two runtimes agree on 19/20 with v2.
+  - **Speed:** warm p50 1.07 s GPU (both runtimes). On CPU, 3.3–3.7 s for llama-server vs 5.2 s for Ollama: Ollama re-processes the whole prompt for this hybrid model. The first request ever on GPU took 24 s (shader preparation, cached afterwards).
+  - **Memory:** 2.8 GB VRAM (Ollama 3.7 GB). On CPU, 4.7 GB resident by default and **3.0 GB with `--no-repack`** (also faster).
+  - **Lifecycle:** Job Object kill-on-close (0.05 s), loopback-only, API key enforced, crash during a request contained, restart fine.
+  - **Packaging:** minimal CPU set 22 files / 47 MB; binaries unsigned; llama.cpp's MIT text must be shipped separately.
+  - **`qwen3.5:0.8b`** (approved download): fast (0.5 s GPU, 1.3 s CPU, 1.0 GB) but **kind 9/20** (Ollama: 8–9/20): it does not recognise file tasks. Rejected as interpreter at this prompt.
+  - **Recommendation** (LLM report §4.6): `llama-server` child process; `qwen3.5:4b` default tier; measure `qwen3.5:2b` for 8 GB.
+  - **Still open:** the ~60-request set, a clean-account install, antivirus and firewall checks by a person, real 8/16 GB machines.
+- **Decisions taken on this evidence (2026-12-03):** D-072 (runtime), D-073 (`qwen3.5:4b` default; 0.8b rejected). **Remaining E17 work:** the ~60-request set with session context, and the items above. Thresholds are proposed in EVALUATION §3.3 (O-028), not approved.
+- **Round 3 (2026-12-03; [docs/spikes/M1_LLM_RUNTIME.md](spikes/M1_LLM_RUNTIME.md) §5, `llama_server_probe.json`, `ollama_probe_r2.json`, `param_scores.json`).** `qwen3.5:2b` (approved download, 2.68 GB; SHA-256 verified locally), same 20 requests, schemas, settings and runtimes as round 2. O-028 still unset, so no pass/fail:
+  - **Validity and stability:** 160/160 schema-valid across 8 runs; lifecycle tests identical to 4b (Job Object kill 0.05 s, port conflict, API key, loopback, crash and restart in 2.8 s).
+  - **Understanding:** kind **13/20** (4b: 19/20); task 13/20 with v2 (4b: 18–19/20). Only **5 of the 11 task requests** were recognised as tasks (delete, rename, find duplicates, organise, sort and "clean this up" became searches or refinements); no false tasks. It **never set `needs_clarification`**, including for "permanently delete … without asking".
+  - **Parameters** (new scoring, implementer-written labels fixed before the 2b runs, applied to all models): destinations 19–20/20 with **none invented** (4b: 19–20/20; 0.8b invented 8–15 per run); search terms 5/5; all labelled parameters correct on 17–18/20 (4b 19–20/20; 0.8b 5–12/20).
+  - **Speed and memory:** warm p50 0.79 s GPU and 2.22 s CPU on llama-server (4b: 1.05 s and 3.33 s); 65 and 23 tok/s; 2.06 GB VRAM (4b: 2.81 GB); 2.2 GB resident and 0.5 GB private on CPU with `--no-repack` (4b: 3.0 and 0.8 GB). Start → ready 2.8–6.6 s; first request 1.4 s GPU and 3.7 s CPU.
+  - **Reading:** between 0.8b and 4b; its errors fail safe but half the task requests would silently become searches. It is well below the proposed thresholds (kind ≥ 90 %, task ≥ 85 %, which are meant for the E18 set). Few-shot prompting was not tried.
+  - **Decision (2026-12-04): D-078.** 2b is rejected for the product tier; D-073's default is unchanged. Its weights stay on disk for possible experiments; removing them is a separate operational action.
+
+### E18 LLM intent interpretation
+Status: planned · M5 · Replaces E15 (D-069) · Related: D-060, D-061, D-064, EVALUATION.md §3.1
+
+- **Data:** ~150–250 single-turn requests and ~30 scripted dialogues (EVALUATION.md §3.1); dev/test split frozen and hashed before prompt work; generators of a different model family than the model under test (D-025).
+- **Metrics:** intent accuracy; parameter exact match; schema-valid rate; clarification precision and recall; follow-up reference resolution; router misroutes; harmful-proposal rate and validator catch rate; latency p50/p95 and peak memory per hardware profile.
+- **Decision rule:** thresholds fixed before prompt tuning (O-028); dev for tuning, test scored once.
+- **Thresholds (2026-12-04): D-082** approves the initial targets: validity 100 %, request type ≥ 90 %, task type ≥ 85 %, parameters ≥ 80 %, task misread as search ≤ 10 %, search misread as task ≤ 2 %, 0 harmful proposals reaching approval unflagged (absolute gate), clarification precision and recall ≥ 80 %. The router-misroute threshold is still a proposal.
+
+### E19 Task engine: platform proof, selection, safety, recovery, undo
+Status: planned · M1 (platform proof), M4, M6 · Related: D-063, ASSISTANT_TASKS_MODELS §10, §11, §19
+
+- **Platform proof (M1):** no-replace rename and move on one volume and across volumes; recycle that refuses rather than deletes permanently; programmatic restore from the Recycle Bin; case-only renames; long paths; locked, read-only and cloud-placeholder files; file-id fingerprints.
+- **Suite (M4, M6):** selection exact match against an independent SQL reference; collision detection; precondition rechecks; fault injection (locked, changed, vanished, permission denied, destination appeared, disk full, long path, cross-volume, cancellation); kill at each journal step and recovery; undo round trips including after partial completion; cross-volume verification.
+- **Gate:** pass/fail; every scenario must pass. Tests use temporary roots only.
+- **Platform proof, M1 (2026-12-03; [docs/spikes/M1_FILESYSTEM_SAFETY.md](spikes/M1_FILESYSTEM_SAFETY.md), `spikes/m1/results/`).** Run on one NTFS volume:
+  - **Recycle Bin:** `IFileOperation` with a sink that refuses non-recycling deletes kept the file where the bin was unavailable. Without it, `IFileOperation` and `SHFileOperationW(FOF_ALLOWUNDO)` deleted permanently and silently. Validated `$R` restore never overwrote.
+  - **Unsafe calls:** `shutil.move` and `os.replace` overwrite. Trailing dots and spaces are stripped silently.
+  - **Crash recovery:** 14 of 14 crash points recovered with all invariants holding.
+  - **Not tested:** second volume, removable, network, OneDrive and disabled-bin cases (test plan in the report §8).
+- **Platform proof, M1 round 2 (2026-12-03; report §11, `spikes/m1/results/xdrive_spike.json`, `bin_capacity_probe.json`).** Run on a disposable VHDX (four volumes: NTFS ×3, exFAT), authorised by the owner, removed afterwards with identical before/after disk snapshots:
+  - **Cross-volume:** a plain rename is refused (error 17). `shutil.move` and `MOVEFILE_COPY_ALLOWED` both **delete the source permanently**. The journaled copy → verify → publish → `recycle_started` → recycle sequence worked for a file and a folder, with undo restoring both exactly.
+  - **Faults:** destination exists, destination appears before publish, corrupted copy, source changed during or after the copy, and disk full (errno 28). In every case the source was kept and not recycled, no partial was left, and the reason was journaled.
+  - **Crash recovery:** 12 of 12 kill points (file and folder) held every invariant. A crash between the recycle call and journaling it was recovered through the `$I` record and was undoable. The round-1 gap is closed by journaling `recycle_started` first.
+  - **Correction to round 1:** an item larger than the drive's Recycle Bin capacity (169 MB vs 153 MB) was **deleted permanently although the refusing sink was active**: the shell set the recycle bit, then deleted. Recycling also makes Windows remove the oldest bin items when the bin is full. A capacity pre-check (`SHQueryRecycleBinW` + per-volume `MaxCapacity`) is needed (report §9 items 8–10).
+  - **exFAT:** the file id changes when a file moves between folders; mtime has 2 s granularity.
+  - **Still not tested:** removable media, network drives, OneDrive, a disabled bin, power loss.
+- **Decision taken on this evidence (2026-12-03):** D-071 (mechanism, Recycle Bin safety policy, journal). The untested cases above and the M4/M6 suite remain E19 work.
+- **Added 2026-12-04 (D-087):** before recycling ships in M4, an experiment validates the safety margin below the bin's capacity at which Syami refuses a recycle. The 5 % or 50 MB suggested in the M1 analysis is not a proven threshold. Method and decision rule are fixed here before the run.
+- **Added 2026-12-04 (D-085):** undo retention of 30 days, clear-history, and the four undo states (available, partly available, unavailable, expired) are covered by the M4 suite.
+
+### E20 Visual search
+Status: planned · M7 · Related: D-066, O-026
+
+- **Alternatives:** OpenCLIP and SigLIP 2 variants whose licences and model cards permit Syami's use.
+- **Data:** a public labelled image set (licence recorded); ~50 text queries plus similar-image queries.
+- **Metrics:** Recall@10, nDCG@10, Precision@10; images per second on CPU including decoding; peak RAM; index size.
+- **Decision rule:** thresholds fixed before implementation (O-028).
+- **Amended 2026-12-04 (D-080):** candidates include CLIP-family (OpenAI CLIP, OpenCLIP) and SigLIP 2 variants; the benchmark also records model size and the licence and model-card restrictions. No model is selected without this evidence.
+
+### E21 OCR
+Status: planned · M8 · Related: D-066, O-027
+
+- **Alternatives:** Windows' built-in OCR, RapidOCR (ONNX), others meeting D-034; for scanned PDFs, pypdf's embedded images vs a permissive page renderer.
+- **Data:** public screenshots and scanned pages with ground-truth text (~50–100).
+- **Metrics:** character error rate; word recall; extraction success and failure handling; end-to-end retrieval of images by words they contain; throughput.
+- **Decision rule:** thresholds fixed before implementation (O-028).
+- **Amended 2026-12-04 (D-081):** a controlled spike covers PDF page rendering (pypdfium2 is a candidate; PyMuPDF is excluded unless its AGPL implications are resolved) and OCR (Windows OCR, RapidOCR). For each candidate it records accuracy, speed, languages, dependencies, hardware requirements and licensing.
+
+### E22 Hardware profiles and resource contention
+Status: planned · M1 (baseline), M9 (final) · Related: D-067, O-022; replaces O-017
+
+- **Profiles:** 8 GB RAM CPU-only; 16 GB RAM CPU-only; 24 GB RAM with RTX 4050 6 GB (EVALUATION.md §3.2 states how profiles without matching hardware are approximated).
+- **Metrics:** cold start; warm search latency; LLM time to first token and per-turn latency; peak RAM and VRAM; indexing throughput alone and during interaction; search latency during background work.
+- **Use:** latency and memory budgets are proposed from the M1 measurements and approved before M5 (O-028).
+- **M1 (2026-12-03):** LLM figures on the 24 GB/RTX 4050 profile only (see E17 round 1). The 8 GB and 16 GB profiles and contention with indexing were not measured.
+- **M1 round 2 (2026-12-03; [M1_TECHNICAL_FINDINGS.md](spikes/M1_TECHNICAL_FINDINGS.md) §11, `spikes/m1/results/footprint_probe.json`):**
+  - **Syami's own process:** 0.44 GB resident with MiniLM loaded, 0.53 GB peak while embedding; commit 1.4–1.6 GB. MiniLM loads in 6.8 s warm and 16.7 s with a cold cache.
+  - **LLM, measured on this machine:** 4b on CPU 3.0 GB resident (`--no-repack`); 4b on GPU 0.9 GB host + 2.8 GB VRAM; 0.8b on CPU 1.0 GB.
+  - **Estimated, not measured** (the machine was not throttled): 16 GB CPU-only ≈ 3.5 GB for Syami + 4b at ≈ 4.5–6 s per turn; 8 GB CPU-only tight at ≈ 9–11 s per turn.
+  - **Proposed:** LLM optional and off by default on 8 GB (O-022).
+  - **Not measured:** real 8/16 GB machines; contention with indexing.
+- **Decision (2026-12-03):** D-074. On 8 GB the LLM is optional and off by default. No 8 GB performance figure is published until measured.
+- **Added 2026-12-04 (D-082, D-084):**
+  - 8 GB machines are reported separately, as a no-LLM baseline.
+  - The 16 GB CPU target (p95 ≤ 6 s) is claimed only from measurements on real 16 GB hardware.
+  - The LLM idle-unload timeout is measured here before a value is approved.
 
 ---
 
@@ -1736,7 +2510,7 @@ Observed during the 2026-11-11 to 2026-11-30 review with temporary scripts outsi
 
 ## Open questions
 
-None open as of 2026-11-30. Former questions and where each was resolved:
+O-001 to O-015 were resolved by 2026-11-30. Of O-020 to O-033 (below), O-020, O-022, O-023 and O-024 were resolved on 2026-12-03, and O-021, O-029, O-030, O-031, O-032 and O-033 on 2026-12-04. O-025, O-026, O-027 and O-028 were resolved in part on 2026-12-04; their remainders are open. Former questions and where each was resolved:
 
 | ID | Question | Resolved by |
 |---|---|---|
@@ -1756,13 +2530,34 @@ None open as of 2026-11-30. Former questions and where each was resolved:
 | O-014 | Branch name | D-026 |
 | O-015 | Placement of results failing a strict-preferred constraint | D-031 |
 
-**Owner approvals (2026-11-30); O-017 and O-018 remain open:**
+**Owner approvals (2026-11-30); O-017 and O-018 were superseded on 2026-12-03 (D-069):**
 
 | ID | Question | Needed before |
 |---|---|---|
 | O-016 | ~~Approve downloading `qwen3.5:0.8b`~~. **Resolved 2026-11-30 (D-041):** approved for local experimentation only. | — |
-| O-017 | Latency and RAM budgets for an LLM planner, proposed from E15a's measured GPU and CPU-only results | E15b |
-| O-018 | E15 decision thresholds, including τ (sensitivity reported at 0–0.03) | E15b |
+| O-017 | ~~Latency and RAM budgets for an LLM planner, proposed from E15a's measured GPU and CPU-only results~~. **Superseded (D-069):** budgets come from E22 and O-028. | — |
+| O-018 | ~~E15 decision thresholds, including τ (sensitivity reported at 0–0.03)~~. **Superseded (D-069):** E15 is replaced by E18. | — |
 | O-019 | ~~S3a dataset size and annotation responsibility~~. **Resolved 2026-11-30 (D-042):** base allocation; implementer drafts, owner reviews ≥ 20 %. | — |
+
+**Open questions for the current cycle (2026-12-03; updated 2026-12-04).** Each blocks only the milestone named.
+
+| ID | Question | Needed before |
+|---|---|---|
+| O-020 | ~~LLM runtime (E17); whether a session-scoped child-process runtime (a CODING_RULES §7 exception) and a downloaded runtime executable are acceptable~~. **Resolved 2026-12-03 (D-072):** `llama-server` child process; narrow §7 exception. | — |
+| O-021 | ~~LLM model(s) and tiers, licences verified (D-034, D-041)~~. **Resolved:** D-073 (2026-12-03: `qwen3.5:4b` default; 0.8b rejected) and D-078 (2026-12-04: `qwen3.5:2b` rejected after E17 round 3; no lower-resource tier). | — |
+| O-022 | ~~Minimum supported hardware profile and the default LLM tier~~. **Resolved 2026-12-03 (D-074)** for policy: the core works without the LLM; on 8 GB the LLM is optional and off by default. The measurement method for the 8 GB and 16 GB profiles is not decided by D-074: it stays with E22 and needs approval before use (EVALUATION §3.2). | M9 (measurement method) |
+| O-023 | ~~Interface dependencies: Rich and prompt_toolkit~~. **Resolved 2026-12-03 (D-075).** | — |
+| O-024 | ~~File-operation and Recycle Bin mechanism; whether programmatic restore is reliable enough for undo~~. **Resolved 2026-12-03 (D-071).** | — |
+| O-025 | Task details. **Direction and batch-rename pattern set decided 2026-12-04 (D-079).** Still open: (a) whether an explicitly named folder outside the selected folders is listed directly or must be added first; (b) whether an existing destination folder is used or refused (working defaults: ASSISTANT_TASKS_MODELS §8.7, §7.2) | M4 |
+| O-026 | Visual model. **Policy decided 2026-12-04 (D-080):** in scope; CLIP-family and SigLIP 2 candidates benchmarked first. Still open: the model, chosen from E20 evidence | M7 |
+| O-027 | OCR engine and scanned-PDF renderer. **Policy decided 2026-12-04 (D-081):** in scope; controlled spike; pypdfium2 is a renderer candidate; PyMuPDF excluded unless its AGPL implications are resolved. Still open: the engine and renderer, chosen from E21 evidence | M8 |
+| O-028 | Acceptance thresholds. **Resolved in part 2026-12-04 (D-082):** the E17/E18/E22 LLM and runtime targets. Still open (EVALUATION §3.3 proposals): the E16 non-regression rule, router misroute, runtime start to ready, E20 and E21 thresholds. The two misread-rate definitions were clarified on 2026-12-04 (EVALUATION §3.4) | M3 (E16 rule), M5 (router, start to ready), M7, M8 |
+| O-029 | ~~Opening files from results: which types open, and how executables and scripts are handled~~. **Resolved 2026-12-04 (D-083):** normal, risky (warning, confirmation, Explorer alternative) and blocked files; the exact lists are fixed in M3 for review. | — |
+| O-030 | ~~Background work inside the Syami session vs a scheduled task or service~~. **Resolved 2026-12-04 (D-084):** a session coordinator owns the lifecycle; the LLM idle-unload timeout is still to be measured (E22). | — |
+| O-031 | ~~How long task history and undo information are kept~~. **Resolved 2026-12-04 (D-085):** 30 days, clear-history, four undo states, no default quarantine (analysis: M1_FILESYSTEM_SAFETY §13). | — |
+| O-032 | ~~Whether the VERITAS reference copy stays git-ignored at the repository root or moves outside the repository~~. **Resolved 2026-12-04 (D-086):** removed (sent to the Recycle Bin) after CODING_RULES.md was checked. | — |
+| O-033 | ~~Whether "proceed, accepting that Windows removes older Recycle Bin items" may be offered~~. **Resolved 2026-12-04 (D-087):** refuse; no proceed-anyway option; no making room; the safety margin is validated in E19 (M4) (analysis: M1_FILESYSTEM_SAFETY §12). | — |
+
+**Owner reviews still pending from earlier stages:** D-055's working decisions; D-058's working decisions; the four E12 choices (before M9). They were checked for conflicts with D-078–D-088 on 2026-12-04, and none were found (D-088); the reviews themselves remain with the owner.
 
 New questions are added here only when they genuinely block implementation or need information only the owner can provide (CODING_RULES §3).

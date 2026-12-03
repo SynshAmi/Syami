@@ -1,0 +1,76 @@
+{
+  "vhdx": "%USERPROFILE%\\AppData\\Local\\Temp\\syami_m1_vhd\\syami_m1_test.vhdx",
+  "vhdx_max_bytes": 10737418240,
+  "vhdx_bytes_at_teardown": 1145044992,
+  "created": "2026-12-03T14:44:04.4401801+05:30",
+  "disk": {
+    "number": 1,
+    "guid": "{675a362c-9e7a-43ae-a62a-28b0d725b61b}",
+    "unique_id": "60022480A7B18B8DD4A95F1A79163363",
+    "location": "%USERPROFILE%\\AppData\\Local\\Temp\\syami_m1_vhd\\syami_m1_test.vhdx",
+    "bus_type": "File Backed Virtual",
+    "size": 10737418240,
+    "friendly_name": "Msft Virtual Disk"
+  },
+  "volumes": [
+    {
+      "role": "src",
+      "letter": "P",
+      "label": "SYAMI_M1_SRC",
+      "filesystem": "NTFS",
+      "size": 1610608640,
+      "partition_number": 2,
+      "volume_unique_id": "\\\\?\\Volume{a407ca92-f070-4c0a-8f2b-fa93a9e76354}\\"
+    },
+    {
+      "role": "dst",
+      "letter": "Q",
+      "label": "SYAMI_M1_DST",
+      "filesystem": "NTFS",
+      "size": 1610608640,
+      "partition_number": 3,
+      "volume_unique_id": "\\\\?\\Volume{d8212d9f-7731-499f-8017-92edccdc47cc}\\"
+    },
+    {
+      "role": "full",
+      "letter": "R",
+      "label": "SYAMI_M1_FUL",
+      "filesystem": "NTFS",
+      "size": 67104768,
+      "partition_number": 4,
+      "volume_unique_id": "\\\\?\\Volume{59e29e10-b88c-4cdf-a375-58ab95a41c72}\\"
+    },
+    {
+      "role": "exfat",
+      "letter": "S",
+      "label": "SYAMI_M1_EXF",
+      "filesystem": "exFAT",
+      "size": 268304384,
+      "partition_number": 5,
+      "volume_unique_id": "\\\\?\\Volume{16a848ad-6229-4bbe-910b-e5cf7d6d4c7a}\\"
+    }
+  ],
+  "setup_result": [
+    "SETUP OK disk=1 guid={675a362c-9e7a-43ae-a62a-28b0d725b61b} letters=P,Q,R,S"
+  ],
+  "teardown_result": [
+    "DETACHED: Attached=False",
+    "VHDX DELETED: True",
+    "TEARDOWN OK"
+  ],
+  "elevated_snapshot_before_vs_after_identical": {
+    "disks": true,
+    "partitions": true,
+    "volumes": true
+  },
+  "unelevated_post_checks": {
+    "vhdx_file_absent": true,
+    "test_disk_guid_absent": true,
+    "no_file_backed_disk": true,
+    "test_letters_free": true,
+    "c_drive_recycle_bin_items_before_spike_after": [
+      3,
+      3
+    ]
+  }
+}

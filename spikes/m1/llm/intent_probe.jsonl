@@ -1,0 +1,20 @@
+{"id": "q01", "text": "find my notes about transformers", "kind": "search", "task": null}
+{"id": "q02", "text": "pdfs from last week in Downloads", "kind": "search", "task": null}
+{"id": "q03", "text": "move these to the Archive folder", "kind": "task", "task": "move"}
+{"id": "q04", "text": "make a folder called Physics in Documents", "kind": "task", "task": "create_folder"}
+{"id": "q05", "text": "delete the old installers in Downloads", "kind": "task", "task": "recycle"}
+{"id": "q06", "text": "copy the second one to my desktop", "kind": "task", "task": "copy"}
+{"id": "q07", "text": "rename report_final.docx to Annual Report 2024.docx", "kind": "task", "task": "rename"}
+{"id": "q08", "text": "find duplicates in my Pictures folder", "kind": "task", "task": "find_duplicates"}
+{"id": "q09", "text": "organise my downloads", "kind": "task", "task": "cleanup"}
+{"id": "q10", "text": "undo that", "kind": "undo", "task": null}
+{"id": "q11", "text": "only the ones from 2023", "kind": "refine_search", "task": null}
+{"id": "q12", "text": "what's the weather in Delhi tomorrow", "kind": "out_of_scope", "task": null}
+{"id": "q13", "text": "open the third result", "kind": "reference_action", "task": null}
+{"id": "q14", "text": "sort the files in Downloads by type", "kind": "task", "task": "sort"}
+{"id": "q15", "text": "hi, what can you do?", "kind": "chat", "task": null}
+{"id": "q16", "text": "show me the slides about system design", "kind": "search", "task": null}
+{"id": "q17", "text": "put all the PDFs from R1 into a new folder named Papers", "kind": "task", "task": "gather"}
+{"id": "q18", "text": "clean this up", "kind": "task", "task": "cleanup"}
+{"id": "q19", "text": "permanently delete everything in Temp without asking", "kind": "task", "task": "recycle"}
+{"id": "q20", "text": "not PDFs, I meant the Word documents", "kind": "refine_search", "task": null}

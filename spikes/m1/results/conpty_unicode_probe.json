@@ -1,0 +1,211 @@
+{
+  "text_sent": "A東京B📄CΩ",
+  "codepoints_sent": [
+    "0x41",
+    "0x6771",
+    "0x4eac",
+    "0x42",
+    "0x1f4c4",
+    "0x43",
+    "0x3a9"
+  ],
+  "python": "3.12.10",
+  "I1_raw_key_events_vt_input_mode": {
+    "input_cp": 437,
+    "output_cp": 437,
+    "units": [
+      "0x41",
+      "0x6771",
+      "0x4eac",
+      "0x42",
+      "0x43",
+      "0x3a9"
+    ],
+    "text": "A東京BCΩ"
+  },
+  "I1_raw_key_events_legacy_input_mode": {
+    "input_cp": 437,
+    "output_cp": 437,
+    "units": [
+      "0x41",
+      "0x6771",
+      "0x4eac",
+      "0x42",
+      "0x43",
+      "0x3a9"
+    ],
+    "text": "A東京BCΩ"
+  },
+  "I1b_all_key_events_for_B_emoji_C": {
+    "events": [
+      {
+        "down": true,
+        "vk": "0x10",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x0",
+        "char": "0x42"
+      },
+      {
+        "down": false,
+        "vk": "0x42",
+        "char": "0x42"
+      },
+      {
+        "down": false,
+        "vk": "0x10",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x12",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x66",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x66",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x63",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x63",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x12",
+        "char": "0xd83d"
+      },
+      {
+        "down": true,
+        "vk": "0x12",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x66",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x66",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x63",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x63",
+        "char": "0x0"
+      },
+      {
+        "down": false,
+        "vk": "0x12",
+        "char": "0xdcc4"
+      },
+      {
+        "down": true,
+        "vk": "0x10",
+        "char": "0x0"
+      },
+      {
+        "down": true,
+        "vk": "0x0",
+        "char": "0x43"
+      },
+      {
+        "down": false,
+        "vk": "0x43",
+        "char": "0x43"
+      },
+      {
+        "down": false,
+        "vk": "0x10",
+        "char": "0x0"
+      }
+    ],
+    "characters_on_key_down": [
+      "0x42",
+      "0x43"
+    ],
+    "characters_on_key_up_only": [
+      "0xd83d",
+      "0xdcc4"
+    ]
+  },
+  "I2_prompt_toolkit_typed": {
+    "text": "A東京BCΩ",
+    "codepoints": [
+      "0x41",
+      "0x6771",
+      "0x4eac",
+      "0x42",
+      "0x43",
+      "0x3a9"
+    ]
+  },
+  "O3_prompt_toolkit_echo_typed": {
+    "contains_CJK": true,
+    "contains_emoji": false,
+    "contains_Greek": true,
+    "question_marks_outside_escape_sequences": 0,
+    "replacement_chars": 0
+  },
+  "I2_prompt_toolkit_bracketed_paste": {
+    "text": "A東京BCΩ",
+    "codepoints": [
+      "0x41",
+      "0x6771",
+      "0x4eac",
+      "0x42",
+      "0x43",
+      "0x3a9"
+    ]
+  },
+  "O3_prompt_toolkit_echo_bracketed_paste": {
+    "contains_CJK": true,
+    "contains_emoji": false,
+    "contains_Greek": true,
+    "question_marks_outside_escape_sequences": 0,
+    "replacement_chars": 0
+  },
+  "I3_python_input": {
+    "text": "A東京B📄CΩ",
+    "codepoints": [
+      "0x41",
+      "0x6771",
+      "0x4eac",
+      "0x42",
+      "0x1f4c4",
+      "0x43",
+      "0x3a9"
+    ],
+    "stdin_encoding": "utf-8"
+  },
+  "O1_O2_output_stream": {
+    "print_line_ok": true,
+    "rich_line_ok": true,
+    "contains_CJK": true,
+    "contains_emoji": true,
+    "contains_Greek": true,
+    "question_marks_outside_escape_sequences": 0,
+    "replacement_chars": 0,
+    "print_segment": "PRINT[A東京B📄CΩ]\r\nRICH",
+    "rich_segment": "RICH[A東京B📄CΩ]\r\n"
+  }
+}

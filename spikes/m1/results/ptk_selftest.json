@@ -1,0 +1,15 @@
+{
+  "prompt_toolkit": "3.0.53",
+  "plain": "find my notes about transformers",
+  "history_up_recalls_previous": true,
+  "history_persisted_to_file": true,
+  "tab_completes_slash_command": "/help",
+  "ctrl_c_on_text_clears_line": "find x",
+  "ctrl_c_on_empty_line": "KeyboardInterrupt",
+  "ctrl_d_on_empty_line": "EOFError",
+  "unicode_input": "find Résumé 東京 notes 📄",
+  "markup_like_input_is_literal": "rename [red]x[/] to y",
+  "long_path_input_exact": true,
+  "bracketed_paste_multiline_kept_as_one_input": "line one\nline two",
+  "default_output_here": "NoConsoleScreenBufferError: Found xterm-256color, while expecting a Windows console. Maybe try to run this program using \"winpty\" or run it in cmd.exe instead. Or otherwise, in case of Cygwin, use the Python executable that is compiled for Cygwin."
+}

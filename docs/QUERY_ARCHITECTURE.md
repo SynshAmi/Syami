@@ -3,10 +3,11 @@
 | | |
 |---|---|
 | Status | **Binding** behaviour contract for query interpretation, retrieval, ranking and results |
-| Version | 2, 2026-11-30 (replaces version 1 of 2026-09-11; changes listed in §23) |
+| Version | 2.1, 2026-12-03 (version 2 of 2026-11-30 amended by D-062, D-066 and D-068; changes listed in §23); notes of 2026-12-04 (D-088) in §18.2 and §20 |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Evidence and decisions | [results.md](results.md); IDs such as D-007 or P-002 refer to entries there |
-| Implementation | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) |
+| Companion contract | [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md): the assistant, file tasks, models, visual search and OCR |
+| Implementation | [ROADMAP.md](ROADMAP.md); built in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) S4–S7b |
 
 Values marked **provisional** are in use until the named experiment decides them, and may not be presented as settled. As of 2026-11-30 no contract question is open.
 
@@ -17,6 +18,8 @@ Values marked **provisional** are in use until the named experiment decides them
 Syami is a **memory-oriented file retrieval system**. A search is treated as a fragment of what the user remembers about a file, not as a precise database query. The user may remember the name or path, an exact phrase, the subject, metadata such as type, folder, size or date, or a mixture; some of it may be wrong or uncertain.
 
 Syami uses the evidence the user actually gives, never invents constraints the user did not express, and never lets an uncertain memory become a hard constraint (PRINCIPLES 6).
+
+Search is one capability of the Syami assistant ([PRODUCT.md](PRODUCT.md)). This contract governs it however the query arrives: typed directly, through a command, or as search text the assistant produced from a conversation (ASSISTANT_TASKS_MODELS §5.4, D-062). Visual search of images is a separate capability with its own results (ASSISTANT_TASKS_MODELS §15); it does not change anything in this contract.
 
 ---
 
@@ -72,7 +75,7 @@ flowchart TD
 | Clarification policy | Deciding whether to ask, by comparing up to three readings internally (§13) | Re-parsing the raw query |
 | Retrieval (`application/search/execution`, infrastructure) | Executing the plan literally: prefilters, lanes, channels | Adding, dropping or relaxing a constraint |
 | Ranking (`application/search/ranking`, pure) | MaxP, fusion, adjustment, ordering, grouping | I/O |
-| Interface (CLI) | Rendering questions, results and labels; collecting the user's answers and opt-ins | Search logic |
+| Interface (REPL) and assistant layer (ASSISTANT_TASKS_MODELS) | Rendering questions, results and labels; collecting the user's answers and opt-ins; producing search text from a conversation and showing it | Search logic; editing a QueryPlan; adding, dropping or relaxing a constraint |
 | SQLite | Authoritative identity, metadata, lifecycle and content state | Ranking |
 | LanceDB | Derived chunk and filename representations, plus copied filter columns | Being the source of displayed metadata |
 
@@ -257,9 +260,11 @@ These limitations are shown in the documentation and in the date-basis label (§
 | Web, rich text, notebooks, email | `.html`, `.htm`, `.xhtml`, `.rtf`, `.ipynb`, `.eml` |
 | Plain text | 105 extensions of notes, documentation, subtitles, references, source code and configuration (`domain/document.py` `TEXT_EXTENSIONS`) |
 
-Not content-indexed (name and metadata only): legacy `.doc` and `.ppt`, `.msg`, `.xlsb`, Apple iWork files, images (no OCR), archives and media (D-058 gives each reason).
+Not content-indexed (name and metadata only): legacy `.doc` and `.ppt`, `.msg`, `.xlsb`, Apple iWork files, images, archives and media (D-058 gives each reason). Text in images and scanned PDFs becomes searchable through OCR, planned for M8 (D-066); images become findable by what they show through visual search, planned for M7, in their own result group.
 
 **Querying the formats by type.** The type vocabulary is unchanged by S7b (D-058): the planner's cue words and their families are as above, and "spreadsheet" means `.xlsx`, `.xls` and `.csv` (D-055). Every other extension is requested with `type:` or `ext:` (`type:xlsm`, `type:ods`, `type:ppsx`, `type:epub`). Exact-filename queries are recognised for the extensions the vocabulary lists; a newly supported variant (`deck.ppsx`) is found through its filename row instead.
+
+**Planned change (M3, D-066):** an image type family (cue words such as images, photos, pictures, screenshots; extensions such as `.jpg`, `.jpeg`, `.png`, `.gif`, `.bmp`, `.webp`, `.tif`, `.tiff`, `.heic`) and age phrasing ("not modified since 2023"). This amends D-058's vocabulary freeze for these words only, and needs an E2 dev re-run with 0 harmful hard constraints on the failure bank before it is adopted. The exact word list is fixed in M3.
 
 ---
 
@@ -285,7 +290,7 @@ Not content-indexed (name and metadata only): legacy `.doc` and `.ppt`, `.msg`, 
 
 ## 13. Clarification (D-009)
 
-A clarification is asked **before** searching when plausible interpretations materially change results.
+A clarification is asked **before** searching when plausible interpretations materially change results. No question is asked about a filter the user did not mention: a query without a date cue searches all dates. D-077 applies this rule to every assistant path (ASSISTANT_TASKS_MODELS §4.1).
 
 1. **Readings.** At most three readings are compared internally:
    - for a created/modified ambiguity, the two fields;
@@ -482,6 +487,7 @@ SQLite holds identity, path (with original casing for display), filename, extens
 ### 18.2 LanceDB holds derived representations
 
 LanceDB holds chunk text and vectors, filename text and vectors, the content hash each chunk was built from, and copied filter columns (type, size, created, modified; provisional, P-007).
+- **Text vector space:** one specification: model `all-MiniLM-L6-v2`, 384 dimensions, normalised (P-006); the index registry records its model id and schema version. Image vectors (visual search) are a separate space with their own specification (ASSISTANT_TASKS_MODELS §15) and never share this space (D-088).
 - Folder paths are **not** copied to chunk rows.
 - LanceDB can always be rebuilt from SQLite and the files.
 
@@ -524,33 +530,39 @@ Evidence is never fabricated.
 
 ---
 
-## 20. V1 scope and non-goals
+## 20. Scope and non-goals
 
-**V1 includes:**
-- the deterministic planner (D-024);
+*Amended 2026-12-03 (D-062). The V1 list of version 2 is kept below the amendment, as history.*
+
+**In scope:**
+- the deterministic planner, which stays the only producer of retrieval plans (D-024, D-062);
 - the operators in §7;
 - clarification as in §13;
 - identity plus four-channel hybrid retrieval;
 - the result groups and labels;
-- an interactive CLI plus `--json` (D-021).
+- an interactive session plus one-shot `--json` (D-021, D-068);
+- **conversational refinement** of a visible search: the assistant may produce new search text from a follow-up ("only the ones from last year"); the text is shown to the user and planned by the planner like any query (ASSISTANT_TASKS_MODELS §5.4).
 
-**Not in V1:**
-- an LLM in the query path, LLM query expansion or rewriting (an LLM planner is evaluated by E15 for a post-V1 decision only; D-040);
+**Not in scope:**
+- an LLM producing or editing a QueryPlan, ranking, reranking, expanding or rewriting queries behind the user's back. The local LLM's role is defined in ASSISTANT_TASKS_MODELS §3 (D-060); for search it may only produce visible search text;
 - cross-encoder reranking, learned ranking;
 - automatic synonym expansion, raw score addition across channels, hard intersection of lexical and semantic results;
 - a global recency boost, MMR diversification;
 - dual date fallback, PDF slide detection;
-- `-term`, `OR`, author, tag and accessed-date operators;
-- a local server, conversational multi-turn search;
+- `-term`, `OR`, author, tag and accessed-date operators. More generally, no result or label claims anything based on access time ("last opened", "files I haven't opened") unless its reliability is established by a recorded experiment (D-088);
+- mixing visual-search results into document results (ASSISTANT_TASKS_MODELS §15);
+- a resident local server for search (D-021); the LLM runtime is the one allowed exception, a session-scoped, loopback-only, authenticated child process (D-072; CODING_RULES §7);
 - cloud services, Redis.
 
 Each can be reconsidered only with evidence recorded in results.md.
+
+**Version 2 text (2026-11-30), superseded by the amendment above:** "Not in V1: an LLM in the query path, LLM query expansion or rewriting (an LLM planner is evaluated by E15 for a post-V1 decision only; D-040) … a local server, conversational multi-turn search". The LLM-planner evaluation (E15) is superseded by E18 (D-069).
 
 ---
 
 ## 21. Evaluation
 
-Behaviour is evaluated with the pre-registered experiments E1–E14 in results.md, on a fixed, versioned dataset. Planner evaluation scores both plans and retrieved files:
+Behaviour is evaluated with the pre-registered experiments E1–E14 and E16 in results.md, on a fixed, versioned dataset ([EVALUATION.md](EVALUATION.md)). E16 records the end-to-end retrieval baseline on the dev split before any search change in this cycle; later changes to search must not regress it. Planner evaluation scores both plans and retrieved files:
 - harmful hard-constraint rate and excluded-relevant rate are the primary safety metrics;
 - nDCG@10, Recall@10/50, MRR and Success@1 per query stratum are the primary quality metrics.
 
@@ -560,7 +572,7 @@ Comparisons are made against a no-planner baseline and a gold-plan oracle.
 
 ## 22. Open items affecting this contract
 
-No contract question is open (results.md, "Open questions").
+No contract question is open for retrieval itself (results.md, "Open questions"). The image and age vocabulary of §10 is planned for M3. The owner's reviews of D-055's and D-058's working decisions are still open (ROADMAP M3).
 
 Provisional values, each decided by a named experiment:
 - P-001 (dense input, E5);
@@ -574,7 +586,18 @@ Provisional values, each decided by a named experiment:
 
 ---
 
-## 23. Changes from version 1
+## 23. Changes
+
+### Version 2.1 (2026-12-03)
+
+| Version 2 statement | Version 2.1 | Record |
+|---|---|---|
+| §20: no LLM in the query path; no conversational multi-turn search | The planner is still the only producer of plans; the assistant may produce visible search text from a conversation; the LLM never plans, ranks or expands | D-062 |
+| §20: E15 evaluates an LLM planner for a post-V1 decision | E15 superseded by E18 (intent interpretation) | D-069 |
+| §10: images not content-indexed (no OCR) | OCR (M8) and visual search (M7) planned; image and age vocabulary planned (M3) | D-066 |
+| §4: interface is a CLI | An interactive REPL and the assistant layer, with the same limits | D-068 |
+
+### Changes from version 1
 
 | Version 1 statement | Version 2 | Record |
 |---|---|---|

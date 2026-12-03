@@ -1,6 +1,6 @@
 # Setup
 
-How to install Syami on a Windows computer and run it offline. The user interface (CLI) arrives in S8; until then Syami is used through its Python API, tests and evaluation scripts.
+How to install Syami on a Windows computer and run it offline. The user interface (a conversational REPL) arrives in milestone M2 ([ROADMAP.md](ROADMAP.md)); until then Syami is used through its Python API, tests and evaluation scripts. M2 also moves the model download into Syami's model manager, with a consent step (ASSISTANT_TASKS_MODELS §13); the command below is the current, interim route.
 
 ## Requirements
 

@@ -1,0 +1,62 @@
+{
+  "host": "api.github.com",
+  "python": "3.12.10",
+  "per_seed_two_runs": {
+    "1": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ],
+    "2": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ],
+    "3": [
+      "ok",
+      "ok"
+    ],
+    "4": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ],
+    "5": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ],
+    "6": [
+      "ok",
+      "ok"
+    ],
+    "7": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ],
+    "8": [
+      "fail: unable to get issuer certificate",
+      "fail: unable to get issuer certificate"
+    ]
+  },
+  "deterministic_per_seed": true,
+  "failing_seed_used": 1,
+  "under_failing_seed": {
+    "usertrust_ecc_certificates": [
+      {
+        "store": "CA",
+        "issuer": "AAA Certificate Services",
+        "not_after": "Dec 31 23:59:59 2028 GMT",
+        "sha1": "ca7788c32da1e4b7863a4fb57d00b55ddacbc7f9"
+      },
+      {
+        "store": "ROOT",
+        "issuer": "USERTrust ECC Certification Authority",
+        "not_after": "Jan 18 23:59:59 2038 GMT",
+        "sha1": "d1cbca5db2d52a7f693b674de5f05a1d0c957df0"
+      }
+    ],
+    "variants": {
+      "default": "fail: unable to get issuer certificate",
+      "ROOT only": "ok",
+      "CA+ROOT minus AAA-issued cross-cert": "ok",
+      "certifi": "ok"
+    }
+  }
+}

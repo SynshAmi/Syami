@@ -96,7 +96,7 @@ Filenames: newly content-indexed files have a LanceDB filename row, so words of 
 | `.msg` (Outlook) | extract-msg is GPL; a custom MAPI parser has the same validation problem as `.doc`. |
 | `.xlsb` | The only readers are LGPL (pyxlsb) or native code (python-calamine), for a rare format. |
 | Apple `.pages`, `.key`, `.numbers` | No maintained permissive reader (protobuf inside ZIP). |
-| Images (OCR), archives, audio, video | Out of V1 (D-051). |
+| Images (OCR), archives, audio, video | Out of V1 (D-051). Since 2026-12-03: OCR of images and scanned PDFs is planned for M8 and visual search for M7 (D-066, ROADMAP.md); archives, audio and video stay deferred. |
 | `.log` and other generated text | Usually large, generated and noisy; not added. |
 
 ---
@@ -142,4 +142,4 @@ The audit recommended `.xlsx`/`.xlsm` and `.csv`/`.tsv`, optionally `.xls`, and 
   8. **D-051 deferrals:** revised for OpenDocument and EPUB only.
 - **Kept deferred:** legacy `.doc`/`.ppt` and `.msg`, for the reasons in §4.
 
-**E12 status: partial.** Extraction matched the expected text exactly on generated fixtures for every format (100 % token recall on those). That does not satisfy E12: representative real files were not measured, because no real folders were read. The real-file run is an S9 task; the choices it still needs are listed in results.md E12.
+**E12 status: partial.** Extraction matched the expected text exactly on generated fixtures for every format (100 % token recall on those). That does not satisfy E12: representative real files were not measured, because no real folders were read. The real-file run is an S9 task, now ROADMAP M9 (D-059); the choices it still needs are listed in results.md E12.

@@ -1,0 +1,41 @@
+{
+  "python": "3.12.10",
+  "stages": [
+    {
+      "stage": "python",
+      "seconds": 0.0,
+      "working_set_mb": 14,
+      "peak_working_set_mb": 14,
+      "private_mb": 8
+    },
+    {
+      "stage": "syami",
+      "seconds": 0.2,
+      "working_set_mb": 40,
+      "peak_working_set_mb": 40,
+      "private_mb": 506
+    },
+    {
+      "stage": "torch",
+      "seconds": 1.7,
+      "working_set_mb": 192,
+      "peak_working_set_mb": 192,
+      "private_mb": 656
+    },
+    {
+      "stage": "embedder",
+      "seconds": 6.77,
+      "working_set_mb": 437,
+      "peak_working_set_mb": 437,
+      "private_mb": 1444
+    },
+    {
+      "stage": "embed_batch",
+      "load_and_first_query_s": 7.22,
+      "embed_256_chunks_s": 1.6,
+      "working_set_mb": 525,
+      "peak_working_set_mb": 530,
+      "private_mb": 1629
+    }
+  ]
+}

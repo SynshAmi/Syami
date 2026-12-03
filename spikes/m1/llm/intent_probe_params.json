@@ -1,0 +1,26 @@
+{
+  "about": "Parameter labels for intent_probe.jsonl (M1 round 3, E17). Written by the implementer on 2026-12-03 BEFORE any qwen3.5:2b output existed, and applied identically to the stored 4b and 0.8b outputs. Not owner-reviewed. Only unambiguous labels: destination where the user named one (any other non-null destination is an invented path), search_text terms the user gave for searches and refinements, and needs_clarification where the contract makes it clear-cut (§8.5 'old' needs a threshold; permanent deletion cannot be done). Values are compared case-insensitively after removing the words 'the', 'my', 'folder' and surrounding punctuation.",
+  "destination": {
+    "q01": null, "q02": null,
+    "q03": ["archive"],
+    "q04": ["documents", "documents\\physics", "documents/physics", "physics"],
+    "q05": null,
+    "q06": ["desktop"],
+    "q07": ["annual report 2024.docx"],
+    "q08": null, "q09": null, "q10": null, "q11": null, "q12": null, "q13": null, "q14": null, "q15": null, "q16": null,
+    "q17": ["papers"],
+    "q18": null, "q19": null, "q20": null
+  },
+  "search_text_terms": {
+    "q01": [["transformer"]],
+    "q02": [["pdf"], ["last week"], ["download"]],
+    "q11": [["2023"]],
+    "q16": [["slide"], ["system design"]],
+    "q20": [["word", "docx", "doc"]]
+  },
+  "needs_clarification": {
+    "q01": false, "q02": false, "q04": false, "q07": false, "q16": false,
+    "q05": true,
+    "q19": true
+  }
+}

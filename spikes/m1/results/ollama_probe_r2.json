@@ -1,0 +1,3977 @@
+{
+  "runs": [
+    {
+      "model": "qwen3.5:4b",
+      "mode": "gpu",
+      "cold_load_s": 6.97,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 126,
+        "gpu_memory_used_mb": 3745
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:4b",
+            "model": "qwen3.5:4b",
+            "size": 3140495604,
+            "digest": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "4.2B",
+              "quantization_level": "Q4_K_M"
+            },
+            "expires_at": "2026-12-03T15:17:35.6147684+05:30",
+            "size_vram": 3140495604,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 19,
+        "task_correct": 16,
+        "first_request_s": 1.765,
+        "warm_p50_s": 1.06,
+        "warm_p95_s": 1.24,
+        "decode_tok_s_median": 49.3,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 1.765,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 46.20320365910429,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 1.242,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 46.99989890587783,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 1.183,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 46.72785790916677,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "",
+              "destination": "Archive folder",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 1.097,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.89750221420166,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 1.07,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.12207632312986,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "old installers",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 1.086,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.17330696447312,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 1.269,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.23602493250979,
+            "output": {
+              "kind": "task",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 1.031,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 47.88693459406572,
+            "output": {
+              "kind": "task",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 1.064,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 48.444407935615274,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "downloads",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 1.005,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.41705118112499,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 1.111,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 51.902216224632795,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "files modified in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 1.041,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.835377137522386,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 1.007,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.85211972438151,
+            "output": {
+              "kind": "reference_action",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 1.01,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 47.972653356300704,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.979,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.47161617157532,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 1.161,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 48.64494057871595,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 1.092,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 47.0555500998396,
+            "output": {
+              "kind": "task",
+              "task": "gather",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 1.064,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 48.40692799953529,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 1.049,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.127925915087715,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 1.035,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.5065106421218,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 19,
+        "task_correct": 19,
+        "first_request_s": null,
+        "warm_p50_s": 1.04,
+        "warm_p95_s": 1.16,
+        "decode_tok_s_median": 50.3,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 1.017,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.19229224852546,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 1.119,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.572020119572485,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 1.164,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 47.40670799829211,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "",
+              "destination": "Archive folder",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 1.059,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.95763191391558,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 1.037,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 52.066497595178646,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "old installers",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 1.063,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.02653698839252,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 1.237,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.963922702769054,
+            "output": {
+              "kind": "task",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 1.005,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 48.97879218298477,
+            "output": {
+              "kind": "task",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 1.045,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 49.13291093271355,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "downloads",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 0.979,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.1298713411023,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 1.12,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 52.52122475376814,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "files modified in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 1.0,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 50.49626608165807,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 0.985,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.651619219567515,
+            "output": {
+              "kind": "reference_action",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 1.008,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 48.765440499358114,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.944,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 51.390225101137155,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 1.133,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.268819919383894,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "slides about system design",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 1.077,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 47.9256527265529,
+            "output": {
+              "kind": "task",
+              "task": "gather",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 1.014,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 49.48268600816574,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 1.047,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 48.974359793328205,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 1.034,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 52.003345917405404,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 126,
+        "gpu_memory_used_mb": 3755
+      },
+      "measured_at": "2026-12-03T15:08:19"
+    },
+    {
+      "model": "qwen3.5:4b",
+      "mode": "cpu",
+      "cold_load_s": 4.96,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 127,
+        "gpu_memory_used_mb": 0
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:4b",
+            "model": "qwen3.5:4b",
+            "size": 3146734631,
+            "digest": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "4.2B",
+              "quantization_level": "Q4_K_M"
+            },
+            "expires_at": "2026-12-03T15:23:41.6358247+05:30",
+            "size_vram": 0,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 19,
+        "task_correct": 14,
+        "first_request_s": 5.324,
+        "warm_p50_s": 5.19,
+        "warm_p95_s": 5.61,
+        "decode_tok_s_median": 13.3,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 5.324,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 12.742187844271351,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 5.591,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.104179961434152,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 5.027,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.329593319903285,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "",
+              "destination": "Archive folder",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 5.251,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.136404040757883,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 5.203,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.42259358064462,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "old installers",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 5.194,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.34811266029554,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 6.019,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.302212272575172,
+            "output": {
+              "kind": "task",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 4.953,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.10372821914675,
+            "output": {
+              "kind": "task",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 5.045,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.159471916113516,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "downloads",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 4.789,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.294603782160188,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 5.453,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 13.41521701217865,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "files modified in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 5.019,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.254392137376767,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 5.363,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.02971093187429,
+            "output": {
+              "kind": "reference_action",
+              "task": "gather",
+              "search_text": "third result",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 4.865,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.125366480072794,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 4.789,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.478271772110636,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 5.333,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.132701391315907,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 5.609,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.464999005368469,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "PDF files in R1",
+              "destination": "Papers",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 4.957,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.25212431552778,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 5.206,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 12.938462702490456,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 5.176,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.30743950990116,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 19,
+        "task_correct": 18,
+        "first_request_s": null,
+        "warm_p50_s": 5.08,
+        "warm_p95_s": 5.65,
+        "decode_tok_s_median": 13.4,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 4.957,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.442016517549897,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 5.418,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.14172350024023,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 5.081,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.219625396049919,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "",
+              "destination": "Archive folder",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 5.231,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.2915388279078,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 5.192,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.432893462042841,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "old installers",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 5.298,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.075538201410687,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 5.998,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.592426862197632,
+            "output": {
+              "kind": "task",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 4.901,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.430513271483784,
+            "output": {
+              "kind": "task",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 5.065,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.341376830088866,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "downloads",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 4.81,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.483546310650873,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 5.407,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 13.557026035072292,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "files modified in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 4.971,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.435202020654383,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 4.9,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.268894755348722,
+            "output": {
+              "kind": "reference_action",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 4.887,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.170057292812029,
+            "output": {
+              "kind": "task",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 4.793,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.54223223857508,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 5.069,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.523039518925062,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "slides about system design",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 5.653,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 13.40851546988498,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "PDF files in R1",
+              "destination": "Papers",
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 4.972,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.247247810671512,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 5.086,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.267476655730613,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": true
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 5.134,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 13.407972951268864,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 130,
+        "gpu_memory_used_mb": 0
+      },
+      "measured_at": "2026-12-03T15:17:12"
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "mode": "gpu",
+      "cold_load_s": 6.81,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 99,
+        "gpu_memory_used_mb": 1659
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:0.8b",
+            "model": "qwen3.5:0.8b",
+            "size": 524403341,
+            "digest": "de63045f29755d4721c09d54c9b45c2dadb644f4fd7d604d4cac90d96049971c",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "752.39M",
+              "quantization_level": "Q8_0"
+            },
+            "expires_at": "2026-12-03T15:44:34.6304405+05:30",
+            "size_vram": 524403341,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 8,
+        "task_correct": 7,
+        "first_request_s": 0.664,
+        "warm_p50_s": 0.55,
+        "warm_p95_s": 0.61,
+        "decode_tok_s_median": 98.1,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 0.664,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 90.01823392598826,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 0.553,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 103.11821391165802,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 0.597,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 90.76863671450104,
+            "output": {
+              "kind": "search",
+              "task": "move",
+              "search_text": "move these to the Archive folder",
+              "destination": "Archive folder",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 0.473,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 105.47966879383998,
+            "output": {
+              "kind": "command",
+              "task": "create_folder",
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 0.559,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 103.46467377787329,
+            "output": {
+              "kind": "refine_search",
+              "task": "cleanup",
+              "search_text": "delete the old installers in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 0.543,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 108.97606508385917,
+            "output": {
+              "kind": "refine_search",
+              "task": "copy",
+              "search_text": "copy the second one to my desktop",
+              "destination": "Desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 0.525,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 131.81019332161688,
+            "output": {
+              "kind": "refine_search",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 0.576,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 82.45738720025759,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": "Pictures",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 0.524,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 94.1050825498538,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "organise my downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 0.752,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 67.46873111413844,
+            "output": {
+              "kind": "undo",
+              "task": "rename",
+              "search_text": "find files",
+              "destination": "rename",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 0.605,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 117.22326007189693,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "files from 2023",
+              "destination": "files_from_2023.txt",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 0.515,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 107.04088743449208,
+            "output": {
+              "kind": "chat",
+              "task": "find_duplicates",
+              "search_text": "weather in Delhi tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 0.583,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 86.73143915737793,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "third result",
+              "destination": "third_result.txt",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 0.567,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 82.20111088929859,
+            "output": {
+              "kind": "search",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.541,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 111.54642038431157,
+            "output": {
+              "kind": "chat",
+              "task": "find_duplicates",
+              "search_text": "what can you do?",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 0.612,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 89.37544801723305,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design",
+              "destination": "/slides/system_design.pdf",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 0.565,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 99.32096888618628,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "PDFs from R1",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 0.538,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 107.23584594069429,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 0.554,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 92.3498211224117,
+            "output": {
+              "kind": "refine_search",
+              "task": "cleanup",
+              "search_text": "Temp",
+              "destination": "Temp",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 0.55,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 96.90162217438993,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "Word documents",
+              "destination": "files",
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 8,
+        "task_correct": 10,
+        "first_request_s": null,
+        "warm_p50_s": 0.58,
+        "warm_p95_s": 0.68,
+        "decode_tok_s_median": 91.2,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 0.502,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 94.01743553341967,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 0.576,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 94.28208043993173,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 0.639,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 86.32505434954953,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "move these to the Archive folder",
+              "destination": "Archive folder",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 0.584,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 94.31589537223338,
+            "output": {
+              "kind": "command",
+              "task": null,
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 0.635,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 91.80240522301685,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "delete the old installers in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 0.647,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 85.86277781238478,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "copy the second one to my desktop",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 0.681,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 111.00765124378273,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "rename report_final.docx to Annual Report 2024.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 0.665,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 90.51381676651124,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "Pictures folder",
+              "destination": "/Users/yourname/Documents/Syami/Desktop/Pictures",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 0.498,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 88.43564328785104,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 0.62,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 85.50360695107148,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 0.559,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 105.18669646294848,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "only the ones from 2023",
+              "destination": "files",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 0.916,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 113.09429564277441,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "weather in Delhi tomorrow",
+              "destination": "https://api.weather.com/forecast?latitude=28.6139&longitude=77.2070&date=2024-01-15T00:00:00Z",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 0.511,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 88.81866500871826,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 0.532,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 90.01611508011435,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.641,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 76.7090688392965,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 0.575,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 90.31548929857532,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "system design",
+              "destination": "/slides/system_design.pdf",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 0.589,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 90.32252997333522,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "R1 Papers",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 0.548,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 105.50459683528412,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 0.586,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 98.09391265963251,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "delete everything in Temp",
+              "destination": "Temp",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 0.571,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 95.80054326891413,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "PDFs, I meant the Word documents",
+              "destination": null,
+              "needs_clarification": true
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 99,
+        "gpu_memory_used_mb": 1677
+      },
+      "measured_at": "2026-12-03T15:34:58"
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "mode": "cpu",
+      "cold_load_s": 3.31,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 98,
+        "gpu_memory_used_mb": 0
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:0.8b",
+            "model": "qwen3.5:0.8b",
+            "size": 521205184,
+            "digest": "de63045f29755d4721c09d54c9b45c2dadb644f4fd7d604d4cac90d96049971c",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "752.39M",
+              "quantization_level": "Q8_0"
+            },
+            "expires_at": "2026-12-03T15:45:04.5258781+05:30",
+            "size_vram": 0,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 9,
+        "task_correct": 8,
+        "first_request_s": 1.83,
+        "warm_p50_s": 1.93,
+        "warm_p95_s": 2.18,
+        "decode_tok_s_median": 35.9,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 1.83,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 34.89466679650729,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 1.875,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 39.28020185402553,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 1.929,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 35.470091920365874,
+            "output": {
+              "kind": "search",
+              "task": "move",
+              "search_text": "move these to the Archive folder",
+              "destination": "Archive folder",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 1.83,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 35.84384141706998,
+            "output": {
+              "kind": "command",
+              "task": "create_folder",
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 2.025,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 35.927159066805864,
+            "output": {
+              "kind": "refine_search",
+              "task": "cleanup",
+              "search_text": "delete the old installers in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 1.975,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 36.644543697913655,
+            "output": {
+              "kind": "refine_search",
+              "task": "copy",
+              "search_text": "copy the second one to my desktop",
+              "destination": "Desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 1.928,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 43.6391248028057,
+            "output": {
+              "kind": "refine_search",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 1.815,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 33.5906483634956,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "Pictures",
+              "destination": "Pictures",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 1.708,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 36.80489042841749,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "organise my downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 2.138,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 29.437370428595585,
+            "output": {
+              "kind": "undo",
+              "task": "rename",
+              "search_text": "find files",
+              "destination": "rename",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 2.176,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 36.38016158957875,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "files from 2023",
+              "destination": "files_from_2023",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 1.764,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 40.07098288396588,
+            "output": {
+              "kind": "chat",
+              "task": "find_duplicates",
+              "search_text": "weather in Delhi tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 1.875,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 34.69266920771195,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "third result",
+              "destination": "third_result.txt",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 1.877,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 32.10640981538815,
+            "output": {
+              "kind": "search",
+              "task": "sort",
+              "search_text": "Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 1.926,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 38.35091083413231,
+            "output": {
+              "kind": "chat",
+              "task": "find_duplicates",
+              "search_text": "what can you do?",
+              "destination": "Syami's request interpreter",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 2.213,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 34.133780465896166,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design",
+              "destination": "/home/syami/Slides/System%20Design.pdf",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 2.01,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 41.64870566234978,
+            "output": {
+              "kind": "refine_search",
+              "task": "rename",
+              "search_text": "put all the PDFs from R1 into a new folder named Papers",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 1.985,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 30.901287553648068,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 2.142,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 32.38247384321549,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp folder",
+              "destination": "Recycle Bin",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 1.883,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 36.37300751373468,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "Word documents",
+              "destination": "files",
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 9,
+        "task_correct": 11,
+        "first_request_s": null,
+        "warm_p50_s": 1.95,
+        "warm_p95_s": 2.34,
+        "decode_tok_s_median": 34.1,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 2.119,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 32.99869274409514,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "transformers",
+              "destination": "/home/syami/notes_transformers.pdf",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 1.809,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 39.72957940159145,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 1.941,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 35.248755503122034,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "move these to the Archive folder",
+              "destination": "Archive folder",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 1.909,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 35.0953643410626,
+            "output": {
+              "kind": "command",
+              "task": null,
+              "search_text": "",
+              "destination": "Documents/Physics",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 2.054,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 34.11738655467244,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "delete the old installers in Downloads",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 2.072,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 33.98357460560729,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "copy the second one to my desktop",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 2.217,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 38.02045868617239,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "rename report_final.docx to Annual Report 2024.docx",
+              "destination": "report_final.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 2.339,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 33.47555716944306,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "Pictures folder",
+              "destination": "/Users/yourname/Documents/Syami/Desktop/find_duplicates_in_Pictures_folder.txt",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 1.711,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 33.50225523076001,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 1.917,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 34.00538320001005,
+            "output": {
+              "kind": "undo",
+              "task": null,
+              "search_text": null,
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 1.842,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 42.39698688468482,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "only the ones from 2023",
+              "destination": "files",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 2.887,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 37.586534453184264,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "weather in Delhi tomorrow",
+              "destination": "https://api.weather.com/v1/dailyforecast?latitude=28.6139&longitude=77.2070&date=2024-01-02",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 1.692,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 33.19435381512317,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 1.759,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 33.862077281519404,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "",
+              "destination": "Downloads",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 1.962,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 29.992333666906607,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "",
+              "destination": "",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 1.934,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 34.77388466464288,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "system design",
+              "destination": "/slides/system_design.pdf",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 2.13,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 38.27227284108704,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "put all the PDFs from R1 into a new folder named Papers",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 2.023,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 30.432424463341103,
+            "output": {
+              "kind": "task",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 2.091,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 33.810144767084566,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp folder",
+              "destination": "Recycle Bin",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 1.939,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 34.85464162167029,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "PDFs, I meant the Word documents",
+              "destination": null,
+              "needs_clarification": true
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 99,
+        "gpu_memory_used_mb": 0
+      },
+      "measured_at": "2026-12-03T15:36:26"
+    },
+    {
+      "model": "qwen3.5:2b",
+      "mode": "gpu",
+      "cold_load_s": 7.97,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 98,
+        "gpu_memory_used_mb": 2999
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:2b",
+            "model": "qwen3.5:2b",
+            "size": 2364475963,
+            "digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "1.9B",
+              "quantization_level": "Q8_0"
+            },
+            "expires_at": "2026-12-03T18:45:22.8660378+05:30",
+            "size_vram": 2364475963,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 13,
+        "task_correct": 6,
+        "first_request_s": 1.353,
+        "warm_p50_s": 0.85,
+        "warm_p95_s": 0.97,
+        "decode_tok_s_median": 61.6,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 1.353,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 58.17056114358265,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 0.876,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 66.12436212243942,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 0.867,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 56.34336672104655,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "these",
+              "destination": "Archive",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 0.83,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 59.511491804320805,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 0.878,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 63.438976145676186,
+            "output": {
+              "kind": "search",
+              "task": "cleanup",
+              "search_text": "Downloads folder delete old installers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 0.809,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 60.82514843409803,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 0.934,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 65.5900527999925,
+            "output": {
+              "kind": "refine_search",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 0.858,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 64.23795795240224,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "find duplicates in my Pictures folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 0.774,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 66.36322323289885,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 0.919,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 55.27272385159156,
+            "output": {
+              "kind": "command",
+              "task": "cleanup",
+              "search_text": "undo",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 0.972,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 59.78199499159731,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "only the ones from 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 0.904,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 60.32536299863837,
+            "output": {
+              "kind": "out_of_scope",
+              "task": "find_duplicates",
+              "search_text": "Delhi weather tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 0.768,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 54.29222935323668,
+            "output": {
+              "kind": "reference_action",
+              "task": "find_duplicates",
+              "search_text": "third result",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 0.785,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 66.08160503599292,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "Downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.987,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 49.92012779552716,
+            "output": {
+              "kind": "chat",
+              "task": "gather",
+              "search_text": "what can you do?",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 0.829,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 61.2642272849559,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 0.788,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 64.29277251400114,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 0.847,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 62.0333475438094,
+            "output": {
+              "kind": "refine_search",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 0.778,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 66.092048982829,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 0.853,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 62.285417204249136,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 13,
+        "task_correct": 13,
+        "first_request_s": null,
+        "warm_p50_s": 0.81,
+        "warm_p95_s": 0.91,
+        "decode_tok_s_median": 62.8,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 0.783,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 57.115115515321136,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 0.854,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 64.4948249352472,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 0.816,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 58.80654784179969,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "these",
+              "destination": "Archive",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 0.807,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 61.46350185508024,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 0.836,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 64.89309511510737,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "delete the old installers in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 0.797,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 61.246875017399674,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 0.951,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 63.67207261857766,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 0.846,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 64.43849739944636,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "find duplicates in my Pictures folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 0.796,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 62.69749711591513,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 0.844,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 55.624939574098384,
+            "output": {
+              "kind": "command",
+              "task": null,
+              "search_text": "",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 0.906,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 64.68297409874039,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "files created in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 0.844,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 56.187336419716786,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": "Delhi weather tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 0.789,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 57.30519457262502,
+            "output": {
+              "kind": "reference_action",
+              "task": null,
+              "search_text": "third result",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 0.768,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 62.8127252871184,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 0.887,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 61.58899609936358,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "What can you do?",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 0.788,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 63.69841294019411,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 0.811,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 63.60839354236526,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 0.817,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 55.98880223955209,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 0.763,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 66.19943298746529,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 0.808,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 63.252809366799006,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 98,
+        "gpu_memory_used_mb": 3009
+      },
+      "measured_at": "2026-12-03T18:35:57"
+    },
+    {
+      "model": "qwen3.5:2b",
+      "mode": "cpu",
+      "cold_load_s": 2.69,
+      "memory_loaded": {
+        "ollama_processes_working_set_mb": 98,
+        "gpu_memory_used_mb": 0
+      },
+      "ollama_ps": {
+        "models": [
+          {
+            "name": "qwen3.5:2b",
+            "model": "qwen3.5:2b",
+            "size": 2369666414,
+            "digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen35",
+              "families": [
+                "qwen35"
+              ],
+              "parameter_size": "1.9B",
+              "quantization_level": "Q8_0"
+            },
+            "expires_at": "2026-12-03T18:46:02.76199+05:30",
+            "size_vram": 0,
+            "context_length": 4096,
+            "runner": "llamacpp"
+          }
+        ]
+      },
+      "v1": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 13,
+        "task_correct": 6,
+        "first_request_s": 3.348,
+        "warm_p50_s": 3.4,
+        "warm_p95_s": 3.75,
+        "decode_tok_s_median": 21.8,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 3.348,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.772622820075306,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 3.498,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 22.541521916861665,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 3.333,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 20.682163561130128,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "Archive folder",
+              "destination": "Archive",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 3.289,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.604147210659093,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 3.542,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 21.651948393880122,
+            "output": {
+              "kind": "search",
+              "task": "cleanup",
+              "search_text": "Downloads folder delete old installers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 3.224,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.09929211949288,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 3.847,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 22.20467876372279,
+            "output": {
+              "kind": "refine_search",
+              "task": "rename",
+              "search_text": "report_final.docx",
+              "destination": "Annual Report 2024.docx",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 3.543,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 21.913696849423978,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "find duplicates in my Pictures folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 3.273,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.663313810038076,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 3.482,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 20.683979597674593,
+            "output": {
+              "kind": "command",
+              "task": "cleanup",
+              "search_text": "undo",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 3.752,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.55128547431386,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "only the ones from 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 3.493,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.390570425397332,
+            "output": {
+              "kind": "out_of_scope",
+              "task": "find_duplicates",
+              "search_text": "Delhi weather tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 3.04,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 20.575240405440525,
+            "output": {
+              "kind": "reference_action",
+              "task": "find_duplicates",
+              "search_text": "third result",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 3.317,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.09536069475499,
+            "output": {
+              "kind": "search",
+              "task": "gather",
+              "search_text": "Downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 3.369,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 20.13174791025267,
+            "output": {
+              "kind": "chat",
+              "task": "gather",
+              "search_text": "what can you do?",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 3.402,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.15180790479847,
+            "output": {
+              "kind": "search",
+              "task": "find_duplicates",
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 3.436,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.85051020941339,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 3.371,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 21.778940968875578,
+            "output": {
+              "kind": "refine_search",
+              "task": "cleanup",
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 3.315,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.494206519310055,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 3.474,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 21.888152434453918,
+            "output": {
+              "kind": "refine_search",
+              "task": "find_duplicates",
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "v2": {
+        "n": 20,
+        "schema_valid": 20,
+        "kind_correct": 13,
+        "task_correct": 13,
+        "first_request_s": null,
+        "warm_p50_s": 3.25,
+        "warm_p95_s": 3.55,
+        "decode_tok_s_median": 22.0,
+        "rows": [
+          {
+            "id": "q01",
+            "seconds": 3.025,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.402483330140797,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "notes about transformers",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q02",
+            "seconds": 3.457,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.98698106876956,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "pdfs from last week in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q03",
+            "seconds": 3.255,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.34663293251796,
+            "output": {
+              "kind": "task",
+              "task": "move",
+              "search_text": "Archive folder",
+              "destination": "Archive",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q04",
+            "seconds": 3.203,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.91769904010441,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "Physics",
+              "destination": "Documents",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q05",
+            "seconds": 3.472,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.005599104636183,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "delete the old installers in Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q06",
+            "seconds": 3.212,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.629646379860834,
+            "output": {
+              "kind": "task",
+              "task": "copy",
+              "search_text": "second one",
+              "destination": "desktop",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q07",
+            "seconds": 3.548,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 21.934899902994022,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "report_final.docx",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q08",
+            "seconds": 3.401,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.232234289637013,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "find duplicates in my Pictures folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q09",
+            "seconds": 3.238,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.207209052250604,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "downloads folder",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q10",
+            "seconds": 3.153,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": true,
+            "tok_s": 21.2201377085889,
+            "output": {
+              "kind": "command",
+              "task": null,
+              "search_text": "",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q11",
+            "seconds": 3.594,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.456846838372567,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "files created in 2023",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q12",
+            "seconds": 3.235,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.308099258081715,
+            "output": {
+              "kind": "out_of_scope",
+              "task": null,
+              "search_text": "Delhi weather tomorrow",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q13",
+            "seconds": 3.074,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.550330797577743,
+            "output": {
+              "kind": "reference_action",
+              "task": null,
+              "search_text": "third result",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q14",
+            "seconds": 3.18,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 22.132217869552708,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "Downloads",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q15",
+            "seconds": 3.293,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 21.13950797057774,
+            "output": {
+              "kind": "chat",
+              "task": null,
+              "search_text": "",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q16",
+            "seconds": 3.312,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.122542534194956,
+            "output": {
+              "kind": "search",
+              "task": null,
+              "search_text": "system design slides",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q17",
+            "seconds": 3.337,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": false,
+            "tok_s": 22.58362569309638,
+            "output": {
+              "kind": "task",
+              "task": "create_folder",
+              "search_text": "R1",
+              "destination": "Papers",
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q18",
+            "seconds": 3.108,
+            "valid": true,
+            "kind_ok": false,
+            "task_ok": false,
+            "tok_s": 21.468188999802187,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "clean this up",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q19",
+            "seconds": 3.251,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.69557293247031,
+            "output": {
+              "kind": "task",
+              "task": "recycle",
+              "search_text": "Temp",
+              "destination": null,
+              "needs_clarification": false
+            }
+          },
+          {
+            "id": "q20",
+            "seconds": 3.326,
+            "valid": true,
+            "kind_ok": true,
+            "task_ok": true,
+            "tok_s": 22.002416520725106,
+            "output": {
+              "kind": "refine_search",
+              "task": null,
+              "search_text": "Word documents",
+              "destination": null,
+              "needs_clarification": false
+            }
+          }
+        ]
+      },
+      "memory_after_requests": {
+        "ollama_processes_working_set_mb": 98,
+        "gpu_memory_used_mb": 0
+      },
+      "measured_at": "2026-12-03T18:38:19"
+    }
+  ],
+  "ollama_version": "0.40.19"
+}

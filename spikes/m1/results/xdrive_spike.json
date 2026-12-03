@@ -1,0 +1,482 @@
+{
+  "python": "3.12.10",
+  "started": "2026-12-03T14:48:16",
+  "X0_identity": {
+    "disk_identity_verified_unelevated": true,
+    "disk_number": 1,
+    "bus": "File Backed Virtual",
+    "volumes": {
+      "src": {
+        "filesystem": "NTFS",
+        "drive_type": 3,
+        "st_dev": 4079308954811603400,
+        "bin_max_capacity_mb": null
+      },
+      "dst": {
+        "filesystem": "NTFS",
+        "drive_type": 3,
+        "st_dev": 192141321968775745,
+        "bin_max_capacity_mb": 153
+      },
+      "full": {
+        "filesystem": "NTFS",
+        "drive_type": 3,
+        "st_dev": 16596505067723506403,
+        "bin_max_capacity_mb": 6
+      },
+      "exfat": {
+        "filesystem": "exFAT",
+        "drive_type": 3,
+        "st_dev": 1621298466,
+        "bin_max_capacity_mb": 25
+      }
+    }
+  },
+  "X1_same_volume_move": {
+    "renamed": true,
+    "file_id_kept": true,
+    "mtime_kept": true,
+    "ms": 0.149
+  },
+  "X2_cross_volume_rename": {
+    "os_rename": "OSError winerror 17",
+    "MoveFileExW_no_flags": "error 17",
+    "source_intact": true,
+    "destination_absent": true
+  },
+  "X3_shutil_move_cross_volume": {
+    "destination_has_copy": true,
+    "source_exists": false,
+    "source_in_recycle_bin": false,
+    "verdict": "source permanently deleted (not recycled)"
+  },
+  "X4_MoveFileEx_COPY_ALLOWED": {
+    "returned": true,
+    "source_exists": false,
+    "destination_exists": true,
+    "source_in_recycle_bin": false,
+    "verdict": "source permanently deleted (not recycled)"
+  },
+  "X5_X6": {
+    "X5_cross_volume_move": {
+      "outcome": [
+        "done"
+      ],
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "verified",
+        "recycle_started",
+        "source_removed",
+        "done"
+      ],
+      "seconds_64MiB": 0.76,
+      "destination_identical": true,
+      "source_gone_from_original": true,
+      "bin_path_journaled": true,
+      "bin_record_names_original": true,
+      "journaled_bin_path_matches_record": true,
+      "bin_item_identical": true,
+      "st_dev_differs": true
+    },
+    "X6_undo": {
+      "undo": [
+        "undone"
+      ],
+      "state": "undone",
+      "source_restored_identical": true,
+      "file_back_in_place_and_not_in_bin": true,
+      "destination_copy_recycled_on_its_volume": true
+    }
+  },
+  "X7_collisions": {
+    "a_destination_exists_at_execution": {
+      "outcome": [
+        "skipped"
+      ],
+      "detail": "destination exists",
+      "occupant_untouched": true,
+      "source_intact": true
+    },
+    "b_destination_appears_before_publish": {
+      "outcome": [
+        "failed"
+      ],
+      "detail": "destination appeared before publish: FileExistsError winerror 183; copy removed, source untouched",
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "verified",
+        "failed"
+      ],
+      "occupant_untouched": true,
+      "source_intact": true,
+      "partial_removed": true,
+      "source_not_recycled": true
+    }
+  },
+  "X8_X9": {
+    "X8_copy_corrupted_before_verification": {
+      "outcome": [
+        "failed"
+      ],
+      "detail": "verification mismatch; copy removed, source untouched",
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "failed"
+      ],
+      "source_present": true,
+      "destination_present": false,
+      "partial_removed": true,
+      "source_not_recycled": true
+    },
+    "X9a_source_appended_during_copy": {
+      "outcome": [
+        "failed"
+      ],
+      "detail": "verification mismatch; copy removed, source untouched",
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "failed"
+      ],
+      "source_present": true,
+      "destination_present": false,
+      "partial_removed": true,
+      "source_not_recycled": true
+    },
+    "X9b_source_changed_after_publish": {
+      "outcome": [
+        "interrupted_both_exist"
+      ],
+      "detail": "source changed after copy; not removed",
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "verified",
+        "interrupted_both_exist"
+      ],
+      "source_present": true,
+      "destination_present": true,
+      "partial_removed": true,
+      "source_not_recycled": true
+    }
+  },
+  "X10_disk_full": {
+    "free_on_target_MB": 52.2,
+    "file_MB": 80,
+    "preflight_would_refuse": true,
+    "outcome": [
+      "failed"
+    ],
+    "detail": "OS error: OSError winerror None; copy removed, source untouched",
+    "trace": [
+      "planned",
+      "started",
+      "failed"
+    ],
+    "source_intact": true,
+    "partial_removed": true,
+    "final_name_absent": true,
+    "free_space_recovered_MB": 52.2,
+    "source_not_recycled": true
+  },
+  "X12_folder_move_and_undo": {
+    "outcome": [
+      "done"
+    ],
+    "trace": [
+      "planned",
+      "started",
+      "copied",
+      "verified",
+      "recycle_started",
+      "source_removed",
+      "done"
+    ],
+    "destination_tree_identical": true,
+    "source_folder_recycled_as_one_item": true,
+    "bin_path_journaled": true,
+    "undo": [
+      "undone"
+    ],
+    "source_tree_restored_identical": true,
+    "destination_recycled": true
+  },
+  "X13_item_larger_than_bin": {
+    "tested": true,
+    "bin_max_capacity_mb": 153,
+    "file_mb": 169,
+    "pre_delete_flags": [
+      "0x282"
+    ],
+    "recycle_bit_set": true,
+    "refused": false,
+    "file_kept": false,
+    "performed_hr": "0x0"
+  },
+  "X14_exfat": {
+    "filesystem": "exFAT",
+    "file_id_after_rename_same_folder_kept": true,
+    "file_id_after_move_to_other_folder_kept": false,
+    "mtime_resolution_ns": 1876543211,
+    "mtime_set_vs_read_ns": [
+      1700000000123456789,
+      1700000002000000000
+    ],
+    "recycle": {
+      "pre_delete_flags": [
+        "0x282"
+      ],
+      "kept": false,
+      "bin_item": true
+    },
+    "xmove_ntfs_to_exfat": {
+      "outcome": [
+        "done"
+      ],
+      "trace": [
+        "planned",
+        "started",
+        "copied",
+        "verified",
+        "recycle_started",
+        "source_removed",
+        "done"
+      ]
+    }
+  },
+  "X11_crash_matrix": [
+    {
+      "kind": "xmove",
+      "kill_at": "after_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "recovery_detail": "recovered from started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "mid_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "recovery_detail": "recovered from started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "recovery_detail": "recovered from started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_verified",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "not_done",
+      "recovery_detail": "recovered from verified",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_publish",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "interrupted_both_exist",
+      "recovery_detail": "recovered from verified",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_recycle_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "recycle_started",
+      "state_after_recovery": "interrupted_both_exist",
+      "recovery_detail": "recovered from recycle_started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_recycle",
+      "child_exit": 137,
+      "journal_state_at_crash": "recycle_started",
+      "state_after_recovery": "done",
+      "recovery_detail": "recovered from recycle_started; source found by $I record",
+      "bin_record_present_right_after_kill": true,
+      "bin_record_present_after_1_5s": true,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "bin_path_known_after_recovery": true,
+      "undo_after_recovery": "undone",
+      "undo_restored_identical": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove",
+      "kill_at": "after_source_removed",
+      "child_exit": 137,
+      "journal_state_at_crash": "source_removed",
+      "state_after_recovery": "done",
+      "recovery_detail": "recovered from source_removed",
+      "bin_record_present_right_after_kill": true,
+      "bin_record_present_after_1_5s": true,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "bin_path_known_after_recovery": true,
+      "undo_after_recovery": "undone",
+      "undo_restored_identical": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove_dir",
+      "kill_at": "mid_copy",
+      "child_exit": 137,
+      "journal_state_at_crash": "started",
+      "state_after_recovery": "not_done",
+      "recovery_detail": "recovered from started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove_dir",
+      "kill_at": "after_publish",
+      "child_exit": 137,
+      "journal_state_at_crash": "verified",
+      "state_after_recovery": "interrupted_both_exist",
+      "recovery_detail": "recovered from verified",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove_dir",
+      "kill_at": "after_recycle_started",
+      "child_exit": 137,
+      "journal_state_at_crash": "recycle_started",
+      "state_after_recovery": "interrupted_both_exist",
+      "recovery_detail": "recovered from recycle_started",
+      "bin_record_present_right_after_kill": false,
+      "bin_record_present_after_1_5s": false,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "all_invariants_hold": true
+    },
+    {
+      "kind": "xmove_dir",
+      "kill_at": "after_recycle",
+      "child_exit": 137,
+      "journal_state_at_crash": "recycle_started",
+      "state_after_recovery": "done",
+      "recovery_detail": "recovered from recycle_started; source found by $I record",
+      "bin_record_present_right_after_kill": true,
+      "bin_record_present_after_1_5s": true,
+      "no_data_loss": true,
+      "no_incomplete_item_under_final_name": true,
+      "no_partial_left": true,
+      "bystander_untouched": true,
+      "journal_agrees_with_disk": true,
+      "bin_path_known_after_recovery": true,
+      "undo_after_recovery": "undone",
+      "undo_restored_identical": true,
+      "all_invariants_hold": true
+    }
+  ],
+  "guard_checks": 44,
+  "c_drive_recycle_bin_items_before_after": [
+    3,
+    3
+  ],
+  "X10_disk_full_rerun_with_errno": {
+    "free_on_target_MB": 52.2,
+    "file_MB": 80,
+    "preflight_would_refuse": true,
+    "outcome": [
+      "failed"
+    ],
+    "detail": "OS error errno 28: OSError winerror None; copy removed, source untouched",
+    "trace": [
+      "planned",
+      "started",
+      "failed"
+    ],
+    "source_intact": true,
+    "partial_removed": true,
+    "final_name_absent": true,
+    "free_space_recovered_MB": 52.2,
+    "source_not_recycled": true
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "1000 B file": {
+    "logical_bytes": 1000,
+    "recycle_ms": 639.7,
+    "bin_size_delta_immediately": 1000,
+    "bin_count_delta_immediately": 1,
+    "bin_size_delta_after_300ms": 1000,
+    "bin_count_delta_after_300ms": 1,
+    "bin_item_reported": true,
+    "$I_size_field": 1000
+  },
+  "4097 B file": {
+    "logical_bytes": 4097,
+    "recycle_ms": 17.5,
+    "bin_size_delta_immediately": 4097,
+    "bin_count_delta_immediately": 1,
+    "bin_size_delta_after_300ms": 4097,
+    "bin_count_delta_after_300ms": 1,
+    "bin_item_reported": true,
+    "$I_size_field": 4097
+  },
+  "100000 B file": {
+    "logical_bytes": 100000,
+    "recycle_ms": 19.1,
+    "bin_size_delta_immediately": 100000,
+    "bin_count_delta_immediately": 1,
+    "bin_size_delta_after_300ms": 100000,
+    "bin_count_delta_after_300ms": 1,
+    "bin_item_reported": true,
+    "$I_size_field": 100000
+  },
+  "folder 3 x 10000 B": {
+    "logical_bytes": 30000,
+    "recycle_ms": 177.9,
+    "bin_size_delta_immediately": 30000,
+    "bin_count_delta_immediately": 1,
+    "bin_size_delta_after_300ms": 30000,
+    "bin_count_delta_after_300ms": 1,
+    "bin_item_reported": true,
+    "$I_size_field": 30000
+  }
+}
