@@ -1,0 +1,141 @@
+{
+  "version": "interpreter-examples-v1",
+  "about": "Few-shot examples (development data only, ASSISTANT_TASKS_MODELS §3.2). Never taken from the E18 test set.",
+  "examples": [
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "can you find my notes about transformers",
+      "output": {
+        "kind": "search",
+        "search_text": "notes about transformers",
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"kalman filter notes\" (12 results). Active workspace: College.",
+      "message": "only the ones from 2023",
+      "output": {
+        "kind": "refine_search",
+        "search_text": "kalman filter notes from 2023",
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R2 \"slides about system design pdf\" (4 results). Active workspace: My folders.",
+      "message": "not PDFs, I meant the Word documents",
+      "output": {
+        "kind": "refine_search",
+        "search_text": "slides about system design Word documents",
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"kalman filter notes\" (12 results). Active workspace: College.",
+      "message": "open the third one",
+      "output": {
+        "kind": "reference_action",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": "open",
+        "item": 3,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"kalman filter notes\" (12 results). Active workspace: College.",
+      "message": "move these to the Archive folder",
+      "output": {
+        "kind": "task",
+        "search_text": null,
+        "task": "move",
+        "destination": "Archive",
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "delete the old installers in Downloads",
+      "output": {
+        "kind": "task",
+        "search_text": "installers in Downloads",
+        "task": "recycle",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": true
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "what's the weather in Delhi tomorrow",
+      "output": {
+        "kind": "out_of_scope",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": "That's outside what I do; I stick to the files on this computer.",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "hi, what can you do?",
+      "output": {
+        "kind": "chat",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": "Hi! Tell me anything you remember about a file (words in it, its name, type or dates) and I'll find it.",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "which folders are you looking at?",
+      "output": {
+        "kind": "command",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": "folders",
+        "reply": null,
+        "needs_clarification": false
+      }
+    }
+  ]
+}

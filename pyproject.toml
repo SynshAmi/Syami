@@ -78,7 +78,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 # The model catalog shipped with Syami (D-065) and the mascot's sprite sheet (D-089).
-syami = ["application/models/catalog.json", "interface/mascot/sprites.txt"]
+syami = ["application/models/catalog.json", "interface/mascot/art.txt", "application/interpreter/prompts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "experiments/tests", "eval/tests"]

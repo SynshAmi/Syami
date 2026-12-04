@@ -267,7 +267,7 @@ def test_the_repl_greets_answers_and_handles_ctrl_c(env):
         coordinator = SessionCoordinator(env.db, embedder=env.embedder, background=False)
         assert run_repl(console, coordinator, session=session) == 0
     output = buffer.getvalue()
-    assert "Syami locked in." in output and "What are we looking for?" in output
+    assert "Welcome back" in output and "What are we looking for?" in output
     assert "[draft] kalman" in output and "R1" in output
     assert output.count("Press Ctrl+C again to leave") == 2  # once before /help, once at the end
     assert "typed then cleared" not in output  # the cleared line never ran as a search

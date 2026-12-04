@@ -13,8 +13,9 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
   with onboarding, and `/workspaces`, `/folders add` (no path) and `/exclusions add` offer arrow-key
   choices and the Windows folder window (`interface/onboarding.py`). The start-up line names the active
   workspace. Without `prompts` (tests, scripts) the typed commands work as usual.
-- **The mascot** (`interface/mascot`) is presentation only: it follows the session's activity events,
-  shows beside the input line and the progress, and answers `/sleep`, `/wake` and `/mascot` itself.
+- **The mascot** (`interface/mascot`) is presentation only: the start-up dragon, the small dragon with a
+  summary just above the input line (erased on Enter, the input echoed, so nothing reaches the
+  scrollback), and `/mascot` answered by it.
   Off, or in a terminal it cannot draw in, everything above works exactly the same.
 """
 from __future__ import annotations
@@ -56,6 +57,11 @@ def _key_bindings() -> KeyBindings:
 
 
 def _spinner_text(coordinator: SessionCoordinator, request: Request) -> str:
+    if coordinator.interpreter_will_run(request):
+        from syami.application.llm.runtime import LLMState
+
+        loaded = coordinator.llm.status().state is LLMState.READY
+        return "Thinking..." if loaded else "Thinking (starting the language model, a few seconds)..."
     if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
         if coordinator.embedding_state is ModelState.LOADING:
             return "Searching (loading the search model, first time this session)..."
@@ -144,33 +150,28 @@ def execute(console: Console, coordinator: SessionCoordinator, request: Request,
 
 
 def _start(coordinator: SessionCoordinator, companion: Companion, animate: bool) -> None:
-    """Start the session while the greeting (and Syami's wake animation) is drawn: neither waits for the
-    other, and the session's start-up events reach the mascot."""
-    box: dict = {}
+    """Start the session (it returns at once: models and indexing start on their own threads), then greet:
+    a first-time user is welcomed into setting up a workspace, a returning one welcomed back."""
+    from datetime import datetime
 
-    def start() -> None:
-        try:
-            coordinator.start()
-        except BaseException as error:  # re-raised on the caller's thread
-            box["error"] = error
+    from syami.interface import copy
 
-    starter = threading.Thread(target=start, name="SyamiSessionStart", daemon=True)
-    starter.start()
-    companion.banner(animate=animate)
-    starter.join()
-    if "error" in box:
-        raise box["error"]
+    coordinator.start()
+    first_time = not coordinator.workspace_summaries()
+    companion.banner(animate=animate, greeting=copy.greeting(first_time, datetime.now().hour))
 
 
 def _workspace_line(console: Console, coordinator: SessionCoordinator) -> None:
+    """"Workspace: College · 1,204 files · Ready", or "· indexing …" while files still wait."""
     summary = coordinator.active_summary()
     if summary is None:
         return
-    line = Text.assemble(("Workspace: ", "muted"), (summary.workspace.name, "brand.soft"),
-                         (f" · {summary.documents} files", "muted"))
-    if coordinator.indexing:
-        line.append(" · indexing in the background", "muted")
-    console.print(line)
+    pending = coordinator.pending_work()
+    status = (f"indexing in the background ({pending:,} waiting)" if pending else
+              "indexing in the background" if pending is None else "Ready")
+    console.print(Text.assemble(("Workspace: ", "muted"), (summary.workspace.name, "brand.soft"),
+                                (f" · {summary.documents:,} files · ", "muted"),
+                                (status, "ok" if status == "Ready" else "muted")))
 
 
 _EXCLUSION_SCOPE_FLAGS = ("-w", "--workspace", "--here")
@@ -221,6 +222,7 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             return None
         if outcome is not None:
             render(console, outcome)
+            companion.after(outcome)
         return outcome
 
     if prompts is not None and not coordinator.workspace_summaries():
@@ -233,7 +235,8 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             for notice in coordinator.notices():
                 render_message(console, notice)
             try:
-                text = session.prompt(PROMPT, pre_run=companion.prepare(session))
+                companion.prepare(session)
+                text = session.prompt(companion.message(PROMPT))
             except KeyboardInterrupt:
                 if interrupted:
                     break
@@ -243,6 +246,8 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             except EOFError:
                 break
             interrupted = False
+            if text.strip():
+                companion.echo(text)
             reply = companion.command(text)
             if reply is not None:
                 console.print(Text(reply))

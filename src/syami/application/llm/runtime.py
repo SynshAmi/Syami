@@ -32,6 +32,7 @@ from syami.infrastructure.llm.system import Memory, memory_status
 
 logger = logging.getLogger(__name__)
 
+RETRY_AFTER_FAILURE = 300.0  # seconds before free-form turns try a failed start again (/llm test retries now)
 GPU_HOST_MB = 1024  # host memory with the weights on the GPU and --load-mode none (M1: 0.9 GB)
 VRAM_MARGIN_MB = 512
 
@@ -136,6 +137,7 @@ class LLMRuntime:
         self._model_name: str | None = None
         self._load_seconds: float | None = None
         self._last_used = 0.0
+        self._failed_at: float | None = None  # the last failed start: retried only after RETRY_AFTER_FAILURE
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
 
@@ -216,6 +218,7 @@ class LLMRuntime:
                 self._load_seconds = self._clock() - began
             except LLMError as error:
                 server.stop()
+                self._failed_at = self._clock()
                 self._state, self._reason = LLMState.UNAVAILABLE, error.reason
                 logger.warning("The language model could not start (%s).", type(error).__name__)
                 raise LLMUnavailable(LLMState.UNAVAILABLE, error.reason) from error
@@ -248,6 +251,15 @@ class LLMRuntime:
             raise LLMUnavailable(LLMState.UNAVAILABLE,
                                  f"there isn't enough free memory to load it (it needs about {need_mb / 1024:.1f} GB, "
                                  f"an estimate; {free_mb / 1024:.1f} GB is free). Close some programs and try again")
+
+    def usable(self) -> bool:
+        """Worth trying for a free-form turn: installed, on, and not freshly failed. Loads nothing."""
+        state = self.status().state
+        if state in (LLMState.IDLE, LLMState.READY):
+            return True
+        with self._lock:
+            failed_at = self._failed_at
+        return state is LLMState.UNAVAILABLE and (failed_at is None or self._clock() - failed_at >= RETRY_AFTER_FAILURE)
 
     # --- requests -----------------------------------------------------------------------------
 

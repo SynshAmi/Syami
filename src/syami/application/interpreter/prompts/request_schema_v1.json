@@ -1,0 +1,265 @@
+{
+  "version": "request-schema-v1",
+  "about": "The structured request the language model fills (ASSISTANT_TASKS_MODELS \u00a74; conditional on kind, the E17 'v2' shape). Deterministic code validates every field again (application/interpreter/interpreter.py).",
+  "schema": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "search",
+              "refine_search"
+            ]
+          },
+          "search_text": {
+            "type": "string"
+          },
+          "task": {
+            "type": "null"
+          },
+          "destination": {
+            "type": "null"
+          },
+          "action": {
+            "type": "null"
+          },
+          "item": {
+            "type": "null"
+          },
+          "command": {
+            "type": "null"
+          },
+          "reply": {
+            "type": "null"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "task"
+          },
+          "search_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task": {
+            "enum": [
+              "create_folder",
+              "copy",
+              "move",
+              "rename",
+              "recycle",
+              "gather",
+              "sort",
+              "find_duplicates",
+              "cleanup"
+            ]
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "null"
+          },
+          "item": {
+            "type": "null"
+          },
+          "command": {
+            "type": "null"
+          },
+          "reply": {
+            "type": "null"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "reference_action"
+          },
+          "search_text": {
+            "type": "null"
+          },
+          "task": {
+            "type": "null"
+          },
+          "destination": {
+            "type": "null"
+          },
+          "action": {
+            "enum": [
+              "open",
+              "show",
+              "details"
+            ]
+          },
+          "item": {
+            "type": "integer"
+          },
+          "command": {
+            "type": "null"
+          },
+          "reply": {
+            "type": "null"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "command"
+          },
+          "search_text": {
+            "type": "null"
+          },
+          "task": {
+            "type": "null"
+          },
+          "destination": {
+            "type": "null"
+          },
+          "action": {
+            "type": "null"
+          },
+          "item": {
+            "type": "null"
+          },
+          "command": {
+            "enum": [
+              "help",
+              "status",
+              "folders",
+              "workspaces",
+              "models",
+              "llm"
+            ]
+          },
+          "reply": {
+            "type": "null"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "chat",
+              "out_of_scope",
+              "undo"
+            ]
+          },
+          "search_text": {
+            "type": "null"
+          },
+          "task": {
+            "type": "null"
+          },
+          "destination": {
+            "type": "null"
+          },
+          "action": {
+            "type": "null"
+          },
+          "item": {
+            "type": "null"
+          },
+          "command": {
+            "type": "null"
+          },
+          "reply": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

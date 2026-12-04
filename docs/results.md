@@ -115,6 +115,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-093 | M2 chunk 5: the mascot companion (compact strip, sprite sheet, events, sleep and wake) | decided for implementation; presentation superseded by D-094 | 2026-12-04 |
 | D-094 | Workspaces, onboarding, exclusion tiers, safe traversal, mascot redesign | decided (owner approved 2026-12-04, with refinements) | 2026-12-04 |
 | D-095 | M2 (9): the `llama-server` runtime adapter | built; working decisions open to owner review | 2026-12-05 |
+| D-096 | M2 (10): the interpreter (natural language → validated requests) | built; LLM gate still to run | 2026-12-05 |
+| D-097 | The mascot redesign: a filled-colour voxel dragon (Sixel, half blocks, text) | built; owner visual review pending | 2026-12-05 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -2453,6 +2455,72 @@ Status: built; working decisions open to owner review · 2026-12-05 · Related: 
 - Import takes the extracted folder, not the zip.
 - Nothing uses the model in conversation yet: that is (10), the interpreter. The self-test is its only use so far.
 - The legacy console was not checked.
+
+---
+
+### D-096 M2 (10): the interpreter, natural language to validated requests
+
+Status: built; working decisions open to owner review; the M2 LLM gate (EVALUATION §3.5) is still to run · 2026-12-05 · Related: D-060–D-062, D-073, D-088, D-089, D-095; ASSISTANT_TASKS_MODELS §2–§5
+
+**Pipeline.** The deterministic router first: commands, answers, approvals, number references, action words, plain searches.
+- A turn the router is not certain about is marked `free_form`. A small fixed cue list covers refinement words, references in words, question and conversational forms, and a trailing "?"; it is the §2 rule 2 working default, to be measured in E18.
+- When the model is usable (installed, on, not freshly failed), `application/interpreter/` sends it:
+  - the versioned prompt (`prompts/interpreter_v1.md`);
+  - the capability list (`capabilities_v1.md`, the only facts it may state about Syami);
+  - few-shot development examples (`examples_v1.json`);
+  - a one-line session summary: the latest handle, its words and count, and the workspace.
+- Its output is constrained by `request_schema_v1.json`, a schema conditional on `kind` (the E17 "v2" shape).
+- **Deterministic validation** maps it onto the existing requests:
+  - **search:** the user's words only;
+  - **refinement:** words from the latest search and this turn only, shown as "Searching: …" (§5.4);
+  - **reference:** an item number, resolved against the latest results;
+  - **task:** the honest "not yet" reply, nothing executes;
+  - **command:** read-only listings only;
+  - **out-of-scope and undo:** deterministic replies;
+  - **chat:** the model's reply, at most 400 characters.
+- It has no approve, answer, cancel or select kind. Anything invalid, and any model failure, falls back to searching the user's words. `Activity.INTERPRETING` drives the mascot's processing face.
+
+**Working decisions:**
+- the cue list;
+- a 5-minute cooldown before free-form turns retry a failed model start (`/llm test` retries at once);
+- "grounded" means every word of the search text appears in its sources, apart from a few joining words and plural forms.
+
+**Evidence.**
+- **Development phrases** (12, through the real model): every one mapped to a sensible request. Warm turns took 1.0–1.5 s on the GPU and about 4 s on the CPU; the first turn takes 9–18 s while the long prompt is processed.
+- **Capability honesty:** before the capability list, the model claimed Syami moves and renames files; after it, it says those arrive later.
+- **Real Windows Terminal session:**
+  - a plain search, then "only the ones from 2023" → `Searching: kalman filter notes from 2023`;
+  - "details of the first one" → R2.1;
+  - chat, out of scope and a move request got their replies;
+  - no server was left after `/quit`.
+- **Tests:** `tests/integration/test_interpreter.py` (20, plus 1 opt-in live test, which passed), covering validation, routing, the session flow, fallbacks, and never approving a pending confirmation.
+
+**Fixed on the way.** The shared embedder failed under concurrent search and processing ("RuntimeError: Already borrowed" from the fast tokenizer, 7 of 300 in a stress run). Every use is now serialised, with a regression test.
+
+**Not done yet:**
+- the M2 LLM gate on the M2 dev set (EVALUATION §3.5) and E18 (misroutes of the cue list);
+- task interpretation beyond recognition (M5);
+- planner defaults are unchanged: "from 2023" reads as *created* (D-010, D-011).
+
+---
+
+### D-097 The mascot redesign: a filled-colour voxel dragon
+
+Status: built; owner-approved direction (2026-12-05) · Supersedes D-093's presentation · Related: D-094
+
+- **Start-up:**
+  - The approved full-body dragon, compact: 10 rows (21×10 cells, a 203×200 Sixel bitmap from the owner's reference), with only the short wordmark beside it.
+  - A short time-of-day greeting below. First visit: "Good evening! Welcome to Syami. Let's set up your first workspace.", then onboarding. Returning: "… Welcome back. Ready when you are.", then "Workspace: College · 1,204 files · Ready" (or "· indexing in the background (N waiting)").
+  - Text is written first and the image drawn last into the free columns. A long line beside a Sixel image re-wraps through it on resize, and writing over its cells blanks them; both seen in the owner's and our captures, both fixed.
+  - The image scales down (nearest neighbour, aspect kept) in short windows. Otherwise the half-block fallback (26 px, 12 colours) is used, otherwise text.
+- **The latest response:** a hand-drawn emblem head (18×8 pixels, 4 rows, flat colours: horns, crest, side spikes, eyes with highlights, muzzle, a yellow accent) beside "Syami · <summary>", in the input line's area.
+  - It is erased on Enter (`app.erase_when_done`) and the input echoed, so exactly one is visible, under the latest response.
+  - Earlier responses stay intact.
+  - The limitation: it sits under the response, not beside its first line, because finished scrollback cannot be rewritten reliably.
+- **Removed:** the bottom toolbar, the full and compact modes, animations, dozing, and `/sleep` and `/wake` (now `/mascot on|off|sleep|wake|auto|sixel|blocks|text`).
+- **Art:** `interface/mascot/art.txt` (plain text). The reference is private and git-ignored; the derived art is local only.
+- **Evidence:** Windows Terminal 1.25 captures for a returning user, a first visit, a 24-row window, half blocks, and a resize to about 58 columns and back with the dragon on screen (no clipping or bands).
+- **Tests:** `tests/integration/test_mascot.py` (27).
 
 ---
 

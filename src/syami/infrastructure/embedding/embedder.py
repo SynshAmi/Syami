@@ -67,6 +67,10 @@ class SentenceTransformerEmbedder:
         # One embedder is shared by the session's search and its background lane (M2), so the
         # first load is serialised: the model is never loaded twice.
         self._load_lock = threading.Lock()
+        # Hugging Face's fast tokenizer is not safe for concurrent use ("RuntimeError: Already borrowed"
+        # when search and background processing embed at once, seen in the D-095 live check): every use
+        # of the loaded model and its tokenizer is serialised. A search waits for at most one batch.
+        self._use_lock = threading.Lock()
 
     @property
     def loaded(self) -> bool:
@@ -124,13 +128,14 @@ class SentenceTransformerEmbedder:
 
         model = self._get_model()
 
-        embeddings = model.encode(
-            texts,
-            batch_size=batch_size,
-            show_progress_bar=False,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-        )
+        with self._use_lock:
+            embeddings = model.encode(
+                texts,
+                batch_size=batch_size,
+                show_progress_bar=False,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+            )
 
         return [vector.tolist() for vector in embeddings]
 
@@ -160,4 +165,5 @@ class SentenceTransformerEmbedder:
         The chunker uses this to keep every chunk within what the model reads (S4 task 7).
         """
         tokenizer = self._get_model().tokenizer
-        return len(tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
+        with self._use_lock:
+            return len(tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])

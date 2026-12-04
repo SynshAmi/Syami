@@ -20,6 +20,7 @@ class Activity(str, Enum):
     STARTING = "starting"
     IDLE = "idle"
     SEARCHING = "searching"
+    INTERPRETING = "interpreting"  # the language model is reading a free-form request
     WORKING = "working"  # a command that changes Syami's own state (folders, exclusions)
     FILE_OPERATION = "file_operation"  # copying or deleting files (today: models in Syami's store)
     INDEXING = "indexing"  # the background lane is scanning or processing

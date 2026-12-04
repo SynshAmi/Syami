@@ -189,6 +189,6 @@ def test_the_repl_onboards_a_first_session_then_names_the_workspace(tmp_path, ho
                                          embedder=object())
         assert run_repl(console, coordinator, session=session, prompts=script.prompts()) == 0
     output = buffer.getvalue()
-    assert "Syami locked in." in output and "Always left out" in output
+    assert "Welcome to Syami" in output and "Always left out" in output
     assert "Workspace: College" in output
     assert "No folders yet" not in output  # onboarding replaced the hint

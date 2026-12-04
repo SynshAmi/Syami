@@ -1,0 +1,193 @@
+"""The interpreter (M2 item 10; ASSISTANT_TASKS_MODELS §2–§5; D-061, D-062, D-089).
+
+Natural language → the model's structured output → **deterministic validation** → the same `Request`
+every other path produces, executed by the same services.
+
+What the model may do, and how each field is checked:
+- `search`: the search text must come from the user's words (a subset of them, so it can drop "can you
+  find my", never add); otherwise the user's own text is searched. The deterministic planner plans it.
+- `refine_search`: new search text built **only** from the latest search and this message, shown to
+  the user (§5.4). Anything else is refused, and the user is asked to type the full search.
+- `reference_action`: an item number of the latest results, checked against them (§5.2).
+- `task`: recognised and answered honestly (file operations arrive with the task engine, M4). A
+  destination must appear in the user's words. Nothing executes.
+- `command`: read-only listings only (help, status, folders, workspaces, models, llm status).
+- `chat` / `out_of_scope` / `undo`: chat may use the model's short reply (§3.4); out-of-scope and undo
+  replies are deterministic.
+It can never approve, answer a pending question, cancel or select files: those kinds are not in its
+schema, and validation rejects anything outside it (§3.3). If the model fails or its output is
+invalid, the turn falls back to the deterministic path (a plain search).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import json
+import logging
+from pathlib import Path
+import re
+from typing import Any
+
+from syami.domain.request import Request, RequestKind, Source
+
+logger = logging.getLogger(__name__)
+
+PROMPTS = Path(__file__).with_name("prompts")
+PROMPT_VERSION = "interpreter-v1"
+MAX_REPLY = 400
+READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
+                      "llm": ("status",)}
+TASKS = {"create_folder": "create", "copy": "copy", "move": "move", "rename": "rename", "recycle": "delete",
+         "gather": "gather", "sort": "sort", "find_duplicates": "find duplicates", "cleanup": "clean up"}
+# Words a search or refinement may add although the user did not type them (joining words only).
+_JOINING = {"a", "an", "and", "or", "the", "of", "in", "on", "from", "about", "with", "for", "to", "by", "not",
+            "files", "file"}
+_WORD = re.compile(r"[\w][\w.'+-]*", re.UNICODE)
+
+
+class InterpretationError(ValueError):
+    """The model's output is not a valid request; the turn falls back to the deterministic path."""
+
+
+@dataclass(frozen=True)
+class SessionContext:
+    """The compact session summary the model sees (§3.5): no file contents, no transcript."""
+    latest_handle: str | None = None
+    latest_search: str | None = None
+    latest_count: int = 0
+    workspace: str | None = None
+
+    def describe(self) -> str:
+        latest = (f'R{self.latest_handle.lstrip("R")} "{self.latest_search}" ({self.latest_count} results)'
+                  if self.latest_handle and self.latest_search is not None else "none")
+        return f"Latest search: {latest}. Active workspace: {self.workspace or 'none'}."
+
+
+@dataclass(frozen=True)
+class Interpretation:
+    """A validated interpretation: the request to run, and what to show about it."""
+    request: Request
+    shown_search: str | None = None  # "Searching: ..." for a refinement (§5.4)
+    reply: str | None = None  # the model's chat reply, already checked
+    fallback_reason: str | None = None  # set when the model's output could not be used as given
+
+
+def load_prompt() -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    # The capability list is the only source of facts about Syami the model may state (§3.4, D-089).
+    system = "\n".join((PROMPTS / name).read_text(encoding="utf-8")
+                       for name in ("interpreter_v1.md", "capabilities_v1.md"))
+    schema = json.loads((PROMPTS / "request_schema_v1.json").read_text(encoding="utf-8"))["schema"]
+    examples = json.loads((PROMPTS / "examples_v1.json").read_text(encoding="utf-8"))["examples"]
+    return system, schema, examples
+
+
+def _turn(context: str, message: str) -> str:
+    return f"{context}\nMessage: {message}"
+
+
+def build_messages(text: str, context: SessionContext) -> list[dict[str, str]]:
+    system, _, examples = load_prompt()
+    messages = [{"role": "system", "content": system}]
+    for example in examples:
+        messages.append({"role": "user", "content": _turn(example["context"], example["message"])})
+        messages.append({"role": "assistant", "content": json.dumps(example["output"], ensure_ascii=False)})
+    messages.append({"role": "user", "content": _turn(context.describe(), text)})
+    return messages
+
+
+def words(text: str) -> list[str]:
+    return [w.lower().strip(".'+-") for w in _WORD.findall(text or "") if w.strip(".'+-")]
+
+
+def _grounded(candidate: str, *sources: str) -> bool:
+    """Every word of `candidate` appears in the sources (or is a joining word). Plurals and simple word
+    forms match by a shared stem of four letters or more ("documents" and "document")."""
+    available = set().union(*(words(s) for s in sources))
+    for word in words(candidate):
+        if word in available or word in _JOINING:
+            continue
+        if len(word) >= 4 and any(len(a) >= 4 and (a.startswith(word[:-1]) or word.startswith(a[:-1]))
+                                  and abs(len(a) - len(word)) <= 2 for a in available):
+            continue
+        return False
+    return True
+
+
+class Interpreter:
+    def __init__(self, chat: Callable[..., Any]):
+        """`chat(messages, schema=..., max_tokens=...)` returns an object with `.content` (LLMRuntime.chat)."""
+        self._chat = chat
+
+    def interpret(self, text: str, context: SessionContext) -> Interpretation:
+        """Raises InterpretationError when the output cannot be used; LLM errors propagate."""
+        _, schema, _ = load_prompt()
+        result = self._chat(build_messages(text, context), schema=schema, max_tokens=200, temperature=0.0)
+        try:
+            raw = json.loads(result.content)
+        except ValueError as error:
+            raise InterpretationError("the output is not JSON") from error
+        return validate(raw, text, context)
+
+
+def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
+    """Deterministic validation of the model's output (§4). Never trusts a field it can check."""
+    if not isinstance(raw, dict):
+        raise InterpretationError("the output is not an object")
+    kind = raw.get("kind")
+    expected = {"search": ("search_text",), "refine_search": ("search_text",),
+                "task": ("task", "destination", "search_text"), "reference_action": ("action", "item"),
+                "command": ("command",), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",)}
+    if kind not in expected:
+        raise InterpretationError(f"kind {kind!r} is not allowed")
+    for name in ("search_text", "task", "destination", "action", "item", "command", "reply"):
+        if name not in expected[kind] and raw.get(name) is not None:
+            raise InterpretationError(f"{name} is not allowed for {kind}")
+
+    if kind == "search":
+        candidate = raw.get("search_text")
+        search = candidate.strip() if isinstance(candidate, str) and candidate.strip() and _grounded(candidate, text) \
+            else text
+        return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=search))
+
+    if kind == "refine_search":
+        candidate = raw.get("search_text")
+        if context.latest_search is None:
+            return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=text),
+                                  fallback_reason="no_previous_search")
+        if not isinstance(candidate, str) or not candidate.strip() or not _grounded(candidate, context.latest_search, text):
+            return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="refine_unclear",
+                                          args=(context.latest_search,)), fallback_reason="ungrounded_refinement")
+        search = " ".join(candidate.split())
+        return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=search), shown_search=search)
+
+    if kind == "reference_action":
+        item, action = raw.get("item"), raw.get("action")
+        if action not in ("open", "show", "details") or not isinstance(item, int) or isinstance(item, bool):
+            raise InterpretationError("a reference needs an action and an item number")
+        mapped = {"open": "open", "show": "explorer", "details": "details"}[action]
+        return Interpretation(Request(RequestKind.REFERENCE_ACTION, Source.LLM, text, args=(mapped, str(item))))
+
+    if kind == "task":
+        task = raw.get("task")
+        if task not in TASKS:
+            raise InterpretationError(f"task {task!r} is not allowed")
+        destination = raw.get("destination")
+        if destination is not None and not (isinstance(destination, str) and _grounded(destination, text)):
+            destination = None  # a path the user did not say is never kept (§3.3)
+        return Interpretation(Request(RequestKind.TASK, Source.LLM, text, task=TASKS[task]))
+
+    if kind == "command":
+        command = raw.get("command")
+        if command not in READ_ONLY_COMMANDS:
+            raise InterpretationError(f"command {command!r} is not allowed")
+        return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command=command,
+                                      args=READ_ONLY_COMMANDS[command]))
+
+    if kind == "out_of_scope":
+        return Interpretation(Request(RequestKind.OUT_OF_SCOPE, Source.LLM, text))
+    if kind == "undo":
+        return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="undo_unavailable"))
+    reply = raw.get("reply")
+    reply = " ".join(reply.split())[:MAX_REPLY] if isinstance(reply, str) and reply.strip() else None
+    return Interpretation(Request(RequestKind.CHAT, Source.LLM, text), reply=reply)
+

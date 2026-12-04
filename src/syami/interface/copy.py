@@ -6,7 +6,18 @@ previews and confirmations are plain and factual (D-060; ASSISTANT_TASKS_MODELS 
 from __future__ import annotations
 
 TAGLINE = "Local File Intelligence"
-GREETING = "Syami locked in."
+GREETING = "Welcome back. Ready when you are."  # used when no time of day is known
+
+
+def time_greeting(hour: int) -> str:
+    """"Good morning" / "Good afternoon" / "Good evening" from the machine's local hour."""
+    return "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 17 else "Good evening"
+
+
+def greeting(first_time: bool, hour: int) -> str:
+    if first_time:
+        return f"{time_greeting(hour)}! Welcome to Syami. Let's set up your first workspace."
+    return f"{time_greeting(hour)}! Welcome back. Ready when you are."
 
 HELP_INTRO = ("Tell me what you remember about a file (words in it, its name, type, folder or dates) "
               "and I'll find it. Everything stays on this computer.")
@@ -26,8 +37,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/status", "folders, index, queue and models"),
     ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/llm", "the local language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
-    ("/sleep, /wake", "let Syami nap, or wake it (the mascot only; everything else keeps working)"),
-    ("/mascot", "full · compact · off  ·  blocks · ascii · auto (how Syami appears; saved)"),
+    ("/mascot", "on · off (hide Syami; sleep and wake work too)  ·  auto · sixel · blocks · text (saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
 )
@@ -66,6 +76,11 @@ MESSAGES = {
     "out_of_scope": "That's outside what I do: I find and organise the files on this computer. /help shows what works.",
     "no_workspaces": "There's no workspace yet. Create one with /workspaces new <name>, or add a folder with /folders add <path>.",
     "workspace_error": "{reason}",
+    "chat_llm": "{text}",
+    "refine_unclear": ("I couldn't work out how to change the last search (\"{previous}\"). "
+                       "Type the whole search you want, e.g. {previous} from 2023."),
+    "undo_unavailable": "There's nothing to undo yet: file operations, and undoing them, arrive with the task engine.",
+    "llm_fallback": "The language model couldn't run ({reason}), so I searched for your words as typed.",
     "exclusion_why_none": "Nothing leaves out {path}: it is indexed if it is inside one of your workspaces.",
 }
 

@@ -1,12 +1,10 @@
-"""The mascot's persistent setting (D-089): how Syami appears, kept between sessions.
+"""The mascot's persistent setting, under "mascot" in Syami's settings.json (presentation only).
 
-Stored in `settings.json` in Syami's data folder (%LOCALAPPDATA%\\Syami, or SYAMI_HOME), under the key
-"mascot". Presentation only: no other part of Syami reads it. A missing, unreadable or invalid file
-gives the defaults; saving merges into the file (other keys are kept) and replaces it atomically.
-
-- `mode`: "full" (the start-up sprite beside the greeting), "compact" (default: a small face) or "off".
-- `style`: "auto" (half blocks where the terminal supports colour and Unicode, else plain text),
-  "blocks" or "ascii".
+- `shown`: True, or False after `/mascot off` (or `/mascot sleep`).
+- `style`: "auto" (Sixel where the terminal supports it, else half blocks, else text), "sixel", "blocks"
+  or "text".
+A missing or invalid file gives the defaults; saving keeps every other key and replaces the file
+atomically. Settings from the earlier design are read sensibly (mode "off" means hidden).
 """
 from __future__ import annotations
 
@@ -20,14 +18,13 @@ from syami.infrastructure.runtime.paths import resolve_home
 
 logger = logging.getLogger(__name__)
 
-MODES = ("full", "compact", "off")
-STYLES = ("auto", "blocks", "ascii")
+STYLES = ("auto", "sixel", "blocks", "text")
 FILENAME = "settings.json"
 
 
 @dataclass(frozen=True)
 class MascotSettings:
-    mode: str = "compact"
+    shown: bool = True
     style: str = "auto"
 
 
@@ -38,40 +35,33 @@ def settings_path() -> Path:
 def _read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
         return {}
-    except (OSError, UnicodeDecodeError, ValueError) as error:
-        logger.warning("Settings file unreadable (%s); using defaults.", type(error).__name__)
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 def load_settings(path: Path | None = None) -> MascotSettings:
-    try:
-        path = path or settings_path()
-    except RuntimeError:  # no data folder can be determined: defaults
+    raw = _read(path or settings_path()).get("mascot")
+    if not isinstance(raw, dict):
         return MascotSettings()
-    section = _read(path).get("mascot")
-    if not isinstance(section, dict):
-        return MascotSettings()
-    mode = section.get("mode") if section.get("mode") in MODES else MascotSettings.mode
-    style = section.get("style") if section.get("style") in STYLES else MascotSettings.style
-    return MascotSettings(mode, style)
+    shown = raw.get("shown")
+    if not isinstance(shown, bool):
+        shown = raw.get("mode") != "off"  # the earlier design's setting
+    style = raw.get("style")
+    style = "text" if style == "ascii" else style
+    return MascotSettings(shown, style if isinstance(style, str) and style in STYLES else "auto")
 
 
 def save_settings(settings: MascotSettings, path: Path | None = None) -> bool:
-    """Write the setting; False (logged) when it could not be saved."""
-    if settings.mode not in MODES or settings.style not in STYLES:
-        raise ValueError(f"invalid mascot setting {settings}")
+    target = path or settings_path()
+    data = _read(target)
+    data["mascot"] = {"shown": settings.shown, "style": settings.style}
     try:
-        path = path or settings_path()
-        data = _read(path)
-        data["mascot"] = {"mode": settings.mode, "style": settings.style}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(temporary, target)
         return True
-    except (OSError, RuntimeError) as error:
-        logger.warning("Could not save the mascot setting (%s).", type(error).__name__)
+    except OSError as error:
+        logger.warning("The mascot setting could not be saved (%s).", type(error).__name__)
         return False

@@ -258,6 +258,8 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
         render_clarification(console, outcome)
         return
 
+    if outcome.shown_search and not outcome.start:
+        console.print(Text.assemble(("Searching: ", "muted"), (outcome.shown_search, "brand.soft")))
     count = len(response.results)
     start = min(outcome.start, count)
     end = min(start + PAGE_SIZE, count)
@@ -664,11 +666,10 @@ def render_help(console: Console) -> None:
     console.print(table)
 
 
-def render_banner(console: Console) -> None:
-    """The start-up identity (D-089): wordmark, tagline, greeting. No counts or diagnostics."""
+def render_banner(console: Console, greeting: str = copy.GREETING) -> None:
+    """The start-up identity in text: wordmark, tagline, greeting. No counts or diagnostics."""
     console.print()
     console.print(Text.assemble(("Syami", "brand"), (" ✦", "flame")))
     console.print(Text(copy.TAGLINE, "muted"))
     console.print()
-    console.print(Text.assemble(("> ", "brand.deep"), (copy.GREETING, "brand.soft")))
-    console.print()
+    console.print(Text(greeting, "brand.soft"))

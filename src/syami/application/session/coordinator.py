@@ -15,7 +15,7 @@ Nothing here renders text or touches the terminal.
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 import logging
 import os
@@ -73,6 +73,7 @@ class SearchOutcome:
     start: int = 0  # the first item shown (0-based); `more` shows the next page
     roots: tuple[str, ...] = ()  # the indexed folders, so results can be shown relative to them
     offer_all: bool = False  # nothing in this workspace, and others exist: offer `/search all` (never run it)
+    shown_search: str | None = None  # a refinement's new search text, shown before the results (§5.4)
 
 
 @dataclass(frozen=True)
@@ -354,7 +355,7 @@ class SessionCoordinator:
         with context:
             self.events.publish(self._activity(request))
             try:
-                outcome = self._dispatch(request)
+                outcome = self._interpret_and_dispatch(request)
             except Exception:
                 self.events.publish(Activity.ERROR)
                 raise
@@ -369,11 +370,67 @@ class SessionCoordinator:
 
     def _activity(self, request: Request) -> Activity:
         """What this turn genuinely does, for the activity events."""
+        if request.kind is RequestKind.SEARCH and request.free_form and self._llm_usable():
+            return Activity.INTERPRETING
         if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
             return Activity.SEARCHING
         if request.kind is RequestKind.APPROVE and self.pending_confirmation() in ("import", "remove_model"):
             return Activity.FILE_OPERATION  # copying a model into Syami's store, or deleting its copy
         return Activity.WORKING
+
+    # --- the interpreter (M2 item 10; §2, §4) ---------------------------------------------------------
+
+    def _llm_usable(self) -> bool:
+        """Installed and turned on (it may still need loading). Never loads anything itself."""
+        try:
+            return self.llm.usable()
+        except Exception:
+            return False
+
+    def interpreter_will_run(self, request: Request) -> bool:
+        return request.kind is RequestKind.SEARCH and request.free_form and self._llm_usable()
+
+    def _context(self):
+        from syami.application.interpreter.interpreter import SessionContext
+
+        latest = self.latest()
+        active = ws.active_workspace(self.db_path)
+        return SessionContext(latest.handle if latest else None, latest.search_text if latest else None,
+                              len(latest.items) if latest else 0, active.name if active else None)
+
+    def _interpret_and_dispatch(self, request: Request) -> Outcome:
+        """A free-form turn goes through the interpreter when the language model can run; its validated
+        request is dispatched like any other. Anything that goes wrong falls back to the deterministic
+        path: the user's words are searched (§2 rule 4)."""
+        if not self.interpreter_will_run(request):
+            return self._dispatch(request)
+        from syami.application.interpreter.interpreter import InterpretationError, Interpreter
+        from syami.application.llm.runtime import LLMUnavailable
+
+        try:
+            interpretation = Interpreter(self.llm.chat).interpret(request.text, self._context())
+        except LLMUnavailable as error:
+            self._notice(Message("llm_fallback", {"reason": error.reason}))
+            return self._dispatch(request)
+        except InterpretationError as error:
+            logger.info("Interpreter output not usable (%s); searched the words instead.", error)
+            return self._dispatch(request)
+        except Exception as error:
+            logger.warning("Interpreter failed (%s); searched the words instead.", type(error).__name__)
+            return self._dispatch(request)
+        interpreted = interpretation.request
+        if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
+            return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
+        if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
+            return Message("undo_unavailable")
+        if interpreted.kind is RequestKind.CHAT and interpretation.reply:
+            with self._lock:
+                self._confirm = None
+            return Message("chat_llm", {"text": interpretation.reply})
+        outcome = self._dispatch(interpreted)
+        if interpretation.shown_search and isinstance(outcome, SearchOutcome):
+            outcome = replace(outcome, shown_search=interpretation.shown_search)
+        return outcome
 
     def _dispatch(self, request: Request) -> Outcome:
         kind = request.kind
@@ -612,6 +669,13 @@ class SessionCoordinator:
 
     def active_summary(self) -> WorkspaceSummary | None:
         return next((s for s in self._summaries() if s.active), None)
+
+    def pending_work(self) -> int | None:
+        """Files waiting to be read (0: nothing pending). None: a folder has never been scanned yet."""
+        status = index_status(self.db_path)
+        if any(folder.last_scan_at is None for folder in status.folders):
+            return None
+        return status.queued
 
     @property
     def indexing(self) -> bool:

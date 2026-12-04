@@ -42,3 +42,4 @@ class Request:
     answers: tuple[int, ...] = ()  # ANSWER: the chosen option (1-based) for each pending question
     task: str | None = None  # TASK: the action word the user used (move, copy, delete, ...)
     everywhere: bool = False  # SEARCH: across every workspace, asked for explicitly (D-094); else the active one
+    free_form: bool = False  # SEARCH from the fast path that is not certainly a plain search: the interpreter reads it

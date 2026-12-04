@@ -72,6 +72,7 @@ flowchart TD
 | Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`; the mascot as a presentation component, D-089) | `interface/` | Built: `syami lockin`, `syami search --json`, rendering (D-090); the mascot companion, `interface/mascot/` (D-093) |
 | Session coordinator (lifecycle, background lane, LLM load and idle unload, shutdown; D-084) | `application/session/` | Built: lifecycle, turns, lane, events (D-090); LLM residency (D-095) |
 | LLM runtime (`llama-server` in a Job Object, loopback and key, device choice, on-demand load, idle unload, memory policy) | `infrastructure/llm/`, `application/llm/` | Built (D-095) |
+| Interpreter (free-form turns → schema-constrained output → deterministic validation → requests) | `application/interpreter/` (versioned prompts in `prompts/`) | Built (D-096); the LLM gate is pending |
 | Router and interpreter (search, refinement, chat, help, status: M2; tasks: M5), result handles and actions (M3) | `application/session/`, `application/assistant/` | Planned, M2, M3, M5 |
 | Folder, exclusion and status services | `application/folders.py`, `application/status.py`, `application/exclusion/` | Built (D-090) |
 | Model manager (catalog, consent, `certifi`-verified downloads, D-076) | `application/models/`, `infrastructure/models/` | Planned, M2 |
