@@ -25,6 +25,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/pause, /resume", "pause or resume background indexing"),
     ("/status", "folders, index, queue and models"),
     ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
+    ("/llm", "the local language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
     ("/sleep, /wake", "let Syami nap, or wake it (the mascot only; everything else keeps working)"),
     ("/mascot", "full · compact · off  ·  blocks · ascii · auto (how Syami appears; saved)"),
     ("/clear", "clear the screen"),

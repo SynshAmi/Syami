@@ -89,6 +89,27 @@ class StatusOutcome:
     lane: LaneSnapshot | None
     embedding: ModelState
     embedding_source: str | None = None  # "store", "cache", "path" once loaded
+    llm: Any = None  # application.llm.runtime.LLMStatus
+
+
+@dataclass(frozen=True)
+class LLMOutcome:
+    """The language model's status, after a change if one was asked for (D-072, D-074)."""
+    status: Any  # LLMStatus
+    changed: str | None = None  # "on" | "off" | "unloaded"
+    reason: str | None = None  # why a request could not be done
+
+
+@dataclass(frozen=True)
+class LLMTestOutcome:
+    result: Any  # SelfTest
+
+
+@dataclass(frozen=True)
+class LLMEnablePreview:
+    """On a machine with 8 GB of RAM or less the model is off by default; turning it on shows this first (D-074)."""
+    memory_mb: int  # the catalog's estimate
+    total_gb: float
 
 
 @dataclass(frozen=True)
@@ -192,7 +213,8 @@ class ModelRemoved:
 
 Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
-           | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview)
+           | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
+           | LLMTestOutcome | LLMEnablePreview)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -200,7 +222,7 @@ WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 class SessionCoordinator:
     def __init__(self, db_path=None, *, embedder: Any = None, store: Any = _REGISTRY, planner_factory=None,
                  lane: BackgroundLane | None = None, background: bool = True, events: ActivityBus | None = None,
-                 interval_seconds: float = 1800.0):
+                 interval_seconds: float = 1800.0, llm: Any = None):
         """`background=False` (one-shot commands, tests) starts no lane and loads models on first use.
         `lane` and `embedder` may be injected (tests); by default they are built lazily."""
         self.db_path = db_path
@@ -221,6 +243,7 @@ class SessionCoordinator:
         self._started = False
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
         self._models: Any = None  # ModelManager, built on first use
+        self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
         self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -255,7 +278,18 @@ class SessionCoordinator:
         stopped = True
         if self._lane is not None:
             stopped = self._lane.stop(timeout)
+        if self._llm is not None:
+            self._llm.shutdown()  # the server would end with Syami anyway (its Job Object); stop it cleanly
         return stopped
+
+    @property
+    def llm(self):
+        """The language model runtime (D-072). Creating it loads nothing."""
+        if self._llm is None:
+            from syami.application.llm.runtime import LLMRuntime
+
+            self._llm = LLMRuntime(indexing=lambda: self.indexing)
+        return self._llm
 
     def notices(self) -> list[Message]:
         """Genuine notices produced in the background since the last call (a missing model)."""
@@ -499,7 +533,7 @@ class SessionCoordinator:
             return Message("clear")
         if name == "status":
             return StatusOutcome(index_status(self.db_path), self._lane.snapshot() if self._lane else None,
-                                 self._embedding_state, self.embedding_source)
+                                 self._embedding_state, self.embedding_source, self._llm_status())
         if name == "broader":
             return self._broader()
         if name == "more":
@@ -522,6 +556,8 @@ class SessionCoordinator:
             return self._exclude(args)
         if name == "models":
             return self._models_command(args)
+        if name == "llm":
+            return self._llm_command(args)
         if name == "scan":
             if not list_folders(self.db_path):
                 return Message("no_folders")
@@ -704,6 +740,52 @@ class SessionCoordinator:
                                          "pattern": ", ".join((described or {}).get("patterns", [])),
                                          "via": current if current != path else None})
 
+    # --- the language model (D-072, D-074) ----------------------------------------------------------
+
+    def _llm_status(self):
+        try:
+            return self.llm.status()
+        except Exception as error:  # status must never break /status
+            logger.warning("LLM status unavailable (%s).", type(error).__name__)
+            return None
+
+    def _llm_command(self, args: tuple[str, ...]) -> Outcome:
+        """`/llm [status | on | off | test | unload]`."""
+        from syami.application.llm.runtime import LLMUnavailable
+
+        action = args[0].lower() if args else "status"
+        runtime = self.llm
+        if action == "status":
+            return LLMOutcome(runtime.status())
+        if action == "on":
+            if runtime.low_memory_machine() and not runtime.enabled():
+                with self._lock:
+                    self._confirm = ("llm_on", None)
+                installation = None
+                try:
+                    from syami.application.llm.runtime import store_installation
+
+                    installation = store_installation()
+                except Exception:
+                    pass
+                memory = runtime.machine_memory()
+                return LLMEnablePreview(installation.memory_mb if installation else 3000,
+                                        (memory.total_bytes / 2**30) if memory else 0.0)
+            runtime.set_enabled(True)
+            return LLMOutcome(runtime.status(), "on")
+        if action == "off":
+            runtime.set_enabled(False)
+            return LLMOutcome(runtime.status(), "off")
+        if action == "unload":
+            runtime.unload()
+            return LLMOutcome(runtime.status(), "unloaded")
+        if action == "test":
+            try:
+                return LLMTestOutcome(runtime.self_test())
+            except LLMUnavailable as error:
+                return LLMOutcome(runtime.status(), None, error.reason)
+        return Message("usage", {"command": "llm"}, error=True)
+
     # --- models (D-065, D-089) ---------------------------------------------------------------------
 
     def _manager(self):
@@ -762,6 +844,9 @@ class SessionCoordinator:
                 return ModelImported(payload.entry, installed)
             if action == "remove_model":
                 return ModelRemoved(self._manager().remove(payload.id))
+            if action == "llm_on":
+                self.llm.set_enabled(True)
+                return LLMOutcome(self.llm.status(), "on")
             if action == "remove_workspace":
                 with self._exclusive():
                     ws.remove_workspace(self.db_path, payload)

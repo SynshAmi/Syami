@@ -26,6 +26,7 @@ COMMANDS = {
     "details": "details",
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
+    "llm": "llm", "assistant": "llm",
     "quit": "quit", "exit": "quit", "q": "quit",
 }
 

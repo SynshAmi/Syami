@@ -114,6 +114,289 @@
           "sha256": "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50"
         }
       ]
+    },
+    {
+      "id": "llama-cpp-b12774-cpu",
+      "capability": "runtime",
+      "name": "llama.cpp b12774 (CPU)",
+      "model_id": "llama.cpp-b12774-cpu",
+      "revision": "b12774",
+      "licence": "MIT; Apache-2.0 (libomp)",
+      "status": "default",
+      "runtime": "llama-server",
+      "decision": "D-072",
+      "source": {
+        "kind": "llama_cpp_release",
+        "build": "b12774",
+        "archive": "llama-b12774-bin-win-cpu-x64.zip",
+        "archive_sha256": "44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836",
+        "provenance": "Pinned per file from the release archive, whose SHA-256 matched GitHub's published digest when it was downloaded in M1 (2026-12-03). Not Authenticode-signed (D-072). Import the extracted folder; only these files are copied."
+      },
+      "estimates": {
+        "memory_mb": 100,
+        "vram_mb": 0
+      },
+      "files": [
+        {
+          "path": "ggml-base.dll",
+          "size": 849920,
+          "sha256": "3a8cfdb34d404cb2ec844a184e857b60336de407ca018ec37b3c10882eb59a67"
+        },
+        {
+          "path": "ggml-cpu-alderlake.dll",
+          "size": 1502720,
+          "sha256": "2246b3d61947cc77fc8c053bcd0015dfff39d1ebb38b9c7a75c40caec666fb53"
+        },
+        {
+          "path": "ggml-cpu-cannonlake.dll",
+          "size": 1737728,
+          "sha256": "ef40121189b72020aec77e67a2388fec76088a9068b2ff2de0ac3ea2c06f2661"
+        },
+        {
+          "path": "ggml-cpu-cascadelake.dll",
+          "size": 1706496,
+          "sha256": "581897158c338521d2d685c37f2fd194c6074eb444fc50b20f1f6527b0045a5d"
+        },
+        {
+          "path": "ggml-cpu-cooperlake.dll",
+          "size": 1715712,
+          "sha256": "4f7f463c14f1ca6d16e8c6a2b2f957809b9e4be37c005918b2d97a3fb196111d"
+        },
+        {
+          "path": "ggml-cpu-haswell.dll",
+          "size": 1508352,
+          "sha256": "f06fd1895b6b0af11fc0112f4d690aa317826261202d6aa891f17c6720e61c8e"
+        },
+        {
+          "path": "ggml-cpu-icelake.dll",
+          "size": 1715200,
+          "sha256": "b0ea1fb51cce3cdc3c370109ee23c485e256b77f8326c7b8d29fc6c51cb3871a"
+        },
+        {
+          "path": "ggml-cpu-ivybridge.dll",
+          "size": 1376768,
+          "sha256": "a1b2e99f4ee0c4028d29c7ae9e08773f5a5402a064f03fc503a143f8e38ea8aa"
+        },
+        {
+          "path": "ggml-cpu-piledriver.dll",
+          "size": 1371136,
+          "sha256": "7a8191c82bd64fe1bcd0cc95675ba6af7094f07de07eb55192805515fedc5b0a"
+        },
+        {
+          "path": "ggml-cpu-sandybridge.dll",
+          "size": 1346048,
+          "sha256": "a0fefbd9bb2ef138075bc012f5dd6c88fbe820898636b1fc14f1aca3bbe7ee03"
+        },
+        {
+          "path": "ggml-cpu-sapphirerapids.dll",
+          "size": 1994752,
+          "sha256": "dd4947f2c500038444de4e2d202c3d54a9f10bbc3ca662351082cf910c3e4d19"
+        },
+        {
+          "path": "ggml-cpu-skylakex.dll",
+          "size": 1729024,
+          "sha256": "13d486e0a15fd3d7523914435809595b9f808f6e188456e612874e2f40b037fd"
+        },
+        {
+          "path": "ggml-cpu-sse42.dll",
+          "size": 968704,
+          "sha256": "fe3ac0798aa2ffa711fc2ef5b62f2fdd701cf0a53f76df58b61c2bd7abffd9ca"
+        },
+        {
+          "path": "ggml-cpu-x64.dll",
+          "size": 961536,
+          "sha256": "9f2c6a8b87f24f03bbde96a50cbe6587e91752614b171ca505d6c7f92c06aba3"
+        },
+        {
+          "path": "ggml-cpu-zen4.dll",
+          "size": 1724416,
+          "sha256": "85e8f1b7aff02fbfece3eea7cfa14ea076ff2862fd4805fee4eeb6b784a3f665"
+        },
+        {
+          "path": "ggml.dll",
+          "size": 78848,
+          "sha256": "3def3e6741d886efd04c541f27549000517f43ea27e87bd6dba4618d8c094657"
+        },
+        {
+          "path": "libomp.dll",
+          "size": 856064,
+          "sha256": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40"
+        },
+        {
+          "path": "LICENSE-LLVM-OpenMP",
+          "size": 19741,
+          "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        },
+        {
+          "path": "llama-common.dll",
+          "size": 8748032,
+          "sha256": "842187e84dd1dbf1c6c810b4f61807cd23c006dcc6fe2761b9059237cd841599"
+        },
+        {
+          "path": "llama-server-impl.dll",
+          "size": 9923584,
+          "sha256": "db162747c9b0936f41a8d907e7ef6020b7431c5b0cff779754a0125f62719dd9"
+        },
+        {
+          "path": "llama-server.exe",
+          "size": 10240,
+          "sha256": "e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3"
+        },
+        {
+          "path": "llama.dll",
+          "size": 4271104,
+          "sha256": "99cce170a625d228983c3fa7fc3429ffc41779c3f8839883611a5d57d27531bb"
+        },
+        {
+          "path": "mtmd.dll",
+          "size": 3052032,
+          "sha256": "c03b6d1fc850d9a345cb4e554aaac2dc1b4cdc05ac1f819e07dac473a93aa70e"
+        }
+      ]
+    },
+    {
+      "id": "llama-cpp-b12774-vulkan",
+      "capability": "runtime",
+      "name": "llama.cpp b12774 (Vulkan GPU)",
+      "model_id": "llama.cpp-b12774-vulkan",
+      "revision": "b12774",
+      "licence": "MIT; Apache-2.0 (libomp)",
+      "status": "optional",
+      "runtime": "llama-server",
+      "decision": "D-072",
+      "source": {
+        "kind": "llama_cpp_release",
+        "build": "b12774",
+        "archive": "llama-b12774-bin-win-vulkan-x64.zip",
+        "archive_sha256": "d29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22",
+        "provenance": "Pinned per file from the release archive, whose SHA-256 matched GitHub's published digest when it was downloaded in M1 (2026-12-03). Not Authenticode-signed (D-072). Import the extracted folder; only these files are copied."
+      },
+      "estimates": {
+        "memory_mb": 150,
+        "vram_mb": 0
+      },
+      "files": [
+        {
+          "path": "ggml-base.dll",
+          "size": 849920,
+          "sha256": "3a8cfdb34d404cb2ec844a184e857b60336de407ca018ec37b3c10882eb59a67"
+        },
+        {
+          "path": "ggml-cpu-alderlake.dll",
+          "size": 1502720,
+          "sha256": "2246b3d61947cc77fc8c053bcd0015dfff39d1ebb38b9c7a75c40caec666fb53"
+        },
+        {
+          "path": "ggml-cpu-cannonlake.dll",
+          "size": 1737728,
+          "sha256": "ef40121189b72020aec77e67a2388fec76088a9068b2ff2de0ac3ea2c06f2661"
+        },
+        {
+          "path": "ggml-cpu-cascadelake.dll",
+          "size": 1706496,
+          "sha256": "581897158c338521d2d685c37f2fd194c6074eb444fc50b20f1f6527b0045a5d"
+        },
+        {
+          "path": "ggml-cpu-cooperlake.dll",
+          "size": 1715712,
+          "sha256": "4f7f463c14f1ca6d16e8c6a2b2f957809b9e4be37c005918b2d97a3fb196111d"
+        },
+        {
+          "path": "ggml-cpu-haswell.dll",
+          "size": 1508352,
+          "sha256": "f06fd1895b6b0af11fc0112f4d690aa317826261202d6aa891f17c6720e61c8e"
+        },
+        {
+          "path": "ggml-cpu-icelake.dll",
+          "size": 1715200,
+          "sha256": "b0ea1fb51cce3cdc3c370109ee23c485e256b77f8326c7b8d29fc6c51cb3871a"
+        },
+        {
+          "path": "ggml-cpu-ivybridge.dll",
+          "size": 1376768,
+          "sha256": "a1b2e99f4ee0c4028d29c7ae9e08773f5a5402a064f03fc503a143f8e38ea8aa"
+        },
+        {
+          "path": "ggml-cpu-piledriver.dll",
+          "size": 1371136,
+          "sha256": "7a8191c82bd64fe1bcd0cc95675ba6af7094f07de07eb55192805515fedc5b0a"
+        },
+        {
+          "path": "ggml-cpu-sandybridge.dll",
+          "size": 1346048,
+          "sha256": "a0fefbd9bb2ef138075bc012f5dd6c88fbe820898636b1fc14f1aca3bbe7ee03"
+        },
+        {
+          "path": "ggml-cpu-sapphirerapids.dll",
+          "size": 1994752,
+          "sha256": "dd4947f2c500038444de4e2d202c3d54a9f10bbc3ca662351082cf910c3e4d19"
+        },
+        {
+          "path": "ggml-cpu-skylakex.dll",
+          "size": 1729024,
+          "sha256": "13d486e0a15fd3d7523914435809595b9f808f6e188456e612874e2f40b037fd"
+        },
+        {
+          "path": "ggml-cpu-sse42.dll",
+          "size": 968704,
+          "sha256": "fe3ac0798aa2ffa711fc2ef5b62f2fdd701cf0a53f76df58b61c2bd7abffd9ca"
+        },
+        {
+          "path": "ggml-cpu-x64.dll",
+          "size": 961536,
+          "sha256": "9f2c6a8b87f24f03bbde96a50cbe6587e91752614b171ca505d6c7f92c06aba3"
+        },
+        {
+          "path": "ggml-cpu-zen4.dll",
+          "size": 1724416,
+          "sha256": "85e8f1b7aff02fbfece3eea7cfa14ea076ff2862fd4805fee4eeb6b784a3f665"
+        },
+        {
+          "path": "ggml-vulkan.dll",
+          "size": 44961280,
+          "sha256": "23d10ae741b1308edef82cf09129ce1591d661949b007014c2f8c83644e90597"
+        },
+        {
+          "path": "ggml.dll",
+          "size": 78848,
+          "sha256": "3def3e6741d886efd04c541f27549000517f43ea27e87bd6dba4618d8c094657"
+        },
+        {
+          "path": "libomp.dll",
+          "size": 856064,
+          "sha256": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40"
+        },
+        {
+          "path": "LICENSE-LLVM-OpenMP",
+          "size": 19741,
+          "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        },
+        {
+          "path": "llama-common.dll",
+          "size": 8748032,
+          "sha256": "842187e84dd1dbf1c6c810b4f61807cd23c006dcc6fe2761b9059237cd841599"
+        },
+        {
+          "path": "llama-server-impl.dll",
+          "size": 9923584,
+          "sha256": "db162747c9b0936f41a8d907e7ef6020b7431c5b0cff779754a0125f62719dd9"
+        },
+        {
+          "path": "llama-server.exe",
+          "size": 10240,
+          "sha256": "e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3"
+        },
+        {
+          "path": "llama.dll",
+          "size": 4271104,
+          "sha256": "99cce170a625d228983c3fa7fc3429ffc41779c3f8839883611a5d57d27531bb"
+        },
+        {
+          "path": "mtmd.dll",
+          "size": 3052032,
+          "sha256": "c03b6d1fc850d9a345cb4e554aaac2dc1b4cdc05ac1f819e07dac473a93aa70e"
+        }
+      ]
     }
   ]
 }

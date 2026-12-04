@@ -1,0 +1,319 @@
+"""The LLM runtime in a session (D-072, D-074, D-084; ASSISTANT_TASKS_MODELS §13.3, §14).
+
+- **On demand.** Nothing loads at start-up. The first request that needs the model starts
+  `llama-server`, waits until it is healthy and warms it up. It stays warm while used and unloads after
+  `idle_minutes` without a request (working default 10, until E22).
+- **Policy before loading:**
+  - off unless enabled; the default is off on machines with 8 GB of RAM or less (D-074), on otherwise;
+  - on a low-memory machine it does not load while background indexing runs (D-084);
+  - available memory is checked against the catalog's estimate; if short, it declines with the
+    figures (labelled as estimates) instead of risking the system (§14).
+- **Device:** an explicit choice by name and free memory (D-072); the Vulkan build is used only when
+  it is installed and a suitable NVIDIA GPU has room, otherwise the CPU build.
+- **Failures** are typed and reported as "unavailable" with a plain reason. Search and structured
+  tasks never depend on this (§18). A crash during a request restarts the server once and retries.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from enum import Enum
+import json
+import logging
+from pathlib import Path
+import threading
+import time
+from typing import Any
+
+from syami.application.llm.settings import LLMSettings, LOW_MEMORY_BYTES, load_settings, save_settings
+from syami.infrastructure.llm.devices import Device, choose_device, list_devices
+from syami.infrastructure.llm.llama_server import ChatResult, LLMError, LlamaServer, ServerCrashed, ServerSpec
+from syami.infrastructure.llm.system import Memory, memory_status
+
+logger = logging.getLogger(__name__)
+
+GPU_HOST_MB = 1024  # host memory with the weights on the GPU and --load-mode none (M1: 0.9 GB)
+VRAM_MARGIN_MB = 512
+
+
+class LLMState(str, Enum):
+    NOT_INSTALLED = "not_installed"
+    OFF = "off"
+    IDLE = "idle"  # installed and enabled, not loaded
+    LOADING = "loading"
+    READY = "ready"
+    UNAVAILABLE = "unavailable"  # the last attempt failed; the reason says why
+
+
+@dataclass(frozen=True)
+class Installation:
+    """What is installed and verified in Syami's store."""
+    model: Path
+    model_name: str
+    memory_mb: int  # the catalog's estimates for the model
+    vram_mb: int
+    cpu_executable: tuple[str, ...] | None
+    gpu_executable: tuple[str, ...] | None  # the Vulkan build
+
+
+@dataclass(frozen=True)
+class LLMStatus:
+    state: LLMState
+    model: str | None = None
+    device: str | None = None  # "CPU" or the GPU's name, once chosen
+    reason: str | None = None
+    load_seconds: float | None = None
+    idle_minutes: float = 10
+    low_memory_machine: bool = False
+    enabled: bool = False
+
+
+@dataclass(frozen=True)
+class SelfTest:
+    device: str
+    load_seconds: float
+    request_seconds: float
+    reply: str
+    valid: bool
+
+
+class LLMUnavailable(Exception):
+    def __init__(self, state: LLMState, reason: str):
+        super().__init__(reason)
+        self.state = state
+        self.reason = reason
+
+
+SELF_TEST_SCHEMA = {"type": "object", "properties": {"kind": {"type": "string", "enum": ["search", "task", "chat"]}},
+                    "required": ["kind"], "additionalProperties": False}
+
+
+def store_installation(store: Any = None, catalog: Any = None) -> Installation | None:
+    """The conversation model and runtime builds installed in Syami's store (sizes checked), or None."""
+    from syami.application.models.catalog import load_catalog
+    from syami.infrastructure.models.store import ModelStore
+
+    store = store or ModelStore()
+    catalog = catalog or load_catalog()
+    model_entry = next((e for e in catalog.for_capability("conversation") if e.status == "default"), None)
+    if model_entry is None or store.installed(model_entry) is None or not store.quick_check(model_entry):
+        return None
+
+    def executable(entry_id: str) -> tuple[str, ...] | None:
+        entry = catalog.get(entry_id)
+        if entry is None or store.installed(entry) is None or not store.quick_check(entry):
+            return None
+        return (str(store.model_dir(entry) / "llama-server.exe"),)
+
+    cpu, gpu = executable("llama-cpp-b12774-cpu"), executable("llama-cpp-b12774-vulkan")
+    if cpu is None and gpu is None:
+        return None
+    return Installation(store.model_dir(model_entry) / model_entry.files[0].path, model_entry.name,
+                        int(model_entry.estimates.get("memory_mb", 3000)), int(model_entry.estimates.get("vram_mb", 0)),
+                        cpu, gpu)
+
+
+class LLMRuntime:
+    def __init__(self, *, resolve: Callable[[], Installation | None] = store_installation,
+                 settings_file: Path | None = None, memory: Callable[[], Memory | None] = memory_status,
+                 indexing: Callable[[], bool] = lambda: False,
+                 server_factory: Callable[[ServerSpec], LlamaServer] = LlamaServer,
+                 devices: Callable[[str], list[Device]] = list_devices,
+                 clock: Callable[[], float] = time.monotonic, idle_poll_seconds: float = 5.0):
+        self._resolve = resolve
+        self._settings_file = settings_file
+        self._memory = memory
+        self._indexing = indexing
+        self._factory = server_factory
+        self._devices = devices
+        self._clock = clock
+        self._poll = idle_poll_seconds
+        self._lock = threading.RLock()
+        self._server: LlamaServer | None = None
+        self._state = LLMState.IDLE
+        self._reason: str | None = None
+        self._device: str | None = None
+        self._model_name: str | None = None
+        self._load_seconds: float | None = None
+        self._last_used = 0.0
+        self._stop = threading.Event()
+        self._watcher: threading.Thread | None = None
+
+    # --- settings ----------------------------------------------------------------------------
+
+    def settings(self) -> LLMSettings:
+        return load_settings(self._settings_file)
+
+    def machine_memory(self) -> Memory | None:
+        return self._memory()
+
+    def low_memory_machine(self) -> bool:
+        memory = self._memory()
+        return memory is not None and memory.total_bytes <= LOW_MEMORY_BYTES
+
+    def enabled(self, settings: LLMSettings | None = None) -> bool:
+        settings = settings or self.settings()
+        return settings.enabled if settings.enabled is not None else not self.low_memory_machine()
+
+    def set_enabled(self, enabled: bool) -> bool:
+        """Turn the assistant's model on or off (persisted). Off also unloads it now."""
+        ok = save_settings(replace(self.settings(), enabled=enabled), self._settings_file)
+        if not enabled:
+            self.unload()
+            with self._lock:
+                self._state, self._reason = LLMState.IDLE, None
+        return ok
+
+    # --- status ------------------------------------------------------------------------------
+
+    def status(self) -> LLMStatus:
+        """The current state, without loading anything."""
+        settings = self.settings()
+        low = self.low_memory_machine()
+        enabled = self.enabled(settings)
+        with self._lock:
+            loaded = self._server is not None and self._server.alive
+            state, reason = self._state, self._reason
+            if loaded:
+                state, reason = LLMState.READY, None
+            elif state in (LLMState.READY, LLMState.LOADING):
+                state = LLMState.IDLE
+        installation = self._resolve() if not loaded else None
+        if not loaded and installation is None:
+            state, reason = LLMState.NOT_INSTALLED, None
+        elif not enabled and not loaded:
+            state, reason = LLMState.OFF, None
+        name = installation.model_name if installation else (self._model_name if loaded else None)
+        return LLMStatus(state, name, self._device if loaded else None, reason, self._load_seconds,
+                         settings.idle_minutes, low, enabled)
+
+    # --- loading -----------------------------------------------------------------------------
+
+    def ensure_ready(self) -> LlamaServer:
+        """The running server, starting it if needed. Raises LLMUnavailable with a plain reason."""
+        with self._lock:
+            if self._server is not None and self._server.alive:
+                self._last_used = self._clock()
+                return self._server
+            settings = self.settings()
+            if not self.enabled(settings):
+                raise LLMUnavailable(LLMState.OFF, "the language model is off (/llm on turns it on)")
+            installation = self._resolve()
+            if installation is None:
+                raise LLMUnavailable(LLMState.NOT_INSTALLED, "the language model isn't installed")
+            low = self.low_memory_machine()
+            if low and self._indexing():
+                raise LLMUnavailable(LLMState.UNAVAILABLE, "on this machine's memory it waits until background "
+                                                           "indexing has finished")
+            spec = self._spec(installation, settings)
+            self._check_memory(installation, spec.device)
+            self._state, self._reason = LLMState.LOADING, None
+            server = self._factory(spec)
+            try:
+                began = self._clock()
+                server.start()
+                server.warm_up()
+                self._load_seconds = self._clock() - began
+            except LLMError as error:
+                server.stop()
+                self._state, self._reason = LLMState.UNAVAILABLE, error.reason
+                logger.warning("The language model could not start (%s).", type(error).__name__)
+                raise LLMUnavailable(LLMState.UNAVAILABLE, error.reason) from error
+            self._server, self._state = server, LLMState.READY
+            self._device = spec.device.description if spec.device else "CPU"
+            self._model_name = installation.model_name
+            self._last_used = self._clock()
+            self._start_watcher()
+            return server
+
+    def _spec(self, installation: Installation, settings: LLMSettings) -> ServerSpec:
+        device = None
+        if installation.gpu_executable is not None and settings.device.strip().lower() != "cpu":
+            found = self._devices(installation.gpu_executable[-1])
+            device = choose_device(found, installation.vram_mb + VRAM_MARGIN_MB, settings.device)
+        if device is not None and installation.gpu_executable is not None:
+            return ServerSpec(installation.gpu_executable, installation.model, device)
+        if installation.cpu_executable is None:
+            raise LLMUnavailable(LLMState.UNAVAILABLE, "no suitable GPU was found and the CPU runtime isn't "
+                                                       "installed (/models import llama-cpp-b12774-cpu <folder>)")
+        return ServerSpec(installation.cpu_executable, installation.model, None)
+
+    def _check_memory(self, installation: Installation, device: Device | None) -> None:
+        memory = self._memory()
+        if memory is None:
+            return
+        need_mb = GPU_HOST_MB if device is not None else installation.memory_mb
+        free_mb = memory.available_bytes // 2**20
+        if free_mb < need_mb:
+            raise LLMUnavailable(LLMState.UNAVAILABLE,
+                                 f"there isn't enough free memory to load it (it needs about {need_mb / 1024:.1f} GB, "
+                                 f"an estimate; {free_mb / 1024:.1f} GB is free). Close some programs and try again")
+
+    # --- requests -----------------------------------------------------------------------------
+
+    def chat(self, messages: Sequence[dict[str, str]], **options: Any) -> ChatResult:
+        """One request. A crash restarts the server once and retries; other failures are reported."""
+        for attempt in (1, 2):
+            server = self.ensure_ready()
+            try:
+                result = server.chat(messages, **options)
+                with self._lock:
+                    self._last_used = self._clock()
+                return result
+            except ServerCrashed as error:
+                logger.warning("The language model's server stopped during a request; restarting it.")
+                with self._lock:
+                    self._server = None
+                if attempt == 2:
+                    raise LLMUnavailable(LLMState.UNAVAILABLE, error.reason) from error
+            except LLMError as error:
+                raise LLMUnavailable(LLMState.UNAVAILABLE, error.reason) from error
+        raise AssertionError("unreachable")
+
+    def self_test(self) -> SelfTest:
+        """A real request through the whole path (§13.3: `--version` proves nothing)."""
+        began = self._clock()
+        self.ensure_ready()
+        loaded = self._clock() - began
+        result = self.chat([{"role": "system", "content": "Classify the user's request for a file assistant."},
+                            {"role": "user", "content": "find my resume from last year"}],
+                           schema=SELF_TEST_SCHEMA, max_tokens=40)
+        try:
+            valid = json.loads(result.content).get("kind") in ("search", "task", "chat")
+        except (ValueError, AttributeError):
+            valid = False
+        return SelfTest(self._device or "CPU", loaded, result.seconds, result.content.strip(), valid)
+
+    # --- unloading ----------------------------------------------------------------------------
+
+    def unload(self) -> bool:
+        with self._lock:
+            server, self._server = self._server, None
+            if server is None:
+                return False
+            self._state = LLMState.IDLE
+        server.stop()
+        return True
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        self.unload()
+
+    def _start_watcher(self) -> None:
+        if self._watcher is not None and self._watcher.is_alive():
+            return
+        self._watcher = threading.Thread(target=self._watch_idle, name="SyamiLLMIdle", daemon=True)
+        self._watcher.start()
+
+    def _watch_idle(self) -> None:
+        while not self._stop.wait(self._poll):
+            idle_seconds = self.settings().idle_minutes * 60
+            with self._lock:
+                server = self._server
+                idle = self._clock() - self._last_used
+            if server is None:
+                return
+            if idle >= idle_seconds:
+                logger.info("Language model unloaded after %.0f minutes unused.", idle / 60)
+                self.unload()
+                return

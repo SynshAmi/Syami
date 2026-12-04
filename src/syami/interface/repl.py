@@ -60,6 +60,8 @@ def _spinner_text(coordinator: SessionCoordinator, request: Request) -> str:
         if coordinator.embedding_state is ModelState.LOADING:
             return "Searching (loading the search model, first time this session)..."
         return "Searching..."
+    if request.command == "llm" and request.args[:1] == ("test",):
+        return "Starting the language model (a few seconds; longer the first time on a GPU)..."
     return "Working..."
 
 

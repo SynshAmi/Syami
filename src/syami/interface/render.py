@@ -28,6 +28,9 @@ from syami.application.session.coordinator import (
     FolderRemoved,
     FoldersOutcome,
     ImportPreview,
+    LLMEnablePreview,
+    LLMOutcome,
+    LLMTestOutcome,
     Message,
     ModelImported,
     ModelRemoved,
@@ -88,6 +91,15 @@ def render(console: Console, outcome) -> None:
             console.print(Text(f"{removal.pending_vector_cleanup} entries finish cleaning up in the background.", "muted"))
     elif isinstance(outcome, ExclusionsOutcome):
         render_exclusions(console, outcome)
+    elif isinstance(outcome, LLMOutcome):
+        render_llm(console, outcome)
+    elif isinstance(outcome, LLMTestOutcome):
+        render_llm_test(console, outcome)
+    elif isinstance(outcome, LLMEnablePreview):
+        console.print(Text(
+            f"This computer has {outcome.total_gb:.0f} GB of memory. The language model needs about "
+            f"{outcome.memory_mb / 1024:.1f} GB while loaded (an estimate), and answers will be slow on the CPU. "
+            "Search and commands never need it. Turn it on? (yes/no)"))
     elif isinstance(outcome, WorkspacesOutcome):
         render_workspaces(console, outcome)
     elif isinstance(outcome, WorkspaceInfo):
@@ -397,8 +409,28 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
     table.add_row("Search model", Text(f"{index.index_model or 'none'}: {_MODEL_WORDS[outcome.embedding]}"
                                        + (f" ({source})" if source else "")
                                        + ("; a new index is being built" if index.index_building else "")))
-    table.add_row("Conversation", Text("local language model not set up yet"))
+    table.add_row("Language model", Text(llm_line(outcome.llm)))
     console.print(table)
+
+
+def llm_line(status) -> str:
+    """One line on the language model (D-072, D-074): plain facts, no personality."""
+    if status is None:
+        return "status unavailable (see the log)"
+    state = status.state.value
+    name = status.model or "the language model"
+    if state == "not_installed":
+        return ("not installed. Import the model and its engine: /models import qwen3.5-4b-q4km, then "
+                "/models import llama-cpp-b12774-cpu <folder>")
+    if state == "off":
+        extra = " (off by default on machines with 8 GB of RAM or less)" if status.low_memory_machine else ""
+        return f"{name}: off{extra}. /llm on turns it on"
+    if state == "ready":
+        loaded = f", started in {status.load_seconds:.1f} s" if status.load_seconds else ""
+        return (f"{name}: ready on {status.device}{loaded}; unloads after {status.idle_minutes:g} minutes unused")
+    if state == "unavailable":
+        return f"{name}: unavailable ({status.reason}). Search and commands work as usual"
+    return f"{name}: installed, loads when needed"
 
 
 def render_folders(console: Console, folders) -> None:
@@ -421,6 +453,27 @@ def render_folders(console: Console, folders) -> None:
 
 _SCAN_NOTES = {"unreadable": " (some paths unreadable)", "stopped": " (stopped; continues next scan)",
                "failed": " (failed)"}
+
+
+def render_llm(console: Console, outcome: LLMOutcome) -> None:
+    if outcome.changed == "on":
+        console.print(Text.assemble(("Language model on. ", "ok"), ("It loads the first time it is needed.", "muted")))
+    elif outcome.changed == "off":
+        console.print(Text.assemble(("Language model off. ", "ok"), ("Search and commands work as usual.", "muted")))
+    elif outcome.changed == "unloaded":
+        console.print(Text("Language model unloaded; it loads again when needed.", "ok"))
+    if outcome.reason:
+        console.print(Text(f"The language model can't run: {outcome.reason}.", "error"))
+    console.print(Text(llm_line(outcome.status)))
+
+
+def render_llm_test(console: Console, outcome: LLMTestOutcome) -> None:
+    result = outcome.result
+    style = "ok" if result.valid else "error"
+    console.print(Text.assemble(("Self-test " + ("passed" if result.valid else "failed") + ": ", style),
+                                (f"ready on {result.device} in {result.load_seconds:.1f} s; a structured request "
+                                 f"took {result.request_seconds:.1f} s.", "")))
+    console.print(Text(f"Reply: {result.reply}", "muted"))
 
 
 def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
@@ -449,17 +502,20 @@ def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
 # --- models -----------------------------------------------------------------------------------------
 
 _CAPABILITY_WORDS = {"embedding": "meaning-based search", "conversation": "conversation in plain language",
+                     "runtime": "runs the language model",
                      "vision": "visual search", "ocr": "text in images"}
 
 
 def render_models(console: Console, models) -> None:
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
-    table.add_column("Model", no_wrap=True, style="brand.soft")
+    # Ids are typed in commands (/models import <id>): never cut. Long licences wrap instead.
+    table.add_column("Model", no_wrap=True, style="brand.soft",
+                     min_width=max((len(info.entry.id) for info in models), default=5))
     table.add_column("For", overflow="fold")
     table.add_column("Size", no_wrap=True, justify="right")
     wide = console.width >= MEDIUM
     if wide:
-        table.add_column("Licence", no_wrap=True)
+        table.add_column("Licence", overflow="fold")
     table.add_column("State", overflow="fold")
     for info in models:
         entry = info.entry

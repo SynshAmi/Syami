@@ -114,6 +114,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-092 | Model downloads: local import only for now (closes O-034) | decided | 2026-12-04 |
 | D-093 | M2 chunk 5: the mascot companion (compact strip, sprite sheet, events, sleep and wake) | decided for implementation; presentation superseded by D-094 | 2026-12-04 |
 | D-094 | Workspaces, onboarding, exclusion tiers, safe traversal, mascot redesign | decided (owner approved 2026-12-04, with refinements) | 2026-12-04 |
+| D-095 | M2 (9): the `llama-server` runtime adapter | built; working decisions open to owner review | 2026-12-05 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -2397,6 +2398,61 @@ Requirements:
 - D-089/D-093's companion layout and modes;
 - D-090's "folders do not overlap" rule as a user-facing rule (it remains internal to scan scopes);
 - the ability to switch off system and secret rules (D-051), once the mandatory tier is approved.
+
+---
+
+### D-095 M2 (9): the `llama-server` runtime adapter
+
+Status: built; working decisions open to owner review · 2026-12-05 · Related: D-072, D-073, D-074, D-084, D-092; ASSISTANT_TASKS_MODELS §13.3, §14
+
+**Built:**
+- **`infrastructure/llm/process.py`.** The server starts **suspended**, is assigned to a kill-on-close Job Object, and only then is resumed. It cannot run or spawn anything before it is bound (the M1 spike assigned the job after the start).
+- **`infrastructure/llm/llama_server.py`.** The lifecycle runs start → `/health` → warm-up → requests → stop, with typed `StartFailed`, `ServerCrashed`, `RequestFailed` and `RequestTimeout`.
+  - **Network:** `127.0.0.1` only, a fresh hex API key per start, a free port with retry when the bind fails, and HTTP that bypasses proxy settings.
+  - **Flags:** `-c 4096 -np 1 --no-webui --reasoning off --offline`. On the CPU, `--no-repack`; on a GPU, `--device <name> -ngl 99 --load-mode none`.
+  - **Logs:** the server's output is kept in memory only.
+- **`infrastructure/llm/devices.py`.** The device comes from `--list-devices`, chosen by name and free memory. Automatic choice takes an NVIDIA GPU, or the CPU; it never goes by enumeration order.
+- **`application/llm/runtime.py` and `settings.py`.** The model loads on demand and warms up. One restart and retry after a crash during a request. Idle unload. A memory check against the catalog estimate (declined with the figures, labelled as estimates). Off by default at 8 GB or less (D-074), and no loading during indexing on such machines (D-084).
+- **Catalog.** `llama-cpp-b12774-cpu` (23 files, 46.9 MB) and `llama-cpp-b12774-vulkan` (24 files, 89.8 MB), capability `runtime`.
+  - Each file is pinned by size and SHA-256, taken from inside the M1 release zips. The zips' SHA-256 still match the digests GitHub published at download (recorded in M1).
+  - Installed by local import of the extracted folder (D-092); `llama-server.exe` is used from Syami's verified store copy.
+- **Session.** `/llm [status|on|off|test|unload]`; `/status` gains a "Language model" line; the server stops at shutdown. `/llm on` on an 8 GB machine shows the D-074 warning and asks first.
+
+**Working decisions (open to owner review):**
+- The idle unload is **10 minutes** until E22 measures it (D-084 leaves it unset). It is configurable in `settings.json` under `llm.idle_minutes`.
+- Automatic device choice is NVIDIA only. Any other GPU is used only when named in `llm.device`.
+- The GPU needs the model's VRAM estimate plus 512 MB free; host memory with GPU offload is estimated at 1 GB (M1: 0.9 GB).
+- Enabled by default above 8 GB once installed (ASSISTANT_TASKS_MODELS §14's working default).
+
+**Live evidence** (this laptop, 23.7 GB RAM, RTX 4050 6 GB; a throwaway home with all three verified imports):
+
+| | Self-test, load to ready | Warm request (structured) | Memory |
+|---|---|---|---|
+| GPU (auto chose the RTX 4050, not the Intel `Vulkan0`) | 8.0 s | 0.55 s | 2.8 GB VRAM |
+| CPU (`llm.device` = cpu) | 2.8 s | 0.78 s | — |
+
+- A missing key gets 401, and the server listens only on `127.0.0.1`.
+- A taken port is retried on another.
+- After shutdown, no `llama-server` process remains and the GPU memory is back to 0.
+- **Real Windows Terminal session** (`syami lockin`, the verified imports, keys typed into the console): `/llm status`, `/llm on`, `/llm test` (passed on the RTX 4050: 7.8 s to ready including the device listing, 0.5 s per request), `/status` and `/llm off` (one server process and 2.8 GB of VRAM while loaded; none and 0 after `/llm off`, and after quitting). `/llm test` while off gives the plain reason.
+- **Distribution requirement, not a development blocker:** llama.cpp's MIT text ships with any distributed runtime (D-072).
+
+**Tests.** 18 tests in `tests/integration/test_llm_runtime.py`:
+- a stand-in server with the same command line;
+- the Job Object (closing the job, and killing the parent);
+- loopback and key, a port retry, typed start failures;
+- a crash restart, idle unload, device choice, the 8 GB and memory policies;
+- the store lookup and the session commands;
+- a real-server test, opt-in with `SYAMI_LLM_LIVE=1`, which passed.
+
+**Bugs found by these tests, both fixed:** a crash that reset the connection before the process was reported dead was misread as an ordinary failure; and a URL-safe key starting with `-` was read as a command-line option.
+
+**Limitations:**
+- llama.cpp's MIT text is not in the release zips. It must be added before Syami distributes the runtime (D-072); a local import is not distribution.
+- The binaries are not Authenticode-signed (D-072).
+- Import takes the extracted folder, not the zip.
+- Nothing uses the model in conversation yet: that is (10), the interpreter. The self-test is its only use so far.
+- The legacy console was not checked.
 
 ---
 
