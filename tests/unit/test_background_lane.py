@@ -163,3 +163,24 @@ def test_a_failing_subscriber_never_breaks_publishing():
     unsubscribe()
     bus.publish(Activity.IDLE)
     assert [e.activity for e in seen] == [Activity.SEARCHING]
+
+
+def test_pausing_mid_cycle_reports_idle_and_resuming_reports_indexing_again():
+    """Presentation follows the truth: a lane paused by the user is not shown as indexing (D-089)."""
+    bus = ActivityBus()
+    seen = []
+    bus.subscribe(lambda e: seen.append(e.activity))
+    cycle = StepCycle(steps=6, step_seconds=0.05)
+    lane = make(cycle, events=bus)
+    lane.start()
+    assert wait_for(lambda: len(cycle.done) >= 1)
+    lane.pause()
+    assert wait_for(lambda: lane.snapshot().state is LaneState.PAUSED)
+    assert seen[-1] is Activity.IDLE
+    assert seen.count(Activity.IDLE) == 2  # once when it started waiting for work, once paused
+    lane.resume()
+    assert wait_for(lambda: seen[-1] is Activity.INDEXING or lane.snapshot().cycles == 1)
+    assert Activity.INDEXING in seen[seen.index(Activity.IDLE, 1) + 1:]
+    assert wait_for(lambda: lane.snapshot().cycles == 1)
+    lane.stop(2)
+    assert seen[-1] is Activity.IDLE

@@ -195,6 +195,7 @@ class SessionCoordinator:
         if self._started:
             return
         self._started = True
+        self.events.publish(Activity.STARTING)
         init_db(self.db_path)
         self._clean_interrupted_imports()
         if not list_folders(self.db_path):
@@ -280,17 +281,28 @@ class SessionCoordinator:
         """Execute one request. Interactive work comes first: the background lane yields meanwhile."""
         context = self._lane.interactive() if self._lane is not None else nullcontext()
         with context:
-            activity = Activity.SEARCHING if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) else Activity.WORKING
-            self.events.publish(activity)
+            self.events.publish(self._activity(request))
             try:
                 outcome = self._dispatch(request)
             except Exception:
                 self.events.publish(Activity.ERROR)
                 raise
-            failed = isinstance(outcome, Message) and outcome.error
-            self.events.publish(Activity.ERROR if failed else Activity.SUCCESS)
+            if isinstance(outcome, Message) and outcome.error:
+                self.events.publish(Activity.ERROR)
+            elif isinstance(outcome, Message) and outcome.code == "out_of_scope":
+                self.events.publish(Activity.OFF_TOPIC)
+            else:
+                self.events.publish(Activity.SUCCESS)
             self.events.publish(Activity.IDLE)
             return outcome
+
+    def _activity(self, request: Request) -> Activity:
+        """What this turn genuinely does, for the activity events."""
+        if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
+            return Activity.SEARCHING
+        if request.kind is RequestKind.APPROVE and self.pending_confirmation() in ("import", "remove_model"):
+            return Activity.FILE_OPERATION  # copying a model into Syami's store, or deleting its copy
+        return Activity.WORKING
 
     def _dispatch(self, request: Request) -> Outcome:
         kind = request.kind
@@ -314,6 +326,8 @@ class SessionCoordinator:
             return Message("task_unavailable", {"task": request.task or "change", "text": request.text})
         if kind is RequestKind.CHAT:
             return Message("chat", {"text": request.text})
+        if kind is RequestKind.OUT_OF_SCOPE:  # produced by the interpreter (chunk 7); answered plainly
+            return Message("out_of_scope", {"text": request.text})
         if kind is RequestKind.COMMAND:
             return self._command(request.command or "", request.args)
         return Message("not_supported", {"kind": kind.value}, error=True)

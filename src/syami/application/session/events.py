@@ -21,9 +21,11 @@ class Activity(str, Enum):
     IDLE = "idle"
     SEARCHING = "searching"
     WORKING = "working"  # a command that changes Syami's own state (folders, exclusions)
+    FILE_OPERATION = "file_operation"  # copying or deleting files (today: models in Syami's store)
     INDEXING = "indexing"  # the background lane is scanning or processing
     SUCCESS = "success"
     ERROR = "error"
+    OFF_TOPIC = "off_topic"  # the turn ended with an out-of-scope request (outside what Syami does)
     STOPPING = "stopping"
 
 

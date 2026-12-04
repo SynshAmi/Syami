@@ -68,7 +68,7 @@ flowchart TD
 | Planner v2 | `application/search/planning/` | Built |
 | Search execution, ranking, labels, clarification | `application/search/` | Built |
 | Processing scheduler | `application/documents/scheduler.py` | Built; run by the session's background lane (D-090) |
-| Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`; the mascot as a presentation component, D-089) | `interface/` | Built: `syami lockin`, `syami search --json`, rendering (D-090). Mascot planned (M2) |
+| Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`; the mascot as a presentation component, D-089) | `interface/` | Built: `syami lockin`, `syami search --json`, rendering (D-090); the mascot companion, `interface/mascot/` (D-093) |
 | Session coordinator (lifecycle, background lane, LLM load and idle unload, shutdown; D-084) | `application/session/` | Built: lifecycle, turns, lane, events (D-090). LLM residency planned (M2) |
 | Router and interpreter (search, refinement, chat, help, status: M2; tasks: M5), result handles and actions (M3) | `application/session/`, `application/assistant/` | Planned, M2, M3, M5 |
 | Folder, exclusion and status services | `application/folders.py`, `application/status.py`, `application/exclusion/` | Built (D-090) |

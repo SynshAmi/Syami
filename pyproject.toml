@@ -77,8 +77,8 @@ wcwidth = { url = "https://files.pythonhosted.org/packages/ca/77/61587cff9534a91
 where = ["src"]
 
 [tool.setuptools.package-data]
-# The model catalog shipped with Syami (D-065).
-syami = ["application/models/catalog.json"]
+# The model catalog shipped with Syami (D-065) and the mascot's sprite sheet (D-089).
+syami = ["application/models/catalog.json", "interface/mascot/sprites.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "experiments/tests", "eval/tests"]

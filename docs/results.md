@@ -112,6 +112,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-090 | M2 chunks 1–3: retrieval baseline, deterministic REPL, session coordinator, services | decided; checkpoint review done (defaults kept; two corrections) | 2026-12-04 |
 | D-091 | M2 chunk 4: model manager, local import with SHA-256 verification, provenance | decided; download source settled by D-092 | 2026-12-04 |
 | D-092 | Model downloads: local import only for now (closes O-034) | decided | 2026-12-04 |
+| D-093 | M2 chunk 5: the mascot companion (compact strip, sprite sheet, events, sleep and wake) | decided for implementation; working decisions open to owner review | 2026-12-04 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -2132,6 +2133,83 @@ Status: decided · 2026-12-04 · Owner · Closes O-034 · Related: D-065, D-089 
 
   Only the byte source changes, from a local file to a resumable HTTPS download verified with `certifi` (D-076). The catalog's `source` block already records where each model comes from.
 - **Consequence for M2:** the local language model (chunks 6 and 7) is installed by `syami models import qwen3.5-4b-q4km [path]`. Without a path, that is the copy found in Ollama's store. A machine without a local copy cannot use the assistant until it has one; search and every other feature work without it (D-074).
+
+### D-093 M2 chunk 5: the mascot companion
+Status: decided for implementation; working decisions open to owner review · 2026-12-04 · Related: D-060, D-075, D-077, D-084, D-089 (Q4, Q5), D-090; ASSISTANT_TASKS_MODELS §17.1; ROADMAP M2 (8)
+
+**Built** (`interface/mascot/`):
+
+| Part | Where |
+|---|---|
+| Sprite sheet in a replaceable text-grid format (`syami-sprites 1`: palette, frames, animations), validated line by line | `sprites.txt`, `sprites.py` |
+| Pure state machine with an injected clock: expressions from activity events and key presses only | `state.py` |
+| Layouts (compact strip, start-up banner), half-block and ASCII styles, Rich and prompt_toolkit adapters | `view.py` |
+| Terminal integration: bottom toolbar, progress strip, wake animation, `/sleep`, `/wake`, `/mascot`, failure isolation | `companion.py` |
+| Persistent setting (`settings.json` in Syami's data folder, key `mascot`) | `settings.py` |
+
+**The artwork.** Two sets were hand-authored from the owner's approved reference, using its palette (`#0B0814`, `#6B46C1`, `#A855F7`, `#D8B4FE`, `#FFB143`) plus the reference's white eye shine and pale flame core (`#FFFFFF`, `#FFE3A3`):
+- `mini`: the head (horns, crest, eyes with shine, snout, flame), 12×4 pixels = 2 terminal rows; 11 frames.
+- `full`: the seated drake (horns, crest, big eyes, snout, flame, wings, belly plate, tail, feet), 28×22 pixels = 11 rows; 5 frames (idle, blink, half-open, asleep, happy).
+
+The artwork is not published (D-089): nothing is pushed.
+
+**Expressions and their events.** The mascot only subscribes to `SessionCoordinator.events`; it calls no service.
+
+| Expression | Driven by |
+|---|---|
+| Startup | `STARTING` (published at the start of `start()`) and the wake animation |
+| Idle | `IDLE`; blinks and breathes |
+| Searching | `SEARCHING` (searches, answers, `/broader`) |
+| Processing | `WORKING` (commands) |
+| Reading | the background lane's `INDEXING` |
+| File operations | **new** `FILE_OPERATION`: approving a model import or removal (copying into, or deleting from, Syami's store); M4's task engine will publish it for real file operations |
+| Success, Error | `SUCCESS`, `ERROR` at the end of a turn, shown for 2 s |
+| Off-topic | **new** `OFF_TOPIC`, published when an `OUT_OF_SCOPE` request is answered. Nothing produces that request until the interpreter (chunk 7); the reply is plain (`out_of_scope`) |
+| Sleeping | `/sleep`, or 2 minutes without a key or a turn |
+
+Priority, highest first: asleep on request, the running turn, the last outcome (2 s), dozing, reading, idle.
+
+**Working decisions** (low risk; each a small change if reversed):
+1. **Compact companion = prompt_toolkit's bottom toolbar, two rows.** The face is beside "Syami · <state>" and a hint or background line. The toolbar exists only while the prompt is active and is erased when it finishes, so nothing reaches the scrollback. During a turn, the same two rows replace the spinner (transient). Terminals under 12 rows get one line; narrow ones get plain text, then nothing.
+2. **Start-up banner** as in the reference's start-up preview: the face beside the wordmark, tagline and greeting.
+   - `compact` (the default) draws the 2-row face, so the banner is exactly as tall as before;
+   - `full` draws the 11-row sprite where it fits (at least 54 columns and 17 rows), else falls back to compact;
+   - the wake animation lasts 0.75 s and any key or Ctrl+C skips it; the key is left for the input line (`msvcrt.kbhit`);
+   - `coordinator.start()` runs on its own thread meanwhile, so neither waits for the other.
+3. **Setting:** `/mascot full|compact|off` and `/mascot blocks|ascii|auto`, saved to `settings.json` (merged, written atomically; an unreadable file gives the defaults). `/sleep` and `/wake` last for the session. The interface answers all three; the router and coordinator are unchanged.
+4. **Fallbacks.**
+   - Half blocks need a terminal, 256 or true colour, UTF-8 output, no legacy console and no `NO_COLOR`; otherwise a two-line ASCII face is used.
+   - A missing or invalid sheet is logged once and gives the ASCII faces.
+   - Non-interactive output and `--json` have no mascot.
+   - Any drawing exception turns the mascot off for the session (logged) and the plain banner and spinner are used.
+5. **CPU:** the animator runs on the input line's event loop and sleeps until the next frame, the end of an outcome, or dozing. While asleep it waits for an event or a key. The idle cycle redraws about once a second (7 frames in 7.8 s).
+6. **Lane correction:** a lane paused by the user mid-cycle now publishes background `IDLE`, outside its lock, so the mascot stops showing "reading". Resuming publishes `INDEXING` as before.
+
+**Tests** (131 new; 953 in total):
+- the sheet format and its errors; the shipped artwork's completeness, sizes and palette;
+- the state machine's priorities and timers;
+- layouts at widths 0–200 and heights 1–2, and ASCII purity; every block glyph is one cell (Rich and wcwidth);
+- capability fallbacks (no colour, 16 colours, legacy console, `NO_COLOR`, cp1252, no terminal, missing artwork);
+- the setting (round trip, other keys kept, corrupt file, unsavable file);
+- the commands, and the wake animation's timing, key skip and Ctrl+C;
+- expressions from a real session's events, and events published from another thread;
+- the toolbar under resizes, and keys waking a dozing Syami through a real prompt;
+- progress strips, and the REPL end to end with the mascot;
+- a failed start unsubscribing, and the lane's pause event.
+
+**Real terminal check** (Windows Terminal, true colour, 120×30, a throwaway `SYAMI_HOME`, the real `run_repl` driven through prompt_toolkit's own loop, window captures):
+- the wake frame, the compact and full banners, the idle and "done ✦" toolbar, and the asleep face with "zZ" beside a running search's progress;
+- the toolbar redrawn after the window was narrowed to about 47 columns and widened again.
+
+**Limitations:**
+- The legacy console (`conhost.exe`) was not checked (chunk 8). Rich reports it as legacy, which selects the ASCII face.
+- Half-block characters are "ambiguous width" in Unicode; a terminal set to draw ambiguous characters wide would misalign the face (Windows Terminal draws them narrow).
+- The bottom toolbar sits on the window's last rows, not directly under the input line (prompt_toolkit's layout). During a turn, the strip appears under the output instead.
+- The idle animation keeps a light redraw (about 1 per second) until Syami dozes after 2 minutes.
+
+**For the owner's review** (not changed without agreement):
+- ASSISTANT_TASKS_MODELS §17.1 lists the expression events as "starting, idle, searching, interpreting, indexing, success, error, off-topic". This chunk adds `file_operation`; `interpreting` arrives with chunk 7.
+- Whether the `full` sprite should also be offered as a larger companion (it is start-up only, per "no six permanent rows").
 
 ---
 

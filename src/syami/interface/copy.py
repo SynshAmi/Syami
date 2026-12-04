@@ -22,6 +22,8 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/pause, /resume", "pause or resume background indexing"),
     ("/status", "folders, index, queue and models"),
     ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
+    ("/sleep, /wake", "let Syami nap, or wake it (the mascot only; everything else keeps working)"),
+    ("/mascot", "full · compact · off  ·  blocks · ascii · auto (how Syami appears; saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
 )
@@ -57,6 +59,7 @@ MESSAGES = {
     "models_none_installed": "No models are installed in Syami's store yet. /models lists what can be imported.",
     "nothing_to_confirm": "There's nothing waiting for a yes or no.",
     "not_done": "Okay, not doing it.",
+    "out_of_scope": "That's outside what I do: I find and organise the files on this computer. /help shows what works.",
 }
 
 

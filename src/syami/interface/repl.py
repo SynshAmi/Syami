@@ -9,6 +9,9 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
   (adding or removing a folder or an exclusion) is finished first, since it is short and must not
   stop half-way.
 - **History** is kept in memory for the session only: requests are not written to disk (D-064).
+- **The mascot** (`interface/mascot`) is presentation only: it follows the session's activity events,
+  shows beside the input line and the progress, and answers `/sleep`, `/wake` and `/mascot` itself.
+  Off, or in a terminal it cannot draw in, everything above works exactly the same.
 """
 from __future__ import annotations
 
@@ -24,7 +27,8 @@ from rich.text import Text
 
 from syami.application.session.coordinator import ModelState, Quit, SessionCoordinator
 from syami.domain.request import Request, RequestKind
-from syami.interface.render import render, render_banner, render_message
+from syami.interface.mascot import Companion
+from syami.interface.render import render, render_message
 from syami.interface.win_input import make_input
 
 logger = logging.getLogger(__name__)
@@ -54,7 +58,8 @@ def _spinner_text(coordinator: SessionCoordinator, request: Request) -> str:
     return "Working..."
 
 
-def _run_with_progress(console: Console, coordinator: SessionCoordinator, request: Request):
+def _run_with_progress(console: Console, coordinator: SessionCoordinator, request: Request,
+                       companion: Companion | None = None):
     """A long, cancellable operation (a model import or verification): a progress bar; Ctrl+C asks
     it to stop at its next chunk, and it removes anything half-done."""
     from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn
@@ -67,8 +72,10 @@ def _run_with_progress(console: Console, coordinator: SessionCoordinator, reques
         except Exception as error:  # reported below
             box["error"] = error
 
-    with Progress(TextColumn("{task.description}"), BarColumn(), DownloadColumn(), TimeRemainingColumn(),
-                  console=console, transient=True) as bar:
+    bar = Progress(TextColumn("{task.description}"), BarColumn(), DownloadColumn(), TimeRemainingColumn(),
+                   console=console, transient=True)
+    shown = companion.working("Copying and checking", extra=bar) if companion is not None else bar
+    with shown:
         task = bar.add_task("Copying and checking", total=None)
         coordinator.progress = lambda done, total, name: bar.update(task, completed=done, total=total)
         worker = threading.Thread(target=run, name="SyamiLongCommand", daemon=True)
@@ -87,10 +94,17 @@ def _run_with_progress(console: Console, coordinator: SessionCoordinator, reques
     return box.get("outcome")
 
 
-def execute(console: Console, coordinator: SessionCoordinator, request: Request):
+def _status(console: Console, companion: Companion | None, text: str):
+    """Progress while a turn runs: Syami's strip, or the plain spinner without a mascot."""
+    if companion is not None:
+        return companion.working(text)
+    return console.status(text, spinner="dots", spinner_style="brand")
+
+
+def execute(console: Console, coordinator: SessionCoordinator, request: Request, companion: Companion | None = None):
     """Run one request with progress feedback and the Ctrl+C rules above. None when stopped."""
     if coordinator.is_cancellable(request):
-        return _run_with_progress(console, coordinator, request)
+        return _run_with_progress(console, coordinator, request, companion)
     if coordinator.is_write(request):
         box: dict = {}
 
@@ -105,7 +119,7 @@ def execute(console: Console, coordinator: SessionCoordinator, request: Request)
         text = "Waiting for background indexing to reach a safe point..." if waiting else "Working..."
         worker = threading.Thread(target=run, name="SyamiCommand", daemon=True)
         worker.start()
-        with console.status(text, spinner="dots", spinner_style="brand"):
+        with _status(console, companion, text):
             while worker.is_alive():
                 try:
                     worker.join(0.1)
@@ -115,16 +129,42 @@ def execute(console: Console, coordinator: SessionCoordinator, request: Request)
             raise box["error"]
         return box.get("outcome")
     try:
-        with console.status(_spinner_text(coordinator, request), spinner="dots", spinner_style="brand"):
+        with _status(console, companion, _spinner_text(coordinator, request)):
             return coordinator.handle(request)
     except KeyboardInterrupt:
         console.print(Text("Stopped.", "muted"))
         return None
 
 
-def run_repl(console: Console, coordinator: SessionCoordinator, *, session: PromptSession | None = None) -> int:
-    render_banner(console)
-    coordinator.start()
+def _start(coordinator: SessionCoordinator, companion: Companion, animate: bool) -> None:
+    """Start the session while the greeting (and Syami's wake animation) is drawn: neither waits for the
+    other, and the session's start-up events reach the mascot."""
+    box: dict = {}
+
+    def start() -> None:
+        try:
+            coordinator.start()
+        except BaseException as error:  # re-raised on the caller's thread
+            box["error"] = error
+
+    starter = threading.Thread(target=start, name="SyamiSessionStart", daemon=True)
+    starter.start()
+    companion.banner(animate=animate)
+    starter.join()
+    if "error" in box:
+        raise box["error"]
+
+
+def run_repl(console: Console, coordinator: SessionCoordinator, *, session: PromptSession | None = None,
+             companion: Companion | None = None, animate: bool = True) -> int:
+    if companion is None:
+        companion = Companion(console)
+    unsubscribe = companion.attach(coordinator.events)
+    try:
+        _start(coordinator, companion, animate)
+    except BaseException:
+        unsubscribe()
+        raise
     if session is None:
         session = PromptSession(input=make_input(), history=InMemoryHistory(), key_bindings=_key_bindings())
     interrupted = False
@@ -133,7 +173,7 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             for notice in coordinator.notices():
                 render_message(console, notice)
             try:
-                text = session.prompt(PROMPT)
+                text = session.prompt(PROMPT, pre_run=companion.prepare(session))
             except KeyboardInterrupt:
                 if interrupted:
                     break
@@ -143,11 +183,15 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             except EOFError:
                 break
             interrupted = False
+            reply = companion.command(text)
+            if reply is not None:
+                console.print(Text(reply))
+                continue
             request = coordinator.route(text)
             if request is None:
                 continue
             try:
-                outcome = execute(console, coordinator, request)
+                outcome = execute(console, coordinator, request, companion)
             except Exception as error:
                 logger.exception("A request failed (%s).", type(error).__name__)
                 console.print(Text(f"Something went wrong ({type(error).__name__}). Details are in Syami's log.", "error"))
@@ -158,6 +202,7 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             if isinstance(outcome, Quit):
                 break
     finally:
+        unsubscribe()
         lane = coordinator.lane
         if lane is not None and lane.busy:
             console.print(Text("Stopping background indexing at a safe point...", "muted"))

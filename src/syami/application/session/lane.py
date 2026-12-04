@@ -179,7 +179,18 @@ class BackgroundLane:
         try:
             with self._cond:
                 while not self._stop and (self._paused or self._interactive or self._exclusive):
-                    self._state = LaneState.PAUSED if self._paused else LaneState.WAITING
+                    state = LaneState.PAUSED if self._paused else LaneState.WAITING
+                    paused_now = state is LaneState.PAUSED and self._state is not LaneState.PAUSED
+                    self._state = state
+                    if paused_now and self._events is not None:
+                        # Paused by the user mid-cycle: no longer indexing. Reported outside the lock;
+                        # resuming reports indexing again through _set_state.
+                        self._cond.release()
+                        try:
+                            self._events.publish(Activity.IDLE, background=True)
+                        finally:
+                            self._cond.acquire()
+                        continue
                     self._cond.wait(self._poll)
                 stopping = self._stop
         finally:
