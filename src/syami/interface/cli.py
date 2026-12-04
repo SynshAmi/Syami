@@ -3,6 +3,10 @@
     syami lockin                         start a conversational session
     syami search <query> [--json]        search once and print the results
              [--broader] [--answer SPAN=READING ...]
+    syami models [list]                  the models Syami can use, and what is installed
+    syami models import <model> [path] [--yes]   copy a model in from a local file or folder, verified
+    syami models verify [<model>]        re-check installed models against their pinned SHA-256
+    syami models remove <model> [--yes]  delete Syami's copy of a model
 
 `syami` on its own prints this usage. Data lives under %LOCALAPPDATA%\\Syami unless SYAMI_HOME is
 set (D-022). Nothing here contacts the network (invariant 11).
@@ -35,7 +39,37 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument("--broader", action="store_true", help="relax preferences (the opted-in broader search)")
     search.add_argument("--answer", action="append", default=[], metavar="SPAN=READING",
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
+    models = commands.add_parser("models", help="list, import, verify or remove models (local import only)")
+    models.add_argument("action", nargs="?", default="list", choices=["list", "import", "verify", "remove"])
+    models.add_argument("model", nargs="?", help="a catalog id, e.g. all-minilm-l6-v2")
+    models.add_argument("path", nargs="?", help="import: the file or folder to copy from (default: a copy found locally)")
+    models.add_argument("--yes", action="store_true", help="confirm without asking (import, remove)")
     return parser
+
+
+def run_models(args: argparse.Namespace) -> int:
+    """Model management for scripts and set-up: the same coordinator path as `/models` in a session."""
+    from syami.application.session.coordinator import ImportPreview, Message, RemovePreview, SessionCoordinator
+    from syami.domain.request import Request, RequestKind, Source
+    from syami.interface.console import make_console
+    from syami.interface.render import render
+
+    console = make_console()
+    coordinator = SessionCoordinator(background=False)
+    coordinator.start()
+    words = [w for w in (args.action, args.model, args.path) if w]
+    outcome = coordinator.handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join(words), command="models",
+                                         args=tuple(words)))
+    render(console, outcome)
+    if isinstance(outcome, (ImportPreview, RemovePreview)):
+        if not args.yes:
+            console.print("Not done: add --yes to confirm (or use /models in a session).")
+            return 1
+        from syami.interface.repl import execute
+
+        outcome = execute(console, coordinator, Request(RequestKind.APPROVE, Source.COMMAND, "--yes"))
+        render(console, outcome)
+    return 1 if isinstance(outcome, Message) and outcome.error else 0
 
 
 def _answers(pairs: list[str]) -> dict[int, str]:
@@ -95,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_lockin()
         if args.command == "search":
             return run_search(args)
+        if args.command == "models":
+            return run_models(args)
         _parser().print_help()
         return 0
     except (BrokenPipeError, OSError) as error:

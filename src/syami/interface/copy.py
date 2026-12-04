@@ -21,6 +21,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/scan", "scan the folders now (indexing runs in the background)"),
     ("/pause, /resume", "pause or resume background indexing"),
     ("/status", "folders, index, queue and models"),
+    ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
 )
@@ -51,6 +52,11 @@ MESSAGES = {
     "exclusion_error": "{reason}",
     "usage": "That's not quite the form for /{command}. /help shows it.",
     "not_supported": "I can't handle that kind of request yet.",
+    "model_error": "{reason}",
+    "model_cancelled": "Stopped. Nothing was installed or changed.",
+    "models_none_installed": "No models are installed in Syami's store yet. /models lists what can be imported.",
+    "nothing_to_confirm": "There's nothing waiting for a yes or no.",
+    "not_done": "Okay, not doing it.",
 }
 
 

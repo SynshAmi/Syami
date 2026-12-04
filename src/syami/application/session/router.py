@@ -23,6 +23,7 @@ COMMANDS = {
     "more": "more", "next": "more",
     "details": "details",
     "clear": "clear", "cls": "clear",
+    "models": "models", "model": "models",
     "quit": "quit", "exit": "quit", "q": "quit",
 }
 
@@ -48,8 +49,13 @@ _ANSWER = re.compile(r"^\s*\d+(?:\s*[, ]\s*\d+)*\s*$")
 _CANCEL = re.compile(r"^(?:cancel|never ?mind|nevermind|forget it|stop)[\s.!]*$", re.I)
 
 
-def route(text: str, *, pending_questions: int = 0) -> Request | None:
-    """The request for one line of input, or None for an empty line."""
+_YES = {"yes", "y", "yeah", "yep", "ok", "okay", "confirm", "go ahead", "do it", "haan", "han", "ha"}
+_NO = {"no", "n", "nope", "cancel", "nahi", "na", "don't", "dont", "stop"}
+
+
+def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool = False) -> Request | None:
+    """The request for one line of input, or None for an empty line. While a confirmation is pending,
+    only an explicit yes approves it; anything else that is not a no is routed normally (and drops it)."""
     stripped = text.strip()
     if not stripped:
         return None
@@ -57,6 +63,12 @@ def route(text: str, *, pending_questions: int = 0) -> Request | None:
         name, _, rest = stripped[1:].partition(" ")
         command = COMMANDS.get(name.lower(), name.lower())
         return Request(RequestKind.COMMAND, Source.COMMAND, stripped, command=command, args=tuple(rest.split()))
+    if pending_confirmation:
+        word = stripped.lower().rstrip(".!")
+        if word in _YES:
+            return Request(RequestKind.APPROVE, Source.FAST_PATH, stripped)
+        if word in _NO:
+            return Request(RequestKind.REJECT, Source.FAST_PATH, stripped)
     if pending_questions and _ANSWER.match(stripped):
         numbers = tuple(int(n) for n in re.findall(r"\d+", stripped))
         return Request(RequestKind.ANSWER, Source.FAST_PATH, stripped, answers=numbers)

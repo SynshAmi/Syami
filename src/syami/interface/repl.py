@@ -54,8 +54,43 @@ def _spinner_text(coordinator: SessionCoordinator, request: Request) -> str:
     return "Working..."
 
 
+def _run_with_progress(console: Console, coordinator: SessionCoordinator, request: Request):
+    """A long, cancellable operation (a model import or verification): a progress bar; Ctrl+C asks
+    it to stop at its next chunk, and it removes anything half-done."""
+    from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn
+
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["outcome"] = coordinator.handle(request)
+        except Exception as error:  # reported below
+            box["error"] = error
+
+    with Progress(TextColumn("{task.description}"), BarColumn(), DownloadColumn(), TimeRemainingColumn(),
+                  console=console, transient=True) as bar:
+        task = bar.add_task("Copying and checking", total=None)
+        coordinator.progress = lambda done, total, name: bar.update(task, completed=done, total=total)
+        worker = threading.Thread(target=run, name="SyamiLongCommand", daemon=True)
+        worker.start()
+        try:
+            while worker.is_alive():
+                try:
+                    worker.join(0.1)
+                except KeyboardInterrupt:
+                    coordinator.cancel_current()
+                    bar.update(task, description="Stopping")
+        finally:
+            coordinator.progress = None
+    if "error" in box:
+        raise box["error"]
+    return box.get("outcome")
+
+
 def execute(console: Console, coordinator: SessionCoordinator, request: Request):
     """Run one request with progress feedback and the Ctrl+C rules above. None when stopped."""
+    if coordinator.is_cancellable(request):
+        return _run_with_progress(console, coordinator, request)
     if coordinator.is_write(request):
         box: dict = {}
 

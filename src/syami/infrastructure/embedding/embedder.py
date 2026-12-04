@@ -32,6 +32,16 @@ def download_model(model_name: str = DEFAULT_MODEL, cache_folder: str | Path | N
     SentenceTransformer(model_name, local_files_only=False, **options)
 
 
+def _store_location(model_name: str) -> Path | None:
+    """The verified copy in Syami's model store, if installed (cheap check; never raises)."""
+    try:
+        from syami.infrastructure.models.store import ModelStore
+
+        return ModelStore().location_for(model_name)
+    except Exception:
+        return None
+
+
 class SentenceTransformerEmbedder:
 
     def __init__(
@@ -40,8 +50,14 @@ class SentenceTransformerEmbedder:
         model: Any | None = None,
         local_files_only: bool = True,
         cache_folder: str | Path | None = None,
+        model_path: str | Path | None = None,
     ):
+        """`model_path` loads from that folder; by default the verified copy in Syami's model store
+        (M2 model manager) is used when one is installed, otherwise the Hugging Face cache. The model
+        id stays `model_name` either way, so the index never sees a different model (D-050)."""
         self._model_name = model_name
+        self._model_path = str(model_path) if model_path is not None else None
+        self._source: str | None = None
         self._model = model
         # True (the default): load only the locally cached model and never contact the model hub
         # (invariant 11); a missing model raises EmbeddingModelUnavailable. False is for the
@@ -56,6 +72,12 @@ class SentenceTransformerEmbedder:
     def loaded(self) -> bool:
         """True once the model is in memory."""
         return self._model is not None
+
+    @property
+    def source(self) -> str | None:
+        """Where the loaded model came from: "store" (verified by Syami), "cache" (the Hugging Face
+        cache, not verified by Syami), "path", or None before loading."""
+        return self._source
 
     @property
     def model_id(self) -> str:
@@ -75,8 +97,16 @@ class SentenceTransformerEmbedder:
             options: dict[str, Any] = {"local_files_only": self._local_files_only}
             if self._cache_folder is not None:
                 options["cache_folder"] = self._cache_folder
+            location, source = self._model_name, "cache"
+            if self._model_path is not None:
+                location, source = self._model_path, "path"
+            elif self._local_files_only and self._cache_folder is None:
+                stored = _store_location(self._model_name)
+                if stored is not None:
+                    location, source = str(stored), "store"
             try:
-                self._model = SentenceTransformer(self._model_name, **options)
+                self._model = SentenceTransformer(location, **options)
+                self._source = source
             except OSError as error:
                 if self._local_files_only:
                     raise _missing(self._model_name) from error

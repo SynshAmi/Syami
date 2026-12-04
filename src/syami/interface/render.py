@@ -27,9 +27,15 @@ from syami.application.session.coordinator import (
     FolderAdded,
     FolderRemoved,
     FoldersOutcome,
+    ImportPreview,
     Message,
+    ModelImported,
+    ModelRemoved,
+    ModelsOutcome,
     ModelState,
+    ModelVerified,
     Quit,
+    RemovePreview,
     SearchOutcome,
     StatusOutcome,
 )
@@ -75,6 +81,28 @@ def render(console: Console, outcome) -> None:
             console.print(Text(f"{removal.pending_vector_cleanup} entries finish cleaning up in the background.", "muted"))
     elif isinstance(outcome, ExclusionsOutcome):
         render_exclusions(console, outcome)
+    elif isinstance(outcome, ModelsOutcome):
+        render_models(console, outcome.models)
+    elif isinstance(outcome, ImportPreview):
+        render_import_preview(console, outcome.plan)
+    elif isinstance(outcome, RemovePreview):
+        entry = outcome.entry
+        console.print(Text.assemble(("Remove ", ""), (entry.name, "bold"), (f" ({human_size(entry.total_size)}) from "
+                                    "Syami's model store? Any copy it was imported from is not touched. (yes/no)", "")))
+    elif isinstance(outcome, ModelImported):
+        console.print(Text.assemble(("Installed ", "ok"), (outcome.entry.name, "bold"),
+                                    (": every file matches its pinned SHA-256.", "")))
+        if outcome.entry.capability == "embedding":
+            console.print(Text("Syami uses this verified copy from the next session.", "muted"))
+    elif isinstance(outcome, ModelVerified):
+        if outcome.result.ok:
+            console.print(Text.assemble(("Verified ", "ok"), (outcome.entry.name, "bold"),
+                                        (": every file matches its pinned SHA-256.", "")))
+        else:
+            console.print(Text(f"{outcome.entry.name} failed verification: {', '.join(outcome.result.problems)}. "
+                               f"Import it again: /models import {outcome.entry.id} <path>", "error"))
+    elif isinstance(outcome, ModelRemoved):
+        console.print(Text.assemble(("Removed ", "ok"), (outcome.entry.name, "bold"), (" from Syami's model store.", "")))
     elif isinstance(outcome, Message):
         render_message(console, outcome)
     elif isinstance(outcome, Quit):
@@ -338,7 +366,10 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
         if lane.last_error:
             background += f"; last error: {lane.last_error}"
         table.add_row("Background", Text(background))
+    source = {"store": "Syami's verified copy", "cache": "Hugging Face cache, not verified by Syami (/models)",
+              "path": "a given folder"}.get(outcome.embedding_source or "", "")
     table.add_row("Search model", Text(f"{index.index_model or 'none'}: {_MODEL_WORDS[outcome.embedding]}"
+                                       + (f" ({source})" if source else "")
                                        + ("; a new index is being built" if index.index_building else "")))
     table.add_row("Conversation", Text("local language model not set up yet"))
     console.print(table)
@@ -382,6 +413,68 @@ def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
             row.append(Text(rule["description"]))
         table.add_row(*row)
     console.print(table)
+
+
+# --- models -----------------------------------------------------------------------------------------
+
+_CAPABILITY_WORDS = {"embedding": "meaning-based search", "conversation": "conversation in plain language",
+                     "vision": "visual search", "ocr": "text in images"}
+
+
+def render_models(console: Console, models) -> None:
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    table.add_column("Model", no_wrap=True, style="brand.soft")
+    table.add_column("For", overflow="fold")
+    table.add_column("Size", no_wrap=True, justify="right")
+    wide = console.width >= MEDIUM
+    if wide:
+        table.add_column("Licence", no_wrap=True)
+    table.add_column("State", overflow="fold")
+    for info in models:
+        entry = info.entry
+        if info.installed is not None:
+            state = Text(f"installed, verified {_date(info.installed.verified_at)}", "ok")
+        elif info.legacy_copy is not None:
+            state = Text("found on this computer", "warn")
+        else:
+            state = Text("not installed", "muted")
+        row = [Text(entry.id), Text(_CAPABILITY_WORDS.get(entry.capability, entry.capability)),
+               Text(human_size(entry.total_size))]
+        if wide:
+            row.append(Text(entry.licence))
+        row.append(state)
+        table.add_row(*row)
+    console.print(table)
+    console.print(Text("/models import <model> [path] copies a model in and checks it against its pinned "
+                       "SHA-256; without a path it uses the copy found on this computer. Nothing is downloaded.",
+                       "muted"))
+
+
+def render_import_preview(console: Console, plan) -> None:
+    """The consent details (ASSISTANT_TASKS_MODELS §13.2) before an import."""
+    entry = plan.entry
+    estimates = entry.estimates
+    memory = f"about {estimates.get('memory_mb', 0) / 1000:.1f} GB RAM" if estimates.get("memory_mb") else "-"
+    if estimates.get("vram_mb"):
+        memory += f" (or about {estimates['vram_mb'] / 1000:.1f} GB GPU memory)"
+    source = entry.source
+    table = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    table.add_column(style="muted", no_wrap=True)
+    table.add_column(overflow="fold")
+    table.add_row("Model", Text(f"{entry.name} ({entry.id})"))
+    table.add_row("Unlocks", Text(_CAPABILITY_WORDS.get(entry.capability, entry.capability)))
+    table.add_row("Revision", Text(entry.revision))
+    table.add_row("Size", Text(f"{human_size(entry.total_size)} in {len(entry.files)} file{'s' if len(entry.files) > 1 else ''}"
+                               f"; {human_size(plan.free_bytes)} free"))
+    table.add_row("Memory", Text(memory))
+    table.add_row("Licence", Text(entry.licence))
+    table.add_row("Origin", Text(f"{source.get('repository', '')} ({source.get('kind', '').replace('_', ' ')})"))
+    table.add_row("Copy from", Text(str(plan.source) + ("  (found on this computer)" if plan.discovered else "")))
+    table.add_row("Into", Text(str(plan.destination)))
+    console.print(Text("Import a model", "brand.soft"))
+    console.print(table)
+    console.print(Text("I'll copy the files into Syami's store and check each against its pinned SHA-256. "
+                       "The source isn't changed and nothing is downloaded. Import? (yes/no)"))
 
 
 # --- messages, help, banner ----------------------------------------------------------------------

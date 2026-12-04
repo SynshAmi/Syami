@@ -39,6 +39,19 @@ In a session:
 
 The greeting appears at once. The search model loads in the background, so the first search of a session can take a few seconds longer. Requests are not saved: input history lasts for the session only.
 
+## Models: local import, verified
+
+Syami keeps its own verified copy of each model under `%LOCALAPPDATA%\Syami\models` (D-091). A model gets there by local import: every file is checked against the SHA-256 pinned in Syami's catalog, and nothing is downloaded.
+
+```text
+.venv\Scripts\syami models                                   # what Syami can use, and what is installed
+.venv\Scripts\syami models import all-minilm-l6-v2 --yes     # from the copy the download step above put in the Hugging Face cache
+.venv\Scripts\syami models import qwen3.5-4b-q4km <file> --yes   # the local language model's GGUF (used from a later M2 step)
+.venv\Scripts\syami models verify                            # re-check installed models
+```
+
+Without a path, `import` uses a copy it finds on this computer: the Hugging Face cache for the embedding model, Ollama's store for `qwen3.5-4b-q4km`. Once the embedding model is imported, search uses Syami's verified copy (`/status` says which copy is in use).
+
 ## Offline from then on
 
 - Indexing and search load the model from the local cache only, and every document reader works on local files. No format needs Office, LibreOffice, Java or a web service. Tests check this with every network call blocked (`tests/integration/test_offline_model.py`, `test_s7b_lifecycle.py`, `test_s7b_search.py`).

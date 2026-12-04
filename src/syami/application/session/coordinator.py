@@ -83,6 +83,7 @@ class StatusOutcome:
     index: IndexStatus
     lane: LaneSnapshot | None
     embedding: ModelState
+    embedding_source: str | None = None  # "store", "cache", "path" once loaded
 
 
 @dataclass(frozen=True)
@@ -121,10 +122,44 @@ class Quit:
     pass
 
 
-Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
-           | ExclusionsOutcome | Message | Quit)
+@dataclass(frozen=True)
+class ModelsOutcome:
+    models: tuple  # ModelInfo, application.models.manager
 
-WRITE_COMMANDS = frozenset({"folders", "exclude"})
+
+@dataclass(frozen=True)
+class ImportPreview:
+    """The consent details of a local import; nothing happens until the user confirms (D-065)."""
+    plan: Any  # ImportPlan
+
+
+@dataclass(frozen=True)
+class RemovePreview:
+    entry: Any  # CatalogEntry
+
+
+@dataclass(frozen=True)
+class ModelImported:
+    entry: Any
+    installed: Any  # InstalledModel
+
+
+@dataclass(frozen=True)
+class ModelVerified:
+    entry: Any
+    result: Any  # VerifyResult
+
+
+@dataclass(frozen=True)
+class ModelRemoved:
+    entry: Any
+
+
+Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
+           | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
+           | ModelVerified | ModelRemoved)
+
+WRITE_COMMANDS = frozenset({"folders", "exclude", "models"})
 
 
 class SessionCoordinator:
@@ -149,6 +184,9 @@ class SessionCoordinator:
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
         self._started = False
+        self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
+        self._models: Any = None  # ModelManager, built on first use
+        self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
 
     # --- lifecycle ----------------------------------------------------------------------------
 
@@ -158,6 +196,7 @@ class SessionCoordinator:
             return
         self._started = True
         init_db(self.db_path)
+        self._clean_interrupted_imports()
         if not list_folders(self.db_path):
             self._notice(Message("no_folders"))
         if self._embedder is None:
@@ -194,6 +233,15 @@ class SessionCoordinator:
     def lane(self) -> BackgroundLane | None:
         return self._lane
 
+    def pending_confirmation(self) -> str | None:
+        """What a yes would do ("import", "remove_model"), or None."""
+        with self._lock:
+            return self._confirm[0] if self._confirm else None
+
+    @property
+    def embedding_source(self) -> str | None:
+        return getattr(self._embedder, "source", None)
+
     def pending_questions(self) -> int:
         with self._lock:
             if self._pending is None or self._pending.response.clarification is None:
@@ -203,15 +251,30 @@ class SessionCoordinator:
     # --- turns ----------------------------------------------------------------------------------
 
     def route(self, text: str) -> Request | None:
-        return route(text, pending_questions=self.pending_questions())
+        return route(text, pending_questions=self.pending_questions(),
+                     pending_confirmation=self.pending_confirmation() is not None)
+
+    def is_cancellable(self, request: Request) -> bool:
+        """True for long operations that stop cleanly on request (an import or a verification):
+        the interface shows progress and turns Ctrl+C into `cancel_current()`."""
+        if request.kind is RequestKind.APPROVE:
+            return self.pending_confirmation() == "import"
+        return (request.kind is RequestKind.COMMAND and request.command == "models"
+                and bool(request.args) and request.args[0].lower() == "verify")
+
+    def cancel_current(self) -> None:
+        if self._models is not None:
+            self._models.cancel()
 
     def is_write(self, request: Request) -> bool:
         """True for requests that change Syami's own data: the interface runs them to completion even
         if the user presses Ctrl+C (they are short and must not stop half-way)."""
+        if request.kind is RequestKind.APPROVE:
+            return True
         if request.kind is not RequestKind.COMMAND:
             return False
         return request.command in WRITE_COMMANDS and bool(request.args) and request.args[0].lower() in (
-            "add", "remove", "rm", "delete", "on", "off", "rule")
+            "add", "remove", "rm", "delete", "on", "off", "rule", "verify")
 
     def handle(self, request: Request) -> Outcome:
         """Execute one request. Interactive work comes first: the background lane yields meanwhile."""
@@ -231,6 +294,10 @@ class SessionCoordinator:
 
     def _dispatch(self, request: Request) -> Outcome:
         kind = request.kind
+        if kind in (RequestKind.APPROVE, RequestKind.REJECT):
+            return self._confirmation(kind is RequestKind.APPROVE)
+        with self._lock:
+            self._confirm = None  # any other request drops an unanswered confirmation: a later yes never approves it
         if kind is RequestKind.SEARCH:
             with self._lock:
                 self._pending = None
@@ -361,7 +428,7 @@ class SessionCoordinator:
             return Message("clear")
         if name == "status":
             return StatusOutcome(index_status(self.db_path), self._lane.snapshot() if self._lane else None,
-                                 self._embedding_state)
+                                 self._embedding_state, self.embedding_source)
         if name == "broader":
             return self._broader()
         if name == "more":
@@ -372,6 +439,8 @@ class SessionCoordinator:
             return self._folders(args)
         if name == "exclude":
             return self._exclude(args)
+        if name == "models":
+            return self._models_command(args)
         if name == "scan":
             if not list_folders(self.db_path):
                 return Message("no_folders")
@@ -432,6 +501,78 @@ class SessionCoordinator:
             return Message("exclusion_error", {"reason": f"There is no default rule '{rest[0]}'. /exclude lists them."},
                            error=True)
         return Message("usage", {"command": "exclude"}, error=True)
+
+    # --- models (D-065, D-089) ---------------------------------------------------------------------
+
+    def _manager(self):
+        if self._models is None:
+            from syami.application.models.manager import ModelManager
+
+            self._models = ModelManager()
+        return self._models
+
+    def _models_command(self, args: tuple[str, ...]) -> Outcome:
+        from syami.application.models.manager import ModelManagerError
+
+        action = args[0].lower() if args else "list"
+        rest = args[1:]
+        try:
+            manager = self._manager()
+            if action == "list":
+                return ModelsOutcome(tuple(manager.models()))
+            if action == "import" and rest:
+                plan = manager.plan_import(rest[0], " ".join(rest[1:]) or None)
+                with self._lock:
+                    self._confirm = ("import", plan)
+                return ImportPreview(plan)
+            if action == "verify":
+                targets = [rest[0]] if rest else [i.entry.id for i in manager.models() if i.installed]
+                if not targets:
+                    return Message("models_none_installed")
+                results = [manager.verify(t, self.progress) for t in targets]
+                return ModelVerified(results[0][0], results[0][1]) if len(results) == 1 else ModelsOutcome(
+                    tuple(manager.models()))
+            if action in ("remove", "rm", "delete") and rest:
+                entry = manager.entry(rest[0])
+                if manager.store.installed(entry) is None:
+                    return Message("model_error", {"reason": f"{entry.name} is not installed in Syami's store."},
+                                   error=True)
+                with self._lock:
+                    self._confirm = ("remove_model", entry)
+                return RemovePreview(entry)
+        except ModelManagerError as error:
+            return Message("model_error", {"reason": str(error)}, error=True)
+        return Message("usage", {"command": "models"}, error=True)
+
+    def _confirmation(self, approved: bool) -> Outcome:
+        with self._lock:
+            pending, self._confirm = self._confirm, None
+        if pending is None:
+            return Message("nothing_to_confirm", error=True)
+        action, payload = pending
+        if not approved:
+            return Message("not_done")
+        from syami.application.models.manager import ModelManagerError
+
+        try:
+            if action == "import":
+                installed = self._manager().run_import(payload, self.progress)
+                return ModelImported(payload.entry, installed)
+            if action == "remove_model":
+                return ModelRemoved(self._manager().remove(payload.id))
+        except ModelManagerError as error:
+            if "cancelled" in str(error).lower():
+                return Message("model_cancelled")
+            return Message("model_error", {"reason": str(error)}, error=True)
+        return Message("not_supported", {"kind": action}, error=True)
+
+    def _clean_interrupted_imports(self) -> None:
+        try:
+            from syami.infrastructure.models.store import ModelStore
+
+            ModelStore().clean_staging()
+        except Exception as error:
+            logger.warning("Could not clean interrupted model imports (%s).", type(error).__name__)
 
     # --- background --------------------------------------------------------------------------------
 

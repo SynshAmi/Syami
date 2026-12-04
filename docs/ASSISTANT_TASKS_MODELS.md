@@ -496,6 +496,7 @@ Each capability is installed, updated, disabled and removed independently. OCR d
 - **Storage.** Models live in a Syami-managed folder. **Working default:** `%LOCALAPPDATA%\Syami\models\<model>\<revision>\` (under `SYAMI_HOME` when set). The current MiniLM install in the Hugging Face cache is migrated in M2.
 - **Offline after installation.** Loading never contacts the network (D-057, invariant 11). Downloads are the only network use.
 - **Download trust** *(D-076)*: TLS is verified against the `certifi` bundle, passed explicitly, never against Python's default Windows trust, which was non-deterministic in M1. Verification is never disabled.
+- **Local import first** *(D-089, D-091)*: a model reaches the store by local import (a named file or folder, or a copy found in the Hugging Face cache or Ollama's store). It is copied into a staging folder while hashed, and becomes installed only when every file matches the catalog. Downloads are not implemented for now (D-092): one can be added later only by a decision naming its source. It must reuse the same staging and verification path.
 - **Downloads resume, and the consent screen gives an honest time estimate.** The approved 1.32 GB M1 model pull ran at about 0.4 MB/s.
 - **Executables** (the LLM runtime) follow the same catalog pinning and SHA-256 verification as weights. A pinned hash proves integrity, not publisher identity; the M1 binaries are unsigned (D-072).
 - **No cloud fallback.** A missing or failed model degrades the capability locally and says so; nothing is sent to a cloud service.

@@ -110,6 +110,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-088 | Project scope and architecture direction (M1 owner review) | decided | 2026-12-04 |
 | D-089 | M2 scope: the production conversational assistant (LLM moved into M2; gate; model source; mascot; language) | decided | 2026-12-04 |
 | D-090 | M2 chunks 1–3: retrieval baseline, deterministic REPL, session coordinator, services | decided; checkpoint review done (defaults kept; two corrections) | 2026-12-04 |
+| D-091 | M2 chunk 4: model manager, local import with SHA-256 verification, provenance | decided; download source settled by D-092 | 2026-12-04 |
+| D-092 | Model downloads: local import only for now (closes O-034) | decided | 2026-12-04 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -131,6 +133,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | O-001 – O-015 | Former open questions, all resolved (see "Open questions") | resolved | 2026-11-30 |
 | O-016, O-019 | Model download; S3a dataset and annotation | resolved (D-041, D-042) | 2026-11-30 |
 | O-017, O-018 | E15 budgets and thresholds (after the E15a pilot) | superseded (D-069) | 2026-12-03 |
+| O-034 | Download source for `qwen3.5:4b` | resolved (D-092: local import only for now) | 2026-12-04 |
 | O-020 – O-033 | Questions for the current cycle (see "Open questions"): resolved O-020, O-022–O-024 (2026-12-03) and O-021, O-029–O-033 (2026-12-04, D-078, D-083–D-087); resolved in part O-025–O-028 (D-079–D-082) | partly resolved | 2026-12-04 |
 
 ---
@@ -2060,6 +2063,76 @@ A manual run of `syami lockin` in a Windows pseudoconsole (ConPTY) showed the gr
 - The legacy console (`conhost.exe`) was not checked (D-075).
 - Not built yet (M2 chunks 4–8): the model manager, the mascot, the LLM runtime and the interpreter.
 
+### D-091 M2 chunk 4: the model manager, local import with SHA-256 verification, and model provenance
+Status: decided for import (working decisions open to review); download source settled by D-092 (local import only for now) · 2026-12-04 · Related: D-065, D-072, D-073, D-076, D-089 (Q3), P-006; ASSISTANT_TASKS_MODELS §13
+
+**Built:**
+- **The catalog** (`application/models/catalog.json`; types and validation in `domain/model_catalog.py`). A versioned file shipped with Syami; every file is pinned by relative path, size and SHA-256. Two entries:
+  - `all-minilm-l6-v2`: 11 files, 91.6 MB;
+  - `qwen3.5-4b-q4km`: 1 file, 2,648,593,216 bytes.
+
+  Malformed entries are refused: unsafe paths, bad hashes, duplicate ids.
+- **The store** (`infrastructure/models/store.py`): `models/<id>/<revision>/` under the data root, plus `manifest.json`.
+  - Import resolves the files and checks sizes first, then checks disk space with a 100 MB margin.
+  - It copies into a private staging folder while hashing the bytes written, and moves the folder into place only when every hash matches. Only then is the manifest written, switched atomically.
+  - A mismatch, error or cancellation removes the staging folder. Folders left by an interrupted import are removed at the next start.
+  - The source is never changed, and no network is used (tested with sockets blocked).
+- **The manager** (`application/models/manager.py`):
+  - lists catalog models with their state (installed and verified, found on this computer, or not installed);
+  - plans an import, showing the consent details of §13.2 before anything is copied;
+  - imports, verifies and removes models; cancellation stops at the next 8 MB chunk.
+  - Known local copies are found in the Hugging Face cache (by repository and revision) and in Ollama's store (by blob digest). They are unverified until import checks every hash.
+- **The session and the command line:**
+  - `/models`, `/models import <model> [path]`, `/models verify [model]`, `/models remove <model>`;
+  - import and removal ask first, and only an explicit yes (also "haan") confirms; any other request drops the question;
+  - a progress bar, and Ctrl+C cancels cleanly;
+  - `syami models list|import|verify|remove [--yes]` for set-up and scripts.
+- **The embedding model loads from Syami's verified copy when it is installed** (`source = "store"`); otherwise it loads from the Hugging Face cache, as before (`"cache"`, shown in `/status` as not verified by Syami).
+  - The model id stays `all-MiniLM-L6-v2`, so no separate-index rebuild is triggered (D-050).
+  - The store copy and the cache copy produced identical embeddings (tested).
+
+**Provenance (Q3), established 2026-12-04:**
+- **all-MiniLM-L6-v2:** Hugging Face `sentence-transformers/all-MiniLM-L6-v2` at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0.
+  - All 11 local files matched the upstream revision: `model.safetensors` by its SHA-256, the others by their git blob ids.
+  - Their SHA-256 values are pinned in the catalog.
+  - An official, documented, content-addressed source: suitable for a future download.
+- **qwen3.5:4b, the bytes measured in M1:**
+  - **Exact source:** the model layer of Ollama's library model `qwen3.5:4b`. The manifest also lists a vision projector, a template, a licence and parameters, which Syami does not need. The layer's digest is the GGUF's SHA-256: `a9d0a3e1…2ac50`, 2,648,593,216 bytes, re-hashed locally.
+  - **Retrieval method:** `GET https://registry.ollama.ai/v2/library/qwen3.5/blobs/sha256:<digest>`, an OCI-distribution-style registry API.
+    - On 2026-12-04 it answered 200 with the exact length.
+    - It honours HTTP range requests (206), so a download could resume. The first bytes read "GGUF".
+    - Being content-addressed, any download can be verified by its SHA-256.
+  - **Licence:** Apache-2.0, on Qwen's model card (`Qwen/Qwen3.5-4B`, not gated) and in the manifest's licence layer (the Apache-2.0 text). Apache-2.0 allows redistribution with the licence and notices.
+  - **No alternative with the same bytes:** Qwen publishes the original weights for this model but no GGUF. Other GGUFs are different quantisations, and would need re-measuring (E17).
+  - **Reliability concern:** the registry is Ollama's service API, not a documented public download service with stated terms for third-party clients. A tag can be moved (Syami pins the digest, so that alone is harmless), and a blob could disappear.
+
+**Open for the owner (O-034, new; resolved 2026-12-04 by D-092: option (c), local import only for now):** where Syami downloads `qwen3.5:4b` from, once downloads are built. The options:
+- **(a)** Ollama's registry by digest, accepting that its terms for third-party clients are undocumented;
+- **(b)** a copy the owner publishes, for example an owner-controlled release or repository with the licence and notices; Apache-2.0 allows this, and the bytes stay identical by hash;
+- **(c)** local import only, for now (the current state).
+
+Until decided, Syami imports only. Nothing is downloaded.
+
+**Working decisions** (small, reversible):
+1. Import copies into the store; it never links or uses the source in place (a source can change or be deleted).
+2. Installed models are checked cheaply before loading (every file present, with its size) and fully re-hashed on demand (`/models verify`), as ASSISTANT_TASKS_MODELS §13.2's working default already says.
+3. `qwen3.5-4b-q4km` is imported without its vision projector (`llama-server` does not load it; M1).
+4. The `llama-server` binaries join the catalog with the runtime (M2 chunk 6), pinned the same way (D-072).
+
+### D-092 Model downloads: local import only for now
+Status: decided · 2026-12-04 · Owner · Closes O-034 · Related: D-065, D-089 (Q3), D-091; ASSISTANT_TASKS_MODELS §13.2
+
+- **Decision (option C):** models reach Syami only by verified local import for now. No download is implemented: not from Ollama's registry, and not from a self-hosted copy.
+- **Not a change of direction:** model downloads remain part of the product vision (D-065). Adding one later needs a new decision that names the source, after its terms and reliability are established (the evidence for `qwen3.5:4b` is in D-091).
+- **Structure kept ready:** a future download must reuse the same path as import. That means:
+  - a catalog entry with pinned files;
+  - consent details before anything starts;
+  - a staging folder, with every byte hashed against the catalog;
+  - installation only on a full match, and removal of anything half-done.
+
+  Only the byte source changes, from a local file to a resumable HTTPS download verified with `certifi` (D-076). The catalog's `source` block already records where each model comes from.
+- **Consequence for M2:** the local language model (chunks 6 and 7) is installed by `syami models import qwen3.5-4b-q4km [path]`. Without a path, that is the copy found in Ollama's store. A machine without a local copy cannot use the assistant until it has one; search and every other feature work without it (D-074).
+
 ---
 
 ## Provisional defaults
@@ -2699,6 +2772,7 @@ O-001 to O-015 were resolved by 2026-11-30. Of O-020 to O-033 (below), O-020, O-
 | O-031 | ~~How long task history and undo information are kept~~. **Resolved 2026-12-04 (D-085):** 30 days, clear-history, four undo states, no default quarantine (analysis: M1_FILESYSTEM_SAFETY §13). | — |
 | O-032 | ~~Whether the VERITAS reference copy stays git-ignored at the repository root or moves outside the repository~~. **Resolved 2026-12-04 (D-086):** removed (sent to the Recycle Bin) after CODING_RULES.md was checked. | — |
 | O-033 | ~~Whether "proceed, accepting that Windows removes older Recycle Bin items" may be offered~~. **Resolved 2026-12-04 (D-087):** refuse; no proceed-anyway option; no making room; the safety margin is validated in E19 (M4) (analysis: M1_FILESYSTEM_SAFETY §12). | — |
+| O-034 | ~~Where Syami downloads `qwen3.5:4b` from (Ollama's registry by digest, an owner-published copy, or local import only)~~. **Resolved 2026-12-04 (D-092):** local import only for now; downloads stay in the product vision and need a new decision naming the source. | — |
 
 **Owner reviews still pending from earlier stages:** D-055's working decisions; D-058's working decisions; the four E12 choices (before M9). They were checked for conflicts with D-078–D-088 on 2026-12-04, and none were found (D-088); the reviews themselves remain with the owner.
 
