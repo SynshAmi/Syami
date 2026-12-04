@@ -1,8 +1,8 @@
 """The `syami` command (D-089).
 
     syami lockin                         start a conversational session
-    syami search <query> [--json]        search once and print the results
-             [--broader] [--answer SPAN=READING ...]
+    syami search <query> [--json]        search once (the active workspace) and print the results
+             [--all] [--broader] [--answer SPAN=READING ...]
     syami models [list]                  the models Syami can use, and what is installed
     syami models import <model> [path] [--yes]   copy a model in from a local file or folder, verified
     syami models verify [<model>]        re-check installed models against their pinned SHA-256
@@ -37,6 +37,8 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument("query", nargs="+", help="what you remember about the file")
     search.add_argument("--json", action="store_true", help="print the full response as JSON")
     search.add_argument("--broader", action="store_true", help="relax preferences (the opted-in broader search)")
+    search.add_argument("--all", dest="everywhere", action="store_true",
+                        help="search every workspace (default: the active workspace)")
     search.add_argument("--answer", action="append", default=[], metavar="SPAN=READING",
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
     models = commands.add_parser("models", help="list, import, verify or remove models (local import only)")
@@ -95,7 +97,7 @@ def run_search(args: argparse.Namespace) -> int:
         return 2
     coordinator = SessionCoordinator(background=False)
     coordinator.start()
-    outcome = coordinator.search(" ".join(args.query), answers, args.broader)
+    outcome = coordinator.search(" ".join(args.query), answers, args.broader, everywhere=args.everywhere)
     if args.json:
         sys.stdout.write(json.dumps(response_to_dict(outcome.result_set.response), ensure_ascii=False, indent=2) + "\n")
     else:
@@ -115,7 +117,9 @@ def run_lockin() -> int:
               file=sys.stderr)
         return 2
     configure_logging()
-    return run_repl(console, SessionCoordinator())
+    from syami.interface.onboarding import terminal_prompts
+
+    return run_repl(console, SessionCoordinator(), prompts=terminal_prompts())
 
 
 def main(argv: list[str] | None = None) -> int:

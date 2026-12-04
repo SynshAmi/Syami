@@ -41,3 +41,4 @@ class Request:
     args: tuple[str, ...] = ()  # COMMAND arguments; REFERENCE_ACTION: the action and item numbers
     answers: tuple[int, ...] = ()  # ANSWER: the chosen option (1-based) for each pending question
     task: str | None = None  # TASK: the action word the user used (move, copy, delete, ...)
+    everywhere: bool = False  # SEARCH: across every workspace, asked for explicitly (D-094); else the active one

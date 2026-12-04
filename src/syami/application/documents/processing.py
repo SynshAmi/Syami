@@ -25,6 +25,7 @@ from syami.domain.document import (
 from syami.infrastructure.database.db import get_connection
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+from syami.infrastructure.filesystem.cloud import CloudOnlyFile, ensure_local
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
 from syami.infrastructure.vector.errors import VectorStoreError
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
@@ -178,6 +179,7 @@ class DocumentProcessingService:
         """
         extension = Path(document["path"]).suffix.lower()
         no_text_reason = None
+        ensure_local(document["path"])  # never download a cloud-only file to read it (D-094)
         try:
             if self._isolated_extractor is not None:
                 processed = self._isolated_extractor(document["id"], document["path"])
@@ -358,6 +360,7 @@ class DocumentProcessingService:
             next_attempt = now + retry_delay_seconds(attempts)
         if row["indexed_content_hash"] is None:
             reason = ("embedding_model_unavailable" if is_embedding_model_missing(error) else
+                      "cloud_only" if isinstance(error, CloudOnlyFile) else
                       "source_unavailable" if unavailable else getattr(error, "reason", "extraction_failed"))
             state = ContentState.METADATA_ONLY.value
         elif row["indexed_content_hash"] == row["content_hash"]:

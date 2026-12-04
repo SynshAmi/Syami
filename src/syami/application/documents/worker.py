@@ -52,7 +52,12 @@ class DocumentProcessingWorker:
                               AND next_attempt_at IS NOT NULL
                               AND next_attempt_at <= :now)
                       )
-                    ORDER BY id ASC
+                    -- The active workspace's files first (D-094), then the rest in order.
+                    ORDER BY CASE WHEN EXISTS (
+                        SELECT 1 FROM workspace_roots r
+                        JOIN meta m ON m.key = 'active_workspace' AND r.workspace_id = CAST(m.value AS INTEGER)
+                        WHERE substr(documents.path, 1, length(rtrim(r.path, '\\')) + 1) = rtrim(r.path, '\\') || '\\'
+                    ) THEN 0 ELSE 1 END, id ASC
                     LIMIT :batch_size
                 )
                 UPDATE documents

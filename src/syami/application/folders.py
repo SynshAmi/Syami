@@ -39,6 +39,7 @@ class Folder:
     documents: int
     last_scan_at: float | None
     last_scan_status: str | None
+    last_scan_outcome: str | None = None  # completed | unreadable | stopped | failed (D-094)
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,19 @@ def _inside(child: str, parent: str) -> bool:
         return False
 
 
+def check_indexable_root(db_path, absolute: str) -> None:
+    """Refuse a folder Syami must never index (D-094): the whole system drive, or a folder inside a
+    mandatory safety exclusion (Windows, programs, application data, credentials, Syami's own data)."""
+    from syami.application.exclusion.policy import ExclusionPolicy
+
+    system_drive = os.environ.get("SystemDrive", "C:")
+    if folder_key(absolute) == folder_key(system_drive + os.sep):
+        raise FolderError("That is the whole system drive. Choose your user folder or specific folders instead.")
+    if ExclusionPolicy(db_path).mandatory_rule(absolute) is not None:
+        raise FolderError("That folder is always excluded for safety (Windows, installed programs, application "
+                          "data or credentials), so it cannot be indexed.")
+
+
 def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
     init_db(db_path)
     connection = get_connection(db_path)
@@ -100,6 +114,8 @@ def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
                    (SELECT MAX(started_at) FROM scan_sessions x WHERE x.scope_id = s.id) AS last_scan_at,
                    (SELECT status FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
                        AS last_scan_status,
+                   (SELECT outcome FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
+                       AS last_scan_outcome,
                    (SELECT display_path FROM documents d WHERE d.scope_id = s.id AND d.display_path IS NOT NULL
                     LIMIT 1) AS file_path
             FROM scan_scopes s ORDER BY s.id
@@ -107,7 +123,8 @@ def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
     finally:
         connection.close()
     folders = [Folder(r["id"], _display_path(r["path"], r["display_path"], r["file_path"]), r["path"],
-                      bool(r["enabled"]), r["documents"], r["last_scan_at"], r["last_scan_status"]) for r in rows]
+                      bool(r["enabled"]), r["documents"], r["last_scan_at"], r["last_scan_status"],
+                      r["last_scan_outcome"]) for r in rows]
     return folders if include_disabled else [f for f in folders if f.enabled]
 
 
@@ -121,6 +138,8 @@ def add_folder(db_path, path: str) -> Folder:
         raise FolderError("That folder does not exist.")
     if not os.path.isdir(absolute):
         raise FolderError("That is a file, not a folder.")
+    init_db(db_path)
+    check_indexable_root(db_path, absolute)
     key = folder_key(absolute)
     for existing in list_folders(db_path, include_disabled=True):
         if existing.key == key:

@@ -272,6 +272,85 @@ def _migration_6_folder_display_paths(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE scan_scopes ADD COLUMN display_path TEXT")
 
 
+def _migration_7_scan_outcome(connection: sqlite3.Connection) -> None:
+    """How a scan ended (D-094): completed | unreadable (completed; some paths could not be read and
+    their rows were kept) | stopped (the lane stopped it at a checkpoint) | failed. `status` keeps its
+    meaning for older readers; earlier scans are backfilled from it."""
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(scan_sessions)")}
+    if "outcome" not in existing:
+        connection.execute("ALTER TABLE scan_sessions ADD COLUMN outcome TEXT")
+    connection.execute("""
+        UPDATE scan_sessions SET outcome = CASE
+            WHEN status = 'completed' THEN 'completed'
+            WHEN status = 'failed' AND error_count > 0 THEN 'unreadable'
+            WHEN status = 'failed' THEN 'failed'
+            ELSE NULL END
+        WHERE outcome IS NULL
+    """)
+
+
+def _migration_8_workspaces(connection: sqlite3.Connection) -> None:
+    """Named workspaces (D-094).
+
+    - `workspaces` and `workspace_roots`: what each workspace covers, kept apart from file records.
+      `scan_scopes` stay the internal scanned folders (the minimal cover of every root).
+    - `user_exclusions.workspace_id`: NULL for a global exclusion, else the workspace it applies to.
+      The table is rebuilt for the new uniqueness (pattern, type, workspace); no table references it.
+    - Existing folders become the roots of one workspace, "My folders", which becomes active. File
+      rows, vectors and existing exclusions (now global) are left exactly as they were.
+    """
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS workspaces (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            created_at REAL NOT NULL
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_roots (
+            workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+            path TEXT NOT NULL,
+            display_path TEXT NOT NULL,
+            added_at REAL NOT NULL,
+            PRIMARY KEY (workspace_id, path)
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_workspace_roots_path ON workspace_roots(path)")
+
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(user_exclusions)")}
+    if "workspace_id" not in columns:
+        connection.execute("""
+            CREATE TABLE user_exclusions_new (
+                id INTEGER PRIMARY KEY,
+                pattern TEXT NOT NULL,
+                match_type TEXT NOT NULL CHECK (match_type IN ('directory', 'file', 'glob')),
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                created_at REAL NOT NULL,
+                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE
+            )
+        """)
+        connection.execute("INSERT INTO user_exclusions_new (id, pattern, match_type, enabled, created_at) "
+                           "SELECT id, pattern, match_type, enabled, created_at FROM user_exclusions")
+        connection.execute("DROP TABLE user_exclusions")
+        connection.execute("ALTER TABLE user_exclusions_new RENAME TO user_exclusions")
+    connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_user_exclusions_unique "
+                       "ON user_exclusions(pattern, match_type, COALESCE(workspace_id, 0))")
+
+    has_workspaces = connection.execute("SELECT 1 FROM workspaces LIMIT 1").fetchone() is not None
+    folders = connection.execute(
+        "SELECT path, COALESCE(display_path, path) AS shown, created_at FROM scan_scopes WHERE enabled = 1 ORDER BY id"
+    ).fetchall()
+    if folders and not has_workspaces:
+        now = min(row[2] for row in folders)
+        workspace_id = connection.execute("INSERT INTO workspaces (name, created_at) VALUES ('My folders', ?)",
+                                          (now,)).lastrowid
+        for path, shown, created_at in folders:
+            connection.execute("INSERT INTO workspace_roots (workspace_id, path, display_path, added_at) "
+                               "VALUES (?, ?, ?, ?)", (workspace_id, path, shown, created_at))
+        connection.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('active_workspace', ?)",
+                           (str(workspace_id),))
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
@@ -279,6 +358,8 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (4, _migration_4_index_versions),
     (5, _migration_5_formats_and_exclusions),
     (6, _migration_6_folder_display_paths),
+    (7, _migration_7_scan_outcome),
+    (8, _migration_8_workspaces),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

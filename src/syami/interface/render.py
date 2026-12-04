@@ -36,8 +36,11 @@ from syami.application.session.coordinator import (
     ModelVerified,
     Quit,
     RemovePreview,
+    RemoveWorkspacePreview,
     SearchOutcome,
     StatusOutcome,
+    WorkspaceInfo,
+    WorkspacesOutcome,
 )
 from syami.domain.search import EvidenceType, IdentityTier, ResponseState, ResultGroup, SearchResult
 from syami.interface import copy
@@ -69,7 +72,11 @@ def render(console: Console, outcome) -> None:
     elif isinstance(outcome, FoldersOutcome):
         render_folders(console, outcome.folders)
     elif isinstance(outcome, FolderAdded):
-        console.print(Text.assemble(("Added ", "ok"), (outcome.folder.path, "")))
+        console.print(Text.assemble(("Added ", "ok"), (outcome.folder.path, ""),
+                                    (f" to {outcome.workspace}" if outcome.workspace else "", "")))
+        if outcome.replaced:
+            console.print(Text(f"It contains {len(outcome.replaced)} folder{'s' if len(outcome.replaced) != 1 else ''} "
+                               "already in this workspace; they are now covered by it.", "muted"))
         if outcome.scanning:
             console.print(Text("Indexing it in the background; /status shows progress.", "muted"))
     elif isinstance(outcome, FolderRemoved):
@@ -81,6 +88,15 @@ def render(console: Console, outcome) -> None:
             console.print(Text(f"{removal.pending_vector_cleanup} entries finish cleaning up in the background.", "muted"))
     elif isinstance(outcome, ExclusionsOutcome):
         render_exclusions(console, outcome)
+    elif isinstance(outcome, WorkspacesOutcome):
+        render_workspaces(console, outcome)
+    elif isinstance(outcome, WorkspaceInfo):
+        render_workspace_info(console, outcome)
+    elif isinstance(outcome, RemoveWorkspacePreview):
+        console.print(Text.assemble(
+            ("Remove the workspace ", ""), (outcome.workspace.name, "bold"),
+            (f" ({outcome.documents} indexed files)? Your files are not touched, and files another workspace "
+             "includes stay indexed. (yes/no)", "")))
     elif isinstance(outcome, ModelsOutcome):
         render_models(console, outcome.models)
     elif isinstance(outcome, ImportPreview):
@@ -233,8 +249,14 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     count = len(response.results)
     start = min(outcome.start, count)
     end = min(start + PAGE_SIZE, count)
-    header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"),
-                           (f"{count} result{'s' if count != 1 else ''}", ""))
+    header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"))
+    if result_set.everywhere:
+        header.append("all workspaces", "brand.soft")
+        header.append(" · ", "muted")
+    elif result_set.workspace:
+        header.append(Text(result_set.workspace, "brand.soft"))
+        header.append(" · ", "muted")
+    header.append(f"{count} result{'s' if count != 1 else ''}")
     if start:
         header.append(f"  (showing {start + 1} to {end})", "muted")
     if result_set.broader:
@@ -263,6 +285,10 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             console.print(results_table(rows, width, date_basis, outcome.roots))
     else:
         console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
+        if outcome.offer_all:
+            console.print(Text.assemble((f"Not in {result_set.workspace}. ", "muted"),
+                                        (f"/search all {result_set.search_text}", "brand.soft"),
+                                        (" looks in every workspace.", "muted")))
 
     first_page = not start
     for reading in response.alternative_readings if first_page else ():
@@ -388,9 +414,13 @@ def render_folders(console: Console, folders) -> None:
     for number, folder in enumerate(folders, 1):
         row = [Text(str(number)), Text(folder.path), Text(str(folder.documents))]
         if console.width >= MEDIUM:
-            row.append(Text(_datetime(folder.last_scan_at) + (" (with errors)" if folder.last_scan_status == "failed" else "")))
+            row.append(Text(_datetime(folder.last_scan_at) + _SCAN_NOTES.get(folder.last_scan_outcome or "", "")))
         table.add_row(*row)
     console.print(table)
+
+
+_SCAN_NOTES = {"unreadable": " (some paths unreadable)", "stopped": " (stopped; continues next scan)",
+               "failed": " (failed)"}
 
 
 def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
@@ -408,7 +438,8 @@ def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
     if wide:
         table.add_column("What", overflow="fold", style="muted")
     for rule in outcome.rules:
-        row = [Text(rule["id"]), Text("yes" if rule["enabled"] else "no"), Text(", ".join(rule["patterns"]))]
+        on = "always" if rule.get("tier") == "mandatory" else "yes" if rule["enabled"] else "no"
+        row = [Text(rule["id"]), Text(on), Text(", ".join(rule["patterns"]))]
         if wide:
             row.append(Text(rule["description"]))
         table.add_row(*row)
@@ -479,7 +510,73 @@ def render_import_preview(console: Console, plan) -> None:
 
 # --- messages, help, banner ----------------------------------------------------------------------
 
+_TIER_WORDS = {"mandatory": "a safety exclusion (always on)", "default": "a default rule",
+               "user": "your exclusion"}
+
+
+def render_workspaces(console: Console, outcome: WorkspacesOutcome) -> None:
+    if outcome.changed == "switched":
+        console.print(Text.assemble(("Switched to ", "ok"), (outcome.name or "", "bold"),
+                                    (". Searches look here; background indexing carries on.", "muted")))
+    elif outcome.changed == "created":
+        created = next((s for s in outcome.workspaces if s.workspace.name == outcome.name), None)
+        empty = created is None or not created.workspace.roots
+        console.print(Text.assemble(("Created ", "ok"), (outcome.name or "", "bold"),
+                                    (" and switched to it." + (" Add folders with /folders add <path>." if empty else ""),
+                                     "muted")))
+    elif outcome.changed == "renamed":
+        console.print(Text.assemble(("Renamed it ", "ok"), (outcome.name or "", "bold"), (".", "")))
+    if outcome.changed in ("switched", "created", "renamed"):
+        return  # the confirmation is enough; /workspaces lists them all
+    elif outcome.changed == "removed":
+        console.print(Text.assemble(("Removed the workspace ", "ok"), (outcome.name or "", "bold"),
+                                    (". Your files are untouched.", "muted")))
+    if not outcome.workspaces:
+        render_message(console, Message("no_workspaces"))
+        return
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    table.add_column("#", justify="right", no_wrap=True, style="muted")
+    table.add_column("Workspace", overflow="fold")
+    table.add_column("Folders", justify="right", no_wrap=True)
+    table.add_column("Files", justify="right", no_wrap=True)
+    for number, summary in enumerate(outcome.workspaces, 1):
+        name = Text(summary.workspace.name, "bold" if summary.active else "")
+        if summary.active:
+            name.append("  (active)", "brand.soft")
+        table.add_row(Text(str(number)), name, Text(str(len(summary.workspace.roots))), Text(str(summary.documents)))
+    console.print(table)
+    if outcome.changed is None:
+        console.print(Text("/workspaces use <name> switches · new <name> creates · info <name> shows one", "muted"))
+
+
+def render_workspace_info(console: Console, info: WorkspaceInfo) -> None:
+    summary = info.summary
+    title = Text(summary.workspace.name, "bold")
+    if summary.active:
+        title.append("  (active)", "brand.soft")
+    console.print(title)
+    console.print(Text(f"{summary.documents} indexed files" + (" · indexing in the background" if info.indexing else ""),
+                       "muted"))
+    render_folders(console, info.folders)
+    if info.exclusions:
+        console.print(Text("Left out of this workspace only:", "brand.soft"))
+        for rule in info.exclusions:
+            console.print(Text.assemble(("  " + rule["id"] + "  ", "muted"), (", ".join(rule["patterns"]), "")))
+
+
 def render_message(console: Console, message: Message) -> None:
+    if message.code == "exclusion_why":
+        data = message.data
+        line = Text.assemble((data["path"], ""), (" is left out by ", ""), (data["rule"], "brand.soft"),
+                             (f", {_TIER_WORDS.get(data['tier'], 'a rule')}", ""))
+        if data.get("via"):
+            line.append(f", because it is inside {data['via']}")
+        console.print(line)
+        if data.get("tier") == "user" and data.get("pattern"):
+            console.print(Text(f"{data.get('reason', '')}: {data['pattern']}", "muted"))
+        elif data.get("reason"):
+            console.print(Text(data["reason"], "muted"))
+        return
     if message.code == "clear":
         console.clear()
         return

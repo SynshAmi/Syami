@@ -15,6 +15,7 @@ Rules this module implements (D-017, D-018, D-020, IMPLEMENTATION_PLAN §4):
   reconciler.
 """
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import logging
 import os
@@ -40,13 +41,23 @@ from syami.infrastructure.vector.schema import PROJECTION_COLUMNS, projection
 
 logger = logging.getLogger(__name__)
 
+# A scan commits and reaches a checkpoint at least this often (D-094): a user turn, a pause or a stop
+# waits for at most one batch (plus the file in hand), never for a whole folder.
+BATCH_SECONDS = 0.5
+BATCH_ENTRIES = 500
+
 
 # --- result and resolution types -------------------------------------------
 
 @dataclass
 class ScanReport:
     scan_id: int
-    status: str = "running"  # completed | failed (failed = finished with errors, or aborted)
+    status: str = "running"  # completed | failed (stopped part-way, or aborted by an error)
+    # completed | unreadable (completed, but some paths could not be read; rows under them kept) |
+    # stopped (the lane stopped it at a checkpoint) | failed (an error aborted it)
+    outcome: str = "running"
+    links_skipped: int = 0  # junctions, symbolic links and mount points not followed (D-094)
+    cloud_only: int = 0  # cloud-only placeholders recorded from metadata only, never read (D-094)
     new: int = 0
     unchanged: int = 0
     metadata_updated: int = 0
@@ -219,6 +230,27 @@ def _needs_processing_fields(content_indexed: bool, has_indexed_content: bool) -
     }
 
 
+def _reads_content(file: FileMetadata) -> bool:
+    """Whether the scan hashes this file: a content-indexed type stored on this device. A cloud-only
+    placeholder is never read, since reading it downloads it (D-094)."""
+    return _is_content_indexed(file.extension) and not file.cloud_only
+
+
+def _processing_fields(file: FileMetadata, has_indexed_content: bool) -> dict[str, Any]:
+    """Processing fields for a seen file. A cloud-only document is not queued: it is findable by name
+    and metadata (`cloud_only`), and any earlier extraction becomes stale. Once the file is local, its
+    missing hash makes the next scan hash and queue it."""
+    if file.cloud_only and _is_content_indexed(file.extension):
+        return {
+            "processing_status": ExtractionStatus.UNSUPPORTED.value,
+            "processing_error": None,
+            "content_state": (ContentState.STALE_CONTENT.value if has_indexed_content
+                              else ContentState.METADATA_ONLY.value),
+            "content_state_reason": "cloud_only",
+        }
+    return _needs_processing_fields(_is_content_indexed(file.extension), has_indexed_content)
+
+
 def _file_fields(file: FileMetadata, normalized_path: str, scope_id: int, scan_id: int) -> dict[str, Any]:
     filename_key, stem_key, path_key = generate_identity_keys(normalized_path)
     return {
@@ -304,14 +336,14 @@ def _create_scan_session(connection, scope_id: int) -> int:
     return cursor.lastrowid
 
 
-def _finish_scan_session(connection, scan_id: int, status: str, error_count: int) -> None:
+def _finish_scan_session(connection, scan_id: int, status: str, error_count: int, outcome: str) -> None:
     connection.execute(
         """
         UPDATE scan_sessions
-        SET status = ?, completed_at = ?, error_count = ?
+        SET status = ?, completed_at = ?, error_count = ?, outcome = ?
         WHERE id = ?
         """,
-        (status, time.time(), error_count, scan_id),
+        (status, time.time(), error_count, outcome, scan_id),
     )
 
 
@@ -324,7 +356,7 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
     Raises OSError if the file cannot be hashed.
     """
     normalized_path = _normalize_path(file.path)
-    content_indexed = _is_content_indexed(file.extension)
+    content_indexed = _reads_content(file)  # hashed by this scan (never a cloud-only placeholder)
 
     existing = connection.execute(
         """
@@ -353,7 +385,7 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
             **fields,
             "deleted_at": None,
             "content_hash": content_hash,
-            **_needs_processing_fields(content_indexed, existing["indexed_content_hash"] is not None),
+            **_processing_fields(file, existing["indexed_content_hash"] is not None),
         })
         return "content_changed"
 
@@ -375,13 +407,23 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
         _update(connection, existing["id"], {
             "last_seen_scan_id": scan_id,
             "scope_id": scope_id,
-            "file_id": file.file_id,
             "display_path": file.path,
+            # A cloud-only file is not opened, so its identity is unknown: keep the recorded one.
+            **({"file_id": file.file_id} if file.file_id is not None else {}),
         })
         return "unchanged"
 
     # The copied metadata in LanceDB (D-049) is now stale; the reconciler repairs flagged rows.
     sync = {"vector_sync_pending": 1} if existing["indexed_content_hash"] is not None else {}
+
+    if file.cloud_only and _is_content_indexed(file.extension):
+        # Changed in the cloud: its content cannot be checked without downloading it. Earlier rows go
+        # stale, and the missing hash makes the scan after it becomes local index it again (D-094).
+        _update(connection, existing["id"], {
+            **fields, **sync, "content_hash": None,
+            **_processing_fields(file, existing["indexed_content_hash"] is not None),
+        })
+        return "content_changed"
 
     if not content_indexed:
         _update(connection, existing["id"], {**fields, **sync})
@@ -401,6 +443,14 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
 
 
 # --- end-of-scan reconciliation ----------------------------------------------
+
+def _insert_new(connection, new_file: NewFile, scope_id: int, scan_id: int) -> None:
+    file = _metadata(new_file)
+    values = _file_fields(file, new_file.path, scope_id, scan_id)
+    values["content_hash"] = new_file.content_hash
+    values.update(_processing_fields(file, False))
+    _insert(connection, values)
+
 
 def _reconcile_scope(
     connection,
@@ -458,9 +508,9 @@ def _reconcile_scope(
         values = _file_fields(file, move.new_file.path, scope_id, scan_id)
         if old.indexed_content_hash is not None:
             values["vector_sync_pending"] = 1  # the reconciler checks the filename row (S4 M2)
-        content_indexed = _is_content_indexed(file.extension)
+        content_indexed = _reads_content(file)
         if not content_indexed:
-            values.update(content_hash=None, **_needs_processing_fields(False, False))
+            values.update(content_hash=None, **_processing_fields(file, False))
         elif move.new_file.content_hash != old.content_hash:
             values.update(
                 content_hash=move.new_file.content_hash,
@@ -471,12 +521,7 @@ def _reconcile_scope(
         report.moved += 1
 
     for new_file in unmatched_new:
-        file = _metadata(new_file)
-        content_indexed = _is_content_indexed(file.extension)
-        values = _file_fields(file, new_file.path, scope_id, scan_id)
-        values["content_hash"] = new_file.content_hash
-        values.update(_needs_processing_fields(content_indexed, False))
-        _insert(connection, values)
+        _insert_new(connection, new_file, scope_id, scan_id)
         report.new += 1
 
     to_delete.extend(row.id for row in unmatched_rows)
@@ -554,6 +599,9 @@ def index_directory(
     root_path: str,
     db_path=None,
     vector_store: Any | None = None,
+    checkpoint: Callable[[str], bool] | None = None,
+    batch_seconds: float = BATCH_SECONDS,
+    batch_entries: int = BATCH_ENTRIES,
 ) -> ScanReport:
     """Scan a folder and reconcile SQLite with what is on disk.
 
@@ -562,6 +610,14 @@ def index_directory(
     removed; without one, rows are deleted directly and any LanceDB leftovers
     are removed later by the reconciler. At INFO level the log contains no
     file paths (D-023).
+
+    The walk commits in batches (about every `batch_seconds`, or `batch_entries` files) and, with
+    `checkpoint` (the session's background lane), calls `checkpoint("scan")` after each commit. It may
+    block there (a user turn, a pause, an exclusive section) and returns False to stop: the scan then
+    ends `stopped` with every committed batch kept, and nothing is deleted (D-094). After a checkpoint
+    the scan re-reads the exclusion rules, and stops if its folder was removed meanwhile.
+    A folder's first scan inserts new files batch by batch, so they are findable while it runs; later
+    scans add new files at the end, after move detection.
     """
     init_db(db_path=db_path)
 
@@ -577,8 +633,11 @@ def index_directory(
         scope_id = _get_or_create_scope(connection, root_key, scan_root)
         scan_id = _create_scan_session(connection, scope_id)
         report = ScanReport(scan_id=scan_id)
+        first_scan = connection.execute(
+            "SELECT 1 FROM documents WHERE scope_id = ? AND deleted_at IS NULL LIMIT 1", (scope_id,)
+        ).fetchone() is None
 
-        policy = ExclusionPolicy(db_path=db_path)
+        rules = [ExclusionPolicy(db_path=db_path)]  # replaced after a checkpoint (the rules may change)
         errors = _ScanErrors()
 
         def handle_error(path: str, error: OSError, is_directory: bool) -> None:
@@ -592,51 +651,89 @@ def index_directory(
             logger.debug("Could not read '%s': %s", path, error)
 
         def excluded(path: str, is_directory: bool) -> bool:
-            rule = policy.matching_rule(path, is_directory)
+            rule = rules[0].matching_rule(path, is_directory)
             if rule is not None:
                 report.excluded[rule] = report.excluded.get(rule, 0) + 1
             return rule is not None
 
+        def skipped(kind: str, path: str) -> None:
+            report.links_skipped += 1
+            logger.debug("Not followed (%s): '%s'", kind, path)
+
+        def keep_going() -> bool:
+            """Commit the batch, then let the lane pause, yield or stop the scan."""
+            connection.commit()
+            if checkpoint is None:
+                return True
+            if not checkpoint("scan"):
+                return False
+            enabled = connection.execute("SELECT enabled FROM scan_scopes WHERE id = ?", (scope_id,)).fetchone()
+            if enabled is None or not enabled["enabled"]:
+                return False  # removed while the scan waited: write nothing more for it
+            rules[0] = ExclusionPolicy(db_path=db_path)
+            return True
+
         new_files: list[NewFile] = []
+        stopped = False
+        batch_started, batch_count = time.monotonic(), 0
         for file in scan_directory(
             scan_root,
             should_exclude=excluded,
             on_error=handle_error,
+            on_skip=skipped,
         ):
+            if file.cloud_only:
+                report.cloud_only += 1
             try:
                 outcome = _record_seen_file(connection, file, scope_id, scan_id)
             except OSError as error:
                 handle_error(file.path, error, False)
-                continue
+                outcome = None
 
             if isinstance(outcome, NewFile):
-                new_files.append(outcome)
-            else:
+                if first_scan:  # nothing in this folder can have moved: insert now
+                    _insert_new(connection, outcome, scope_id, scan_id)
+                    report.new += 1
+                else:
+                    new_files.append(outcome)
+            elif outcome is not None:
                 setattr(report, outcome, getattr(report, outcome) + 1)
 
-        moved, tombstoned = _reconcile_scope(
-            connection,
-            report,
-            scope_id,
-            scan_id,
-            new_files,
-            errors,
-            policy,
-            root_key,
-            keep_tombstones=vector_store is not None,
-        )
+            batch_count += 1
+            if batch_count >= batch_entries or time.monotonic() - batch_started >= batch_seconds:
+                if not keep_going():
+                    stopped = True
+                    break
+                batch_started, batch_count = time.monotonic(), 0
 
-        report.status = "failed" if report.errors else "completed"
-        _finish_scan_session(connection, scan_id, report.status, report.errors)
+        if stopped:
+            # Rows not seen yet are simply unvisited: nothing is deleted, moved or added for them.
+            report.status, report.outcome = "failed", "stopped"
+        else:
+            moved, tombstoned = _reconcile_scope(
+                connection,
+                report,
+                scope_id,
+                scan_id,
+                new_files,
+                errors,
+                rules[0],
+                root_key,
+                keep_tombstones=vector_store is not None,
+            )
+            # Unreadable paths do not fail the scan: their rows are kept, and the outcome says so.
+            report.status = "completed"
+            report.outcome = "unreadable" if report.errors else "completed"
+        _finish_scan_session(connection, scan_id, report.status, report.errors, report.outcome)
         connection.commit()
 
     except Exception:
         connection.rollback()
         if scan_id is not None:
-            # Record the aborted scan instead of leaving it 'running'.
-            _finish_scan_session(connection, scan_id, "failed", 0)
+            # Record the aborted scan instead of leaving it 'running'. Committed batches stay.
+            _finish_scan_session(connection, scan_id, "failed", 0, "failed")
             connection.commit()
-        logger.exception("Indexing failed; changes for this scan were rolled back.")
+        logger.exception("Indexing failed; the uncommitted part of this scan was rolled back.")
         logger.debug("Indexing failed for scope: %s", root_path)
         raise
 

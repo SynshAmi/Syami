@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Binding** behaviour contract for the conversational assistant, the file-management task system, model management, resource use, visual search and OCR. Version 1.3, 2026-12-04: M2 scope and the mascot (D-089; §2, §17.1). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 incorporated (§3.3, §5.3, §5.5, §7, §8, §10.4, §11.2, §12, §13.1, §14–§16, §18–§20). Version 1.1, 2026-12-03: D-071–D-077. |
+| Status | **Binding** behaviour contract for the conversational assistant, the file-management task system, model management, resource use, visual search and OCR. Version 1.4, 2026-12-04: workspaces, search scope, exclusion tiers and the mascot redesign (D-094; §17.1, §17.2). Version 1.3, 2026-12-04: M2 scope and the mascot (D-089; §2, §17.1). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 incorporated (§3.3, §5.3, §5.5, §7, §8, §10.4, §11.2, §12, §13.1, §14–§16, §18–§20). Version 1.1, 2026-12-03: D-071–D-077. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Companion contract | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md): query interpretation, retrieval, ranking and results. This document never redefines retrieval. |
 | Decisions and evidence | [results.md](results.md) (D-059 to D-088 record the decisions behind this document); M1 evidence in [spikes/](spikes/) |
@@ -579,7 +579,7 @@ Ollama is an experimental comparison only, not a production dependency.
 ## 17. Interface (D-068)
 
 - **A conversational REPL** is the primary interface: natural language first, with inline results, previews, confirmations, progress and clarifications in one scrolling session. Not a full-screen TUI.
-- **Affordances:** slash commands for status, folders and exclusions, models, undo, help and exit; structured task syntax (§2). Exact command names are fixed in M2–M4. **Fixed in M2 so far (D-090):** `/help`, `/status`, `/folders [add|remove]`, `/exclude [add|remove|on|off]`, `/scan`, `/pause`, `/resume`, `/broader`, `/more`, `/details`, `/clear`, `/quit`, plus the fast-path forms `more`, `details <n>`, a number to answer a question, and `cancel`.
+- **Affordances:** slash commands for status, folders and exclusions, models, undo, help and exit; structured task syntax (§2). Exact command names are fixed in M2–M4. **Fixed in M2 so far (D-090):** `/help`, `/status`, `/folders [add|remove]`, `/exclude [add|remove|on|off]`, `/scan`, `/pause`, `/resume`, `/broader`, `/more`, `/details`, `/clear`, `/quit`, plus the fast-path forms `more`, `details <n>`, a number to answer a question, and `cancel`. **Added by D-094:** `/workspaces [list|use|new|info|rename|remove]`, `/search all <words>` (and "… in all workspaces"), `/exclusions add [-w]|why <path>`; `/folders` now manages the active workspace's folders.
 - **One-shot mode** for scripts: search with `--json` (D-021, D-009), and **working default:** task *previews* only. Executing a task requires the interactive session in this cycle.
 - **Libraries** *(D-075)*: **Rich** renders all output; **prompt_toolkit** (with wcwidth) handles the input line only (history, editing, completion, key handling), not full-screen layout.
 - **Rendering requirements** *(D-077; from the owner's M1 check)*:
@@ -595,13 +595,30 @@ Ollama is an experimental comparison only, not a production dependency.
 ### 17.1 Start-up identity and the mascot *(D-089)*
 
 - **Launch:** `syami lockin`. Start-up is non-blocking: the greeting **"Syami locked in."** and the prompt appear without waiting for any model. Only genuine notices follow (for example a missing model); counts and diagnostics belong to `/status`.
-- **The mascot (Syami)** is a presentation component. It is visible by default in supported terminals: a brief wake animation at start-up, then a compact companion with subtle idle behaviour and task-aware expressions.
-- **Expressions follow genuine activity events** published by the session (starting, idle, searching, interpreting, indexing, success, error, off-topic). The mascot never calls a service, never changes a decision, and never delays work. Turning it off changes no behaviour.
-- **Layout:** compact. It must not interfere with typing, resizing or results; nothing animated is written into the scrollback.
-- **Controls:** `/sleep` and `/wake`, plus a persistent setting to change or disable the presentation.
+- **The mascot (Syami)** is a presentation component *(redesign, D-094)*. At start-up there is one larger, simplified dragon, true to the owner's reference: cute, smart and slightly quirky, with minimal but distinguishable expressions. During conversation there is one small mascot tied to the current response. There is no permanent footer or toolbar, no roaming, and no click or touch behaviour.
+- **Expressions follow genuine activity events** published by the session (starting, idle, searching, interpreting, indexing, file operation, success, error, off-topic). The mascot never calls a service, never changes a decision, and never delays work. Hiding it changes no behaviour.
+- **Layout:** one updateable region; no repeated mascot graphics in the scrollback. It must not interfere with typing, resizing or results.
+- **Controls:** `/mascot sleep` hides it and `/mascot wake` restores it (persistent).
 - **Fallbacks:** a simpler rendering where colour or block characters are limited; no mascot for non-interactive output or `--json`.
 - **Artwork:** hand-authored sprites in a replaceable format, based on the owner's reference. They are not published until ownership and licensing are confirmed.
 - **Personality** stays out of factual errors, warnings, previews and confirmations (§3.4). Syami matches the user's language and register (English, Hinglish, casual Indian English).
+
+### 17.2 Workspaces, search scope and exclusions *(D-094)*
+
+- **Onboarding:** on a first session with no index, Syami offers the entire laptop (the user's own files with safe defaults, never Windows or the whole system drive), specific folders (a native folder picker), or common locations. It shows the locations and exclusions, and indexes only after confirmation.
+- **Workspaces:**
+  - Named, persistent indexes, each with one or more folder roots (recursive).
+  - A folder may belong to several workspaces. Indexed data is shared, never duplicated.
+  - One workspace is active, remembered and shown at start-up. `/workspaces` creates, switches, inspects and removes them.
+  - Removing a workspace never touches files and never affects another workspace.
+- **Search scope:** the active workspace by default. All workspaces only when asked explicitly (`/search all`, or plain words). A search is never silently broadened.
+- **Exclusions:**
+  - Three tiers: mandatory safety exclusions, which nothing overrides; defaults, which can be switched off; and the user's own, global or per workspace (folders, files, patterns).
+  - `/exclusions` shows each rule and why a path is excluded.
+- **Background indexing:**
+  - Switching workspace never cancels or restarts it, and interactive requests come first.
+  - Links and junctions are never followed.
+  - Cloud-only files are recorded from metadata only and never downloaded.
 
 - **Installation:** the reproducible `uv` setup stays the supported path. A standalone Windows executable is a later packaging goal that never bundles multi-gigabyte models (D-023 amended by D-068).
 

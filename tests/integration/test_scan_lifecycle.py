@@ -145,20 +145,21 @@ def test_unreadable_file_protects_only_itself(tree, monkeypatch):
     index_directory(str(root), db_path=db)
 
     (root / "gone.txt").unlink()
-    real_stat = pathlib.Path.stat
+    real_stat = os.stat
 
-    def stat_failing_for_locked(self, *args, **kwargs):
-        if self.name == "locked.txt":
-            raise PermissionError(13, "locked", str(self))
-        return real_stat(self, *args, **kwargs)
+    def stat_failing_for_locked(path, *args, **kwargs):
+        if os.path.basename(os.fspath(path)) == "locked.txt":
+            raise PermissionError(13, "locked", os.fspath(path))
+        return real_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(pathlib.Path, "stat", stat_failing_for_locked)
+    monkeypatch.setattr(os, "stat", stat_failing_for_locked)  # the scanner reads each local file's record
     index_directory(str(root), db_path=db)
     monkeypatch.undo()
 
     assert set(rows(db)) == {"locked.txt"}  # the confirmed deletion still happened
     scan = last_scan(db)
-    assert scan["status"] == "failed" and scan["error_count"] == 1
+    # Reported, not treated as clean: completed, with the unreadable path counted (D-094).
+    assert scan["status"] == "completed" and scan["outcome"] == "unreadable" and scan["error_count"] == 1
 
 
 def test_unlistable_subtree_protects_only_that_subtree(tree, monkeypatch):

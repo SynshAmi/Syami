@@ -11,6 +11,10 @@ import pytest
 def syami_home(tmp_path, monkeypatch):
     home = tmp_path / "syami_home"
     monkeypatch.setenv("SYAMI_HOME", str(home))
+    # pytest's temporary folders live under %LOCALAPPDATA%\Temp, a mandatory safety exclusion (D-094):
+    # point the application-data variables at this test's own folders, so test folders can be indexed.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     return home
 
 

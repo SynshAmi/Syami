@@ -9,6 +9,10 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
   (adding or removing a folder or an exclusion) is finished first, since it is short and must not
   stop half-way.
 - **History** is kept in memory for the session only: requests are not written to disk (D-064).
+- **Workspaces** (D-094): with `prompts` (the real terminal), a first session without a workspace starts
+  with onboarding, and `/workspaces`, `/folders add` (no path) and `/exclusions add` offer arrow-key
+  choices and the Windows folder window (`interface/onboarding.py`). The start-up line names the active
+  workspace. Without `prompts` (tests, scripts) the typed commands work as usual.
 - **The mascot** (`interface/mascot`) is presentation only: it follows the session's activity events,
   shows beside the input line and the progress, and answers `/sleep`, `/wake` and `/mascot` itself.
   Off, or in a terminal it cannot draw in, everything above works exactly the same.
@@ -28,6 +32,7 @@ from rich.text import Text
 from syami.application.session.coordinator import ModelState, Quit, SessionCoordinator
 from syami.domain.request import Request, RequestKind
 from syami.interface.mascot import Companion
+from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
 from syami.interface.render import render, render_message
 from syami.interface.win_input import make_input
 
@@ -155,8 +160,41 @@ def _start(coordinator: SessionCoordinator, companion: Companion, animate: bool)
         raise box["error"]
 
 
+def _workspace_line(console: Console, coordinator: SessionCoordinator) -> None:
+    summary = coordinator.active_summary()
+    if summary is None:
+        return
+    line = Text.assemble(("Workspace: ", "muted"), (summary.workspace.name, "brand.soft"),
+                         (f" · {summary.documents} files", "muted"))
+    if coordinator.indexing:
+        line.append(" · indexing in the background", "muted")
+    console.print(line)
+
+
+_EXCLUSION_SCOPE_FLAGS = ("-w", "--workspace", "--here")
+
+
+def _interactive(text: str, console: Console, coordinator: SessionCoordinator, prompts: Prompts, run) -> bool:
+    """Commands with an interactive form in the real terminal (D-094). True if handled here."""
+    stripped = text.strip()
+    words = stripped.lower().split()
+    if words in (["/workspaces"], ["/workspace"], ["/ws"]):
+        workspace_menu(console, coordinator, prompts, run)
+        return True
+    if words in (["/folders", "add"], ["/folder", "add"], ["/folders", "pick"], ["/folder", "pick"]):
+        folder_flow(console, coordinator, prompts, run)
+        return True
+    if (len(words) > 2 and words[0] in ("/exclusions", "/exclude") and words[1] == "add"
+            and words[2] not in _EXCLUSION_SCOPE_FLAGS):
+        command = exclusion_scope(coordinator, prompts, stripped.split(None, 2)[2])
+        if command is not None:
+            run(command)
+        return True
+    return False
+
+
 def run_repl(console: Console, coordinator: SessionCoordinator, *, session: PromptSession | None = None,
-             companion: Companion | None = None, animate: bool = True) -> int:
+             companion: Companion | None = None, animate: bool = True, prompts: Prompts | None = None) -> int:
     if companion is None:
         companion = Companion(console)
     unsubscribe = companion.attach(coordinator.events)
@@ -167,6 +205,26 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
         raise
     if session is None:
         session = PromptSession(input=make_input(), history=InMemoryHistory(), key_bindings=_key_bindings())
+
+    def run_line(text: str) -> object | None:
+        """Route, execute and render one line, as if typed. Returns the outcome."""
+        request = coordinator.route(text)
+        if request is None:
+            return None
+        try:
+            outcome = execute(console, coordinator, request, companion)
+        except Exception as error:
+            logger.exception("A request failed (%s).", type(error).__name__)
+            console.print(Text(f"Something went wrong ({type(error).__name__}). Details are in Syami's log.", "error"))
+            return None
+        if outcome is not None:
+            render(console, outcome)
+        return outcome
+
+    if prompts is not None and not coordinator.workspace_summaries():
+        coordinator.notices()  # "no folders yet": onboarding answers it
+        create_flow(console, coordinator, prompts, first_run=True)
+    _workspace_line(console, coordinator)
     interrupted = False
     try:
         while True:
@@ -187,19 +245,9 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             if reply is not None:
                 console.print(Text(reply))
                 continue
-            request = coordinator.route(text)
-            if request is None:
+            if prompts is not None and _interactive(text, console, coordinator, prompts, run_line):
                 continue
-            try:
-                outcome = execute(console, coordinator, request, companion)
-            except Exception as error:
-                logger.exception("A request failed (%s).", type(error).__name__)
-                console.print(Text(f"Something went wrong ({type(error).__name__}). Details are in Syami's log.", "error"))
-                continue
-            if outcome is None:
-                continue
-            render(console, outcome)
-            if isinstance(outcome, Quit):
+            if isinstance(run_line(text), Quit):
                 break
     finally:
         unsubscribe()

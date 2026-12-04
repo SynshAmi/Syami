@@ -1,9 +1,12 @@
 import hashlib
 from pathlib import Path
 
+from syami.infrastructure.filesystem.cloud import ensure_local
+
 
 def calculate_file_hash(file_path: str) -> str:
     path = Path(file_path)
+    ensure_local(file_path)  # first: reading a cloud-only placeholder would download it (D-094)
 
     if not path.is_file():
         raise FileNotFoundError(f"File does not exist: {path}")

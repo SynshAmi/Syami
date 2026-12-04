@@ -34,3 +34,6 @@ eval/data/generated/
 # raw query-generator outputs, preserved unchanged (D-045); tracked byte-identical copies are in eval/data/generated_queries/
 /astra_response/
 /opus_response/
+
+# Mascot reference artwork: private until usage rights are confirmed (D-094). Never commit.
+/Syami-Mascot.*

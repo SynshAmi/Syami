@@ -63,6 +63,9 @@ class DocumentProcessingScheduler:
             index_maintenance = lambda db_path: maintain_indexes(db_path, build_service)  # noqa: E731
         self._index_maintenance = index_maintenance
 
+        # The real scan takes the lane's checkpoint and yields between batches (D-094); a replacement
+        # scan function (tests, tools) is called as before, without it.
+        self._scan_takes_checkpoint = scan_function is None
         if scan_function is None:
             from syami.application.indexing import index_directory
 
@@ -172,7 +175,14 @@ class DocumentProcessingScheduler:
             if path not in self._enabled_scope_paths():
                 continue
             try:
-                self._scan(path, db_path=self._db_path, vector_store=store)
+                if self._scan_takes_checkpoint and checkpoint is not None:
+                    report = self._scan(path, db_path=self._db_path, vector_store=store, checkpoint=proceed)
+                    if "stopped" in result:
+                        return result  # the lane stopped the cycle inside this scan
+                    if getattr(report, "outcome", None) == "stopped":
+                        continue  # the folder was removed while the scan waited
+                else:
+                    self._scan(path, db_path=self._db_path, vector_store=store)
                 result["scans"] += 1
             except Exception as error:
                 # One unreachable scope (e.g. an unplugged drive) must not stop

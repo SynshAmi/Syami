@@ -16,8 +16,11 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("more", "the next results of the latest search"),
     ("details <n>", "everything about result n of the latest results"),
     ("/broader", "search again with the preferences relaxed"),
-    ("/folders", "list indexed folders  ·  /folders add <path>  ·  /folders remove <n|path>"),
-    ("/exclude", "list exclusions  ·  /exclude add <path|*.ext>  ·  /exclude remove user:<n>  ·  /exclude on|off <rule>"),
+    ("/search all <words>", "search every workspace (a plain search looks in the active one)"),
+    ("/workspaces", "list workspaces  ·  /workspaces use|new|info|remove <name>  ·  /workspaces rename <new name>"),
+    ("/folders", "the active workspace's folders  ·  /folders add <path>  ·  /folders remove <n|path>"),
+    ("/exclusions", "list rules  ·  add [-w] <path|*.ext> (-w: this workspace only)  ·  remove user:<n>  ·  "
+                    "on|off <rule>  ·  why <path>"),
     ("/scan", "scan the folders now (indexing runs in the background)"),
     ("/pause, /resume", "pause or resume background indexing"),
     ("/status", "folders, index, queue and models"),
@@ -60,6 +63,9 @@ MESSAGES = {
     "nothing_to_confirm": "There's nothing waiting for a yes or no.",
     "not_done": "Okay, not doing it.",
     "out_of_scope": "That's outside what I do: I find and organise the files on this computer. /help shows what works.",
+    "no_workspaces": "There's no workspace yet. Create one with /workspaces new <name>, or add a folder with /folders add <path>.",
+    "workspace_error": "{reason}",
+    "exclusion_why_none": "Nothing leaves out {path}: it is indexed if it is inside one of your workspaces.",
 }
 
 

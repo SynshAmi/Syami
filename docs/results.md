@@ -112,7 +112,8 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-090 | M2 chunks 1–3: retrieval baseline, deterministic REPL, session coordinator, services | decided; checkpoint review done (defaults kept; two corrections) | 2026-12-04 |
 | D-091 | M2 chunk 4: model manager, local import with SHA-256 verification, provenance | decided; download source settled by D-092 | 2026-12-04 |
 | D-092 | Model downloads: local import only for now (closes O-034) | decided | 2026-12-04 |
-| D-093 | M2 chunk 5: the mascot companion (compact strip, sprite sheet, events, sleep and wake) | decided for implementation; working decisions open to owner review | 2026-12-04 |
+| D-093 | M2 chunk 5: the mascot companion (compact strip, sprite sheet, events, sleep and wake) | decided for implementation; presentation superseded by D-094 | 2026-12-04 |
+| D-094 | Workspaces, onboarding, exclusion tiers, safe traversal, mascot redesign | decided (owner approved 2026-12-04, with refinements) | 2026-12-04 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -2210,6 +2211,192 @@ Priority, highest first: asleep on request, the running turn, the last outcome (
 **For the owner's review** (not changed without agreement):
 - ASSISTANT_TASKS_MODELS §17.1 lists the expression events as "starting, idle, searching, interpreting, indexing, success, error, off-topic". This chunk adds `file_operation`; `interpreting` arrives with chunk 7.
 - Whether the `full` sprite should also be offered as a larger companion (it is start-up only, per "no six permanent rows").
+
+---
+
+### D-094 Workspaces, onboarding, exclusion tiers, safe traversal, and the mascot redesign
+
+Status: the owner's decisions are **decided**; the design is **proposed** (items marked ⚑ await approval) · 2026-12-04 · Related: D-020, D-049, D-051, D-089, D-090, D-093; ASSISTANT_TASKS_MODELS §17.1–§17.2; ROADMAP M2.
+
+**Owner decisions (2026-12-04):**
+1. **Onboarding.** On a first `syami lockin` with no index, Syami guides the choice of what to index: the entire laptop (accessible user files, with safe defaults and visible exclusions), specific folders (a native Windows folder picker), or common locations (Documents, Downloads, Desktop, Pictures and similar). It shows the locations and exclusions and asks for confirmation. It never crawls Windows or the whole system drive.
+2. **Named workspaces.** The user can add indexes at any time. Each has a user-chosen name and several folder roots, persists across sessions, can be selected as the active workspace, and shows its status. A folder may belong to several workspaces. The underlying metadata, extraction and embeddings are shared, with no duplicate indexing. Removing a workspace never deletes user files and never harms another workspace.
+3. **Returning sessions.** Syami remembers and shows the active workspace. `/workspaces` creates, switches, inspects and removes workspaces, through an interactive picker if it is reliable, with command shortcuts kept.
+4. **Search scope.** The default scope is the active workspace. Searching all workspaces must be asked for explicitly (`/search all`, or plain words). A search is never silently broadened.
+5. **Recursive.** A selected folder includes all its nested subfolders.
+6. **Exclusions.**
+   - Two levels: global and per workspace. Each can name a folder, a file or a pattern.
+   - `/exclusions` shows, adds and removes rules, and explains why a path is excluded.
+   - Mandatory safety exclusions are never overridden.
+   - Rules are path-aware and configurable. Hidden folders, source projects, OneDrive and profile folders are not excluded wholesale.
+7. **Switching.** Switching workspace never cancels or restarts background indexing. Interactive requests come first.
+8. **Mascot redesign.** It supersedes D-089/D-093's presentation:
+   - One larger, simplified dragon at start-up, true to the original reference.
+   - During conversation, one small mascot tied to the current response.
+   - No permanent footer or toolbar, no roaming, and no click behaviour.
+   - Hide and restore with `/mascot sleep` and `/mascot wake`. No repeated graphics in the scrollback.
+   - The artwork stays private.
+9. **Priority.** A working, usable Syami soon. Documentation supports the implementation.
+
+**Review findings** (verified against commit `7909b29`).
+
+Existing capabilities that suit the design:
+- One `documents` row per path (`UNIQUE`) and one active LanceDB index, so workspaces can share all extracted and embedded data.
+- `scan_scopes` hold the indexed folders, which never overlap: adding a folder inside, or containing, another is refused. Each document has one `scope_id`.
+- The scanner walks `os.walk` top-down and prunes excluded folders:
+  - unreadable folders and files are reported, and the rows under them are kept (D-020);
+  - a deletion is confirmed by `stat`, and moves are matched by NTFS file ID;
+  - newly excluded files are removed at the next scan;
+  - new files are found at the next cycle (start-up, `/scan`, a folder add, or every 30 min). There is no file watcher.
+- Folder filters resolve to a SQLite document-ID set, passed to LanceDB as `document_id IN`, and admission re-checks every row (D-049).
+- The lane yields to turns, a pause or an exclusive section at checkpoints between steps. A whole folder scan is one step.
+- tkinter 8.6.15 ships with the interpreter (standard library). prompt_toolkit 3.0.53 provides `choice()` and `erase_when_done`.
+
+Defects:
+- **T1 Junctions are followed.** `os.walk(followlinks=False)` skips symbolic links but enters junctions, for which `islink` is False. A self-referencing junction recursed 50 levels before the test stopped it. Directory symbolic links are skipped silently.
+- **T2 File symbolic links** are recorded under their resolved target, which may lie outside the root.
+- **T3 Cloud-only files would be downloaded.** The scan hashes each new document file and processing extracts it; both open the file, which makes OneDrive download it. No attribute check exists.
+- **T4 One transaction per scan, with no checkpoint inside it.** A large root holds the write lock and blocks pausing and yielding for the whole walk, and any failure rolls back the whole scan.
+- **T5 No mandatory tier.** Every default rule can be switched off, including system folders, application data and secrets. Syami's own data folder is excluded only when it lies under `%LOCALAPPDATA%`.
+- **T6 A scan with any unreadable path ends "failed".** On a whole user profile it would always show as failed.
+- **T7 Gaps for broad scans:**
+  - `Windows.old`, `$WINDOWS.~BT`, `Recovery`, `Config.Msi`, `PerfLogs`;
+  - profile caches: `.cache`, `.npm`, `.nuget\packages`, `.cargo`, `.rustup`, `.m2\repository`, conda `pkgs`;
+  - `steamapps`;
+  - `Thumbs.db` and `desktop.ini`.
+
+Mascot spike (Windows Terminal, scratch script). A 2-row mascot and status line inside the live prompt, with `erase_when_done` and the input echoed as plain text, left no mascot copies in the scrollback over two turns.
+
+**Proposed design** (working; ⚑ marks an approval item).
+- **Data model** (migration 7):
+  - Tables: `workspaces(id, name UNIQUE COLLATE NOCASE, created_at)` and `workspace_roots(workspace_id, path_key, display_path)`.
+  - `user_exclusions.workspace_id`, where NULL means global (the table is rebuilt for the new uniqueness rule), and `meta.active_workspace`.
+  - `scan_scopes` become internal: the minimal non-overlapping set of folders covering every workspace root.
+  - A root inside an existing scope scans nothing new. A containing root merges the nested scopes by re-pointing their rows, with nothing reprocessed.
+  - Removing a workspace deletes only the rows that no remaining root covers, through the existing tombstone path.
+- **Migration.**
+  - Existing folders become one workspace, "My folders" ⚑, which is made active.
+  - Existing own exclusions become global.
+  - Nothing is re-indexed and the vectors are untouched.
+- **Scope.**
+  - A workspace is its roots minus its exclusions. That resolves in SQLite to a document-ID set, passed to LanceDB and re-checked at admission. There is no filter when the workspace covers every indexed file.
+  - Very large ID sets are measured during implementation; the fallback is to over-fetch and filter at admission.
+  - `/search all <query>` and explicit phrases ("in all workspaces") search everything.
+  - A search with no results may offer to search all, never run it. The results header names the workspace.
+- **Exclusion tiers.**
+  - **Mandatory:** cannot be switched off, and a root inside one is refused:
+    - Windows, both Program Files folders, ProgramData;
+    - `%APPDATA%` and `%LOCALAPPDATA%` (which hold Temp and browser caches), and Syami's data folder;
+    - the Recycle Bin, System Volume Information, `Windows.old`, `$WINDOWS.~BT`/`~WS`, `Recovery`, `Config.Msi`, `PerfLogs`;
+    - paging and hibernation files;
+    - credential folders and key files ⚑.
+  - **Defaults:** on, and can be switched off: the existing development and generated rules plus T7.
+  - **Yours:** global or per workspace.
+  - A workspace exclusion hides matching files from that workspace. The scan skips a path only when every workspace that includes it excludes it ⚑.
+  - `/exclusions why <path>` names the rule and its reason.
+- **Traversal:**
+  - never enter junctions, symbolic links or other reparse-point folders (counted as "linked folders skipped"); skip file symbolic links;
+  - remember visited folder IDs;
+  - cloud-only files (`RECALL_ON_DATA_ACCESS`, `RECALL_ON_OPEN`, `OFFLINE`) are recorded from metadata only and never opened;
+  - a checkpoint and commit about every 500 entries;
+  - a root's first scan inserts new files in batches, so search works while indexing runs;
+  - the status reads "completed, N folders unreadable", not "failed".
+- **Concurrency:**
+  - Switching writes one `meta` value, and the lane is unaffected.
+  - Scan checkpoints let turns run promptly.
+  - Pending processing takes the active workspace's files first.
+  - A search during indexing says the workspace is still being indexed.
+- **Onboarding and commands.**
+  - First run: an inline choice of Entire laptop (the user folder ⚑) / Specific folders (the Windows folder dialog through tkinter, with typing the path as fallback) / Common locations (pick by number) / Skip.
+  - Then a name, then a summary to confirm: roots, mandatory and default exclusions, and the cloud-only note.
+  - Returning: the banner, then "Workspace: <name> · <files> · indexing n%".
+  - `/workspaces`: an interactive `choice()` to switch, create, inspect or remove (removal confirmed). Shortcuts: `/workspaces use|new|info|remove <name>`.
+  - `/folders` manages the active workspace's roots.
+  - `/exclusions list|add|remove|on|off|why`, and `/search all <query>`.
+- **Mascot:**
+  - A simplified start-up dragon, about 20×16 pixels in 8 rows, redrawn from the reference ⚑ (the image is needed again; it is not in the repository).
+  - In conversation, a 2-row head with a status line in the live prompt region, erased on Enter, plus a transient strip during a turn.
+  - Expressions: idle, working, success, error and asleep.
+  - `/mascot sleep|wake` is persisted; `/sleep` and `/wake` remain as aliases.
+  - The `full`, `compact` and `off` modes and the bottom toolbar are removed. The ASCII fallback, the sprite format, the state machine, the events and most tests are reused.
+- **Sequence** ⚑:
+  - A: safe traversal and exclusion tiers;
+  - B: workspace data model, scope and service;
+  - C: onboarding and commands;
+  - D: the mascot redesign (independent; it needs the reference);
+  - then the former chunk 6 (`llama-server`), the interpreter and gate, and hardening.
+
+**Owner approval (2026-12-04):** the design is approved, with these refinements.
+1. The broad option is named **"My user files"**: the profile folder, with other fixed drives offered as optional additions.
+2. The mandatory tier includes credential folders, private-key files and `.env` files. `.env.example` stays indexable. `/exclusions` shows every rule and its reason.
+3. Workspace exclusions are approved as proposed. A change to an exclusion reconciles the indexed data without removing data another workspace needs.
+4. Existing folders migrate to "My folders", with no rebuild.
+5. The order is A → B → C. The mascot redesign (D) is not a prerequisite for the LLM runtime.
+6. The reference image is kept, git-ignored, at the repository root (`Syami-Mascot.jpeg`). Its reaction sheet is guidance, not a required list of expressions.
+
+Requirements:
+- prove that inspecting a cloud-only file does not hydrate it;
+- scans yield and stop between batches;
+- workspace membership stays separate from file records;
+- regression tests for junction loops, symlinks, placeholders, exclusion precedence, and concurrent indexing and search.
+
+**Step A built (2026-12-04): safe traversal and exclusion tiers.**
+- **Scanner** (`infrastructure/filesystem/scanner.py`): a `scandir` walk.
+  - Never enters name-surrogate reparse points (junctions, mount points, symbolic links) and skips file links.
+  - Walks each folder identity once.
+  - Keeps files under the chosen root, spelled as on disk.
+- **Cloud-only files** (`infrastructure/filesystem/cloud.py`):
+  - Recorded from directory-listing metadata only: `metadata_only`/`cloud_only`, never hashed or queued.
+  - `calculate_file_hash` and `DocumentProcessingService.prepare` refuse a placeholder (`CloudOnlyFile`) before opening it. Processing treats that as "unavailable" (retried hourly, no attempt used).
+  - A placeholder that becomes local is hashed and queued at the next scan.
+  - An indexed file freed to the cloud keeps its rows until it changes; then they go stale.
+- **Batches:** `index_directory` commits about every 0.5 s or 500 files and calls the lane's checkpoint there.
+  - After the checkpoint it re-reads the exclusions, and stops if its folder was removed meanwhile.
+  - A stop keeps committed batches and deletes nothing.
+  - A folder's first scan inserts files batch by batch.
+  - `scan_sessions.outcome` (migration 7) is completed, unreadable, stopped or failed. A walk with unreadable paths completes as `unreadable`.
+- **Tiers** (`application/exclusion/policy.py`):
+  - **Mandatory:** credentials, keys and `.env` (`.env.example`/`.sample`/`.template` stay indexable); `$Recycle.Bin` and System Volume Information; drive-root Windows, Program Files, ProgramData, Windows.old, `$WINDOWS.~BT`/`~WS`, Recovery, Config.Msi, PerfLogs; paging and dump files; `%APPDATA%`, `%LOCALAPPDATA%`, `%PROGRAMDATA%`; and the Syami home. A stored "off" setting is ignored.
+  - **New defaults:** package caches, `steamapps`, `Thumbs.db`/`desktop.ini`.
+  - Adding a folder inside a mandatory area, or the system drive itself, is refused.
+  - Tests point `LOCALAPPDATA` and `APPDATA` at per-test folders, since pytest's temporary folders live under `%LOCALAPPDATA%\Temp`.
+- **OneDrive proof** (this laptop, counts only, a throwaway index): before and after a full scan of the OneDrive folder, all 26 cloud-only files kept their cloud attribute and 0 allocated bytes. None was hashed or queued, and direct hash attempts were refused before opening. Listing a folder whose own contents are cloud-only may still fetch the names, never the content.
+- **Tests:** 983 passed and 1 skipped (creating symbolic links needs Developer Mode; link detection is unit-tested with reparse tags). New: `test_traversal_safety.py`, `test_exclusion_tiers.py`, `test_scan_lane_concurrency.py`. pyrefly: 55, the baseline.
+
+**Steps B and C built (2026-12-04): workspaces, scoped search, onboarding.**
+- **Data** (migration 8):
+  - `workspaces`, `workspace_roots`, `user_exclusions.workspace_id` (table rebuilt; unique per workspace).
+  - Existing folders became "My folders" (active), with rows and vectors untouched. A session also adopts folders made outside one (tools), the same way.
+- **Service** (`application/workspaces.py`):
+  - Create, rename, add or remove roots, remove, and switch (`meta.active_workspace`).
+  - `sync_scan_scopes` keeps the scanned folders as the minimal cover. Nested folders are folded in by re-pointing their rows (no re-indexing). Only rows no root covers are deleted, through the tombstone path, and only on an explicit removal. The lane's self-healing pass at the start of each cycle only adds and merges.
+- **Exclusion precedence:**
+  - A workspace rule excludes at scan time only when every covering workspace excludes the path.
+  - A folder holding another workspace's root is never pruned.
+  - Global rules apply everywhere, and mandatory rules first.
+- **Scope:**
+  - `SearchCoordinator(workspace=…)` adds an unlabelled hard item: a SQLite predicate (roots minus the workspace's exclusions), a LanceDB `document_id IN` prefilter (none when the workspace covers every file) and the admission check.
+  - The scope survives clarification answers and `/broader`.
+  - `/search all`, "… in all workspaces", and `syami search --all` search everything. No results with other workspaces present offers `/search all` and never runs it.
+  - Processing claims the active workspace's files first.
+- **Commands:**
+  - `/workspaces [list|use|new|info|rename|remove]` (removal asks first); `/folders` (the active workspace's roots).
+  - `/exclusions add [-w]`, `why <path>`, `on|off`, `remove`; `/search all`.
+- **Onboarding and pickers** (`interface/onboarding.py`, the real terminal only):
+  - First run: My user files (profile; other fixed drives optional) / Specific folders (the native folder window: tkinter's Explorer-style dialog, with a typed fallback) / Common locations (`SHGetKnownFolderPath`, follows OneDrive redirection) / Not now. Then a name, and a summary of what is always or by default left out, plus the cloud note, before "Start indexing?".
+  - Arrow-key `choice()` menus for `/workspaces`, `/folders add` (no path), and `/exclusions add` (every workspace or only this one).
+  - The start-up line names the active workspace.
+- **Fixed on the way:**
+  - A race in `ensure_registry` (`INSERT OR IGNORE`).
+  - A LanceDB full-text-index commit conflict when a first search and the first processing open a new index together. The live check found it: the search crashed. The other writer's index is now accepted, and a real failure becomes "unavailable".
+- **Live check** (Windows Terminal, `cli.main(["lockin"])`, keys written to the console input buffer, a throwaway profile folder): onboarding, the summary, the workspace line, a scoped search header, the folder window, `/workspaces new`, a College-scoped search, `/search all`, the menu, `/exclusions why .env`. No errors in the log.
+- **Tests:** 1012 passed, 1 skipped. New: `test_workspaces.py`, `test_onboarding.py`, `test_lancedb_fts_race.py`. pyrefly: 55.
+- **Noted, not changed:** a one-word generic query ("notes") plans as empty and returns nothing. That is existing planner behaviour, unrelated to workspaces.
+
+**Superseded:**
+- D-089/D-093's companion layout and modes;
+- D-090's "folders do not overlap" rule as a user-facing rule (it remains internal to scan scopes);
+- the ability to switch off system and secret rules (D-051), once the mandatory tier is approved.
 
 ---
 

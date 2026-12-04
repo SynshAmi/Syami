@@ -125,7 +125,7 @@ def test_activity_events_follow_the_turn(session):
 
 # --- folders, exclusions, status --------------------------------------------------------------------
 
-def test_folders_are_added_listed_refused_when_overlapping_and_removed_with_their_rows(session, env, tmp_path):
+def test_folders_of_the_active_workspace_are_added_listed_refused_and_removed_with_their_rows(session, env, tmp_path):
     outside = tmp_path / "Other"
     outside.mkdir()
     (outside / "a.txt").write_text("x", encoding="utf-8")
@@ -134,10 +134,10 @@ def test_folders_are_added_listed_refused_when_overlapping_and_removed_with_thei
     assert turn(session, f"/folders add {tmp_path / 'missing'}").data["reason"] == "That folder does not exist."
     assert "file" in turn(session, f"/folders add {outside / 'a.txt'}").data["reason"]
     assert "already covered" in turn(session, f"/folders add {env.root / 'Notes'}").data["reason"]
-    assert "contains a folder" in turn(session, f"/folders add {tmp_path}").data["reason"]
     added = turn(session, f"/folders add {outside}")
     assert isinstance(added, FolderAdded) and added.folder.path == str(outside) and not added.scanning
-    assert "already indexed" in turn(session, f"/folders add {outside}").data["reason"]
+    assert added.workspace == "My folders"  # SearchEnv's folder was adopted into it at start (D-094)
+    assert "already in My folders" in turn(session, f"/folders add {outside}").data["reason"]
 
     store = active_store(env.db)
     assert store is not None and store.list_document_ids()

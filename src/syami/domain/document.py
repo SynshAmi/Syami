@@ -91,6 +91,7 @@ NO_TEXT_REASONS: dict[str, str] = {
     "decompression_limit": "its compressed contents unpack beyond the safety limit",
     "text_limit": "its extracted text is longer than the safety limit",
     "cell_limit": "the spreadsheet has more cells than the safety limit",
+    "cloud_only": "the file is only in the cloud (e.g. OneDrive); its content is indexed once it is on this device",
 }
 
 # Reasons that come from a resource safeguard rather than from the file's content. When an

@@ -148,9 +148,24 @@ class LanceDBVectorStore:
                 return dict(getattr(index, "index_details", None) or {})
         return None
 
-    @staticmethod
-    def _create_fts(table: Any, column: str) -> None:
-        table.create_index(column, config=FTS(**FTS_CONFIG), replace=False)
+    @classmethod
+    def _create_fts(cls, table: Any, column: str) -> None:
+        try:
+            table.create_index(column, config=FTS(**FTS_CONFIG), replace=False)
+        except Exception as error:
+            # Search and background processing open a new index at the same moment (a first search
+            # while the first folder is indexed): the other one's CreateIndex wins and this commit is
+            # rejected as a conflict. The index it made is the same one: accept it if it is there.
+            checkout_latest = getattr(table, "checkout_latest", None)
+            if callable(checkout_latest):
+                try:
+                    checkout_latest()
+                except Exception:
+                    pass
+            if cls._fts_details(table, column) is not None:
+                return
+            raise VectorStoreUnavailable(
+                f"Could not create the full-text index ({type(error).__name__}: {error})") from error
 
     def _create_table(self, table_name: str) -> Any:
         schema, fts_column = self._layout[table_name]

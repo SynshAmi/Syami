@@ -60,11 +60,12 @@ flowchart TD
 
 | Component | Location | State |
 |---|---|---|
-| Scanner, move/copy resolution, safe deletion | `application/indexing.py`, `infrastructure/filesystem/` | Built |
+| Scanner, move/copy resolution, safe deletion | `application/indexing.py`, `infrastructure/filesystem/` | Built; links and junctions never followed, cloud-only files never read, batched with checkpoints (D-094) |
 | Extraction (isolated child process), chunking, embedding | `application/documents/`, `infrastructure/documents/`, `infrastructure/embedding/` | Built |
 | SQLite store and migrations | `infrastructure/database/` | Built |
 | LanceDB store, filters, index registry, rebuild, reconciliation | `infrastructure/vector/`, `application/index_registry.py`, `application/index_rebuild.py`, `application/reconciliation.py` | Built |
-| Exclusion policy | `application/exclusion/` | Built (user exclusions read-only) |
+| Exclusion policy | `application/exclusion/` | Built: mandatory, default and own (global or per workspace) tiers (D-094) |
+| Workspaces (named sets of roots; scanned folders are their minimal cover; active-workspace search scope) | `application/workspaces.py` | Built (D-094) |
 | Planner v2 | `application/search/planning/` | Built |
 | Search execution, ranking, labels, clarification | `application/search/` | Built |
 | Processing scheduler | `application/documents/scheduler.py` | Built; run by the session's background lane (D-090) |

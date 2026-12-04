@@ -63,7 +63,7 @@ Syami is meant to be usable by other people, not just demonstrable.
 
 ## 4. Demo script (the stability checkpoint and M10 target)
 
-1. Install with `uv`; first run: choose folders, see indexing progress; consent screen for the embedding model and the optional LLM.
+1. Install with `uv`; first run: guided onboarding (entire laptop, specific folders or common locations, D-094) into a named workspace, see indexing progress; consent screen for the embedding model and the optional LLM.
 2. "Find that PDF about intelligent agents." Then "only the ones from last year".
 3. "Show me all images in Downloads." Then "move them to Pictures\2024" → preview → approve → report → `/undo`.
 4. "Organise my Downloads" → guided choices → sort by type → preview → approve.

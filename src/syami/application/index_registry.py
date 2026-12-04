@@ -78,8 +78,9 @@ def ensure_registry(db_path=None) -> None:
             values = (LANCEDB_DIRNAME, VECTOR_SCHEMA_VERSION, EMBEDDING_MODEL_ID, "active", time.time(), time.time())
         else:  # an older layout: kept as previous; search falls back to name and metadata until rebuilt
             values = (LANCEDB_DIRNAME, None, None, "previous", time.time(), None)
+        # OR IGNORE: the model warm-up and the background lane may register it at the same moment.
         connection.execute(
-            "INSERT INTO vector_indexes (directory, schema_version, model_id, state, created_at, activated_at) "
+            "INSERT OR IGNORE INTO vector_indexes (directory, schema_version, model_id, state, created_at, activated_at) "
             "VALUES (?, ?, ?, ?, ?, ?)", values)
         connection.commit()
     finally:

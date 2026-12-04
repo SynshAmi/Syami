@@ -157,10 +157,30 @@ def _resolve(constraint: Constraint, connection: sqlite3.Connection, zone) -> _I
     return _Item(constraint, predicate, (Condition("document_id", "in", ids),))
 
 
-class _Constraints:
-    """The plan's constraints, minus any relaxed by an opted-in broader search."""
+@dataclass
+class _ScopeItem:
+    """The search scope (D-094): the active workspace's files. A hard restriction with no label: it is
+    never relaxed, and a broader search never widens it."""
+    predicate: Predicate
+    conditions: tuple[Condition, ...]
 
-    def __init__(self, plan: QueryPlan, connection: sqlite3.Connection, relaxed: frozenset[int] = frozenset()):
+
+def _scope_item(connection: sqlite3.Connection, workspace: Any) -> _ScopeItem:
+    from syami.application.workspaces import workspace_predicate
+
+    predicate = workspace_predicate(connection, workspace)
+    ids = document_ids_where(connection, predicate)
+    live = connection.execute("SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL").fetchone()[0]
+    # The workspace covers every indexed file: no LanceDB prefilter is needed.
+    conditions = () if len(ids) == live else (Condition("document_id", "in", tuple(sorted(ids))),)
+    return _ScopeItem(predicate, conditions)
+
+
+class _Constraints:
+    """The plan's constraints, minus any relaxed by an opted-in broader search, plus the scope."""
+
+    def __init__(self, plan: QueryPlan, connection: sqlite3.Connection, relaxed: frozenset[int] = frozenset(),
+                 scope: _ScopeItem | None = None):
         zone = plan.reference_time.tzinfo
         self.items: list[_Item] = []
         self.relaxed: list[Constraint] = []
@@ -169,12 +189,14 @@ class _Constraints:
                 self.relaxed.append(constraint)
             else:
                 self.items.append(_resolve(constraint, connection, zone))
-        self.hard = [i for i in self.items if i.enforcement is Enforcement.HARD]
+        self.hard: list[_Item | _ScopeItem] = [i for i in self.items if i.enforcement is Enforcement.HARD]
+        if scope is not None:
+            self.hard.append(scope)
         self.preferred = [i for i in self.items if i.enforcement is Enforcement.STRICT_PREFERRED and not i.vague]
         self.soft = [i for i in self.items if i.enforcement is Enforcement.SOFT]
 
     @staticmethod
-    def conditions(items: Sequence[_Item]) -> tuple[Condition, ...]:
+    def conditions(items: Sequence[_Item | _ScopeItem]) -> tuple[Condition, ...]:
         return tuple(c for item in items for c in item.conditions)
 
     @staticmethod
@@ -233,11 +255,14 @@ class _Outcome:
 class SearchCoordinator:
 
     def __init__(self, db_path=None, planner: QueryPlanner | None = None, *, store: Any = _REGISTRY,
-                 embedder: Any = None, identity_budget: int = IDENTITY_BUDGET, metadata_budget: int = METADATA_BUDGET):
+                 embedder: Any = None, identity_budget: int = IDENTITY_BUDGET, metadata_budget: int = METADATA_BUDGET,
+                 workspace: Any = None):
         """`db_path` None means the configured data root (D-022). `store` defaults to the active index
         (index registry); None means no LanceDB index is available. `embedder` defaults to the
-        indexing model (P-006), loaded on first use."""
+        indexing model (P-006), loaded on first use. `workspace` (application.workspaces.Workspace)
+        limits every result to that workspace's files; None searches every indexed file (D-094)."""
         self._db_path = db_path
+        self._workspace = workspace
         self._planner = planner or QueryPlanner()
         self._store_option = store
         self._embedder = embedder
@@ -282,7 +307,8 @@ class SearchCoordinator:
 
     def _run(self, plan: QueryPlan, connection: sqlite3.Connection, relaxed: frozenset[int] = frozenset(),
              broader: bool = False) -> _Outcome:
-        constraints = _Constraints(plan, connection, relaxed)
+        scope = _scope_item(connection, self._workspace) if self._workspace is not None else None
+        constraints = _Constraints(plan, connection, relaxed, scope)
         outcome = _Outcome(warnings=list(plan.warnings))
         if plan.degraded:
             outcome.degraded.append(Degradation("planning", "planning failed; the whole query was searched as "

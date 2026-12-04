@@ -23,7 +23,8 @@ import threading
 from typing import Any
 
 from syami.application.exclusion import policy as exclusions
-from syami.application.folders import Folder, FolderError, FolderRemoval, add_folder, list_folders, remove_folder
+from syami.application import workspaces as ws
+from syami.application.folders import Folder, FolderError, FolderRemoval, list_folders
 from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneSnapshot
 from syami.application.session.router import route
@@ -56,6 +57,9 @@ class ResultSet:
     response: SearchResponse
     answers: dict[int, str] = field(default_factory=dict)
     broader: bool = False
+    workspace_id: int | None = None  # the workspace searched; None with `everywhere` or before any exists
+    workspace: str | None = None  # its name, for the results header
+    everywhere: bool = False  # every workspace, asked for explicitly (D-094)
 
     @property
     def items(self) -> tuple[SearchResult, ...]:
@@ -68,6 +72,7 @@ class SearchOutcome:
     refined_from: str | None = None  # the handle it re-ran (answers, broader search)
     start: int = 0  # the first item shown (0-based); `more` shows the next page
     roots: tuple[str, ...] = ()  # the indexed folders, so results can be shown relative to them
+    offer_all: bool = False  # nothing in this workspace, and others exist: offer `/search all` (never run it)
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,36 @@ class FoldersOutcome:
 class FolderAdded:
     folder: Folder
     scanning: bool
+    workspace: str | None = None
+    replaced: tuple[str, ...] = ()  # the workspace's folders inside the new one, now covered by it
+
+
+@dataclass(frozen=True)
+class WorkspaceSummary:
+    workspace: Any  # application.workspaces.Workspace
+    documents: int
+    active: bool
+
+
+@dataclass(frozen=True)
+class WorkspacesOutcome:
+    workspaces: tuple[WorkspaceSummary, ...]
+    changed: str | None = None  # created | switched | renamed | removed
+    name: str | None = None  # the workspace it concerns
+
+
+@dataclass(frozen=True)
+class WorkspaceInfo:
+    summary: WorkspaceSummary
+    folders: tuple[Folder, ...]
+    exclusions: tuple[dict, ...]  # its own
+    indexing: bool  # the background lane is working
+
+
+@dataclass(frozen=True)
+class RemoveWorkspacePreview:
+    workspace: Any
+    documents: int
 
 
 @dataclass(frozen=True)
@@ -157,9 +192,9 @@ class ModelRemoved:
 
 Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
-           | ModelVerified | ModelRemoved)
+           | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview)
 
-WRITE_COMMANDS = frozenset({"folders", "exclude", "models"})
+WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
 
 class SessionCoordinator:
@@ -198,7 +233,9 @@ class SessionCoordinator:
         self.events.publish(Activity.STARTING)
         init_db(self.db_path)
         self._clean_interrupted_imports()
-        if not list_folders(self.db_path):
+        ws.adopt_unowned_folders(self.db_path)
+        active = ws.active_workspace(self.db_path)
+        if active is None or not active.roots:
             self._notice(Message("no_folders"))
         if self._embedder is None:
             self._embedder = _default_embedder()  # cheap: the model itself loads on first use
@@ -313,7 +350,8 @@ class SessionCoordinator:
         if kind is RequestKind.SEARCH:
             with self._lock:
                 self._pending = None
-            return self._search(request.search_text or request.text)
+            return self._run_search(request.search_text or request.text, {}, False, None,
+                                    everywhere=request.everywhere)
         if kind is RequestKind.ANSWER:
             return self._answer(request.answers)
         if kind is RequestKind.CANCEL:
@@ -334,22 +372,41 @@ class SessionCoordinator:
 
     # --- search ---------------------------------------------------------------------------------
 
-    def _searcher(self):
+    def _searcher(self, workspace: Any = None):
         from syami.application.search.execution import SearchCoordinator
         from syami.application.search.planning import QueryPlanner
 
         planner = self._planner_factory() if self._planner_factory else QueryPlanner()
         if self._embedder is None:
             self._embedder = _default_embedder()
-        kwargs: dict[str, Any] = {"embedder": self._embedder}
+        kwargs: dict[str, Any] = {"embedder": self._embedder, "workspace": workspace}
         if self._store_option is not _REGISTRY:
             kwargs["store"] = self._store_option
         return SearchCoordinator(self.db_path, planner, **kwargs)
 
-    def _run_search(self, text: str, answers: dict[int, str], broader: bool, refined_from: str | None) -> SearchOutcome:
-        response = self._searcher().search(text, answers=answers, broader=broader)
+    def _scope(self, everywhere: bool, workspace_id: int | None = None) -> Any:
+        """The workspace a search runs in: the given one (a re-run keeps its scope), else the active one;
+        None for every workspace, which is only ever asked for explicitly (D-094)."""
+        if everywhere:
+            return None
+        listed = ws.list_workspaces(self.db_path)
+        if workspace_id is not None:
+            for workspace in listed:
+                if workspace.id == workspace_id:
+                    return workspace
+        return ws.active_workspace(self.db_path)
+
+    def _run_search(self, text: str, answers: dict[int, str], broader: bool, refined_from: str | None,
+                    *, everywhere: bool = False, workspace_id: int | None = None) -> SearchOutcome:
+        scope = self._scope(everywhere, workspace_id)
+        response = self._searcher(scope).search(text, answers=answers, broader=broader)
+        offer_all = (scope is not None and not response.results
+                     and response.state is not ResponseState.CLARIFICATION_REQUIRED
+                     and len(ws.list_workspaces(self.db_path)) > 1)
         with self._lock:
-            result_set = ResultSet(f"R{self._next_handle}", text, response, dict(answers), broader)
+            result_set = ResultSet(f"R{self._next_handle}", text, response, dict(answers), broader,
+                                   scope.id if scope is not None else None, scope.name if scope is not None else None,
+                                   everywhere)
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
@@ -359,7 +416,7 @@ class SessionCoordinator:
             self._embedding_state = ModelState.READY
         with self._lock:
             self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
-        return SearchOutcome(result_set, refined_from, 0, self._roots())
+        return SearchOutcome(result_set, refined_from, 0, self._roots(), offer_all)
 
     def _roots(self) -> tuple[str, ...]:
         return tuple(folder.path for folder in list_folders(self.db_path))
@@ -375,14 +432,12 @@ class SessionCoordinator:
             self._shown[latest.handle] = min(start + PAGE_SIZE, len(latest.items))
         return SearchOutcome(latest, None, start, self._roots())
 
-    def _search(self, text: str) -> SearchOutcome:
-        return self._run_search(text, {}, False, None)
-
-    def search(self, text: str, answers: dict[int, str] | None = None, broader: bool = False) -> SearchOutcome:
+    def search(self, text: str, answers: dict[int, str] | None = None, broader: bool = False,
+               everywhere: bool = False) -> SearchOutcome:
         """One search outside a conversation (`syami search`): the same path as a typed search."""
         self.events.publish(Activity.SEARCHING)
         try:
-            return self._run_search(text, dict(answers or {}), broader, None)
+            return self._run_search(text, dict(answers or {}), broader, None, everywhere=everywhere)
         finally:
             self.events.publish(Activity.IDLE)
 
@@ -401,7 +456,8 @@ class SessionCoordinator:
             if not 1 <= number <= len(question.options):
                 return Message("answer_range", {"number": number, "count": len(question.options)}, error=True)
             answers.update(question.options[number - 1].answer)
-        return self._run_search(pending.search_text, answers, pending.broader, pending.handle)
+        return self._run_search(pending.search_text, answers, pending.broader, pending.handle,
+                                everywhere=pending.everywhere, workspace_id=pending.workspace_id)
 
     def latest(self) -> ResultSet | None:
         with self._lock:
@@ -413,7 +469,8 @@ class SessionCoordinator:
             return Message("no_results_yet", error=True)
         if not latest.response.broader_search_available:
             return Message("broader_unavailable", {"handle": latest.handle})
-        return self._run_search(latest.search_text, latest.answers, True, latest.handle)
+        return self._run_search(latest.search_text, latest.answers, True, latest.handle,
+                                everywhere=latest.everywhere, workspace_id=latest.workspace_id)
 
     # --- references to the latest results (minimal session references, D-089) --------------------
 
@@ -451,6 +508,16 @@ class SessionCoordinator:
             return self._reference(("details",) + args)
         if name == "folders":
             return self._folders(args)
+        if name == "workspaces":
+            return self._workspaces(args)
+        if name == "search":
+            everywhere = bool(args) and args[0].lower() == "all"
+            text = " ".join(args[1:] if everywhere else args).strip()
+            if not text:
+                return Message("usage", {"command": "search"}, error=True)
+            with self._lock:
+                self._pending = None
+            return self._run_search(text, {}, False, None, everywhere=everywhere)
         if name == "exclude":
             return self._exclude(args)
         if name == "models":
@@ -471,22 +538,112 @@ class SessionCoordinator:
         return Message("unknown_command", {"command": name}, error=True)
 
     def _folders(self, args: tuple[str, ...]) -> Outcome:
+        """The active workspace's folders (D-094). The first folder added without any workspace creates
+        one, "My folders"."""
+        active = ws.active_workspace(self.db_path)
         if not args or args[0].lower() == "list":
-            return FoldersOutcome(tuple(list_folders(self.db_path)))
+            return FoldersOutcome(tuple(ws.root_folders(self.db_path, active)) if active is not None else ())
         action, target = args[0].lower(), " ".join(args[1:])
         try:
             if action == "add":
-                folder = add_folder(self.db_path, target)
-                if self._lane is not None:
-                    self._lane.trigger()
-                return FolderAdded(folder, self._lane is not None)
-            if action in ("remove", "rm", "delete"):
+                if active is None:
+                    active = ws.create_workspace(self.db_path, ws.MIGRATED_NAME)
+                    ws.set_active(self.db_path, active)
                 with self._exclusive():
-                    removal = remove_folder(self.db_path, target, self._active_store())
-                return FolderRemoved(removal)
-        except FolderError as error:
+                    root, replaced = ws.add_root(self.db_path, active, target)
+                    ws.sync_scan_scopes(self.db_path, self._active_store_if_loaded())
+                self._rescan()
+                active = ws.find_workspace(self.db_path, active.name)
+                folder = next(f for f in ws.root_folders(self.db_path, active) if f.key == root.key)
+                return FolderAdded(folder, self._lane is not None, active.name, tuple(r.path for r in replaced))
+            if action in ("remove", "rm", "delete"):
+                if active is None:
+                    return Message("no_folders")
+                folder = next(f for f in ws.root_folders(self.db_path, active)
+                              if f.key == ws.find_root(active, target).key)
+                with self._exclusive():
+                    ws.remove_root(self.db_path, active, target)
+                    changes = ws.sync_scan_scopes(self.db_path, self._active_store())
+                return FolderRemoved(FolderRemoval(folder, changes.documents_removed, changes.pending_vector_cleanup))
+        except (FolderError, ws.WorkspaceError) as error:
             return Message("folder_error", {"reason": str(error)}, error=True)
         return Message("usage", {"command": "folders"}, error=True)
+
+    # --- workspaces for the interface: onboarding and the picker (D-094) ----------------------------
+
+    def workspace_summaries(self) -> tuple[WorkspaceSummary, ...]:
+        return self._summaries()
+
+    def active_summary(self) -> WorkspaceSummary | None:
+        return next((s for s in self._summaries() if s.active), None)
+
+    @property
+    def indexing(self) -> bool:
+        return bool(self._lane is not None and self._lane.busy)
+
+    def check_folder(self, path: str) -> tuple[str | None, str | None]:
+        """(the folder as spelled on disk, None) if it can be indexed, else (None, the reason)."""
+        try:
+            root = ws.validate_root(self.db_path, path)
+        except ws.WorkspaceError as error:
+            return None, str(error)
+        return root.path, None
+
+    def create_workspace(self, name: str, paths: tuple[str, ...] | list[str]) -> Outcome:
+        """Create a workspace with its folders, make it active and start indexing it."""
+        try:
+            created = ws.create_workspace(self.db_path, name, paths)
+        except ws.WorkspaceError as error:
+            return Message("workspace_error", {"reason": str(error)}, error=True)
+        ws.set_active(self.db_path, created)
+        with self._exclusive():
+            ws.sync_scan_scopes(self.db_path, self._active_store_if_loaded())
+        self._rescan()
+        return WorkspacesOutcome(self._summaries(), "created", created.name)
+
+    def _summaries(self) -> tuple[WorkspaceSummary, ...]:
+        active = ws.active_workspace(self.db_path)
+        return tuple(WorkspaceSummary(w, ws.workspace_document_count(self.db_path, w),
+                                      active is not None and w.id == active.id)
+                     for w in ws.list_workspaces(self.db_path))
+
+    def _workspaces(self, args: tuple[str, ...]) -> Outcome:
+        """`/workspaces [list | use <name> | new <name> | info [<name>] | rename <new name> | remove <name>]`."""
+        action = args[0].lower() if args else "list"
+        rest = " ".join(args[1:]).strip()
+        try:
+            if action == "list":
+                return WorkspacesOutcome(self._summaries())
+            if action in ("use", "switch", "open"):
+                target = ws.find_workspace(self.db_path, rest)
+                ws.set_active(self.db_path, target)  # background indexing carries on untouched
+                return WorkspacesOutcome(self._summaries(), "switched", target.name)
+            if action in ("new", "create", "add"):
+                created = ws.create_workspace(self.db_path, rest)
+                ws.set_active(self.db_path, created)
+                return WorkspacesOutcome(self._summaries(), "created", created.name)
+            if action == "rename":
+                active = ws.active_workspace(self.db_path)
+                if active is None:
+                    return Message("no_workspaces")
+                renamed = ws.rename_workspace(self.db_path, active, rest)
+                return WorkspacesOutcome(self._summaries(), "renamed", renamed.name)
+            if action in ("info", "show"):
+                target = ws.find_workspace(self.db_path, rest) if rest else ws.active_workspace(self.db_path)
+                if target is None:
+                    return Message("no_workspaces")
+                summary = next(s for s in self._summaries() if s.workspace.id == target.id)
+                own = tuple(r for r in exclusions.exclusion_rules(self.db_path) if r.get("workspace_id") == target.id)
+                return WorkspaceInfo(summary, tuple(ws.root_folders(self.db_path, target)), own,
+                                     bool(self._lane is not None and self._lane.busy))
+            if action in ("remove", "delete", "rm") and rest:
+                target = ws.find_workspace(self.db_path, rest)
+                with self._lock:
+                    self._confirm = ("remove_workspace", target)
+                return RemoveWorkspacePreview(target, ws.workspace_document_count(self.db_path, target))
+        except ws.WorkspaceError as error:
+            return Message("workspace_error", {"reason": str(error)}, error=True)
+        return Message("usage", {"command": "workspaces"}, error=True)
 
     def _exclude(self, args: tuple[str, ...]) -> Outcome:
         if not args or args[0].lower() == "list":
@@ -494,8 +651,16 @@ class SessionCoordinator:
         action, rest = args[0].lower(), args[1:]
         try:
             if action == "add" and rest:
+                # `-w` (or --workspace): only the active workspace; otherwise every workspace (D-094).
+                here = rest[0].lower() in ("-w", "--workspace", "--here")
+                workspace_id = None
+                if here:
+                    active = ws.active_workspace(self.db_path)
+                    if active is None:
+                        return Message("no_workspaces")
+                    workspace_id, rest = active.id, rest[1:]
                 with self._exclusive():
-                    rule = exclusions.add_user_exclusion(self.db_path, " ".join(rest))
+                    rule = exclusions.add_user_exclusion(self.db_path, " ".join(rest), workspace_id)
                 self._rescan()
                 return ExclusionsOutcome(tuple(exclusions.exclusion_rules(self.db_path)), changed=rule)
             if action in ("remove", "rm", "delete") and len(rest) == 1:
@@ -509,12 +674,35 @@ class SessionCoordinator:
                 self._rescan()
                 rules = tuple(exclusions.exclusion_rules(self.db_path))
                 return ExclusionsOutcome(rules, changed=next(r for r in rules if r["id"] == rest[0]))
+            if action == "why" and rest:
+                return self._why(" ".join(rest))
         except exclusions.ExclusionError as error:
             return Message("exclusion_error", {"reason": str(error)}, error=True)
         except KeyError:
             return Message("exclusion_error", {"reason": f"There is no default rule '{rest[0]}'. /exclude lists them."},
                            error=True)
         return Message("usage", {"command": "exclude"}, error=True)
+
+    def _why(self, text: str) -> Outcome:
+        """Whether a path is left out, by which rule and why (D-094)."""
+        path = os.path.abspath(os.path.expanduser(text.strip().strip('"')))
+        policy = exclusions.ExclusionPolicy(self.db_path)
+        is_directory = os.path.isdir(path)
+        rule = policy.mandatory_rule(path) if is_directory else None
+        current = path
+        while rule is None:
+            rule = policy.matching_rule(current, is_directory if current == path else True)
+            parent = os.path.dirname(current)
+            if rule is not None or parent == current:
+                break
+            current = parent
+        if rule is None:
+            return Message("exclusion_why_none", {"path": path})
+        described = next((r for r in exclusions.exclusion_rules(self.db_path) if r["id"] == rule), None)
+        return Message("exclusion_why", {"path": path, "rule": rule, "tier": (described or {}).get("tier", ""),
+                                         "reason": (described or {}).get("description", ""),
+                                         "pattern": ", ".join((described or {}).get("patterns", [])),
+                                         "via": current if current != path else None})
 
     # --- models (D-065, D-089) ---------------------------------------------------------------------
 
@@ -574,6 +762,13 @@ class SessionCoordinator:
                 return ModelImported(payload.entry, installed)
             if action == "remove_model":
                 return ModelRemoved(self._manager().remove(payload.id))
+            if action == "remove_workspace":
+                with self._exclusive():
+                    ws.remove_workspace(self.db_path, payload)
+                    changes = ws.sync_scan_scopes(self.db_path, self._active_store())
+                logger.info("Workspace removed; %d files no other workspace covers were removed from the index.",
+                            changes.documents_removed)
+                return WorkspacesOutcome(self._summaries(), "removed", payload.name)
         except ModelManagerError as error:
             if "cancelled" in str(error).lower():
                 return Message("model_cancelled")
@@ -597,6 +792,10 @@ class SessionCoordinator:
         if self._lane is not None:
             self._lane.trigger()
 
+    def _active_store_if_loaded(self):
+        """The vector store, for a change that can delete nothing (adding a folder): no LanceDB load."""
+        return self._store_option if self._store_option is not _REGISTRY else None
+
     def _active_store(self):
         if self._store_option is not _REGISTRY:
             return self._store_option
@@ -613,7 +812,16 @@ class SessionCoordinator:
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)
-        return scheduler.run_cycle
+
+        def cycle(checkpoint):
+            # Heal any workspace change interrupted before its scanned folders were updated (D-094).
+            try:
+                ws.sync_scan_scopes(self.db_path, None, remove=False)
+            except Exception as error:
+                logger.warning("Updating the scanned folders failed (%s); retried next cycle.", type(error).__name__)
+            return scheduler.run_cycle(checkpoint)
+
+        return cycle
 
     def _after_cycle(self) -> None:
         from syami.application.folders import purge_removed_folders

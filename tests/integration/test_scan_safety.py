@@ -57,11 +57,11 @@ def test_unlistable_directory_does_not_delete_its_records(tmp_path, monkeypatch)
 
     connection = get_connection(db_path)
     try:
-        statuses = [row["status"] for row in connection.execute("SELECT status FROM scan_sessions ORDER BY id")]
+        outcomes = [row["outcome"] for row in connection.execute("SELECT outcome FROM scan_sessions ORDER BY id")]
     finally:
         connection.close()
-    # The incomplete scan is reported, not treated as clean.
-    assert statuses[-1] == "failed"
+    # The incomplete scan is reported, not treated as clean (D-094: completed, outcome "unreadable").
+    assert outcomes[-1] == "unreadable"
 
 
 def test_confirmed_deletion_still_removes_records(tmp_path):

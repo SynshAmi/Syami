@@ -16,6 +16,8 @@ COMMANDS = {
     "help": "help", "h": "help", "?": "help",
     "status": "status",
     "folders": "folders", "folder": "folders",
+    "workspaces": "workspaces", "workspace": "workspaces", "ws": "workspaces",
+    "search": "search", "find": "search",
     "exclude": "exclude", "exclusions": "exclude",
     "scan": "scan",
     "pause": "pause", "resume": "resume",
@@ -36,6 +38,10 @@ ACTION_WORDS = {
 }
 _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+syami[,!]?\s+|syami[,!]?\s+)?"
                      r"(?:please\s+|pls\s+|kindly\s+|can you\s+|could you\s+|would you\s+|will you\s+)*", re.I)
+# Searching every workspace is only ever explicit (D-094): "/search all ...", or these plain forms.
+_EVERY = r"(?:all|every)\s+(?:(?:my|the)\s+)?(?:workspaces?|index(?:es)?|indices)"
+_SEARCH_ALL = re.compile(rf"^(?:search|find|look)\s+(?:in\s+|across\s+|through\s+)?{_EVERY}\s+(?:for\s+)?(?P<q>.+)$", re.I)
+_SEARCH_ALL_SUFFIX = re.compile(rf"^(?P<q>.+?)\s+(?:in|across|from)\s+{_EVERY}[\s.?!]*$", re.I)
 _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)
@@ -90,6 +96,9 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
     if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped):
         return Request(RequestKind.CHAT, Source.FAST_PATH, stripped)
+    if match := (_SEARCH_ALL.match(stripped) or _SEARCH_ALL_SUFFIX.match(stripped)):
+        return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=match.group("q").strip(),
+                       everywhere=True)
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped)

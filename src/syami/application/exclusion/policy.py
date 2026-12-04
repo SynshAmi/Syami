@@ -1,8 +1,16 @@
-"""What a scan leaves out (D-051): built-in default rules plus the owner's own exclusions.
+"""What a scan leaves out (D-051, D-094): built-in rules plus the owner's own exclusions.
 
-Default rules are named, documented (docs/results.md D-051) and listed by `exclusion_rules`; the
-owner can switch any of them off or on with `set_default_rule_enabled`. Scans count what each rule
-skipped (`ScanReport.excluded`), so nothing is left out invisibly.
+Two tiers of built-in rules, each named and with its reason, listed by `exclusion_rules`:
+- **mandatory** safety exclusions (system folders, application data, Syami's own data, credentials,
+  private keys and `.env` files) are always on: nothing switches them off, and a folder inside one
+  cannot be indexed;
+- **defaults** (development and generated files, caches) are on until the owner switches one off
+  with `set_default_rule_enabled`.
+Scans count what each rule skipped (`ScanReport.excluded`), so nothing is left out invisibly.
+
+The owner's own exclusions are global, or belong to one workspace (D-094). A workspace's exclusion
+hides matching files from that workspace's searches; a scan leaves a path out only when **every**
+workspace covering it excludes it, so it never drops data another workspace needs.
 
 Folder names that are not unambiguous are excluded only with evidence that the folder is generated
 output: `build` and `dist` only next to a project file, `target` only next to Cargo.toml or
@@ -30,6 +38,9 @@ class ExclusionRule:
     description: str
     beside: tuple[str, ...] = ()  # excluded only if one of these (names or globs) is in the same folder
     inside: tuple[str, ...] = ()  # excluded only if one of these exists inside the folder
+    mandatory: bool = False  # a safety exclusion: cannot be switched off (D-094)
+    unless: tuple[str, ...] = ()  # names the patterns would match that stay indexable (.env.example)
+    at_drive_root: bool = False  # matches only a folder directly under a drive root (C:\Windows)
 
 
 DEFAULT_RULES: tuple[ExclusionRule, ...] = (
@@ -58,6 +69,13 @@ DEFAULT_RULES: tuple[ExclusionRule, ...] = (
     ExclusionRule("dotnet_build_output", "generated", "directory", ("bin", "obj"),
                   "bin and obj folders next to a .NET project or solution",
                   beside=("*.csproj", "*.vbproj", "*.fsproj", "*.sln")),
+    ExclusionRule("package_caches", "development", "directory",
+                  (".cache", ".npm", ".nuget", ".cargo", ".rustup", ".m2", ".pnpm-store", ".conda"),
+                  "Package-manager and tool caches in your user folder (downloaded packages, not your files)"),
+    ExclusionRule("game_libraries", "generated", "directory", ("steamapps",),
+                  "Installed game content (Steam libraries)"),
+    ExclusionRule("windows_shell_files", "generated", "file", ("Thumbs.db", "desktop.ini", "ehthumbs.db"),
+                  "Thumbnail caches and folder-view settings that Windows writes"),
     ExclusionRule("lock_and_minified_files", "generated", "file",
                   ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "Cargo.lock",
                    "composer.lock", "uv.lock", "*.min.js", "*.min.css", "*.js.map", "*.css.map"),
@@ -71,27 +89,60 @@ DEFAULT_RULES: tuple[ExclusionRule, ...] = (
                       "xltm", "ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm", "odt", "ods", "odp"))
                   + (".~lock.*#",),
                   "Office and LibreOffice lock files written while a document is open (~$name.docx, .~lock.name#)"),
-    # secrets
+    # secrets (mandatory, D-094)
     ExclusionRule("credential_folders", "secrets", "directory", (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"),
-                  "Folders that hold keys and cloud or container credentials"),
+                  "Folders that hold keys and cloud or container credentials", mandatory=True),
     ExclusionRule("secret_files", "secrets", "file",
                   (".env", ".env.*", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "*.pem", "*.p12", "*.pfx",
                    "*.jks", "*.keystore", "*.kdbx", ".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc",
                    ".git-credentials", "credentials.json"),
-                  "Environment files, private keys, certificates, password databases and credential files"),
-    # system
+                  "Environment files, private keys, certificates, password databases and credential files "
+                  "(.env.example, .env.sample and .env.template stay indexable)",
+                  mandatory=True, unless=(".env.example", ".env.sample", ".env.template")),
+    # system (mandatory, D-094)
     ExclusionRule("system_folders", "system", "directory", ("$Recycle.Bin", "System Volume Information"),
-                  "Windows system folders"),
-    ExclusionRule("system_files", "system", "file", ("pagefile.sys", "hiberfil.sys", "swapfile.sys"),
-                  "Windows paging and hibernation files"),
+                  "Windows system folders", mandatory=True),
+    ExclusionRule("windows_and_programs", "system", "directory",
+                  ("Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "$WINDOWS.~BT",
+                   "$WINDOWS.~WS", "$SysReset", "Recovery", "Config.Msi", "PerfLogs", "MSOCache"),
+                  "Windows, installed programs, upgrade and recovery folders at the top of a drive",
+                  mandatory=True, at_drive_root=True),
+    ExclusionRule("system_files", "system", "file", ("pagefile.sys", "hiberfil.sys", "swapfile.sys", "DumpStack.log*"),
+                  "Windows paging, hibernation and crash-dump files", mandatory=True),
     ExclusionRule("application_data", "system", "directory", (),
-                  "Windows application-data and program folders (%APPDATA%, %LOCALAPPDATA%, %PROGRAMDATA%, "
-                  "Windows, Program Files) when they are inside a selected folder"),
+                  "Application data, temporary files and browser caches (%APPDATA%, %LOCALAPPDATA%, "
+                  "%PROGRAMDATA%), Windows and Program Files wherever they are, and Syami's own data folder",
+                  mandatory=True),
 )
 _RULES_BY_ID = {rule.id: rule for rule in DEFAULT_RULES}
 
 ENVIRONMENT_DIRECTORIES = ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "WINDIR", "SYSTEMROOT", "PROGRAMFILES",
                            "PROGRAMFILES(X86)")
+
+
+def _under(path: str, key: str) -> bool:
+    try:
+        return os.path.commonpath([path, key]) == key
+    except ValueError:  # different drives
+        return False
+
+
+def _is_drive_root(folder: str) -> bool:
+    """`C:\\` (or a share's root): the folder has no parent of its own."""
+    return bool(folder) and os.path.dirname(folder) == folder
+
+
+def _protected_directories() -> set[str]:
+    """Normalised folders that are always excluded wherever they appear: the Windows environment
+    folders and Syami's own data folder (its index must never index itself)."""
+    from syami.infrastructure.runtime.paths import resolve_home
+
+    folders = {os.environ.get(variable) for variable in ENVIRONMENT_DIRECTORIES}
+    try:
+        folders.add(str(resolve_home()))  # SYAMI_HOME, or %LOCALAPPDATA%\Syami
+    except RuntimeError:
+        pass
+    return {os.path.normcase(os.path.abspath(folder)) for folder in folders if folder}
 
 
 def _matches(name: str, patterns: tuple[str, ...]) -> bool:
@@ -123,15 +174,21 @@ def exclusion_rules(db_path=None) -> list[dict]:
     """Every rule that can leave files out of a scan, with whether it is on: the defaults first,
     then the owner's own exclusions."""
     disabled = _disabled_rules(db_path)
-    rules = [{"id": rule.id, "source": "default", "category": rule.category, "applies_to": rule.applies_to,
-              "patterns": list(rule.patterns), "description": rule.description, "enabled": rule.id not in disabled}
+    rules = [{"id": rule.id, "source": "default", "tier": "mandatory" if rule.mandatory else "default",
+              "category": rule.category, "applies_to": rule.applies_to, "patterns": list(rule.patterns),
+              "description": rule.description, "enabled": rule.mandatory or rule.id not in disabled}
              for rule in DEFAULT_RULES]
     connection = get_connection(db_path)
     try:
-        for row in connection.execute("SELECT id, pattern, match_type, enabled FROM user_exclusions ORDER BY id"):
-            rules.append({"id": f"user:{row['id']}", "source": "user", "category": "user",
+        for row in connection.execute(
+                "SELECT x.id, x.pattern, x.match_type, x.enabled, x.workspace_id, w.name AS workspace "
+                "FROM user_exclusions x LEFT JOIN workspaces w ON w.id = x.workspace_id ORDER BY x.id"):
+            rules.append({"id": f"user:{row['id']}", "source": "user", "tier": "user", "category": "user",
                           "applies_to": row["match_type"], "patterns": [row["pattern"]],
-                          "description": "Your exclusion", "enabled": bool(row["enabled"])})
+                          "description": (f"Your exclusion in {row['workspace']}" if row["workspace_id"]
+                                          else "Your exclusion (all workspaces)"),
+                          "workspace_id": row["workspace_id"], "workspace": row["workspace"],
+                          "enabled": bool(row["enabled"])})
     finally:
         connection.close()
     return rules
@@ -139,9 +196,12 @@ def exclusion_rules(db_path=None) -> list[dict]:
 
 def set_default_rule_enabled(db_path, rule_id: str, enabled: bool) -> None:
     """The owner's choice for one default rule. Takes effect at the next scan: files a rule no
-    longer excludes are added; files it newly excludes are removed from the index."""
+    longer excludes are added; files it newly excludes are removed from the index. A mandatory
+    safety rule cannot be switched (D-094)."""
     if rule_id not in _RULES_BY_ID:
         raise KeyError(f"unknown default exclusion rule: {rule_id}")
+    if _RULES_BY_ID[rule_id].mandatory:
+        raise ExclusionError(f"'{rule_id}' is a safety exclusion and is always on.")
     connection = get_connection(db_path)
     try:
         connection.execute(
@@ -157,7 +217,7 @@ class ExclusionError(ValueError):
     """An exclusion that cannot be added or removed; the message says why."""
 
 
-def add_user_exclusion(db_path, pattern: str) -> dict:
+def add_user_exclusion(db_path, pattern: str, workspace_id: int | None = None) -> dict:
     """Add one of the owner's exclusions and return it as `exclusion_rules` lists it.
 
     `pattern` is either a path or a filename glob:
@@ -166,7 +226,8 @@ def add_user_exclusion(db_path, pattern: str) -> dict:
     - a name with `*` or `?` and no folder separator (`*.tmp`, `~*`): files whose name matches (`glob`).
 
     A path that does not exist is refused rather than guessed. The change takes effect at the next
-    scan, which removes newly excluded files from the index (D-039).
+    scan, which removes newly excluded files from the index (D-039). With `workspace_id` the exclusion
+    applies to that workspace only (D-094).
     """
     text = pattern.strip().strip('"')
     if not text:
@@ -181,8 +242,8 @@ def add_user_exclusion(db_path, pattern: str) -> dict:
         raise ExclusionError("That path does not exist. Give an existing folder or file, or a name pattern such as *.tmp.")
     connection = get_connection(db_path)
     try:
-        row = connection.execute("SELECT id, enabled FROM user_exclusions WHERE pattern = ? AND match_type = ?",
-                                 (stored, match_type)).fetchone()
+        row = connection.execute("SELECT id, enabled FROM user_exclusions WHERE pattern = ? AND match_type = ? "
+                                 "AND COALESCE(workspace_id, 0) = ?", (stored, match_type, workspace_id or 0)).fetchone()
         if row is not None:
             if row["enabled"]:
                 raise ExclusionError("That exclusion already exists.")
@@ -190,13 +251,12 @@ def add_user_exclusion(db_path, pattern: str) -> dict:
             exclusion_id = row["id"]
         else:
             exclusion_id = connection.execute(
-                "INSERT INTO user_exclusions (pattern, match_type, enabled, created_at) VALUES (?, ?, 1, ?)",
-                (stored, match_type, time.time())).lastrowid
+                "INSERT INTO user_exclusions (pattern, match_type, enabled, created_at, workspace_id) "
+                "VALUES (?, ?, 1, ?, ?)", (stored, match_type, time.time(), workspace_id)).lastrowid
         connection.commit()
     finally:
         connection.close()
-    return {"id": f"user:{exclusion_id}", "source": "user", "category": "user", "applies_to": match_type,
-            "patterns": [stored], "description": "Your exclusion", "enabled": True}
+    return next(rule for rule in exclusion_rules(db_path) if rule["id"] == f"user:{exclusion_id}")
 
 
 def remove_user_exclusion(db_path, exclusion_id: str) -> None:
@@ -220,8 +280,11 @@ class ExclusionPolicy:
 
     def __init__(self, db_path=None):
         self.db_path = db_path
-        self._disabled = _disabled_rules(db_path)
-        self._user_exclusions: list[dict] = []
+        self._disabled = {rule_id for rule_id in _disabled_rules(db_path)
+                          if rule_id in _RULES_BY_ID and not _RULES_BY_ID[rule_id].mandatory}
+        self._protected = _protected_directories()
+        self._user_exclusions: list[dict] = []  # global ones
+        self._workspaces: list[tuple[list[str], list[dict]]] = []  # (root keys, its own exclusions)
         self._load_user_exclusions()
         _folder_has.cache_clear()  # folder contents may have changed since the last scan
 
@@ -232,10 +295,18 @@ class ExclusionPolicy:
     def _load_user_exclusions(self):
         connection = get_connection(self.db_path)
         try:
-            self._user_exclusions = [
-                {"id": row["id"], "pattern": row["pattern"], "match_type": row["match_type"]}
-                for row in connection.execute("SELECT id, pattern, match_type FROM user_exclusions WHERE enabled = 1")
-            ]
+            own: dict[int, list[dict]] = {}
+            for row in connection.execute(
+                    "SELECT id, pattern, match_type, workspace_id FROM user_exclusions WHERE enabled = 1 ORDER BY id"):
+                exclusion = {"id": row["id"], "pattern": row["pattern"], "match_type": row["match_type"]}
+                if row["workspace_id"] is None:
+                    self._user_exclusions.append(exclusion)
+                else:
+                    own.setdefault(row["workspace_id"], []).append(exclusion)
+            roots: dict[int, list[str]] = {}
+            for row in connection.execute("SELECT workspace_id, path FROM workspace_roots"):
+                roots.setdefault(row["workspace_id"], []).append(row["path"])
+            self._workspaces = [(keys, own.get(workspace_id, [])) for workspace_id, keys in roots.items()]
         finally:
             connection.close()
 
@@ -249,7 +320,20 @@ class ExclusionPolicy:
         rule = self._default_rule(normalized_path, is_directory)
         if rule is not None:
             return rule
-        return self._user_rule(normalized_path)
+        return (self._user_rule(normalized_path, self._user_exclusions)
+                or self._workspace_rule(normalized_path, is_directory))
+
+    def _workspace_rule(self, path: str, is_directory: bool) -> str | None:
+        """A workspace's own exclusion, only when every workspace covering `path` excludes it (D-094).
+        A folder holding another workspace's root is never pruned: the files inside are judged one by
+        one, so the deeper workspace still gets its files."""
+        covering = [own for keys, own in self._workspaces if any(_under(path, key) for key in keys)]
+        if not covering:
+            return None
+        if is_directory and any(_under(key, path) and key != path for keys, _ in self._workspaces for key in keys):
+            return None
+        matches = [self._user_rule(path, own) for own in covering]
+        return matches[0] if all(matches) else None
 
     def _default_rule(self, path: str, is_directory: bool) -> str | None:
         name = os.path.basename(path)
@@ -258,10 +342,12 @@ class ExclusionPolicy:
             if rule.id in self._disabled or (rule.applies_to == "directory") != is_directory:
                 continue
             if rule.id == "application_data":
-                if self._is_environment_directory(path):
+                if path in self._protected:
                     return rule.id
                 continue
-            if not _matches(name, rule.patterns):
+            if not _matches(name, rule.patterns) or (rule.unless and _matches(name, rule.unless)):
+                continue
+            if rule.at_drive_root and not _is_drive_root(folder):
                 continue
             if rule.beside and not _folder_has(folder, rule.beside):
                 continue
@@ -270,16 +356,35 @@ class ExclusionPolicy:
             return rule.id
         return None
 
-    def _is_environment_directory(self, path: str) -> bool:
-        for variable in ENVIRONMENT_DIRECTORIES:
-            value = os.environ.get(variable)
-            if value and path == self._normalize_path(value):
-                return True
-        return False
+    def mandatory_rule(self, path: str) -> str | None:
+        """The mandatory rule covering `path` or any folder above it, or None. A folder inside a
+        mandatory exclusion cannot be indexed (D-094)."""
+        current = self._normalize_path(path)
+        is_directory = True
+        while True:
+            for rule in DEFAULT_RULES:
+                if not rule.mandatory:
+                    continue
+                if (rule.applies_to == "directory") != is_directory:
+                    continue
+                if rule.id == "application_data":
+                    if current in self._protected:
+                        return rule.id
+                    continue
+                name = os.path.basename(current)
+                if not name or not _matches(name, rule.patterns) or (rule.unless and _matches(name, rule.unless)):
+                    continue
+                if rule.at_drive_root and not _is_drive_root(os.path.dirname(current)):
+                    continue
+                return rule.id
+            parent = os.path.dirname(current)
+            if parent == current:
+                return None
+            current = parent
 
-    def _user_rule(self, path: str) -> str | None:
+    def _user_rule(self, path: str, exclusions: list[dict]) -> str | None:
         filename = Path(path).name
-        for exclusion in self._user_exclusions:
+        for exclusion in exclusions:
             pattern, match_type, rule_id = exclusion["pattern"], exclusion["match_type"], f"user:{exclusion['id']}"
             if match_type == "directory" and self._directory_matches(path, pattern):
                 return rule_id

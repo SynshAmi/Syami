@@ -21,8 +21,11 @@ UNAVAILABLE_RETRY_SECONDS = 60 * 60
 
 
 def is_source_unavailable(error: BaseException) -> bool:
-    """The file could not be opened at all, as opposed to failing to process."""
-    return isinstance(error, (FileNotFoundError, PermissionError))
+    """The file could not be opened at all, as opposed to failing to process. A cloud-only file is not
+    opened on purpose (D-094); it is retried, without using an attempt, until it is local."""
+    from syami.infrastructure.filesystem.cloud import CloudOnlyFile
+
+    return isinstance(error, (FileNotFoundError, PermissionError, CloudOnlyFile))
 
 
 def is_embedding_model_missing(error: BaseException) -> bool:
