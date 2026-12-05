@@ -68,16 +68,39 @@ class BinRecord:
     data_path: str  # $R
     original: str
     size: int
+    data_present: bool = True  # False: the $I record exists but its $R data is missing (an incomplete pair)
 
 
 @dataclass(frozen=True)
 class BinState:
     bytes: int  # SHQueryRecycleBinW
     count: int
-    records: tuple[BinRecord, ...] = ()  # parsed $I records whose $R exists
+    records: tuple[BinRecord, ...] = ()  # every parsed $I record, complete or not
+
+    def complete(self) -> list[BinRecord]:
+        return [r for r in self.records if r.data_present]
+
+    def incomplete(self) -> list[BinRecord]:
+        return [r for r in self.records if not r.data_present]
 
     def originals(self) -> set[str]:
-        return {r.original.lower() for r in self.records}
+        """Originals held recoverably: a complete $I/$R pair names them."""
+        return {r.original.lower() for r in self.complete()}
+
+
+def check_start(state: BinState, expected: list[str], target: int) -> list[str]:
+    """Problems with the bin before a measured call: exactly the `expected` markers, each a complete pair, no
+    other record, and occupancy within 5 % (at least 1 MB) of `target`. Empty list = a valid starting state."""
+    problems = [f"incomplete $I/$R pair for {r.original}" for r in state.incomplete()]
+    held = {r.original.lower() for r in state.complete()}
+    want = {path.lower() for path in expected}
+    problems += [f"marker not in the bin: {path}" for path in sorted(want - held)]
+    problems += [f"unexpected record: {path}" for path in sorted(held - want)]
+    if state.count != len(expected):
+        problems.append(f"bin count {state.count}, expected {len(expected)}")
+    if abs(state.bytes - target) > max(MB, target // 20):
+        problems.append(f"bin holds {state.bytes} bytes, expected about {target}")
+    return problems
 
 
 @dataclass
@@ -98,19 +121,20 @@ class CallRecord:
 
     @property
     def evicted(self) -> list[str]:
-        """Older items present before the call and gone after it (from the $I/$R listing)."""
-        after = {r.data_path.lower() for r in self.after.records}
+        """Older items held before the call and not held after it: the pair is gone or now incomplete (a lost
+        $R counts as a loss even if its $I record remains)."""
+        after = {r.data_path.lower() for r in self.after.complete()}
         return [r.original for r in self.before.records if r.data_path.lower() not in after]
 
     @property
     def permanently_deleted(self) -> bool:
-        """The source is gone and no $I record in the bin names it."""
+        """The source is gone and no complete $I/$R pair holds it (an $I record alone is not a recycle)."""
         return not self.source_exists_after and self.source.lower() not in self.after.originals()
 
     @property
     def accounting_error(self) -> int | None:
         """E = |SHQueryRecycleBinW byte delta - logical size|, for a call that recycled cleanly."""
-        if self.permanently_deleted or self.evicted or self.source_exists_after:
+        if self.permanently_deleted or self.evicted or self.source_exists_after or self.after.incomplete():
             return None
         return abs((self.after.bytes - self.before.bytes) - self.logical)
 
@@ -129,7 +153,7 @@ def control_passed(record: CallRecord) -> bool:
 
 @dataclass(frozen=True)
 class Verdict:
-    valid: bool  # both positive controls detected in every repetition
+    valid: bool  # complete run, controls detected in every repetition, host bin unchanged
     capacity: int
     p013: int
     smallest_clean: int | None  # the smallest margin at and above which no call evicted or deleted
@@ -138,9 +162,27 @@ class Verdict:
     reason: str
 
 
-def verdict(capacity: int, records: list[CallRecord]) -> Verdict:
+def missing_calls(capacity: int, records: list[CallRecord], repetitions: int = REPETITIONS) -> list[str]:
+    """Planned (case, margin, repetition) calls absent from `records`, or present more than once."""
+    seen: dict[tuple, int] = {}
+    for r in records:
+        key = (r.case, r.margin, r.repetition)
+        seen[key] = seen.get(key, 0) + 1
+    problems = []
+    for case in plan_cases(capacity):
+        for repetition in range(1, repetitions + 1):
+            count = seen.pop((case.case, case.margin, repetition), 0)
+            if count != 1:
+                problems.append(f"{case.case} {case.margin_label} repetition {repetition}: {count} calls")
+    problems += [f"unplanned call {key}" for key in seen]
+    return problems
+
+
+def verdict(capacity: int, records: list[CallRecord], *, host_unchanged: bool,
+            repetitions: int = REPETITIONS) -> Verdict:
     """The pre-registered rule (protocol §2):
-    1. valid only if every positive control was detected (otherwise the run proves nothing);
+    1. valid only if every planned call ran exactly once per repetition, every positive control was detected
+       in every repetition, and the host C: Recycle Bin is unchanged (otherwise the run proves nothing);
     2. P-013 is supported if no call at the P-013 margin or at the grid step below it evicted or deleted
        anything, and the largest accounting error is below that lower step;
     3. otherwise it is not supported, and recycling stays off."""
@@ -152,9 +194,16 @@ def verdict(capacity: int, records: list[CallRecord]) -> Verdict:
     bad = {r.margin for r in measured if r.margin is not None and (r.evicted or r.permanently_deleted)}
     margins = sorted({r.margin for r in measured if r.margin is not None})
     smallest_clean = next((m for m in margins if all(b < m for b in bad)), None)
-    if {r.case for r in controls} != {"A+", "B+"} or not all(control_passed(r) for r in controls):
+    if not host_unchanged:
         return Verdict(False, capacity, p013, smallest_clean, max_error, False,
-                       "a positive control failed or is missing: the run proves nothing")
+                       "INVALID: the C: Recycle Bin changed during the run, so the result cannot be accepted")
+    missing = missing_calls(capacity, records, repetitions)
+    if repetitions < REPETITIONS or missing:
+        return Verdict(False, capacity, p013, smallest_clean, max_error, False,
+                       "INVALID: incomplete run (" + ("; ".join(missing[:5]) or f"{repetitions} repetitions") + ")")
+    if not all(control_passed(r) for r in controls):
+        return Verdict(False, capacity, p013, smallest_clean, max_error, False,
+                       "INVALID: a positive control failed: the run proves nothing")
     below = [m for m in margins if m < p013]
     step = below[-1] if below else None
     if step is None or smallest_clean is None or smallest_clean > step:
@@ -164,3 +213,10 @@ def verdict(capacity: int, records: list[CallRecord]) -> Verdict:
         return Verdict(True, capacity, p013, smallest_clean, max_error, False,
                        "accounting error as large as the headroom below P-013")
     return Verdict(True, capacity, p013, smallest_clean, max_error, True, "ok")
+
+
+def exit_status(result: Verdict) -> int:
+    """0 = valid and P-013 supported; 1 = valid, not supported; 2 = invalid (the run proves nothing)."""
+    if not result.valid:
+        return 2
+    return 0 if result.supported else 1

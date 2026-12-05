@@ -1,6 +1,6 @@
 # E19: Recycle Bin safety-margin experiment (P-013, D-087)
 
-**Status: reduced protocol (owner direction 2026-12-05); harness prepared (`spikes/e19_margin/`); not run.** It replaces the earlier five-volume, ~180-case design, which was disproportionate. The run needs an elevated attach and detach of a disposable VHDX (the owner runs those two scripts).
+**Status: reduced protocol (owner direction 2026-12-05); harness prepared and corrected after the owner's review (2026-12-05: incomplete `$I`/`$R` pairs, verified prefill, host-bin and completeness checks in the verdict, recoverable setup); not run.** It replaces the earlier five-volume, ~180-case design, which was disproportionate. The run needs an elevated attach and detach of a disposable VHDX (the owner runs those two scripts).
 
 ## 1. The question
 
@@ -27,17 +27,19 @@ Not covered, and not claimed even after a successful run: other file systems and
 
 **Repetitions:** 3 per case (30 calls). This checks that the behaviour repeats; it is not a statistical guarantee.
 
-**Recorded for every call:** `SHQueryRecycleBinW` (bytes, count) before and after; the `$I`/`$R` listing before and after (original path, size); whether the source still exists; the shell's reported bin item (recorded only).
+**Recorded for every call:** `SHQueryRecycleBinW` (bytes, count) before and after; every `$I` record before and after (original path, size, and whether its `$R` data exists); whether the source still exists; the shell's reported bin item (recorded only).
+
+**Starting state, verified before every measured call** (`protocol.check_start`): A and A+ start from an empty bin; B and B+ from exactly the four prefill markers, each a complete `$I`/`$R` pair, no other record, and occupancy within 5 % (at least 1 MB) of the target. Otherwise the run aborts; no call is measured on an invalid start.
 
 **Outcomes, from filesystem state only (never API return codes):**
-- **eviction:** a marker's `$I`/`$R` pair present before the call is missing after it;
-- **permanent deletion:** the source is gone **and** no `$I` record names it;
+- **eviction (loss):** a marker's complete `$I`/`$R` pair present before the call is missing or incomplete after it (an `$I` without its `$R` counts as lost);
+- **permanent deletion:** the source is gone **and** no complete `$I`/`$R` pair holds it (an `$I` record alone is not a successful recycle);
 - **accounting error:** E = |bin byte delta − the item's logical size|, for clean calls.
 
 **Positive controls:** A+ passes only if the source is gone and no new record names it; B+ passes only if an older marker's pair disappeared. If either fails in any repetition, the run proves nothing.
 
 **Pre-registered verdict** (`protocol.verdict`):
-1. Valid only if every positive control passed.
+1. Valid only if every planned call ran exactly once in each of the 3 repetitions (10 cases × 3), every positive control passed in every repetition, and the host C: bin's size and count are unchanged. A partial or malformed run is invalid and cannot support P-013.
 2. **P-013 is supported** if no call at P-013 or at the step below it (10 MB) evicted or deleted anything, and the largest accounting error is below 10 MB.
 3. Otherwise not supported: recycling and cross-drive moves stay off; nothing else is blocked.
 
@@ -48,25 +50,28 @@ Not covered, and not claimed even after a successful run: other file systems and
 - The disk is resolved from the VHDX file path and re-verified before every partition and format; disk 0, boot and system disks are refused; disk/partition/volume snapshots are taken before setup and after teardown.
 - The runner checks `Guard` (`spikes/m1/xdrive/volguard.py`) before every path it creates, recycles, restores or deletes: only `X:\syami_e19_x\` and that volume's own `$Recycle.Bin\<SID>\`, with the letter still resolving to the recorded volume on the recorded test disk.
 - It creates only `*.syami-e19` marker files. It empties the test bin only by restoring and deleting its own records and aborts on any other record. It never calls `SHEmptyRecycleBin`.
-- The host C: bin is only read (size and count), before and after; the summary reports `host_bin_unchanged`.
+- The host C: bin is only read (size and count), before and after. If it changed, the verdict is INVALID (it may be another program's activity, but the result cannot be accepted); the runner never restores or modifies it.
 - No registry writes. Windows creates the test volume's per-user `BitBucket\Volume\{GUID}` key on first use; the runner deletes it if it did not exist before.
 
-## 4. What the owner runs (about 10 minutes)
+## 4. What the owner runs
 
-Elevation is needed only to create/attach and to detach/delete the VHDX; the experiment itself runs unelevated.
+Elevation is needed only to create/attach and to detach/delete the VHDX; the experiment runs unelevated. Every window starts in the repository folder: `cd "C:\1st year learning programs\AI File Management\Syami"`.
 
-1. Create an empty folder: `New-Item -ItemType Directory $env:TEMP\syami_e19_vhd`. Needs ≥ 8 GB free on C: and one free drive letter among P–W (the script checks both and refuses otherwise).
-2. **Elevated PowerShell**, in the repository folder:
-   `powershell -NoProfile -ExecutionPolicy Bypass -File spikes\e19_margin\vhd_setup_e19.ps1 -Root $env:TEMP\syami_e19_vhd`
-   It must print `SETUP OK`.
-3. **Normal (unelevated) PowerShell**, in the repository folder:
-   `.venv\Scripts\python spikes\e19_margin\run_e19_margin.py $env:TEMP\syami_e19_vhd\identity.json`
-   It prints the verdict and `host_bin_unchanged`.
+1. **Normal PowerShell:** `New-Item -ItemType Directory "$env:TEMP\syami_e19_vhd"` (must be new and empty).
+2. **Elevated PowerShell** (same Windows account):
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\spikes\e19_margin\vhd_setup_e19.ps1 -Root "$env:TEMP\syami_e19_vhd"`
+   Expect `SETUP OK disk=<n> guid=<…> letters=P` (n is never 0). Close this window.
+3. **Normal PowerShell:**
+   `.\.venv\Scripts\python.exe .\spikes\e19_margin\run_e19_margin.py "$env:TEMP\syami_e19_vhd\identity.json"; "exit code: $LASTEXITCODE"`
+   Takes roughly 5–15 minutes. Exit code 0 = valid, P-013 supported; 1 = valid, not supported; 2 = invalid (the reason is printed); 3 = aborted (nothing outside the test volume was touched).
 4. **Elevated PowerShell:**
-   `powershell -NoProfile -ExecutionPolicy Bypass -File spikes\e19_margin\vhd_teardown_e19.ps1 -Root $env:TEMP\syami_e19_vhd`
-   It must print `TEARDOWN OK`.
-5. Tell the session it is done; it reads `e19_summary.json`, compares `after_teardown.json` with the `before` snapshot in `identity.json`, and records the result.
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\spikes\e19_margin\vhd_teardown_e19.ps1 -Root "$env:TEMP\syami_e19_vhd"`
+   Expect `DETACHED`, `VHDX DELETED: True`, `TEARDOWN OK`.
+5. Give the session the console output; it reads `e19_summary.json`, `e19_calls.jsonl` and compares `after_teardown.json` with the `before` snapshot in `identity.json`.
 
-`--plan` lists the cases without touching anything. If anything fails or aborts, run step 4 anyway.
+**If something fails:**
+- Setup refuses before changing anything (folder not empty, < 8 GB free, no free letter): fix that and rerun step 2 with a new empty folder.
+- Setup fails after creating the VHDX (`SETUP FAILED`, then `RECOVERY: …` and `Next: run vhd_teardown_e19.ps1`): run step 4. Without `identity.json` it runs in recovery mode, identifies the disk from the VHDX path alone (path, file-backed bus, 4 GB, never disk 0/boot/system), detaches it and deletes only that file. If it prints `RECOVERY FAILED` or `TEARDOWN FAILED`, stop and send the output; do not detach or delete disks by number in Disk Management.
+- The runner aborts or reports invalid: run step 4 anyway, then send the output.
 
-**Untested until the run:** the elevated scripts (checked statically and derived from the M1 scripts that ran successfully in round 2); the runtime.
+**Untested until the run:** the elevated scripts (parsed and checked statically; derived from the M1 scripts that ran in round 2); the runtime.

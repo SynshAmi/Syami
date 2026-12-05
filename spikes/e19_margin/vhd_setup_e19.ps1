@@ -10,15 +10,19 @@
 # Layout (GPT, dynamically expanding VHDX, 4 GB maximum), one volume (reduced protocol):
 #   c1 SYAMI_E19_C1 NTFS 1536 MB, 4 KB clusters (Windows' default bin capacity, about 153 MB)
 # Writes <Root>\identity.json and <Root>\setup.log. The experiment then runs UNELEVATED (run_e19_margin.py).
+# If setup fails after creating the VHDX, it detaches the disk it attached (found from the VHDX path, identity
+# re-checked) and leaves the file; vhd_teardown_e19.ps1 then deletes it, with or without identity.json.
 param([Parameter(Mandatory = $true)][string]$Root)
 $ErrorActionPreference = 'Stop'
+# Checked before anything is written: the dedicated, existing, EMPTY folder (nothing in it is overwritten)
+$Root = (Resolve-Path -LiteralPath $Root -ErrorAction SilentlyContinue).Path
+if (-not $Root -or -not (Test-Path -LiteralPath $Root -PathType Container)) { Write-Output "SETUP FAILED: Root folder does not exist"; exit 1 }
+if ((Split-Path -Leaf $Root) -ne 'syami_e19_vhd') { Write-Output "SETUP FAILED: Root must be the dedicated syami_e19_vhd folder"; exit 1 }
+if (@(Get-ChildItem -LiteralPath $Root -Force).Count -gt 0) { Write-Output "SETUP FAILED: $Root is not empty; nothing was changed"; exit 1 }
 Start-Transcript -Path (Join-Path $Root 'setup.log') | Out-Null
 $exit = 1
+$vhdx = Join-Path $Root 'syami_e19_test.vhdx'
 try {
-    $vhdx = Join-Path $Root 'syami_e19_test.vhdx'
-    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { throw "Root folder does not exist: $Root" }
-    if (Test-Path -LiteralPath $vhdx) { throw "Refusing: $vhdx already exists" }
-    if ((Split-Path -Leaf $Root) -ne 'syami_e19_vhd') { throw "Refusing: Root must be the dedicated syami_e19_vhd folder" }
     $free = (Get-Volume -DriveLetter C).SizeRemaining
     if ($free -lt 8GB) { throw "Refusing: less than 8 GB free on C: ($free)" }
 
@@ -89,6 +93,21 @@ try {
 }
 catch {
     Write-Output "SETUP FAILED: $_"
+    # Recovery: detach only the disk resolved from THIS VHDX path, after the same identity checks
+    try {
+        $img = Get-DiskImage -ImagePath $vhdx -ErrorAction SilentlyContinue
+        if ($img -and $img.Attached) {
+            $d = $img | Get-Disk
+            if ($d -and ($d.Location -ine $vhdx -or "$($d.BusType)" -notmatch 'File Backed Virtual' -or $d.Number -eq 0 -or $d.IsBoot -or $d.IsSystem)) {
+                throw "attached disk failed the identity check; not detaching it"
+            }
+            Dismount-DiskImage -ImagePath $vhdx | Out-Null
+            Write-Output "RECOVERY: the test VHDX was detached."
+        }
+    }
+    catch { Write-Output "RECOVERY FAILED: $_ . Do not use Disk Management on other disks; report this output." }
+    if (Test-Path -LiteralPath $vhdx) { Write-Output "Next: run vhd_teardown_e19.ps1 -Root $Root (it deletes $vhdx; identity.json is not needed)." }
+    else { Write-Output "No VHDX was created; nothing to clean up (the folder holds only setup.log)." }
 }
 finally {
     Stop-Transcript | Out-Null

@@ -80,8 +80,8 @@ class Volume:
             for name in sorted(os.listdir(folder)):
                 if name.startswith("$I"):
                     entry = self.rb.parse_info_file(os.path.join(folder, name))
-                    if os.path.lexists(entry.data_path):
-                        records.append(P.BinRecord(entry.data_path, entry.original_path, entry.size))
+                    records.append(P.BinRecord(entry.data_path, entry.original_path, entry.size,
+                                               data_present=os.path.lexists(entry.data_path)))
         return P.BinState(size, count, tuple(records))
 
     def capacity(self) -> int:
@@ -157,12 +157,27 @@ def run_call(volume: Volume, case: P.Case, repetition: int, path: Path, logical:
     return record
 
 
-def prefill(volume: Volume, target: int) -> None:
+def prefill(volume: Volume, target: int) -> list[str]:
     """Four oldest-first markers totalling `target`, 2 s apart so eviction order is identifiable."""
     piece = target // 4
+    paths = []
     for i in range(4):
-        volume.recycle(volume.marker("prefill", piece if i < 3 else target - 3 * piece))
+        path = volume.marker("prefill", piece if i < 3 else target - 3 * piece)
+        volume.recycle(path)
+        paths.append(str(path))
         time.sleep(2)
+    return paths
+
+
+def ready(volume: Volume, case: P.Case, capacity: int) -> P.BinState:
+    """Prefill if the case needs it, then verify the starting state from the filesystem; abort if invalid."""
+    target = int(case.prefill * capacity) if case.prefill else 0
+    markers = prefill(volume, target) if target else []
+    state = volume.state()
+    problems = P.check_start(state, markers, target)
+    if problems:
+        raise Abort(f"invalid starting state for {case.case} {case.margin_label}: " + "; ".join(problems))
+    return state
 
 
 def run(identity: Path, repetitions: int) -> int:
@@ -190,11 +205,9 @@ def run(identity: Path, repetitions: int) -> int:
             for case in P.plan_cases(capacity):
                 for repetition in range(1, repetitions + 1):
                     volume.clear()
-                    if case.prefill:
-                        prefill(volume, int(case.prefill * capacity))
-                    size = P.item_size(case, capacity, volume.state().bytes)
+                    size = P.item_size(case, capacity, ready(volume, case, capacity).bytes)
                     if size is None:
-                        continue
+                        raise Abort(f"no room for {case.case} {case.margin_label}: a planned case cannot run")
                     records.append(run_call(volume, case, repetition, volume.marker(case.case, size), size, writer))
             volume.clear()
     finally:
@@ -204,7 +217,7 @@ def run(identity: Path, repetitions: int) -> int:
             except OSError:
                 pass
     host_after = rb.query_bin("C:\\")
-    result = P.verdict(capacity, records)
+    result = P.verdict(capacity, records, host_unchanged=host_before == host_after, repetitions=repetitions)
     summary = {"verdict": asdict(result),
                "calls": [{"case": r.case, "margin": r.margin_label, "repetition": r.repetition,
                           "evicted": len(r.evicted), "permanently_deleted": r.permanently_deleted,
@@ -212,11 +225,15 @@ def run(identity: Path, repetitions: int) -> int:
                "controls": [{"case": r.case, "repetition": r.repetition, "passed": P.control_passed(r)}
                             for r in records if r.positive_control],
                "host_bin_unchanged": host_before == host_after, "host_bin": [host_before, host_after],
-               "volume_checks": guard.checks, "repetitions": repetitions}
+               "volume_checks": guard.checks, "repetitions": repetitions,
+               "missing_calls": P.missing_calls(capacity, records, repetitions)}
     (root / "e19_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps(summary["verdict"], indent=1))
     print(f"host_bin_unchanged: {summary['host_bin_unchanged']}")
-    return 0
+    status = P.exit_status(result)
+    print({0: "E19 VALID: P-013 SUPPORTED", 1: "E19 VALID: P-013 NOT SUPPORTED",
+           2: "E19 INVALID: the result cannot be accepted"}[status])
+    return status
 
 
 def show_plan() -> int:

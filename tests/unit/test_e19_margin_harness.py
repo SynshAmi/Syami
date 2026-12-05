@@ -89,38 +89,95 @@ def _controls():
             call("B+", None, before=state(1, [("X:\\syami_e19_x\\p\\m.syami-e19", 1)]), after=state(2), control=True)]
 
 
-def _records(bad: set[int], error: int = 0):
+def _records(bad: set[int], error: int = 0, repetitions: int = P.REPETITIONS):
+    """A full run: every planned case, every repetition."""
     out = []
-    for margin, _ in P.grid(CAP):
-        out.append(call(margin=margin, after=state(0)) if margin in bad
-                   else call(margin=margin, after=state(100 * P.MB + error, [(SOURCE, 1)])))
-    return out + _controls()
+    for repetition in range(1, repetitions + 1):
+        for case in P.plan_cases(CAP):
+            if case.positive_control:
+                record = _controls()[0 if case.case == "A+" else 1]
+            elif case.margin in bad:
+                record = call(case.case, case.margin, after=state(0))
+            else:
+                record = call(case.case, case.margin, after=state(100 * P.MB + error, [(SOURCE, 1)]))
+            record.repetition = repetition
+            out.append(record)
+    return out
+
+
+def verdict(records, host_unchanged=True):
+    return P.verdict(CAP, records, host_unchanged=host_unchanged)
 
 
 def test_clean_run_supports_p013():
-    result = P.verdict(CAP, _records(set()))
-    assert result.valid and result.supported and result.smallest_clean == 0
+    result = verdict(_records(set()))
+    assert result.valid and result.supported and result.smallest_clean == 0 and P.exit_status(result) == 0
 
 
 def test_failures_only_at_the_boundary_still_support_p013():
-    result = P.verdict(CAP, _records({0, P.MB}))
+    result = verdict(_records({0, P.MB}))
     assert result.supported and result.smallest_clean == 10 * P.MB
 
 
 def test_failure_one_step_below_p013_is_not_supported():
-    result = P.verdict(CAP, _records({0, P.MB, 10 * P.MB}))
-    assert result.valid and not result.supported
+    result = verdict(_records({0, P.MB, 10 * P.MB}))
+    assert result.valid and not result.supported and P.exit_status(result) == 1
 
 
 def test_large_accounting_error_is_not_supported():
-    assert not P.verdict(CAP, _records(set(), error=10 * P.MB)).supported
+    assert not verdict(_records(set(), error=10 * P.MB)).supported
 
 
 def test_invalid_without_passing_controls():
     records = [r for r in _records(set()) if not r.positive_control]
-    assert not P.verdict(CAP, records).valid
-    failed = records + [call("A+", None, control=True), call("B+", None, control=True)]
-    assert not P.verdict(CAP, failed).valid and not P.verdict(CAP, failed).supported
+    assert not verdict(records).valid
+    failed = _records(set())
+    failed[[r.case for r in failed].index("B+")] = call("B+", None, control=True)  # one repetition fails
+    result = verdict(failed)
+    assert not result.valid and not result.supported and P.exit_status(result) == 2
+
+
+def test_a_changed_host_bin_invalidates_an_otherwise_clean_run():
+    result = verdict(_records(set()), host_unchanged=False)
+    assert not result.valid and not result.supported and "C: Recycle Bin" in result.reason
+    assert P.exit_status(result) == 2
+
+
+def test_a_missing_or_duplicated_call_invalidates_the_run():
+    records = _records(set())
+    assert not P.missing_calls(CAP, records)
+    for broken in (records[1:], records + records[:1], _records(set(), repetitions=2)):
+        result = verdict(broken)
+        assert not result.valid and not result.supported, result.reason
+    assert not P.verdict(CAP, _records(set(), repetitions=2), host_unchanged=True, repetitions=2).valid
+
+
+# --- incomplete $I/$R pairs and the starting state --------------------------------------------------------------
+
+OLD = "X:\\syami_e19_x\\prefill\\m0.syami-e19"
+
+
+def test_an_incomplete_pair_is_a_loss_not_a_recycle():
+    lost_data = P.BinRecord("X:\\$R0", OLD, 50 * P.MB, data_present=False)
+    record = call(before=state(50 * P.MB, [(OLD, 50 * P.MB)]),
+                  after=P.BinState(150 * P.MB, 2, (lost_data, P.BinRecord("X:\\$R1", SOURCE, 100 * P.MB))))
+    assert record.evicted == [OLD] and record.accounting_error is None  # the older marker's $R vanished
+    only_info = call(after=P.BinState(0, 1, (P.BinRecord("X:\\$Rnew", SOURCE, 100 * P.MB, data_present=False),)))
+    assert only_info.permanently_deleted  # an $I record without its data does not hold the source
+
+
+def test_check_start_requires_exactly_the_markers_and_the_target():
+    markers = [f"X:\\syami_e19_x\\prefill\\m{i}.syami-e19" for i in range(4)]
+    good = state(CAP // 2, [(m, CAP // 8) for m in markers])
+    assert P.check_start(good, markers, CAP // 2) == []
+    assert P.check_start(state(0), [], 0) == []
+    assert P.check_start(state(CAP // 2, [(m, CAP // 8) for m in markers[:3]]), markers, CAP // 2)  # one missing
+    extra = state(CAP // 2, [(m, CAP // 8) for m in markers] + [("X:\\elsewhere\\x", 1)])
+    assert any("unexpected" in p for p in P.check_start(extra, markers, CAP // 2))
+    incomplete = P.BinState(CAP // 2, 4, tuple(P.BinRecord(f"X:\\$R{i}", m, CAP // 8, data_present=i != 2)
+                                               for i, m in enumerate(markers)))
+    assert any("incomplete" in p for p in P.check_start(incomplete, markers, CAP // 2))
+    assert P.check_start(state(CAP // 4, [(m, CAP // 16) for m in markers]), markers, CAP // 2)  # short of target
 
 
 # --- guard boundary and scripts ----------------------------------------------------------------------------------
@@ -176,6 +233,11 @@ def test_scripts_keep_the_identity_safeguards():
     assert "SYAMI_E19_C2" not in setup and "exFAT" not in setup  # the reduced protocol: one NTFS volume
     for needle in ("syami_e19_vhd", "$identity.disk.guid", "Dismount-DiskImage", "after_teardown.json"):
         assert needle in teardown, needle
+    # a failed setup: the folder must start empty (checked before the transcript is written), the disk it
+    # attached is detached by image path, and the teardown works without identity.json
+    assert setup.index("is not empty") < setup.index("Start-Transcript")
+    assert "Dismount-DiskImage -ImagePath $vhdx" in setup.split("catch {", 1)[1]
+    assert "recovery mode" in teardown and "$disk.Size -ne 4GB" in teardown and "Get-Disk -Number" not in teardown
     import ast
 
     tree = ast.parse(runner)
