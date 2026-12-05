@@ -14,7 +14,7 @@ Any exception gives a degraded plan: topic = normalised query, no constraints.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import logging
 import re
 import unicodedata
@@ -25,6 +25,7 @@ from syami.domain.query_plan import (
     DATE_FIELDS,
     Ambiguity,
     Constraint,
+    DateRange,
     Enforcement,
     Evidence,
     Field,
@@ -41,6 +42,8 @@ from syami.domain.query_plan import (
     Topic,
 )
 from syami.domain.search import normalize_filename_key, normalize_stem_key
+
+EARLIEST_DATE = date(1601, 1, 1)  # the Windows file-time epoch: an open start for "before X"
 
 logger = logging.getLogger(__name__)
 
@@ -473,6 +476,44 @@ class _Planning:
                 return Field.CREATED, -self.tokens[last].end
         return None, start
 
+    def _not_since(self, cue) -> bool:
+        """"not modified since 2023" (M3, D-098): files whose last modification is before the start of the
+        named period, a deterministic condition on the modified date. "haven't opened / used / accessed since"
+        asks about access history, which Windows does not record reliably (access times are often disabled or
+        delayed): no condition is made and the plan says so, rather than inventing one. Returns True when
+        it handled the cue."""
+        if cue.kind != "range" or cue.value is None:
+            return False
+        before_text = self.text[max(0, cue.start - 8):cue.start]
+        if not (re.match(r"since\b", self.text[cue.start:cue.end], re.I) or re.search(r"\bsince\s+$", before_text, re.I)):
+            return False
+        first = self.index_at(cue.start)
+        clause_from = self.clause_start(cue.start)
+        window = [i for i in range(max(0, first - 6), first) if self.tokens[i].start >= clause_from]
+        negation = next((i for i in window if self.tokens[i].lower in V.NEGATIONS | V.NEGATED_AUXILIARIES), None)
+        if negation is None:
+            return False
+        verbs = [self.tokens[i].lower for i in window if i > negation]
+        span_from = self.tokens[negation].start
+        if any(v in V.MODIFIED_WORDS or v in V.MODIFIED_VERB_FORMS for v in verbs):
+            cutoff = cue.value.start - timedelta(days=1)
+            constraint = Constraint(Field.MODIFIED, DateRange(EARLIEST_DATE, cutoff), Interpretation.EXPLICIT,
+                                    self.restrictiveness(cue.start, cue.end),
+                                    Evidence(self.span(span_from, cue.end), "date:not_modified_since", "rule"),
+                                    field_stated=True)
+            self.constraints.append(constraint)
+            if self.free(span_from, cue.end):
+                self.take(span_from, cue.end, "constraint")
+            return True
+        if any(v in V.ACCESS_WORDS for v in verbs):
+            self.warnings.append(f"'{self.text[span_from:cue.end]}' is not used as a filter: Windows does not reliably "
+                                 "record when files were opened or used. 'not modified since' finds files unchanged "
+                                 "since then")
+            if self.free(span_from, cue.end):
+                self.take(span_from, cue.end, "constraint")
+            return True
+        return False
+
     def dates(self) -> None:
         for cue in find_dates(self.text, self.reference, [(s.start, s.end) for s in self.taken]):
             if cue.kind == "vague":
@@ -485,6 +526,8 @@ class _Planning:
                                                       "topic", "a year without a date frame"))
                     continue
                 cue = replace(cue, value=parse_date_value(year.group(0), self.reference), kind="range")
+            if self._not_since(cue):
+                continue
             if self.negated(cue.start):
                 self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
                 continue

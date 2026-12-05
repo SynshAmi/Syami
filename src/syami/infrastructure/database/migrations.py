@@ -351,6 +351,65 @@ def _migration_8_workspaces(connection: sqlite3.Connection) -> None:
                            (str(workspace_id),))
 
 
+def _migration_9_task_journal(connection: sqlite3.Connection) -> None:
+    """The file-task journal (M4; ASSISTANT_TASKS_MODELS §11; D-071, D-085).
+
+    - `tasks`: one approved plan: its type, the hash of exactly what was previewed, the preview token it
+      was approved under (UNIQUE: the same approval can never execute twice), its state and timestamps.
+      AUTOINCREMENT, so a removed task's id is never reused and an expired id can be recognised (D-085).
+    - `task_operations`: one row per primitive operation, with the fingerprints, digests, Syami's
+      temporary name and the Recycle Bin item. Its state is committed before the step it describes.
+    - `task_events`: every state change of every operation (the journal trace), for diagnosis.
+    """
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_type TEXT NOT NULL,
+            description TEXT NOT NULL,
+            plan_hash TEXT NOT NULL,
+            approval_token TEXT NOT NULL UNIQUE,
+            state TEXT NOT NULL,
+            undo_of INTEGER,
+            created_at REAL NOT NULL,
+            finished_at REAL,
+            detail TEXT
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS task_operations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            seq INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            cross_volume INTEGER NOT NULL DEFAULT 0,
+            source TEXT,
+            destination TEXT,
+            is_dir INTEGER NOT NULL DEFAULT 0,
+            size INTEGER NOT NULL DEFAULT 0,
+            source_fingerprint TEXT,
+            source_digest TEXT,
+            result_fingerprint TEXT,
+            temp_path TEXT,
+            bin_item TEXT,
+            undo_of INTEGER,
+            state TEXT NOT NULL,
+            detail TEXT,
+            started_at REAL,
+            updated_at REAL NOT NULL,
+            UNIQUE (task_id, seq)
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_task_operations_state ON task_operations(state)")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS task_events (
+            operation_id INTEGER NOT NULL REFERENCES task_operations(id) ON DELETE CASCADE,
+            state TEXT NOT NULL,
+            at REAL NOT NULL,
+            detail TEXT
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
@@ -360,6 +419,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (6, _migration_6_folder_display_paths),
     (7, _migration_7_scan_outcome),
     (8, _migration_8_workspaces),
+    (9, _migration_9_task_journal),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

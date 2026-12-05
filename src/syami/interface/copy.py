@@ -25,7 +25,14 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("<anything>", "search, e.g. pdfs about transformers from last month"),
     ("1, 2, ...", "answer a question I asked"),
     ("more", "the next results of the latest search"),
-    ("details <n>", "everything about result n of the latest results"),
+    ("details <n>", "everything about result n (also R2.3, the second one, ...)"),
+    ("open <n>", "open with its usual app (risky types ask first)  ·  show <n> in Explorer"),
+    ("move <items> to <folder>", "also copy; items: 2, 1-3, R2.4, the first three from R1, or \"full paths\""),
+    ("rename <n> to <name>", "rename one file or folder  ·  delete <items> sends them to the Recycle Bin"),
+    ("create folder <path>", "e.g. create folder D:\\Projects\\Thesis  ·  /mkdir <path>"),
+    ("undo", "undo the latest task (preview first)  ·  /undo <#>  ·  /history [clear]  ·  /finish <#>"),
+    ("/list <details>", "a complete list by file details, e.g. /list pdf files modified:<2024 (\"all\" works on it)"),
+    ("exclude <n>", "a new result set without those items  ·  only the pdfs in R2 (or /filter R2 pdf)"),
     ("/broader", "search again with the preferences relaxed"),
     ("/search all <words>", "search every workspace (a plain search looks in the active one)"),
     ("/workspaces", "list workspaces  ·  /workspaces use|new|info|remove <name>  ·  /workspaces rename <new name>"),
@@ -79,16 +86,27 @@ MESSAGES = {
     "chat_llm": "{text}",
     "refine_unclear": ("I couldn't work out how to change the last search (\"{previous}\"). "
                        "Type the whole search you want, e.g. {previous} from 2023."),
-    "undo_unavailable": "There's nothing to undo yet: file operations, and undoing them, arrive with the task engine.",
+    "undo_unavailable": "There's nothing to undo yet.",
     "llm_fallback": "The language model couldn't run ({reason}), so I searched for your words as typed.",
+    "task_help": "{message}",
+    "reference_problem": "{message}",
+    "reference_unclear": "I couldn't tell which result \"{text}\" means. Use a number (2), a range (1-3), a handle (R2.3) or words like \"the second one\".",
+    "reference_one": "That refers to {count} results; this works on one at a time. Pick one number.",
+    "filter_unknown_type": "I don't know a file type called \"{what}\". Try pdf, word, slides, spreadsheets, images, or an extension.",
+    "list_not_complete": "Not a complete list: \"{text}\" {reason}. /list takes file details only, e.g. /list pdf files in Downloads modified:<2024. For anything else, search and pick results by number.",
+    "list_rescan_failed": "Couldn't refresh the index before listing ({reason}), so no complete list was made. Try again, or /scan.",
+    "undo_not_possible": "{reason}",
+    "tasks_locked": "Another Syami window is running file tasks, so this one won't. Use that window, or close it first.",
+    "task_already_ran": "That approval was already used. Nothing ran twice.",
+    "recovery_failed": "Syami couldn't check for interrupted file tasks (see the log). Nothing was changed; it checks again next start.",
     "exclusion_why_none": "Nothing leaves out {path}: it is indexed if it is inside one of your workspaces.",
 }
 
 
 def task_unavailable(task: str) -> str:
     action = _TASK_NAMES.get(task, task)
-    return (f"I can't {action} files yet: file operations arrive with the task engine, with a preview and your "
-            "approval before anything changes. I can find the files for you now, though. "
+    return (f"I can't {action} files automatically yet: organising workflows arrive in a later step. What works now, "
+            "each with a preview and your yes: move, copy, rename, delete (to the Recycle Bin), create folders, undo. "
             "If you meant a search, start with \"find\".")
 
 
@@ -105,6 +123,6 @@ def chat_reply(text: str) -> str:
     if any(phrase in lowered for phrase in ("who are you", "what are you", "what is syami", "who is syami",
                                             "about yourself")):
         return ("I'm Syami, a file assistant that runs on this computer. I find files from whatever you remember "
-                "about them, and nothing leaves your machine. Conversation in plain language and file operations "
-                "are on their way; /help shows what works right now.")
+                "about them, and I can move, copy, rename and recycle them with a preview first. Nothing leaves your "
+                "machine; /help shows what works.")
     return "Hey. What are we looking for?"

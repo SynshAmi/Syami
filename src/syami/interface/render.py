@@ -27,6 +27,7 @@ from syami.application.session.coordinator import (
     FolderAdded,
     FolderRemoved,
     FoldersOutcome,
+    HistoryOutcome,
     ImportPreview,
     LLMEnablePreview,
     LLMOutcome,
@@ -37,16 +38,26 @@ from syami.application.session.coordinator import (
     ModelsOutcome,
     ModelState,
     ModelVerified,
+    OpenOutcome,
     Quit,
     RemovePreview,
     RemoveWorkspacePreview,
     SearchOutcome,
     StatusOutcome,
+    TaskPreviewOutcome,
+    TaskReportOutcome,
     WorkspaceInfo,
     WorkspacesOutcome,
 )
 from syami.domain.search import EvidenceType, IdentityTier, ResponseState, ResultGroup, SearchResult
 from syami.interface import copy
+from syami.interface.render_tasks import (
+    render_elsewhere,
+    render_history,
+    render_open,
+    render_task_preview,
+    render_task_report,
+)
 
 # Width thresholds for the result table's optional columns (working default, D-077).
 WIDE, MEDIUM, NARROW = 100, 76, 56
@@ -131,6 +142,14 @@ def render(console: Console, outcome) -> None:
                                f"Import it again: /models import {outcome.entry.id} <path>", "error"))
     elif isinstance(outcome, ModelRemoved):
         console.print(Text.assemble(("Removed ", "ok"), (outcome.entry.name, "bold"), (" from Syami's model store.", "")))
+    elif isinstance(outcome, TaskPreviewOutcome):
+        render_task_preview(console, outcome)
+    elif isinstance(outcome, TaskReportOutcome):
+        render_task_report(console, outcome)
+    elif isinstance(outcome, HistoryOutcome):
+        render_history(console, outcome)
+    elif isinstance(outcome, OpenOutcome):
+        render_open(console, outcome)
     elif isinstance(outcome, Message):
         render_message(console, outcome)
     elif isinstance(outcome, Quit):
@@ -264,7 +283,16 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     start = min(outcome.start, count)
     end = min(start + PAGE_SIZE, count)
     header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"))
-    if result_set.everywhere:
+    if result_set.derivation:
+        header.append(f"from {result_set.derivation}", "brand.soft")
+        header.append(" · ", "muted")
+    if result_set.kind == "complete":
+        header.append("complete list", "brand.soft")
+        header.append(" · ", "muted")
+    if result_set.other_workspaces:
+        header.append("other workspaces", "brand.soft")
+        header.append(" · ", "muted")
+    elif result_set.everywhere:
         header.append("all workspaces", "brand.soft")
         header.append(" · ", "muted")
     elif result_set.workspace:
@@ -299,7 +327,9 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             console.print(results_table(rows, width, date_basis, outcome.roots))
     else:
         console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
-        if outcome.offer_all:
+        if outcome.elsewhere:
+            render_elsewhere(console, outcome)
+        elif outcome.offer_all:
             console.print(Text.assemble((f"Not in {result_set.workspace}. ", "muted"),
                                         (f"/search all {result_set.search_text}", "brand.soft"),
                                         (" looks in every workspace.", "muted")))
@@ -315,10 +345,11 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
     if end < count:
-        console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}; "
-                           "details <n> shows one in full.", "muted"))
-    elif count:
-        console.print(Text("details <n> shows one result in full.", "muted"))
+        console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}.",
+                           "muted"))
+    if count:
+        console.print(Text("details <n> · open <n> · show <n> in Explorer · move/copy <n> to <folder> · delete <n>",
+                           "muted"))
 
 
 def render_clarification(console: Console, outcome: SearchOutcome) -> None:
@@ -637,6 +668,17 @@ def render_message(console: Console, message: Message) -> None:
         return
     if message.code == "clear":
         console.clear()
+        return
+    if message.code == "recovery_report":
+        data = message.data
+        console.print(Text(f"Syami was interrupted during a file task last time ({data['count']} step"
+                           f"{'s' if data['count'] != 1 else ''}, task {data['tasks']}). Checked against the disk; "
+                           "nothing was repeated or continued:", "warn"))
+        for line in data.get("lines", []):
+            console.print(Text("  " + line, "muted"))
+        if data.get("attention"):
+            console.print(Text(f"Task {data['attention']} needs your choice: /finish <#> completes it, /undo <#> "
+                               "reverses it. /history lists tasks.", "warn"))
         return
     if message.code == "help":
         render_help(console)

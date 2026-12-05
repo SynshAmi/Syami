@@ -103,10 +103,13 @@ def test_the_prompt_files_load_and_the_turn_carries_only_the_session_summary():
 def test_the_router_sends_only_uncertain_turns_onwards():
     for text in ("kalman filter notes", "pdfs from last month", "annual report 2024", "notes about the french revolution"):
         assert is_plain_search(text)
-    for text in ("only the ones from 2023", "not PDFs, I meant the Word documents", "open the third result",
+    for text in ("only the ones from 2023", "not PDFs, I meant the Word documents",
                  "what's the weather in Delhi", "where did I save my resume?"):
         request = route(text)
         assert request is not None and request.kind is RequestKind.SEARCH and request.free_form
+    # M3: a reference the deterministic grammar reads exactly never needs the model.
+    opened = route("open the third result")
+    assert opened is not None and opened.kind is RequestKind.REFERENCE_ACTION and opened.args == ("open", "the third result")
 
 
 # --- the session -----------------------------------------------------------------------------------------
@@ -208,8 +211,9 @@ def test_out_of_scope_chat_undo_and_commands(db, folder):
     assert turn(session, "what's the weather in Delhi tomorrow?").code == "out_of_scope"
     assert Activity.INTERPRETING in events and Activity.OFF_TOPIC in events
     assert turn(session, "hey, what can you do?").data["text"] == "Hi! I find your files."
-    assert turn(session, "can you put things back the way they were?").code == "undo_unavailable"  # never "Done!"
-    assert turn(session, "can you undo that?").code == "task_unavailable"  # an action word: the fast path, no model
+    # M4: an interpreted undo becomes the real undo service's answer (a preview, or why there is none), never "Done!"
+    assert turn(session, "can you put things back the way they were?").code == "undo_not_possible"
+    assert turn(session, "can you undo that?").code == "undo_not_possible"  # an action word: the fast path, no model
     assert isinstance(turn(session, "which workspaces do I have?"), WorkspacesOutcome)
 
 

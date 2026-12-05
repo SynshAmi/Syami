@@ -23,7 +23,11 @@ COMMANDS = {
     "pause": "pause", "resume": "resume",
     "broader": "broader",
     "more": "more", "next": "more",
-    "details": "details",
+    "details": "details", "open": "open", "explorer": "explorer", "show": "explorer",
+    "list": "list", "filter": "filter",
+    # file tasks (M4): structured syntax, same parser and services as plain language
+    "mkdir": "mkdir", "copy": "copy", "move": "move", "rename": "rename", "recycle": "recycle", "delete": "delete",
+    "undo": "undo", "finish": "finish", "history": "history",
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
     "llm": "llm", "assistant": "llm",
@@ -57,15 +61,24 @@ _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a
 _ABOUT = re.compile(r"^(?:who are you|what are you|what is syami|who is syami|tell me about yourself)\b[\s?!.]*$", re.I)
 _HELP = re.compile(r"^(?:help|what can you do|what do you do|how do (?:i|you) use (?:this|you|syami))\b[\s?!.]*$", re.I)
 _BROADER = re.compile(r"^(?:broader|broader search|search (?:more )?broadly|widen (?:the )?search)[\s.!]*$", re.I)
-_OPEN = re.compile(r"^(?:open|launch|run)\s+(?:#|no\.?\s*|number\s+)?(\d+)\s*$", re.I)
-_SHOW_IN_EXPLORER = re.compile(r"^(?:show|reveal)\s+(\d+)\s+in\s+(?:file\s+)?explorer\s*$", re.I)
-_DETAILS = re.compile(r"^(?:show\s+)?details?\s+(?:of\s+|for\s+)?(?:#|no\.?\s*|number\s+)?(\d+)\s*$", re.I)
+# Actions on result items (M3, §5.5): the reference after the verb must parse as a reference
+# (application/session/references.py), or the line is not an action ("open source licences" is a search).
+_OPEN = re.compile(r"^(?:open|launch|run)\s+(?P<ref>.+?)\s*$", re.I)
+_SHOW_IN_EXPLORER = re.compile(r"^(?:show|reveal|locate|open)\s+(?P<ref>.+?)\s+in\s+(?:the\s+)?(?:file\s+)?explorer\s*$"
+                               r"|^(?:open|show)\s+(?:the\s+)?(?:containing\s+)?folder\s+(?:of|for)\s+(?P<ref2>.+?)\s*$",
+                               re.I)
+_DETAILS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:the\s+)?details?\s+(?:of\s+|for\s+|about\s+|on\s+)?(?P<ref>.+?)\s*$", re.I)
+_EXCLUDE = re.compile(r"^(?:exclude|drop|hide|skip)\s+(?P<ref>.+?)\s*$", re.I)
+_FILTER = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:only|just|all)?\s*(?:the\s+)?(?P<what>[\w.]+)\s+(?:in|from|of)\s+"
+                     r"(?P<ref>[Rr]\d+|(?:the\s+)?(?:last|latest|previous|earlier)\s+(?:search|results?|list)|"
+                     r"these(?:\s+results)?|those(?:\s+results)?)\s*$", re.I)
 _ANSWER = re.compile(r"^\s*\d+(?:\s*[, ]\s*\d+)*\s*$")
 _CANCEL = re.compile(r"^(?:cancel|never ?mind|nevermind|forget it|stop)[\s.!]*$", re.I)
 
 
 _YES = {"yes", "y", "yeah", "yep", "ok", "okay", "confirm", "go ahead", "do it", "haan", "han", "ha"}
 _NO = {"no", "n", "nope", "cancel", "nahi", "na", "don't", "dont", "stop"}
+_BARE_YES_NO = {"yes", "y", "yeah", "yep", "no", "n", "nope", "haan", "nahi"}
 
 
 def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool = False) -> Request | None:
@@ -78,8 +91,10 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         name, _, rest = stripped[1:].partition(" ")
         command = COMMANDS.get(name.lower(), name.lower())
         return Request(RequestKind.COMMAND, Source.COMMAND, stripped, command=command, args=tuple(rest.split()))
-    if pending_confirmation:
-        word = stripped.lower().rstrip(".!")
+    word = stripped.lower().rstrip(".!")
+    if pending_confirmation or word in _BARE_YES_NO:
+        # A bare yes or no is never a search. With nothing pending it is answered "nothing to confirm"; it can
+        # never approve anything except the one preview or question shown just before it.
         if word in _YES:
             return Request(RequestKind.APPROVE, Source.FAST_PATH, stripped)
         if word in _NO:
@@ -95,12 +110,8 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="more")
     if _BROADER.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="broader")
-    if match := _DETAILS.match(stripped):
-        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("details", match.group(1)))
-    if match := _OPEN.match(stripped):
-        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("open", match.group(1)))
-    if match := _SHOW_IN_EXPLORER.match(stripped):
-        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("explorer", match.group(1)))
+    if action := _reference_action(stripped):
+        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=action)
     if _HELP.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
     if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped):
@@ -112,6 +123,27 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped,
                    free_form=bool(_CUES.search(stripped)))
+
+
+def _reference_action(text: str) -> tuple[str, ...] | None:
+    """("details"|"open"|"explorer"|"exclude", reference) or ("filter", type word, set), when the words after
+    the verb are a result reference; otherwise None."""
+    from syami.application.search.planning.vocabulary import type_family
+    from syami.application.session.references import parse_selection
+
+    if match := _SHOW_IN_EXPLORER.match(text):
+        reference = match.group("ref") or match.group("ref2")
+        if parse_selection(reference) is not None:
+            return ("explorer", reference)
+    for pattern, action in ((_DETAILS, "details"), (_OPEN, "open"), (_EXCLUDE, "exclude")):
+        if (match := pattern.match(text)) and parse_selection(match.group("ref")) is not None:
+            return (action, match.group("ref"))
+    if (match := _FILTER.match(text)) and type_family(match.group("what")) is not None:
+        reference = match.group("ref")
+        handle = re.search(r"[Rr]\d+", reference)
+        set_ref = handle.group(0) if handle else ("previous" if re.search(r"previous|earlier", reference, re.I) else "")
+        return ("filter", match.group("what"), set_ref)
+    return None
 
 
 def task_word(text: str) -> str | None:

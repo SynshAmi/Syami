@@ -1,0 +1,407 @@
+"""Selection → operation plan → validation → preview (ASSISTANT_TASKS_MODELS §7–§10.4).
+
+`build_preview()` is deterministic for a given filesystem state: the same spec on the same files gives
+the same plan and the same plan hash. Execution re-runs it after approval; any difference (a source
+changed, a destination appeared, the Recycle Bin filled up) invalidates the approval.
+
+Rules enforced here (§9; D-063, D-079, D-087; O-025 answered by the owner, 2026-12-05):
+- never overwrite: any existing destination, or two operations producing the same name (case-insensitive),
+  is a blocking collision; nothing is renamed to avoid it;
+- an existing destination folder is used as it is; a missing one is created by an explicit, previewed
+  create-folder operation (its parent must exist);
+- Windows names, reserved names, path length; protected locations; drive roots as sources; links and
+  junctions are not acted on; a folder cannot go into itself or a descendant;
+- free space for copies and cross-volume moves;
+- the Recycle Bin pre-check for every recycle and for the source side of a cross-volume move;
+- an explicitly named path outside every workspace is allowed for this request and stated in the preview;
+  nothing is indexed or added to a workspace because of it.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import os
+import uuid
+
+from syami.application.tasks.ports import Recycler
+from syami.domain.tasks import (
+    PARTIAL_SUFFIX,
+    Fingerprint,
+    Issue,
+    ItemRef,
+    OperationKind,
+    PlannedOperation,
+    Preview,
+    RecycleCheck,
+    Selection,
+    Severity,
+    TaskPlan,
+    TaskSpec,
+    TaskType,
+    MAX_PATH_LENGTH,
+    name_problem,
+    same_name,
+)
+from syami.infrastructure.filesystem import cloud
+from syami.infrastructure.filesystem import operations as fsops
+
+FREE_SPACE_RESERVE = 100 * 1024 * 1024  # copies leave at least this much free on the destination volume
+
+
+@dataclass
+class TaskEnvironment:
+    """What planning and execution need from the outside world (injectable for tests)."""
+    recycler: Recycler  # WindowsRecycleBin, or a test double with the same methods
+    protected: tuple[str, ...] = ()
+    workspace_roots: tuple[str, ...] = ()
+    same_volume: Callable[[str, str], bool] = fsops.same_volume
+    free_space: Callable[[str], int] = fsops.free_space
+    checkpoint: Callable[[str, object], None] = field(default=lambda label, op: None)
+
+
+def default_protected(home: str | None = None) -> tuple[str, ...]:
+    """§9 protected locations (working default): Windows, program folders, ProgramData, Syami's own data."""
+    names = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData")
+    paths = [os.environ.get(n, "") for n in names]
+    if home:
+        paths.append(home)
+    return tuple(os.path.normcase(os.path.abspath(p)) for p in paths if p)
+
+
+def _key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def inside(child: str, parent: str) -> bool:
+    child_key, parent_key = _key(child), _key(parent).rstrip("\\/")
+    return child_key == parent_key or child_key.startswith(parent_key + os.sep)
+
+
+def _is_drive_root(path: str) -> bool:
+    absolute = os.path.abspath(path)
+    return os.path.dirname(absolute.rstrip("\\/")) == absolute.rstrip("\\/") or absolute.rstrip("\\/").endswith(":")
+
+
+def _special(path: str) -> bool:
+    lowered = _key(path)
+    return any(part in ("$recycle.bin", "system volume information") for part in lowered.split(os.sep))
+
+
+class _Builder:
+    def __init__(self, spec: TaskSpec, env: TaskEnvironment):
+        self.spec = spec
+        self.env = env
+        self.operations: list[PlannedOperation] = []
+        self.issues: list[Issue] = []
+        self.claimed: dict[str, str] = {}  # destination key -> source, for in-plan collisions
+        self.created: set[str] = set()  # folders this plan creates
+        self.recycle_checks: list[RecycleCheck] = []
+
+    def issue(self, code: str, message: str, path: str | None = None, warning: bool = False) -> None:
+        self.issues.append(Issue(code, message, path, Severity.WARNING if warning else Severity.BLOCKING))
+
+    def add(self, **kwargs) -> PlannedOperation:
+        op = PlannedOperation(seq=len(self.operations), **kwargs)
+        self.operations.append(op)
+        return op
+
+    def outside(self, path: str) -> bool:
+        return bool(self.env.workspace_roots) and not any(inside(path, root) for root in self.env.workspace_roots)
+
+    # --- checks shared by every operation -----------------------------------------------------------
+
+    def check_path(self, path: str, role: str) -> bool:
+        if len(path) > MAX_PATH_LENGTH:
+            self.issue("path_too_long", f"The {role} path is too long for Windows.", path)
+            return False
+        if _special(path) or any(inside(path, p) for p in self.env.protected):
+            self.issue("protected", f"The {role} is in a protected location (Windows, program files, the Recycle "
+                                    "Bin or Syami's own data); Syami does not change files there.", path)
+            return False
+        return True
+
+    def source(self, item: ItemRef) -> Fingerprint | None:
+        path = item.path
+        if not os.path.isabs(path):
+            self.issue("not_absolute", "A file must be named by its full path.", path)
+            return None
+        if not self.check_path(path, "source"):
+            return None
+        if _is_drive_root(path):
+            self.issue("drive_root", "A whole drive cannot be moved, copied or recycled.", path)
+            return None
+        if fsops.is_reparse_point(path):
+            self.issue("link", "This is a link or junction; Syami's file tasks do not act on links.", path)
+            return None
+        try:
+            return fsops.fingerprint(path)
+        except FileNotFoundError:
+            hint = " (it may have been moved or deleted since it was indexed)" if item.document_id else ""
+            self.issue("missing", f"Not found{hint}.", path)
+        except PermissionError:
+            self.issue("no_access", "Windows denied access to it.", path)
+        except OSError as error:
+            self.issue("unreadable", f"It could not be read ({error.strerror or error}).", path)
+        return None
+
+    def destination_free(self, destination: str, source: str | None) -> bool:
+        key = _key(destination)
+        if key in self.claimed:
+            self.issue("collision_in_plan", f"Two items would get the same name: {os.path.basename(destination)}.",
+                       destination)
+            return False
+        if os.path.lexists(destination) and not (source and _key(source) == key):
+            self.issue("collision", f"{os.path.basename(destination)} already exists there. Syami never replaces "
+                                    "existing files or folders.", destination)
+            return False
+        if os.path.lexists(destination + PARTIAL_SUFFIX):
+            self.issue("partial_in_way", "A leftover temporary copy from an interrupted task is in the way; "
+                                         "restart Syami so recovery removes it.", destination + PARTIAL_SUFFIX)
+            return False
+        self.claimed[key] = source or ""
+        return True
+
+    def destination_folder(self, folder: str) -> bool:
+        """Use an existing folder as it is; plan explicit create-folder operations for missing levels."""
+        if not os.path.isabs(folder):
+            self.issue("not_absolute", "The destination must be a full path, e.g. D:\\Archive.", folder)
+            return False
+        if not self.check_path(folder, "destination"):
+            return False
+        if os.path.isdir(folder):
+            return True
+        if os.path.lexists(folder):
+            self.issue("not_a_folder", "The destination exists but is not a folder.", folder)
+            return False
+        missing = []
+        current = os.path.abspath(folder)
+        while not os.path.isdir(current):
+            if os.path.lexists(current):
+                self.issue("not_a_folder", "Part of the destination path is a file, not a folder.", current)
+                return False
+            parent = os.path.dirname(current)
+            if parent == current:
+                self.issue("no_drive", "The destination drive does not exist.", folder)
+                return False
+            missing.append(current)
+            current = parent
+        for path in reversed(missing):
+            problem = name_problem(os.path.basename(path))
+            if problem:
+                self.issue("bad_name", f"Folder name not allowed: {problem}.", path)
+                return False
+            if _key(path) not in self.created:
+                self.created.add(_key(path))
+                self.claimed[_key(path)] = ""
+                self.add(kind=OperationKind.CREATE_FOLDER, source=None, destination=path, is_dir=True,
+                         outside_workspaces=self.outside(path))
+        return True
+
+
+def _transfer(builder: _Builder, kind: str) -> None:
+    spec, env = builder.spec, builder.env
+    folder = spec.destination
+    if not folder:
+        builder.issue("no_destination", "A destination folder is needed, e.g. to D:\\Archive.")
+        return
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if not builder.destination_folder(folder):
+        return
+    totals: dict[int, int] = {}
+    recycle_items: list[tuple[str, int]] = []
+    for item in spec.selection.items if spec.selection else ():
+        fp = builder.source(item)
+        if fp is None:
+            continue
+        source = os.path.abspath(item.path)
+        destination = os.path.join(folder, os.path.basename(source.rstrip("\\/")))
+        if fp.is_dir and inside(folder, source):
+            builder.issue("cycle", "A folder cannot go into itself or one of its own folders.", source)
+            continue
+        if _key(os.path.dirname(source)) == _key(folder) and kind == "move":
+            builder.issue("already_there", "It is already in that folder.", source)
+            continue
+        if fp.is_dir and fsops.tree_summary(source).reparse_points and (kind == "copy" or not env.same_volume(source, folder)):
+            builder.issue("link_inside", "The folder contains links or junctions, which Syami does not copy.", source)
+            continue
+        if not builder.destination_free(destination, None):
+            continue
+        cross = kind == "move" and not env.same_volume(source, folder)
+        if kind == "copy" or cross:
+            totals[fsops.volume_serial(folder)] = totals.get(fsops.volume_serial(folder), 0) + fp.size
+            if not fp.is_dir and cloud.is_cloud_only(source):
+                builder.issue("cloud_only", "This file is online-only; copying it makes OneDrive (or your cloud "
+                                            "provider) download it first.", source, warning=True)
+        if cross:
+            recycle_items.append((source, fp.size))
+        builder.add(kind=OperationKind.COPY if kind == "copy" else OperationKind.MOVE, source=source,
+                    destination=destination, is_dir=fp.is_dir, size=fp.size, fingerprint=fp, cross_volume=cross,
+                    document_id=item.document_id, reference=item.reference,
+                    outside_workspaces=builder.outside(source) or builder.outside(destination))
+    for _volume, total in totals.items():
+        try:
+            available = env.free_space(folder)
+        except OSError:
+            builder.issue("free_space_unknown", "Free space at the destination could not be checked.", folder)
+            continue
+        if total + FREE_SPACE_RESERVE > available:
+            builder.issue("no_space", "There is not enough free space at the destination for this.", folder)
+    if recycle_items:
+        builder.recycle_checks = _recycle_checks(builder, recycle_items, cross_move=True)
+
+
+def _recycle_checks(builder: _Builder, items: list[tuple[str, int]], cross_move: bool) -> list[RecycleCheck]:
+    try:
+        checks = list(builder.env.recycler.check(items))
+    except OSError as error:
+        checks = [RecycleCheck(fsops.volume_root(items[0][0]), False, f"the Recycle Bin could not be checked ({error})")]
+    for check in checks:
+        if not check.ok:
+            what = ("the originals cannot safely go to the Recycle Bin after copying" if cross_move
+                    else "these items cannot safely go to the Recycle Bin")
+            builder.issue("recycle_refused", f"On {check.drive} {what}: {check.reason}. Nothing will be removed. "
+                                             "Alternatives: leave these items out, or move them to a folder on the "
+                                             "same drive.", check.drive)
+    return checks
+
+
+def _recycle(builder: _Builder) -> None:
+    items = []
+    for item in builder.spec.selection.items if builder.spec.selection else ():
+        fp = builder.source(item)
+        if fp is None:
+            continue
+        key = _key(item.path)
+        if key in builder.claimed:
+            builder.issue("duplicate_item", "The same item is selected twice.", item.path)
+            continue
+        builder.claimed[key] = item.path
+        builder.add(kind=OperationKind.RECYCLE, source=os.path.abspath(item.path), destination=None, is_dir=fp.is_dir,
+                    size=fp.size, fingerprint=fp, document_id=item.document_id, reference=item.reference,
+                    outside_workspaces=builder.outside(item.path))
+        items.append((os.path.abspath(item.path), fp.size))
+    if items:
+        builder.recycle_checks = _recycle_checks(builder, items, cross_move=False)
+
+
+def _rename(builder: _Builder) -> None:
+    spec = builder.spec
+    items = spec.selection.items if spec.selection else ()
+    if len(items) != 1:
+        builder.issue("rename_one", "Rename works on exactly one file or folder; pick one item.")
+        return
+    new_name = (spec.destination or "").strip().strip('"')
+    source = os.path.abspath(items[0].path)
+    if os.path.isabs(new_name) or os.sep in new_name or "/" in new_name:
+        if _key(os.path.dirname(os.path.abspath(new_name))) != _key(os.path.dirname(source)):
+            builder.issue("rename_moves", "A rename keeps the item in its folder; use move to put it elsewhere.")
+            return
+        new_name = os.path.basename(new_name)
+    problem = name_problem(new_name)
+    if problem:
+        builder.issue("bad_name", f"That name is not allowed: {problem}.", new_name)
+        return
+    fp = builder.source(items[0])
+    if fp is None:
+        return
+    destination = os.path.join(os.path.dirname(source), new_name)
+    if new_name == os.path.basename(source):
+        builder.issue("same_name", "It already has that name.", source)
+        return
+    case_only = same_name(new_name, os.path.basename(source))
+    if not builder.destination_free(destination, source if case_only else None):
+        return
+    old_ext, new_ext = os.path.splitext(source)[1], os.path.splitext(new_name)[1]
+    if not fp.is_dir and old_ext.lower() != new_ext.lower():
+        builder.issue("extension_change", f"The extension changes from '{old_ext or 'none'}' to '{new_ext or 'none'}'; "
+                                          "the file may open with a different program.", source, warning=True)
+    builder.add(kind=OperationKind.MOVE, source=source, destination=destination, is_dir=fp.is_dir, size=fp.size,
+                fingerprint=fp, document_id=items[0].document_id, reference=items[0].reference,
+                outside_workspaces=builder.outside(source))
+
+
+def _create(builder: _Builder) -> None:
+    targets = builder.spec.new_paths
+    if not targets:
+        builder.issue("no_destination", "Name the folder to create, e.g. D:\\Projects\\Thesis.")
+        return
+    for target in targets:
+        path = os.path.abspath(os.path.expanduser(target))
+        if not os.path.isabs(target):
+            builder.issue("not_absolute", "Name the folder by its full path, e.g. D:\\Projects\\Thesis.", target)
+            continue
+        problem = name_problem(os.path.basename(path.rstrip("\\/")))
+        if problem:
+            builder.issue("bad_name", f"That folder name is not allowed: {problem}.", path)
+            continue
+        if os.path.isdir(path):
+            builder.issue("exists", "That folder already exists; it is used as it is and never re-created.", path)
+            continue
+        if os.path.lexists(path):
+            builder.issue("collision", "A file with that name already exists there.", path)
+            continue
+        builder.destination_folder(path)
+
+
+_UNDO_NOTES = {
+    TaskType.CREATE_FOLDER: "Undo removes the new folder while it is still empty.",
+    TaskType.RENAME: "Undo renames it back, if nothing has taken the old name.",
+    TaskType.COPY: "Undo sends the copies to the Recycle Bin, if they are unchanged.",
+    TaskType.MOVE: "Undo moves the items back, if nothing has taken their old places.",
+    TaskType.RECYCLE: ("Undo restores the items from the Recycle Bin while they are still there; Windows or "
+                       "you can remove Recycle Bin items at any time, and then they cannot be restored."),
+}
+
+
+def undo_note(plan: TaskPlan) -> str:
+    note = _UNDO_NOTES.get(plan.task_type, "")
+    if any(op.cross_volume for op in plan.operations):
+        note += (" Moves to another drive copy, verify, then recycle the original; undo restores the original "
+                 "from the Recycle Bin and recycles the copy.")
+    return note.strip()
+
+
+def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
+    count = sum(1 for op in operations if op.kind is not OperationKind.CREATE_FOLDER)
+    if not count and spec.selection is not None:
+        count = len(spec.selection.items)  # nothing could be planned: describe what was asked
+    noun = f"{count} item{'s' if count != 1 else ''}"
+    if spec.task_type is TaskType.CREATE_FOLDER:
+        made = [op.destination for op in operations if op.kind is OperationKind.CREATE_FOLDER]
+        return f"Create folder {made[-1]}" if len(made) == 1 else f"Create {len(made)} folders"
+    if spec.task_type is TaskType.RENAME and operations:
+        last = operations[-1]
+        return f"Rename {os.path.basename(last.source or '')} to {os.path.basename(last.destination or '')}"
+    verb = {TaskType.COPY: "Copy", TaskType.MOVE: "Move", TaskType.RECYCLE: "Recycle"}.get(spec.task_type, "Change")
+    where = f" to {spec.destination}" if spec.destination and spec.task_type in (TaskType.COPY, TaskType.MOVE) else ""
+    return f"{verb} {noun}{where}"
+
+
+def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None) -> Preview:
+    """Plan and validate `spec` against the filesystem as it is now."""
+    builder = _Builder(spec, env)
+    if spec.task_type is TaskType.CREATE_FOLDER:
+        _create(builder)
+    elif spec.task_type in (TaskType.COPY, TaskType.MOVE):
+        _transfer(builder, spec.task_type.value)
+    elif spec.task_type is TaskType.RENAME:
+        _rename(builder)
+    elif spec.task_type is TaskType.RECYCLE:
+        _recycle(builder)
+    else:
+        raise ValueError(f"not a planned task type: {spec.task_type}")
+    if spec.selection is not None and not spec.selection.items and spec.task_type is not TaskType.CREATE_FOLDER:
+        builder.issue("nothing_selected", "Nothing is selected.")
+    if any(op.outside_workspaces for op in builder.operations):
+        builder.issue("outside_workspaces", "Some paths are outside your workspaces. Syami acts on them for this "
+                                            "request only; they are not indexed or added to a workspace.",
+                      warning=True)
+    plan = TaskPlan(spec.task_type, tuple(builder.operations), spec.selection, spec.destination,
+                    _describe(spec, builder.operations))
+    return Preview(token or uuid.uuid4().hex, plan, tuple(builder.issues),
+                   tuple(builder.recycle_checks), undo_note(plan))
+
+
+def explicit_selection(paths: list[str] | tuple[str, ...]) -> Selection:
+    return Selection(tuple(ItemRef(os.path.abspath(os.path.expanduser(p))) for p in paths), "paths",
+                     description="named paths")

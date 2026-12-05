@@ -9,11 +9,12 @@ What the model may do, and how each field is checked:
 - `refine_search`: new search text built **only** from the latest search and this message, shown to
   the user (§5.4). Anything else is refused, and the user is asked to type the full search.
 - `reference_action`: an item number of the latest results, checked against them (§5.2).
-- `task`: recognised and answered honestly (file operations arrive with the task engine, M4). A
-  destination must appear in the user's words. Nothing executes.
+- `task`: recognised only. The session then reads the user's own words with the deterministic task parser
+  (application/tasks/syntax.py) and shows a preview; the model never selects files, and nothing runs
+  without the user's explicit yes (M4). A destination must appear in the user's words.
 - `command`: read-only listings only (help, status, folders, workspaces, models, llm status).
-- `chat` / `out_of_scope` / `undo`: chat may use the model's short reply (§3.4); out-of-scope and undo
-  replies are deterministic.
+- `chat` / `out_of_scope` / `undo`: chat may use the model's short reply (§3.4); out-of-scope replies are
+  deterministic; undo becomes an undo *preview* of the latest task (approval still needed).
 It can never approve, answer a pending question, cancel or select files: those kinds are not in its
 schema, and validation rejects anything outside it (§3.3). If the model fails or its output is
 invalid, the turn falls back to the deterministic path (a plain search).
@@ -33,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1"
+PROMPT_VERSION = "interpreter-v1.1"  # v1.1: the capability list states the M3/M4 facts
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}

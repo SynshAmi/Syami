@@ -17,9 +17,12 @@ EXCEL = (".xlsx", ".xls")
 PYTHON = (".py",)
 NOTEBOOK = (".ipynb",)
 HTML = (".html", ".htm")
+# M3 (D-098): the image family. Common raster and vector image formats a type cue or filter may name.
+IMAGE = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".svg")
 
 FAMILY_NAMES: dict[tuple[str, ...], str] = {PDF: "pdf", WORD: "word", PRESENTATION: "presentation", TEXT: "text", MARKDOWN: "markdown",
-                SPREADSHEET: "spreadsheet", EXCEL: "excel", PYTHON: "python", NOTEBOOK: "notebook", HTML: "html"}
+                SPREADSHEET: "spreadsheet", EXCEL: "excel", PYTHON: "python", NOTEBOOK: "notebook", HTML: "html",
+                IMAGE: "image"}
 
 # Extensions a type cue or a filename may name: every content-indexed extension as of S6 (D-051)
 # plus common document, data, media and archive types. A type constraint on a type without content
@@ -39,7 +42,7 @@ EXTENSION_VALUES: dict[str, tuple[str, ...]] = {
     "powerpoint": PRESENTATION, "slides": PRESENTATION, "presentation": PRESENTATION, "txt": TEXT,
     "text": TEXT, "md": MARKDOWN, "markdown": MARKDOWN, "xlsx": EXCEL, "xls": EXCEL, "excel": EXCEL,
     "spreadsheet": SPREADSHEET, "csv": (".csv",), "py": PYTHON, "python": PYTHON, "ipynb": NOTEBOOK,
-    "html": HTML, "htm": HTML,
+    "html": HTML, "htm": HTML, "image": IMAGE, "images": IMAGE,
 }
 
 # Format words. Strong words name a format on their own (an extension or a product name); weak
@@ -59,6 +62,12 @@ WEAK_FORMAT_WORDS: dict[str, tuple[tuple[str, ...], str]] = {
     "presentation": (PRESENTATION, "descriptive"), "deck": (PRESENTATION, "descriptive"),
     "slide": (PRESENTATION, "descriptive"), "spreadsheet": (SPREADSHEET, "descriptive"),
     "notebook": (NOTEBOOK, "explicit"), "notebooks": (NOTEBOOK, "explicit"),
+    # M3 (D-098): image words are weak (a file frame is needed: "my photos", "screenshots from last week"), so
+    # "image processing notes" and "parsing scanned images" stay topics. "picture(s)" is not listed: it is
+    # also the known folder Pictures.
+    "image": (IMAGE, "descriptive"), "images": (IMAGE, "descriptive"), "photo": (IMAGE, "descriptive"),
+    "photos": (IMAGE, "descriptive"), "screenshot": (IMAGE, "descriptive"), "screenshots": (IMAGE, "descriptive"),
+    "pic": (IMAGE, "descriptive"), "pics": (IMAGE, "descriptive"),
 }
 
 # Nouns that make a format word name a file: "Word document", "text files", "python scripts".
@@ -145,6 +154,13 @@ COMMAND_PREFIX = (
 # --- dates (§9, D-010, D-011) -----------------------------------------------------------------------
 
 MODIFIED_WORDS = frozenset({"modified", "changed", "edited", "updated", "revised"})
+# "not modified since X" (M3, D-098): negated auxiliaries and the verb forms that name a modification.
+NEGATED_AUXILIARIES = frozenset({"haven't", "hasn't", "hadn't", "didn't", "don't", "doesn't", "havent", "hasnt",
+                                 "didnt", "dont", "doesnt"})
+MODIFIED_VERB_FORMS = frozenset({"modify", "change", "edit", "update", "revise", "touched", "touch", "saved", "save"})
+# Access history (opened, used, viewed) is not recorded reliably by Windows: never turned into a condition.
+ACCESS_WORDS = frozenset({"opened", "open", "used", "use", "accessed", "access", "viewed", "view", "seen", "looked",
+                          "read", "played", "watched", "checked"})
 CREATED_WORDS = frozenset({"created", "made", "added"})
 MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8,
@@ -173,3 +189,35 @@ VAGUE_SIZE_WORDS = {"large": ">", "big": ">", "huge": ">", "massive": ">", "smal
 
 # Well-known Windows folders, recognised without the word "folder" ("in my Downloads").
 KNOWN_FOLDERS = frozenset({"downloads", "desktop", "documents", "pictures", "videos", "music", "onedrive"})
+
+# --- result filters (M3: "only the pdfs in R2", /filter R2 images) ---------------------------------------
+
+IMAGE_FILTER = IMAGE + (".heif", ".ico", ".raw", ".cr2", ".nef", ".arw", ".dng")  # filters may be broader
+AUDIO = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus")
+VIDEO = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".m4v", ".flv")
+ARCHIVE = (".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz")
+MEDIA_WORDS: dict[str, tuple[str, ...]] = {
+    "image": IMAGE_FILTER, "images": IMAGE_FILTER, "photo": IMAGE_FILTER, "photos": IMAGE_FILTER,
+    "picture": IMAGE_FILTER, "pictures": IMAGE_FILTER,
+    "pic": IMAGE_FILTER, "pics": IMAGE_FILTER, "screenshot": IMAGE_FILTER, "screenshots": IMAGE_FILTER,
+    "audio": AUDIO, "song": AUDIO, "songs": AUDIO, "music": AUDIO, "recording": AUDIO, "recordings": AUDIO,
+    "video": VIDEO, "videos": VIDEO, "movie": VIDEO, "movies": VIDEO,
+    "archive": ARCHIVE, "archives": ARCHIVE, "zip": ARCHIVE, "zips": ARCHIVE,
+}
+
+
+def type_family(word: str) -> frozenset[str] | None:
+    """The extensions a type word names in a result filter ("pdfs", "slides", "images", "xlsx"), or None.
+    A deterministic lookup in the closed lists above; an unknown word is never guessed."""
+    text = word.strip().lower().lstrip(".")
+    for candidate in (text, text[:-1] if text.endswith("s") else text):
+        if candidate in MEDIA_WORDS:
+            return frozenset(MEDIA_WORDS[candidate])
+        for table in (STRONG_FORMAT_WORDS, WEAK_FORMAT_WORDS):
+            if candidate in table:
+                return frozenset(table[candidate][0])
+        if candidate in EXTENSION_VALUES:
+            return frozenset(EXTENSION_VALUES[candidate])
+        if candidate in KNOWN_EXTENSIONS:
+            return frozenset({"." + candidate})
+    return None

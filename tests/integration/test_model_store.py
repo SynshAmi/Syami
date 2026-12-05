@@ -191,7 +191,9 @@ def test_models_import_asks_first_and_only_an_explicit_yes_imports(tmp_path, sya
     turn(session, f"/models import tiny-embed {source}")
     turn(session, "kalman notes")  # any other request drops the pending import
     yes = session.route("yes")
-    assert session.pending_confirmation() is None and yes is not None and yes.kind.value == "search"
+    # A bare yes is never a search (M4); with nothing pending it approves nothing.
+    assert session.pending_confirmation() is None and yes is not None and yes.kind.value == "approve"
+    assert session.handle(yes) == Message("nothing_to_confirm", error=True)
 
     turn(session, f"/models import tiny-embed {source}")
     imported = turn(session, "yes")
@@ -203,7 +205,8 @@ def test_models_import_asks_first_and_only_an_explicit_yes_imports(tmp_path, sya
     assert isinstance(turn(session, "/models remove tiny-embed"), RemovePreview)
     assert isinstance(turn(session, "haan"), ModelRemoved)
     after = session.route("yes")
-    assert after is not None and after.kind.value == "search"  # nothing pending: "yes" is just a search
+    assert after is not None and after.kind.value == "approve"  # nothing pending: "yes" approves nothing (M4)
+    assert session.handle(after) == Message("nothing_to_confirm", error=True)
     assert turn(session, "/models remove tiny-embed").code == "model_error"
 
 

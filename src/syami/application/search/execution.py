@@ -281,6 +281,48 @@ class SearchCoordinator:
         finally:
             connection.close()
 
+    def complete(self, raw_query: str, answers: Mapping[int, str] | None = None) -> SearchResponse | str:
+        """A complete metadata selection (ASSISTANT_TASKS_MODELS §5.1, §8.1): every indexed file in the scope
+        that satisfies **every** stated criterion, without the display cap. Only a plan whose membership is
+        fully defined by deterministic criteria qualifies: no topic words or quoted phrases (relevance is
+        never exhaustive), no vague signal ("recent", "large": §8.5), no open question. Otherwise returns
+        the reason it is not a complete selection."""
+        answered = dict(answers or {})
+        plan = self._planner.plan(raw_query, answered)
+        if plan.mode is QueryMode.TOPICAL or plan.mode is QueryMode.IDENTITY:
+            return ("it has topic words or a file name, so it is a ranked search (best matches first), not a "
+                    "complete list")
+        if plan.mode is not QueryMode.METADATA_ONLY or not plan.constraints:
+            return "it has no file details to list by (type, folder, dates, size)"
+        connection = get_connection(self._db_path)
+        try:
+            questions = self._fixed_questions(plan, answered, connection)
+            if questions:
+                return self._clarification(plan, questions)
+            scope = _scope_item(connection, self._workspace) if self._workspace is not None else None
+            constraints = _Constraints(plan, connection, frozenset(), scope)
+            vague = [i.constraint.evidence.span.text for i in constraints.items if i.vague]
+            if vague:
+                return (f"'{vague[0]}' has no exact threshold; say exactly what you mean (e.g. modified:<2024, "
+                        "size:>100mb)")
+            required = [i.predicate for i in constraints.items if i.predicate is not None]
+            if scope is not None:
+                required.append(scope.predicate)
+            order, sort_basis = _order(plan, constraints)
+            rows = metadata_documents(connection, required, (), (), order, limit=-1)  # SQLite: no limit
+            outcome = _Outcome(warnings=list(plan.warnings))
+            outcome.sort_basis = sort_basis
+            for row in rows:
+                result = self._result(row, constraints, plan)
+                result.evidence, _ = L.evidence({}, None, [], self._satisfied(result))
+                outcome.results.append(result)
+            questions = self._material_questions(raw_query, plan, answered, outcome, connection)
+            if questions:
+                return self._clarification(plan, questions, outcome.degraded)
+            return replace(self._response(plan, outcome), broader_search_available=None)  # nothing to relax
+        finally:
+            connection.close()
+
     def _search(self, raw_query: str, plan: QueryPlan, answered: Mapping[int, str], broader: bool,
                 connection: sqlite3.Connection) -> SearchResponse:
         questions = self._fixed_questions(plan, answered, connection)

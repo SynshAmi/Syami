@@ -201,7 +201,7 @@ The search text shown is always the text of the user's **current** request, or t
 
 - User confirmation is not a security guarantee: Syami never says a file is safe because the user confirmed it.
 - Nothing is executed silently, and no generated PowerShell or shell command launches a file. **Working default:** the Windows API opens the resolved path with its default verb.
-- **Fixed in M3, for the owner's review:** the exact "risky" extension list (a candidate basis is Windows' own classification of dangerous file types) and the "blocked" conditions.
+- **Fixed in M3, for the owner's review:** the exact "risky" extension list (a candidate basis is Windows' own classification of dangerous file types) and the "blocked" conditions. **Proposed in D-099** (implemented as the working default, `application/open_policy.py`).
 
 ---
 
@@ -244,7 +244,7 @@ Exactly four primitive operations exist: create folder, copy, move-or-rename, re
 
 | Operation | Effect | Refuses when |
 |---|---|---|
-| `CreateFolder(path)` | Creates one folder | It exists (**working default**, open under O-025: an existing folder may be *used* as a destination; it is never re-created or replaced) |
+| `CreateFolder(path)` | Creates one folder | It exists (an existing folder may be *used* as a destination; it is never re-created or replaced: decided 2026-12-05, O-025, D-098) |
 | `Copy(source, destination)` | Copies a file, or a folder recursively | The destination exists |
 | `MoveOrRename(source, destination)` | Moves or renames a file or folder; across volumes it is copy → verify → recycle (§10.2) | The destination exists; the source changed since preview |
 | `Recycle(item)` | Sends a file or folder to the Recycle Bin | The item cannot be recycled (§10.4); it changed since preview |
@@ -279,7 +279,7 @@ Natural-language batch requests and follow-up refinements reach these tasks thro
 4. **Dates** use an explicit basis when it matters: "created" or "modified" (QUERY_ARCHITECTURE §9). If the basis is unstated and the two give different selections, Syami asks.
 5. **"Old" is never guessed.** "Delete old installers" asks for a threshold ("older than what?"), offering choices. The same holds for "large".
 6. The preview shows the exact count and the items (paged when long), with totals.
-7. **Working default:** a task may only select files inside the user's selected folders, or paths the user names explicitly. **Open (O-025, the part D-079 left open):** whether an explicitly named folder outside the selected folders is listed directly or must be added first.
+7. A task may select files inside the user's workspaces, or paths the user names explicitly. **Decided 2026-12-05 (O-025, D-098):** an explicitly named outside path is acted on for that request after validation and the preview, which says it is outside the workspaces; it is never indexed or added to a workspace.
 
 ---
 

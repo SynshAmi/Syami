@@ -70,9 +70,15 @@ def test_answers_and_cancel_only_when_a_question_is_pending():
     assert r("never mind").kind is RequestKind.SEARCH
 
 
-@pytest.mark.parametrize("text, args", [("details 3", ("details", "3")), ("show details of #2", ("details", "2")),
-                                        ("open 2", ("open", "2")), ("show 4 in explorer", ("explorer", "4"))])
-def test_references_to_the_latest_results(text, args):
+@pytest.mark.parametrize("text, args", [("details 3", ("details", "3")), ("show details of #2", ("details", "#2")),
+                                        ("open 2", ("open", "2")), ("show 4 in explorer", ("explorer", "4")),
+                                        ("open the second result", ("open", "the second result")),
+                                        ("show R2.3 in File Explorer", ("explorer", "R2.3")),
+                                        ("details of the first one from R1", ("details", "the first one from R1")),
+                                        ("exclude 3", ("exclude", "3")),
+                                        ("only the pdfs in R2", ("filter", "pdfs", "R2")),
+                                        ("images from the last search", ("filter", "images", ""))])
+def test_references_to_results(text, args):
     request = r(text)
     assert request.kind is RequestKind.REFERENCE_ACTION and request.args == args
 
@@ -86,3 +92,17 @@ def test_references_to_the_latest_results(text, args):
 def test_conversational_forms_and_shortcuts(text, kind, command):
     request = r(text)
     assert request.kind is kind and request.command == command
+
+
+@pytest.mark.parametrize("text", ["open source licences", "details about kalman filters", "exclude node_modules",
+                                  "notes in R2 robots"])
+def test_words_that_are_not_references_stay_searches(text):
+    assert r(text).kind is RequestKind.SEARCH
+
+
+@pytest.mark.parametrize("text, command", [("/move 1-3 to D:\\x", "move"), ("/mkdir D:\\x", "mkdir"),
+                                           ("/undo", "undo"), ("/history clear", "history"), ("/list pdf", "list"),
+                                           ("/filter R2 pdf", "filter"), ("/open R1.2", "open")])
+def test_task_and_handle_commands(text, command):
+    request = r(text)
+    assert request.kind is RequestKind.COMMAND and request.command == command

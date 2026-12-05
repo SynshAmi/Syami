@@ -4,6 +4,7 @@ Labels are built from the plan and from retrieval data only; evidence is never i
 user-facing text (S8) is generated from these fields.
 """
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 
 from syami.application.search.planning.vocabulary import EXTENSION_VALUES, FAMILY_NAMES
 from syami.application.search.ranking import Hit
@@ -85,6 +86,8 @@ def describe_value(field: str, value) -> str:
     if value is None:
         return "unspecified"
     if isinstance(value, DateRange):
+        if value.start.year <= 1601:  # an open start: "not modified since X" (D-098)
+            return f"before {(value.end + timedelta(days=1)).isoformat()}"
         return f"{value.start.isoformat()} to {value.end.isoformat()}"
     if isinstance(value, SizeBound):
         return f"{'over' if value.op == '>' else 'under'} {value.bytes} bytes"

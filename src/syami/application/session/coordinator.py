@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 import logging
 import os
+import re
 import threading
 from typing import Any
 
@@ -60,6 +61,13 @@ class ResultSet:
     workspace_id: int | None = None  # the workspace searched; None with `everywhere` or before any exists
     workspace: str | None = None  # its name, for the results header
     everywhere: bool = False  # every workspace, asked for explicitly (D-094)
+    # M3 (§5.1): `ranked` (a search: best matches first, never "every matching file") or `complete` (a
+    # metadata list whose membership is fully defined, resolved without a cap). A derived set (filter,
+    # exclude) keeps its parent's kind and records where it came from; sets are never edited in place.
+    kind: str = "ranked"
+    parent: str | None = None
+    derivation: str | None = None
+    other_workspaces: bool = False  # possible matches from other workspaces, shown at the user's choice
 
     @property
     def items(self) -> tuple[SearchResult, ...]:
@@ -74,6 +82,45 @@ class SearchOutcome:
     roots: tuple[str, ...] = ()  # the indexed folders, so results can be shown relative to them
     offer_all: bool = False  # nothing in this workspace, and others exist: offer `/search all` (never run it)
     shown_search: str | None = None  # a refinement's new search text, shown before the results (§5.4)
+    # Nothing in the active workspace, but possible matches elsewhere: (workspace name, count) pairs. They are
+    # shown only if the user says yes; workspace membership never changes.
+    elsewhere: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class TaskPreviewOutcome:
+    """A file task's preview (§7.1). With `approvable`, a yes runs exactly this plan and nothing else."""
+    pending: Any  # application.tasks.service.PendingTask
+    stale_reason: str | None = None  # the earlier approval was voided because something changed
+
+    @property
+    def preview(self):
+        return self.pending.preview
+
+
+@dataclass(frozen=True)
+class TaskReportOutcome:
+    report: Any  # domain.tasks.TaskReport
+
+
+@dataclass(frozen=True)
+class HistoryOutcome:
+    entries: tuple
+    cleared: int | None = None
+
+
+@dataclass(frozen=True)
+class OpenOutcome:
+    """Open or Show in File Explorer (D-077, D-083). `done` False with a `reason` when it did not happen;
+    `confirm` when a risky file waits for the user's explicit yes."""
+    action: str  # open | explorer
+    reference: str  # "R2.3"
+    path: str
+    category: str = "normal"  # normal | risky | blocked
+    done: bool = False
+    reason: str | None = None
+    confirm: bool = False
+    extension: str = ""
 
 
 @dataclass(frozen=True)
@@ -215,7 +262,8 @@ class ModelRemoved:
 Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
            | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
-           | LLMTestOutcome | LLMEnablePreview)
+           | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
+           | OpenOutcome)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -223,9 +271,10 @@ WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 class SessionCoordinator:
     def __init__(self, db_path=None, *, embedder: Any = None, store: Any = _REGISTRY, planner_factory=None,
                  lane: BackgroundLane | None = None, background: bool = True, events: ActivityBus | None = None,
-                 interval_seconds: float = 1800.0, llm: Any = None):
+                 interval_seconds: float = 1800.0, llm: Any = None, tasks: Any = None, launcher: Any = None):
         """`background=False` (one-shot commands, tests) starts no lane and loads models on first use.
-        `lane` and `embedder` may be injected (tests); by default they are built lazily."""
+        `lane`, `embedder`, `tasks` (TaskService) and `launcher` may be injected (tests); by default they are
+        built lazily."""
         self.db_path = db_path
         self.events = events or ActivityBus()
         self._store_option = store
@@ -245,6 +294,8 @@ class SessionCoordinator:
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
         self._models: Any = None  # ModelManager, built on first use
         self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
+        self._tasks: Any = tasks  # TaskService (M4), built on first use
+        self._launcher: Any = launcher  # opens files and File Explorer (D-077), built on first use
         self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -257,6 +308,8 @@ class SessionCoordinator:
         self.events.publish(Activity.STARTING)
         init_db(self.db_path)
         self._clean_interrupted_imports()
+        if self._background:  # an interactive session: resolve interrupted file tasks before any request (§11.3)
+            self.recover_tasks()
         ws.adopt_unowned_folders(self.db_path)
         active = ws.active_workspace(self.db_path)
         if active is None or not active.roots:
@@ -281,7 +334,47 @@ class SessionCoordinator:
             stopped = self._lane.stop(timeout)
         if self._llm is not None:
             self._llm.shutdown()  # the server would end with Syami anyway (its Job Object); stop it cleanly
+        if self._tasks is not None:
+            self._tasks.release()
         return stopped
+
+    # --- file tasks (M4) -------------------------------------------------------------------------------
+
+    @property
+    def tasks(self):
+        """The task service (§7). Creating it changes nothing on disk."""
+        if self._tasks is None:
+            from syami.application.tasks.service import TaskService
+            from syami.infrastructure.runtime.paths import default_sqlite_path
+
+            self._tasks = TaskService(self.db_path or default_sqlite_path())
+        return self._tasks
+
+    def recover_tasks(self) -> None:
+        """Start-up recovery (§11.3): interrupted operations are resolved from the disk, never resumed. The
+        outcome is a notice; anything needing a choice names the task to finish or undo."""
+        try:
+            report = self.tasks.recover()
+        except Exception as error:  # recovery must never stop Syami from starting; it is retried next start
+            logger.warning("File-task recovery failed (%s).", type(error).__name__)
+            self._notice(Message("recovery_failed", error=True))
+            return
+        if report is None or not report.operations:
+            return
+        tasks = sorted({o.task_id for o in report.operations})
+        attention = sorted({o.task_id for o in report.needs_user})
+        self._notice(Message("recovery_report", {"tasks": ", ".join(str(t) for t in tasks),
+                                                 "count": len(report.operations),
+                                                 "attention": ", ".join(str(t) for t in attention),
+                                                 "lines": [f"task {o.task_id}: {o.detail}" for o in report.operations]},
+                             error=bool(attention)))
+
+    def _launch(self):
+        if self._launcher is None:
+            from syami.infrastructure.filesystem.launch import WindowsLauncher
+
+            self._launcher = WindowsLauncher()
+        return self._launcher
 
     @property
     def llm(self):
@@ -374,8 +467,8 @@ class SessionCoordinator:
             return Activity.INTERPRETING
         if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
             return Activity.SEARCHING
-        if request.kind is RequestKind.APPROVE and self.pending_confirmation() in ("import", "remove_model"):
-            return Activity.FILE_OPERATION  # copying a model into Syami's store, or deleting its copy
+        if request.kind is RequestKind.APPROVE and self.pending_confirmation() in ("import", "remove_model", "task"):
+            return Activity.FILE_OPERATION  # a file task, or copying a model into Syami's store / deleting its copy
         return Activity.WORKING
 
     # --- the interpreter (M2 item 10; §2, §4) ---------------------------------------------------------
@@ -422,7 +515,7 @@ class SessionCoordinator:
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
             return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
-            return Message("undo_unavailable")
+            return self._task_from_text("undo")  # an undo *preview*; only an explicit yes runs it
         if interpreted.kind is RequestKind.CHAT and interpretation.reply:
             with self._lock:
                 self._confirm = None
@@ -452,13 +545,13 @@ class SessionCoordinator:
         if kind is RequestKind.REFERENCE_ACTION:
             return self._reference(request.args)
         if kind is RequestKind.TASK:
-            return Message("task_unavailable", {"task": request.task or "change", "text": request.text})
+            return self._task_from_text(request.text, request.task)
         if kind is RequestKind.CHAT:
             return Message("chat", {"text": request.text})
         if kind is RequestKind.OUT_OF_SCOPE:  # produced by the interpreter (chunk 7); answered plainly
             return Message("out_of_scope", {"text": request.text})
         if kind is RequestKind.COMMAND:
-            return self._command(request.command or "", request.args)
+            return self._command(request.command or "", request.args, request.text)
         return Message("not_supported", {"kind": kind.value}, error=True)
 
     # --- search ---------------------------------------------------------------------------------
@@ -494,6 +587,10 @@ class SessionCoordinator:
         offer_all = (scope is not None and not response.results
                      and response.state is not ResponseState.CLARIFICATION_REQUIRED
                      and len(ws.list_workspaces(self.db_path)) > 1)
+        elsewhere: tuple[tuple[str, int], ...] = ()
+        external = self._discover_elsewhere(text, answers, broader, scope) if offer_all else None
+        if external is not None:
+            elsewhere = self._count_by_workspace(external.results)
         with self._lock:
             result_set = ResultSet(f"R{self._next_handle}", text, response, dict(answers), broader,
                                    scope.id if scope is not None else None, scope.name if scope is not None else None,
@@ -507,7 +604,344 @@ class SessionCoordinator:
             self._embedding_state = ModelState.READY
         with self._lock:
             self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
-        return SearchOutcome(result_set, refined_from, 0, self._roots(), offer_all)
+            if external is not None and elsewhere:
+                self._confirm = ("show_external", (text, dict(answers), broader, external))
+        return SearchOutcome(result_set, refined_from, 0, self._roots(), offer_all, elsewhere=elsewhere)
+
+    # --- workspace-aware discovery (D-094; agreed 2026-12-05) ---------------------------------------------
+
+    def _discover_elsewhere(self, text: str, answers: dict[int, str], broader: bool, scope: Any) -> SearchResponse | None:
+        """Nothing in the active workspace: look for possible matches in the other indexed workspaces. They are
+        counted, not shown, until the user says yes; no workspace changes."""
+        try:
+            response = self._searcher(None).search(text, answers=answers, broader=broader)
+        except Exception as error:  # discovery is a courtesy: it never breaks the search that ran
+            logger.info("Searching other workspaces failed (%s).", type(error).__name__)
+            return None
+        if response.state is not ResponseState.RESULTS or not response.results:
+            return None
+        active_roots = [root.key for root in (scope.roots if scope is not None else ())]
+        outside = tuple(r for r in response.results if r.document is not None
+                        and not any(ws.inside(_key(r.document.path), key) for key in active_roots))
+        return replace(response, results=outside) if outside else None
+
+    def _workspace_of(self, path: str) -> str | None:
+        key = _key(path)
+        for workspace in ws.list_workspaces(self.db_path):
+            if any(ws.inside(key, root.key) for root in workspace.roots):
+                return workspace.name
+        return None
+
+    def _count_by_workspace(self, results) -> tuple[tuple[str, int], ...]:
+        counts: dict[str, int] = {}
+        for result in results:
+            if result.document is not None:
+                name = self._workspace_of(result.document.path) or "no workspace"
+                counts[name] = counts.get(name, 0) + 1
+        return tuple(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+
+    def _show_external(self, payload) -> Outcome:
+        text, answers, broader, response = payload
+        with self._lock:
+            result_set = ResultSet(f"R{self._next_handle}", text, response, answers, broader, None,
+                                   "other workspaces", True, other_workspaces=True)
+            self._next_handle += 1
+            self._result_sets.append(result_set)
+            del self._result_sets[:-MAX_RESULT_SETS]
+            self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
+        return SearchOutcome(result_set, None, 0, self._roots())
+
+    # --- complete selections (§5.1, §8.1) ------------------------------------------------------------------
+
+    def _list(self, text: str, answers: dict[int, str] | None = None, refined_from: str | None = None) -> Outcome:
+        """`/list <file details>`: every matching file in the active workspace, uncapped, after a rescan of its
+        folders so the list matches the disk (§8.2). Only deterministic criteria qualify."""
+        if not text.strip():
+            return Message("usage", {"command": "list"}, error=True)
+        scope = self._scope(False)
+        if scope is not None:
+            from syami.application.indexing import index_directory
+
+            # Rescan the scanned folders (scan scopes) that cover this workspace, as the background lane
+            # does; scanning a workspace root directly would create a second, overlapping scope.
+            covering = [folder for folder in list_folders(self.db_path)
+                        if any(ws.inside(root.key, folder.key) or ws.inside(folder.key, root.key)
+                               for root in scope.roots)]
+            with self._exclusive():
+                for folder in covering:
+                    try:
+                        index_directory(folder.key, self.db_path, self._active_store_if_loaded())
+                    except Exception as error:  # a stale index is stated, not hidden
+                        logger.warning("Rescan before a complete list failed (%s).", type(error).__name__)
+                        return Message("list_rescan_failed", {"reason": type(error).__name__}, error=True)
+        outcome = self._searcher(scope).complete(text, answers)
+        if isinstance(outcome, str):
+            return Message("list_not_complete", {"text": text, "reason": outcome})
+        with self._lock:
+            result_set = ResultSet(f"R{self._next_handle}", text, outcome, dict(answers or {}), False,
+                                   scope.id if scope is not None else None, scope.name if scope is not None else None,
+                                   False, kind="complete")
+            self._next_handle += 1
+            self._result_sets.append(result_set)
+            del self._result_sets[:-MAX_RESULT_SETS]
+            asking = outcome.state is ResponseState.CLARIFICATION_REQUIRED and outcome.clarification is not None
+            self._pending = result_set if asking else None
+            self._shown[result_set.handle] = min(PAGE_SIZE, len(outcome.results))
+        return SearchOutcome(result_set, refined_from, 0, self._roots())
+
+    # --- derived handles (§5.1): filter, exclude ----------------------------------------------------------
+
+    def _derive(self, parent: ResultSet, keep: list[int], derivation: str) -> Outcome:
+        """A new handle from a subset of `parent` (1-based positions to keep). Never edits `parent`."""
+        results = tuple(parent.items[n - 1] for n in keep)
+        response = replace(parent.response, results=results, clarification=None, broader_search_available=None,
+                           state=ResponseState.RESULTS if results else ResponseState.NO_RESULTS)
+        with self._lock:
+            result_set = ResultSet(f"R{self._next_handle}", parent.search_text, response, dict(parent.answers),
+                                   parent.broader, parent.workspace_id, parent.workspace, parent.everywhere,
+                                   kind=parent.kind, parent=parent.handle, derivation=derivation,
+                                   other_workspaces=parent.other_workspaces)
+            self._next_handle += 1
+            self._result_sets.append(result_set)
+            del self._result_sets[:-MAX_RESULT_SETS]
+            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
+        return SearchOutcome(result_set, parent.handle, 0, self._roots())
+
+    def _filter(self, reference: str, what: str) -> Outcome:
+        from syami.application.search.planning.vocabulary import type_family
+
+        extensions = type_family(what)
+        if extensions is None:
+            return Message("filter_unknown_type", {"what": what}, error=True)
+        target = self._result_set_for(reference)
+        if isinstance(target, Message):
+            return target
+        keep = [n for n, r in enumerate(target.items, 1)
+                if r.document is not None and (r.document.extension or "").lower() in extensions]
+        return self._derive(target, keep, f"{target.handle} · {what.lower()}")
+
+    def _exclude_items(self, phrase_text: str) -> Outcome:
+        from syami.application.session.references import ReferenceProblem, parse_selection, resolve
+
+        phrase = parse_selection(phrase_text)
+        if phrase is None or phrase.all_items:
+            return Message("reference_unclear", {"text": phrase_text}, error=True)
+        resolved = resolve(phrase, self._sets(), self._next_handle - 1)
+        if isinstance(resolved, ReferenceProblem):
+            return Message("reference_problem", {"message": resolved.message}, error=True)
+        target, numbers = resolved
+        keep = [n for n in range(1, len(target.items) + 1) if n not in numbers]
+        return self._derive(target, keep, f"{target.handle} without {_numbers_text(numbers)}")
+
+    def _result_set_for(self, reference: str) -> "ResultSet | Message":
+        sets = self._sets()
+        if not sets:
+            return Message("no_results_yet", error=True)
+        text = reference.strip().lower()
+        if not text or text in ("latest", "last", "these", "those", "them", "the results", "the last results",
+                                "the last search", "the latest results", "this", "that"):
+            return sets[-1]
+        handle = re.fullmatch(r"r(\d+)", text.replace("the ", "").strip())
+        if handle is None:
+            if re.search(r"\b(?:previous|earlier|prior)\b", text):
+                if len(sets) == 1:
+                    return sets[-1]
+                return Message("reference_problem", {"message": f"Which results do you mean: {sets[-1].handle} or "
+                                                                f"{sets[-2].handle}? Name it, e.g. R{sets[-1].handle[1:]}."},
+                               error=True)
+            return Message("reference_unclear", {"text": reference}, error=True)
+        found = next((s for s in sets if s.handle.lower() == f"r{handle.group(1)}"), None)
+        if found is None:
+            stale = 1 <= int(handle.group(1)) < self._next_handle
+            return Message("reference_problem", {"message": f"R{handle.group(1)} is no longer kept (the last 20 result "
+                                                            "sets are)." if stale else f"There is no R{handle.group(1)}."},
+                           error=True)
+        return found
+
+    def _sets(self) -> list[ResultSet]:
+        with self._lock:
+            return [s for s in self._result_sets]
+
+    # --- references to result items (§5.1–§5.5; D-064, D-077, D-083) ------------------------------------------
+
+    def _resolve_items(self, phrase_text: str) -> tuple[ResultSet, tuple[int, ...]] | Message:
+        from syami.application.session.references import ReferenceProblem, parse_selection, resolve
+
+        phrase = parse_selection(phrase_text)
+        if phrase is None:
+            return Message("reference_unclear", {"text": phrase_text}, error=True)
+        resolved = resolve(phrase, self._sets(), self._next_handle - 1)
+        if isinstance(resolved, ReferenceProblem):
+            return Message("reference_problem", {"message": resolved.message, "code": resolved.code}, error=True)
+        target, numbers = resolved
+        return target, numbers  # type: ignore[return-value]
+
+    def _current_document(self, document_id: int) -> dict | None:
+        """The document's current row (SQLite is authoritative, D-016): its path now, and whether it is still
+        indexed. None if it is gone from the index."""
+        from syami.infrastructure.database.db import get_connection
+
+        connection = get_connection(self.db_path)
+        try:
+            row = connection.execute("SELECT id, path, display_path, file_id, deleted_at FROM documents WHERE id = ?",
+                                     (document_id,)).fetchone()
+        finally:
+            connection.close()
+        if row is None or row["deleted_at"] is not None:
+            return None
+        return {"path": row["display_path"] or row["path"], "file_id": row["file_id"]}
+
+    def _same_document(self, path: str, file_id: str | None) -> bool:
+        """Is the file at `path` still the indexed document (same volume serial and file index)?"""
+        from syami.infrastructure.filesystem.scanner import file_identity
+
+        try:
+            info = os.stat(path)
+        except OSError:
+            return False
+        return file_id is None or file_identity(info) == file_id
+
+    def _single(self, phrase_text: str) -> tuple[ResultSet, int, SearchResult] | Message:
+        resolved = self._resolve_items(phrase_text)
+        if isinstance(resolved, Message):
+            return resolved
+        target, numbers = resolved
+        if len(numbers) != 1:
+            return Message("reference_one", {"count": len(numbers)}, error=True)
+        return target, numbers[0], target.items[numbers[0] - 1]
+
+    def _reference(self, args: tuple[str, ...]) -> Outcome:
+        action, phrase = (args + ("", ""))[:2]
+        if action == "exclude":
+            return self._exclude_items(phrase)
+        if action == "filter":
+            return self._filter(args[2] if len(args) > 2 else "", phrase)
+        single = self._single(phrase)
+        if isinstance(single, Message):
+            return single
+        target, number, result = single
+        reference = f"{target.handle}.{number}"
+        current = self._current_document(result.document_id)
+        indexed_path = result.document.path if result.document is not None else None
+        if action == "details":
+            path = current["path"] if current else indexed_path
+            return DetailsOutcome(target.handle, number, result, bool(path) and os.path.exists(path or ""))
+        if current is None or not self._same_document(current["path"], current["file_id"]):
+            return OpenOutcome(action, reference, current["path"] if current else (indexed_path or ""), "blocked",
+                               reason="it is no longer at that path (moved or deleted since it was found)")
+        path = current["path"]
+        if action == "explorer":
+            try:
+                self._launch().show_in_explorer(path)
+            except OSError as error:
+                return OpenOutcome(action, reference, path, reason=f"File Explorer could not show it ({error.strerror or error})")
+            return OpenOutcome(action, reference, path, done=True)
+        from syami.application.open_policy import classify
+
+        decision = classify(path)
+        if decision.category == "blocked":
+            return OpenOutcome("open", reference, path, "blocked", reason=decision.reason, extension=decision.extension)
+        if decision.category == "risky":
+            with self._lock:
+                self._confirm = ("open_risky", (reference, path, current["file_id"]))
+            return OpenOutcome("open", reference, path, "risky", reason=decision.reason, confirm=True,
+                               extension=decision.extension)
+        return self._open_now(reference, path, "normal", decision.extension)
+
+    def _open_now(self, reference: str, path: str, category: str, extension: str = "") -> OpenOutcome:
+        try:
+            self._launch().open(path)
+        except OSError as error:
+            return OpenOutcome("open", reference, path, category, reason=f"Windows could not open it ({error.strerror or error})",
+                               extension=extension)
+        return OpenOutcome("open", reference, path, category, done=True, extension=extension)
+
+    # --- file tasks: request → task → selection → preview (§7.1) --------------------------------------------
+
+    def _task_from_text(self, text: str, word: str | None = None) -> Outcome:
+        from syami.application.tasks.syntax import TaskParseError, parse_task
+
+        parsed = parse_task(text)
+        if parsed is None:
+            # Workflows of M6 (sort, organise, clean up, gather, duplicates) are answered honestly.
+            return Message("task_unavailable", {"task": word or "change", "text": text})
+        if isinstance(parsed, TaskParseError):
+            return Message("task_help", {"message": parsed.message})
+        return self._task_preview(parsed, text)
+
+    def _task_preview(self, parsed, text: str) -> Outcome:
+        from syami.application.tasks.planning import explicit_selection
+        from syami.application.tasks.undo import UndoUnavailable
+        from syami.domain.tasks import ItemRef, Selection, TaskSpec, TaskType
+
+        selection = None
+        if parsed.task_type in (TaskType.UNDO, TaskType.FINISH):
+            if parsed.task_type is TaskType.FINISH and parsed.task_number is None:
+                return Message("task_help", {"message": "Name the task to finish, e.g. /finish 12 (see /history)."})
+            spec = TaskSpec(parsed.task_type, text=text, undo_task=parsed.task_number)
+        elif parsed.task_type is TaskType.CREATE_FOLDER:
+            spec = TaskSpec(parsed.task_type, text=text, new_paths=parsed.new_paths)
+        else:
+            if parsed.paths:
+                selection = explicit_selection(parsed.paths)
+            else:
+                resolved = self._resolve_items_phrase(parsed.reference)
+                if isinstance(resolved, Message):
+                    return resolved
+                target, numbers = resolved
+                items = []
+                for number in numbers:
+                    result = target.items[number - 1]
+                    current = self._current_document(result.document_id)
+                    path = current["path"] if current else (result.document.path if result.document else "")
+                    items.append(ItemRef(path, result.document_id, f"{target.handle}.{number}",
+                                         self._workspace_of(path)))
+                selection = Selection(tuple(items), "handle", target.handle, target.kind,
+                                      f"{target.handle} {_numbers_text(numbers)}")
+            spec = TaskSpec(parsed.task_type, selection, parsed.destination, text)
+        try:
+            self.tasks.set_workspace_roots(tuple(root.path for w in ws.list_workspaces(self.db_path) for root in w.roots))
+            pending = self.tasks.preview(spec)
+        except UndoUnavailable as error:
+            return Message("undo_not_possible", {"reason": error.reason, "availability": error.availability.value})
+        if pending.preview.approvable:
+            with self._lock:
+                self._confirm = ("task", pending)
+        return TaskPreviewOutcome(pending)
+
+    def _resolve_items_phrase(self, phrase) -> tuple[ResultSet, tuple[int, ...]] | Message:
+        from syami.application.session.references import ReferenceProblem, resolve
+
+        resolved = resolve(phrase, self._sets(), self._next_handle - 1)
+        if isinstance(resolved, ReferenceProblem):
+            return Message("reference_problem", {"message": resolved.message, "code": resolved.code}, error=True)
+        return resolved  # type: ignore[return-value]
+
+    def _run_task(self, pending) -> Outcome:
+        """Approved: revalidate, then execute under the journal. Indexing pauses meanwhile (D-084)."""
+        from syami.application.tasks.journal import DuplicateExecution
+        from syami.application.tasks.service import StalePreview, TaskLockHeld
+
+        try:
+            with self._exclusive():
+                outcome = self.tasks.execute(pending)
+        except TaskLockHeld:
+            return Message("tasks_locked", error=True)
+        except DuplicateExecution:
+            return Message("task_already_ran", error=True)
+        if isinstance(outcome, StalePreview):
+            if outcome.fresh.preview.approvable:
+                with self._lock:
+                    self._confirm = ("task", outcome.fresh)
+            return TaskPreviewOutcome(outcome.fresh, outcome.reason)
+        self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
+        return TaskReportOutcome(outcome)
+
+    def _history(self, args: tuple[str, ...]) -> Outcome:
+        if args and args[0].lower() == "clear":
+            cleared = self.tasks.clear_history()
+            return HistoryOutcome(tuple(self.tasks.history()), cleared)
+        return HistoryOutcome(tuple(self.tasks.history()))
 
     def _roots(self) -> tuple[str, ...]:
         return tuple(folder.path for folder in list_folders(self.db_path))
@@ -547,6 +981,8 @@ class SessionCoordinator:
             if not 1 <= number <= len(question.options):
                 return Message("answer_range", {"number": number, "count": len(question.options)}, error=True)
             answers.update(question.options[number - 1].answer)
+        if pending.kind == "complete":
+            return self._list(pending.search_text, answers, pending.handle)
         return self._run_search(pending.search_text, answers, pending.broader, pending.handle,
                                 everywhere=pending.everywhere, workspace_id=pending.workspace_id)
 
@@ -563,25 +999,9 @@ class SessionCoordinator:
         return self._run_search(latest.search_text, latest.answers, True, latest.handle,
                                 everywhere=latest.everywhere, workspace_id=latest.workspace_id)
 
-    # --- references to the latest results (minimal session references, D-089) --------------------
-
-    def _reference(self, args: tuple[str, ...]) -> Outcome:
-        action, number_text = (args + ("", ""))[:2]
-        latest = self.latest()
-        if latest is None or not latest.items:
-            return Message("no_results_yet", error=True)
-        if not number_text.isdigit() or not 1 <= int(number_text) <= len(latest.items):
-            return Message("item_range", {"handle": latest.handle, "count": len(latest.items)}, error=True)
-        number = int(number_text)
-        if action in ("open", "explorer"):
-            return Message("action_unavailable", {"action": action, "handle": latest.handle, "number": number})
-        result = latest.items[number - 1]
-        path = result.document.path if result.document is not None else None
-        return DetailsOutcome(latest.handle, number, result, bool(path) and os.path.exists(path or ""))
-
     # --- commands --------------------------------------------------------------------------------
 
-    def _command(self, name: str, args: tuple[str, ...]) -> Outcome:
+    def _command(self, name: str, args: tuple[str, ...], raw: str = "") -> Outcome:
         if name == "help":
             return Message("help")
         if name == "quit":
@@ -595,8 +1015,28 @@ class SessionCoordinator:
             return self._broader()
         if name == "more":
             return self._more()
-        if name == "details":
-            return self._reference(("details",) + args)
+        if name in ("details", "open", "explorer"):
+            if not args:
+                return Message("usage", {"command": name}, error=True)
+            return self._reference((name, " ".join(args)))
+        if name == "list":
+            return self._list(" ".join(args))
+        if name == "filter":
+            if not args:
+                return Message("usage", {"command": "filter"}, error=True)
+            handle = args[0] if re.fullmatch(r"[Rr]\d+", args[0]) else ""
+            what = " ".join(args[1:] if handle else args)
+            return self._reference(("filter", what, handle))
+        if name == "history":
+            return self._history(args)
+        if name in ("mkdir", "copy", "move", "rename", "recycle", "delete", "undo", "finish"):
+            from syami.application.tasks.syntax import TaskParseError, from_slash
+
+            parsed = from_slash(name, args, raw)
+            if parsed is None or isinstance(parsed, TaskParseError):
+                message = parsed.message if isinstance(parsed, TaskParseError) else "Not a task."
+                return Message("task_help", {"message": message})
+            return self._task_preview(parsed, raw)
         if name == "folders":
             return self._folders(args)
         if name == "workspaces":
@@ -896,10 +1336,20 @@ class SessionCoordinator:
         with self._lock:
             pending, self._confirm = self._confirm, None
         if pending is None:
-            return Message("nothing_to_confirm", error=True)
+            return Message("nothing_to_confirm" if approved else "not_done", error=approved)
         action, payload = pending
         if not approved:
             return Message("not_done")
+        if action == "task":
+            return self._run_task(payload)
+        if action == "show_external":
+            return self._show_external(payload)
+        if action == "open_risky":
+            reference, path, file_id = payload
+            if not self._same_document(path, file_id):  # rechecked: never open a file swapped in meanwhile
+                return OpenOutcome("open", reference, path, "blocked",
+                                   reason="it changed since the warning (moved or replaced)")
+            return self._open_now(reference, path, "risky", os.path.splitext(path)[1].lower())
         from syami.application.models.manager import ModelManagerError
 
         try:
@@ -999,6 +1449,27 @@ class SessionCoordinator:
     def _notice(self, message: Message) -> None:
         with self._lock:
             self._notices.append(message)
+
+
+def _key(path: str) -> str:
+    from syami.application.folders import folder_key
+
+    return folder_key(path)
+
+
+def _numbers_text(numbers: tuple[int, ...] | list[int]) -> str:
+    """"1-3, 7" for (1, 2, 3, 7)."""
+    parts: list[str] = []
+    ordered = sorted(numbers)
+    start = previous = ordered[0] if ordered else 0
+    for number in ordered[1:] + [None]:  # type: ignore[operator]
+        if number is not None and number == previous + 1:
+            previous = number
+            continue
+        parts.append(str(start) if start == previous else f"{start}-{previous}")
+        if number is not None:
+            start = previous = number
+    return ", ".join(parts)
 
 
 def _default_embedder():

@@ -79,8 +79,8 @@ def test_a_search_gets_a_handle_pages_and_detail_references(session, env):
     assert details.result.document is not None
     os.remove(details.result.document.path)
     assert turn(session, "details 3").exists is False  # moved or deleted since indexing: said so
-    assert turn(session, "details 99").code == "item_range"
-    assert turn(session, "open 2").code == "action_unavailable"  # result actions arrive in M3
+    out_of_range = turn(session, "details 99")  # M3: a reference problem, never another file
+    assert out_of_range.code == "reference_problem" and out_of_range.data["code"] == "out_of_range"
     assert turn(session, "raft").result_set.handle == "R2"
 
 
@@ -107,8 +107,10 @@ def test_broader_search_reruns_the_latest_search(session):
 
 
 def test_file_operations_chat_and_unknown_commands_get_honest_replies(session):
-    assert turn(session, "move these to the Archive folder") == Message(
-        "task_unavailable", {"task": "move", "text": "move these to the Archive folder"})
+    # M4: a task whose destination is not a full path or a known folder is explained, never guessed.
+    assert turn(session, "move these to the Archive folder").code == "task_help"
+    # Organising workflows (M6) are still answered honestly.
+    assert turn(session, "sort my downloads") == Message("task_unavailable", {"task": "sort", "text": "sort my downloads"})
     assert turn(session, "hi").code == "chat"
     unknown = turn(session, "/frobnicate")
     assert unknown.code == "unknown_command" and unknown.error
