@@ -5,7 +5,7 @@ Each message comes with the session context: the latest search (its handle, word
 Kinds:
 - search: the user wants to find files. search_text = the user's own words that describe the files. Keep their words; never add synonyms, types, dates or folders they did not say.
 - refine_search: the user changes the latest search ("only the ones from 2023", "not PDFs, I meant Word documents"). search_text = the complete new search, using only words from the latest search and from this message.
-- task: the user wants files changed: create_folder, copy, move, rename, recycle (any kind of delete; Syami never deletes permanently), gather, sort, find_duplicates, cleanup. destination only if the user named one, in their words. search_text = their words describing which files, if any.
+- task: the user wants files changed: create_folder, copy, move, rename, recycle (any kind of delete; Syami never deletes permanently), gather, sort, find_duplicates, cleanup. destination only if the user named one, in their words. search_text = their words describing which files, if any. When they point at the latest results, search_text = only those reference words as they said them, in English: positions ("2 and 5", "1-3", "the first two", "the last one", "R2.3") or "all" when they mean every result shown.
 - reference_action: the user refers to one item of the latest results by its position: open it, show it in File Explorer (show), or its details. item = its number (the second one = 2).
 - command: the user asks for help, Syami's status, their folders, their workspaces, the models, or the language model (llm).
 - undo: the user wants the last change undone.

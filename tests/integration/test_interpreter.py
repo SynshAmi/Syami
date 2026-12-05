@@ -225,6 +225,73 @@ def test_without_the_model_free_form_turns_are_searched_as_typed(db, folder):
     assert llm.calls == []
 
 
+# --- M5: tasks over result references (D-101) -----------------------------------------------------------------
+
+def test_canonical_task_is_built_only_from_the_users_words():
+    from syami.application.interpreter.interpreter import canonical_task
+
+    assert canonical_task("move", "first 3", "D:\\Archive", "pehle teen ko D:\\Archive mein daal do", KALMAN) == \
+        'move first 3 to "D:\\Archive"'
+    assert canonical_task("copy", "2", "Documents", "2 wali file ko Documents mein copy kar do", KALMAN) == "copy 2 to Documents"
+    assert canonical_task("recycle", "the last one", None, "last wali hata do", KALMAN) == "delete the last one"
+    assert canonical_task("move", "all", "Pictures", "in sab ko Pictures mein le jao", KALMAN) == "move all to Pictures"
+    assert canonical_task("copy", "results 2 to 5", "D:\\B", "back up results 2 to 5 into D:\\B", KALMAN) == \
+        'copy results 2 to 5 to "D:\\B"'  # a range states its ends only
+    assert canonical_task("copy", "R2.4", "Desktop", "R2.3 ko desktop pe copy karna hai", KALMAN) is None
+    # refused: a number, an "all", a destination or a filter word the user did not say; no results to refer to
+    assert canonical_task("move", "3", "D:\\Archive", "move the first one to D:\\Archive", KALMAN) is None
+    assert canonical_task("move", "all", "D:\\Archive", "move the good ones to D:\\Archive", KALMAN) is None
+    assert canonical_task("move", "1", None, "move 1 somewhere safe", KALMAN) is None
+    assert canonical_task("move", "the pdf ones", "D:\\A", "move the pdf ones to D:\\A", KALMAN) is None
+    assert canonical_task("move", "1", "D:\\A", "move 1 to D:\\A", SessionContext()) is None
+    assert canonical_task("sort", "1", "D:\\A", "sort 1 into D:\\A", KALMAN) is None  # M6 workflows: not here
+
+
+def _task_session(llm, db, folder, tmp_path):
+    from syami.application.tasks.service import TaskService
+    from tests.task_env import make_env
+
+    index_directory(str(folder), db_path=db)
+    session = SessionCoordinator(db, background=False, store=None, embedder=object(), llm=llm,
+                                 tasks=TaskService(db, make_env(tmp_path)))
+    session.start()
+    return session
+
+
+def test_an_interpreted_task_previews_the_checked_reading_and_needs_a_yes(db, folder, tmp_path):
+    from syami.application.session.coordinator import TaskPreviewOutcome, TaskReportOutcome
+
+    dest = tmp_path / "Keep"
+    dest.mkdir()
+    llm = ScriptedLLM(out("task", task="move", search_text="the first two", destination=str(dest)))
+    session = _task_session(llm, db, folder, tmp_path)
+    shown = turn(session, "/list txt files")
+    preview = turn(session, f"could you put the first two into {dest} please")
+    assert isinstance(preview, TaskPreviewOutcome) and preview.read_as == f'move the first two to "{dest}"'
+    assert len(preview.preview.plan.operations) == 2 and preview.preview.approvable
+    expected = sorted(os.path.basename(r.document.path) for r in shown.result_set.items[:2])
+    assert not list(dest.iterdir())  # nothing happens before the yes
+    report = turn(session, "yes")
+    assert isinstance(report, TaskReportOutcome) and sorted(p.name for p in dest.iterdir()) == expected
+
+
+def test_an_unparsable_task_verb_asks_the_model_and_never_becomes_a_search(db, folder, tmp_path):
+    from syami.application.session.coordinator import TaskPreviewOutcome
+
+    dest = tmp_path / "Keep"
+    dest.mkdir()
+    llm = ScriptedLLM(out("task", task="copy", search_text="the first two", destination=str(dest)),
+                      out("search", search_text="kalman"),
+                      out("task", task="copy", search_text="3", destination=str(dest)))
+    session = _task_session(llm, db, folder, tmp_path)
+    turn(session, "/list txt files")
+    preview = turn(session, f"copy the first two over to {dest}")  # "over" defeats the parser
+    assert isinstance(preview, TaskPreviewOutcome) and preview.read_as is not None and len(llm.calls) == 1
+    assert turn(session, f"copy the first two over to {dest}").code == "task_help"  # model said search: task kept
+    invented = turn(session, f"copy the first two over to {dest}")  # model picked an item the user never named
+    assert isinstance(invented, Message) and invented.code == "task_help"
+
+
 # --- the real model (opt-in) --------------------------------------------------------------------------------
 
 LIVE = os.environ.get("SYAMI_LLM_LIVE") == "1"

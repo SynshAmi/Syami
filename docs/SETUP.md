@@ -39,6 +39,36 @@ In a session:
 
 The greeting appears at once. The search model loads in the background, so the first search of a session can take a few seconds longer. Requests are not saved: input history lasts for the session only.
 
+**Results and file tasks:**
+- results get a handle (R1, R2, …); refer to them by number: `open 2`, `details R1.3`, `show 1 in explorer`, `only the pdfs in R2`, `exclude 3`;
+- "show me all images in Downloads" (or `/list images in Downloads`) makes a **complete list**: every indexed file matching those details. A normal search is ranked (best matches first), so "all"/"them" works only on complete lists; on a search, pick by number;
+- `move 1-3 to D:\Archive`, `copy them to Documents`, `rename 2 to notes-2024.pdf`, `create folder D:\Projects\Thesis`: Syami shows a preview and does nothing until you type `yes`;
+- `/undo` reverses the latest task (also previewed), `/history` lists tasks (kept 30 days);
+- in this version, deleting (to the Recycle Bin) and moving to another drive are turned off; copying works.
+
+## Optional: the local language model
+
+Off by default. With it, Syami also understands free-form requests ("could you put the first two into my Pictures folder", Hinglish included), refinements and questions. Everything it proposes goes through the same checks and preview; it cannot change files on its own. It needs about 3 GB of free memory and answers in about 5 s per request on a recent laptop CPU.
+
+```text
+.venv\Scripts\syami models import llama-cpp-b12774-cpu <folder with llama-server.exe> --yes
+.venv\Scripts\syami models import qwen3.5-4b-q4km --yes    # finds the GGUF in Ollama's store, or give its path
+```
+
+Then, in a session: `/llm on`, `/llm status`, `/llm off`. If the model is missing or fails, Syami says so and searches your words instead.
+
+## Demo (about five minutes)
+
+Use a throwaway folder with a few documents and images, outside `%TEMP%` and `%LOCALAPPDATA%` (those are always excluded).
+
+1. `syami lockin`, then `/folders add C:\Users\<you>\SyamiDemo`; wait for `/status` to show it indexed.
+2. Search by meaning: `notes about kalman filters`, then refine: `only the ones from 2024`.
+3. `details 1`, `show 1 in explorer`.
+4. `show me all images in the SyamiDemo folder` (a folder other than Desktop, Documents, Downloads, Pictures, Music or Videos needs the word "folder"), then `copy them to Pictures`: read the preview, type `yes`.
+5. `move 2 to C:\Users\<you>\SyamiDemo\Archive` (the preview shows the new folder), `yes`, then `/undo`, `yes`.
+6. `/history`.
+7. With the language model on: `could you put the first two into my Documents folder` (the preview shows how it was read).
+
 ## Models: local import, verified
 
 Syami keeps its own verified copy of each model under `%LOCALAPPDATA%\Syami\models` (D-091). A model gets there by local import: every file is checked against the SHA-256 pinned in Syami's catalog, and nothing is downloaded.

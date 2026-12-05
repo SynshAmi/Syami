@@ -127,6 +127,39 @@ def test_complete_list_is_uncapped_and_allows_all(session, env, tmp_path):
     assert turn(session, "/list kalman notes").code == "list_not_complete"  # topic words: ranked, not complete
 
 
+def test_all_by_file_details_is_a_complete_set_and_move_them_works(session, env, tmp_path):
+    """D-100: "show me all images in Downloads" → a complete set; "move them to ..." acts on all of it."""
+    for i in range(3):
+        env.write(f"Downloads/photo_{i}.jpg", b"\xff\xd8 not really a jpeg")
+    env.write("Downloads/readme.txt", "not an image")
+    env.write("Other/elsewhere.png", b"png")
+    listed = turn(session, "show me all images in Downloads")
+    assert isinstance(listed, SearchOutcome) and listed.result_set.kind == "complete"
+    assert sorted(names(listed)) == ["photo_0.jpg", "photo_1.jpg", "photo_2.jpg"]
+    dest = tmp_path / "Pictures"
+    dest.mkdir()
+    preview = turn(session, f'move them to "{dest}"')
+    assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable
+    assert preview.preview.plan.selection.handle_kind == "complete"
+    out = io.StringIO()
+    render(make_console(file=out, width=100), preview)
+    assert "complete list" in out.getvalue()
+    report = turn(session, "yes")
+    assert isinstance(report, TaskReportOutcome) and report.report.state is TaskState.DONE
+    assert sorted(p.name for p in dest.iterdir()) == ["photo_0.jpg", "photo_1.jpg", "photo_2.jpg"]
+
+
+def test_all_with_topic_words_or_vague_details_stays_ranked(session, tmp_path):
+    ranked = turn(session, "all kalman notes")  # topic words: relevance is never exhaustive
+    assert isinstance(ranked, SearchOutcome) and ranked.result_set.kind == "ranked"
+    refused = turn(session, f'move them to "{tmp_path / "dest"}"')
+    assert refused.data["code"] == "ranked_all"
+    vague = turn(session, "all large files")  # no exact threshold: not a complete set
+    assert isinstance(vague, SearchOutcome) and vague.result_set.kind == "ranked"
+    plain = turn(session, "pdf files")  # without "all", a search stays a ranked search
+    assert isinstance(plain, SearchOutcome) and plain.result_set.kind == "ranked"
+
+
 # --- M3: open and Show in Explorer (D-083) ---------------------------------------------------------------
 
 def test_open_and_explorer_use_the_resolved_document(session, env):

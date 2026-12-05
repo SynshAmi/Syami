@@ -2,22 +2,20 @@
 
 A Windows-first, privacy-first, local-first AI assistant for your files. You talk to it in a terminal session: it finds files from whatever you remember about them, answers questions about them, and organises them (create folders, copy, move, rename, find duplicates, clean up) with a preview, your approval and undo. Everything runs on your computer; AI models are optional downloads you approve.
 
-## Status (2026-12-04)
+## Status (2026-12-05)
 
-- **Built:** the local index and retrieval engine: safe incremental indexing of selected folders, content extraction for 136 file extensions, a deterministic query planner, and hybrid search with clarification and labelled results. 794 tests.
-- **Started (M2):** the terminal session `syami lockin` (search, folders, exclusions, status, background indexing) and `syami search --json`. See [docs/SETUP.md](docs/SETUP.md).
-- **Not built yet:** the local language model and natural-language conversation, the model manager, the mascot, file operations, visual search and OCR. They are planned in [docs/ROADMAP.md](docs/ROADMAP.md).
-- **Technical choices made (M1, 2026-12-03 and 2026-12-04):**
-  - file operations through the Windows Recycle Bin, with safety checks (a recycle that could make Windows purge older bin items is refused), an operation journal, and undo for 30 days;
-  - the local model `qwen3.5:4b` in llama.cpp's `llama-server`, off by default on 8 GB machines; no smaller model tier;
-  - Rich and prompt_toolkit for the terminal;
-  - visual search and OCR are part of the project; their models are chosen by benchmark.
-
-  Evidence is in [docs/spikes/](docs/spikes/); decisions D-071 to D-088 are in [docs/results.md](docs/results.md).
+- **Works now:**
+  - local indexing of folders you choose, content extraction for 136 file extensions, and hybrid search (words, meaning, file details) with clarifying questions and labelled results;
+  - the terminal session `syami lockin`: workspaces, background indexing, status, a mascot companion;
+  - result references ("open 2", "details R1.3", "only the pdfs in R2") and complete lists ("show me all images in Downloads", `/list`);
+  - file tasks with a preview, an explicit yes, a journal, crash recovery and undo: create folders, copy, move and rename on the same drive, also on results ("move them to Pictures");
+  - an optional local language model (Qwen3.5 4B through llama.cpp, off by default) that reads free-form requests, refinements and task requests; everything it proposes is checked and previewed.
+- **Turned off in this version:** sending files to the Recycle Bin and moving files to another drive, until a Recycle Bin safety check (E19) has been run.
+- **Not built yet:** automatic organising workflows (sort, gather, batch rename, duplicates, clean-up), visual search and OCR. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Setup
 
-See [docs/SETUP.md](docs/SETUP.md): Python 3.12, `uv sync`, then a one-time, explicit model download. After that, indexing and search work offline.
+See [docs/SETUP.md](docs/SETUP.md): Python 3.12, `uv sync`, a one-time, explicit download of the search model, and optionally the local language model. After that everything works offline. A short demo script is in SETUP.md.
 
 ## Documentation
 

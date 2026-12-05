@@ -67,6 +67,8 @@ def render_task_preview(console: Console, outcome) -> None:
     plan = preview.plan
     if outcome.stale_reason:
         console.print(Text(f"Not done: {outcome.stale_reason}. Here is the plan as things are now.", "warn"))
+    if getattr(outcome, "read_as", None):
+        console.print(Text.assemble(("Read as: ", "muted"), (outcome.read_as, "brand.soft")))
     title = Text.assemble(("Preview", "bold"), (" · ", "muted"), (plan.description, ""))
     if plan.selection is not None and plan.selection.handle:
         title.append(f"  ({plan.selection.description})", "muted")
@@ -86,6 +88,9 @@ def render_task_preview(console: Console, outcome) -> None:
             console.print(Text(f"{len(moved)} item{'s' if len(moved) != 1 else ''}, {_size(plan.total_bytes)}.", "muted"))
     if plan.selection is not None and plan.selection.handle_kind == "ranked":
         console.print(Text("These are the results you picked by number; a search is not every matching file.", "muted"))
+    elif plan.selection is not None and plan.selection.handle_kind == "complete":
+        console.print(Text("From a complete list: every indexed file matching its details when it was listed "
+                           "(the folders were rescanned first).", "muted"))
     for check in preview.recycle_checks:
         if check.ok and check.capacity:
             console.print(Text(f"Recycle Bin on {check.drive}: {_size(check.current or 0)} used of {_size(check.capacity)}; "
@@ -103,7 +108,7 @@ def render_task_preview(console: Console, outcome) -> None:
         console.print(line)
     if preview.availability is not None and preview.availability.value != "available":
         console.print(Text(f"Undo availability: {preview.availability.value.replace('_', ' ')}.", "warn"))
-    if preview.undo_note:
+    if preview.undo_note and preview.approvable:
         console.print(Text(preview.undo_note, "muted"))
     if preview.approvable:
         console.print(Text("Type yes to do exactly this, or no. Anything else cancels it.", "brand.soft"))
@@ -132,6 +137,11 @@ def render_task_report(console: Console, outcome) -> None:
     if any(r.state is OpState.INTERRUPTED_BOTH_EXIST for r in report.results):
         console.print(Text(f"The item exists in both places. /finish {report.task_id} recycles the original (after "
                            f"checking the copy); /undo {report.task_id} recycles the copy.", "warn"))
+    if report.task_type is TaskType.UNDO and report.state is TaskState.PARTIAL:
+        console.print(Text("The undo is not complete: the steps above that are not marked done were not reversed. "
+                           "/undo can be asked again for what remains.", "warn"))
+    elif report.task_type is TaskType.UNDO and report.state is TaskState.FAILED:
+        console.print(Text("Nothing was undone.", "warn"))
     if report.task_type not in (TaskType.UNDO, TaskType.FINISH) and report.count(OpState.DONE):
         console.print(Text(f"/undo reverses it. {report.undo_note}".strip(), "muted"))
 

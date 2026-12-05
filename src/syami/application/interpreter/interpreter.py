@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.1"  # v1.1: the capability list states the M3/M4 facts
+PROMPT_VERSION = "interpreter-v1.2"  # v1.2: task references (M5, D-101); deleting is off in this build
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -114,6 +114,75 @@ def _grounded(candidate: str, *sources: str) -> bool:
     return True
 
 
+# --- M5: task requests over result references (D-101) ------------------------------------------------------
+# The model may name *which shown results* (search_text, a reference phrase) and *where* (destination). Both
+# are checked against the user's own words, then rebuilt as the canonical command ("move 1-3 to D:\Archive")
+# and read by the same deterministic parser as a typed command. The model never selects files itself: the
+# phrase is resolved against the session's result sets, and the preview and explicit yes still follow.
+_CANONICAL_VERBS = {"move": "move", "copy": "copy", "recycle": "delete"}
+_NUMBER_WORDS = {1: ("one", "first", "1st", "ek", "pehla", "pehli", "pehle"), 2: ("two", "second", "2nd", "do", "doosra", "dusra", "dusri"),
+                 3: ("three", "third", "3rd", "teen", "teesra", "tisra"), 4: ("four", "fourth", "4th", "char", "chaar", "chautha"),
+                 5: ("five", "fifth", "5th", "paanch", "panch"), 6: ("six", "sixth", "6th", "chhe", "che"),
+                 7: ("seven", "seventh", "7th", "saat"), 8: ("eight", "eighth", "8th", "aath"),
+                 9: ("nine", "ninth", "9th", "nau"), 10: ("ten", "tenth", "10th", "das")}
+_ALL_CUES = {"all", "them", "these", "those", "everything", "both", "sab", "saare", "sare", "sabhi", "inko", "inhe",
+             "unko", "unhe", "each"}
+_FIRST_CUES = {"first", "top", "pehle", "pehli", "pehla", "starting", "shuru"}
+_LAST_CUES = {"last", "aakhri", "akhri", "final", "end"}
+_REFERENCE_FILLER = {"the", "one", "ones", "item", "items", "file", "files", "result", "results", "number", "and",
+                     "of", "from", "in", "to", "through", "no", "it", "this", "that"}
+
+
+def _reference_grounded(phrase: str, text: str) -> bool:
+    """Every part of the model's reference phrase is backed by the user's message: numbers by the digit or
+    its (English or Hindi) word, "all" by an all-word, first/last by a matching cue, a handle literally."""
+    from syami.application.session.references import parse_selection
+
+    selection = parse_selection(phrase)
+    if selection is None:
+        return False
+    said = set(words(text))
+    # Every number the phrase *states* (a range "2 to 5" states 2 and 5, not 3 and 4) must be in the message.
+    for token in words(phrase):
+        if token == "one" or re.fullmatch(r"r\d+(?:\.\d+)?", token):
+            continue  # "the last one" is a filler; a handle is checked literally below
+        value = int(token) if token.isdigit() else next((n for n, forms in _NUMBER_WORDS.items() if token in forms), None)
+        if value is None:
+            continue
+        if not re.search(rf"(?<!\d){value}(?!\d)", text) and not said & set(_NUMBER_WORDS.get(value, ())):
+            return False
+    for literal in re.findall(r"\br\d+\.\d+\b", phrase, re.I):
+        if literal.lower() not in text.lower():
+            return False
+    if selection.first and not said & _FIRST_CUES:
+        return False
+    if selection.last and not said & _LAST_CUES:
+        return False
+    if selection.all_items and not said & _ALL_CUES:
+        return False
+    if selection.handle and selection.handle.startswith("R") and selection.handle.lower() not in text.lower():
+        return False
+    leftovers = {w for w in words(phrase) if not w.isdigit()} - _REFERENCE_FILLER - _ALL_CUES - _FIRST_CUES - _LAST_CUES
+    leftovers -= {w for values in _NUMBER_WORDS.values() for w in values}
+    return all(w in said or re.fullmatch(r"r\d+(?:\.\d+)?", w) for w in leftovers)
+
+
+def canonical_task(task: str, items: Any, destination: str | None, text: str, context: SessionContext) -> str | None:
+    """The command a typed request would have been, or None when the model's fields cannot be checked."""
+    verb = _CANONICAL_VERBS.get(task)
+    if verb is None or context.latest_handle is None or not isinstance(items, str) or not items.strip():
+        return None
+    phrase = " ".join(items.split())
+    if not _reference_grounded(phrase, text):
+        return None
+    if verb == "delete":
+        return f"delete {phrase}"
+    if not destination or not destination.strip():
+        return None
+    where = destination.strip().strip("\"'")
+    return f'{verb} {phrase} to "{where}"' if re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", where) else f"{verb} {phrase} to {where}"
+
+
 class Interpreter:
     def __init__(self, chat: Callable[..., Any]):
         """`chat(messages, schema=..., max_tokens=...)` returns an object with `.content` (LLMRuntime.chat)."""
@@ -175,7 +244,9 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         destination = raw.get("destination")
         if destination is not None and not (isinstance(destination, str) and _grounded(destination, text)):
             destination = None  # a path the user did not say is never kept (§3.3)
-        return Interpretation(Request(RequestKind.TASK, Source.LLM, text, task=TASKS[task]))
+        canonical = canonical_task(task, raw.get("search_text"), destination, text, context)
+        return Interpretation(Request(RequestKind.TASK, Source.LLM, text, task=TASKS[task],
+                                      args=(canonical,) if canonical else ()))
 
     if kind == "command":
         command = raw.get("command")

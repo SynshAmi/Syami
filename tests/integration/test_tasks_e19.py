@@ -386,6 +386,44 @@ def test_cross_volume_bin_refusal_keeps_both_and_finish_completes(tmp_path, work
     assert (work / "a.txt").read_text() == "alpha" and not (work / "dest" / "a.txt").exists()
 
 
+def task_state(svc: TaskService, task_id: int) -> TaskState:
+    task = svc.journal.task(task_id)
+    assert task is not None
+    return task.state
+
+
+def test_cross_volume_undo_with_copy_kept_is_reported_partly_undone(tmp_path, work):
+    """Regression: the original came back but the copy could not be recycled. Never reported as undone."""
+    svc = service(tmp_path, cross=True)
+    move = run(svc, spec(TaskType.MOVE, [work / "a.txt"], work / "dest"))
+    fake(svc).refuse = True  # the shell refuses the copy's recycle
+    report = undo(svc)
+    assert [r.state for r in report.results] == [OpState.DONE, OpState.FAILED]
+    assert report.state is TaskState.PARTIAL
+    assert (work / "a.txt").read_text() == "alpha" and (work / "dest" / "a.txt").read_text() == "alpha"
+    original = svc.journal.operations(move.task_id)[0]
+    assert original.state is OpState.INTERRUPTED_BOTH_EXIST and "partly undone" in (original.detail or "")
+    assert task_state(svc, move.task_id) is TaskState.PARTLY_UNDONE
+    fake(svc).refuse = False  # the remaining step can be undone later
+    again = undo(svc, move.task_id)
+    assert again.state is TaskState.DONE and not (work / "dest" / "a.txt").exists()
+    assert task_state(svc, move.task_id) is TaskState.UNDONE
+
+
+def test_cross_volume_undo_never_recycles_the_copy_if_the_original_was_not_restored(tmp_path, work):
+    svc = service(tmp_path, cross=True)
+    move = run(svc, spec(TaskType.MOVE, [work / "a.txt"], work / "dest"))
+    pending = svc.preview(TaskSpec(TaskType.UNDO))
+    assert pending.preview.approvable
+    write(work / "a.txt", "occupant")  # the original place is taken between preview and execution
+    report = Executor(svc.journal, svc.env).run(pending.preview)
+    assert [r.state for r in report.results] == [OpState.SKIPPED, OpState.SKIPPED]
+    assert "copy is kept" in (report.results[1].detail or "")
+    assert (work / "dest" / "a.txt").read_text() == "alpha" and (work / "a.txt").read_text() == "occupant"
+    assert svc.journal.operations(move.task_id)[0].state is OpState.DONE  # nothing reversed, nothing claimed
+    assert task_state(svc, move.task_id) is TaskState.DONE
+
+
 def test_copy_verification_mismatch_removes_the_copy(tmp_path, work):
     def corrupt(op):
         Path(op.destination + PARTIAL_SUFFIX).write_text("corrupted")

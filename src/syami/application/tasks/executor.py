@@ -84,15 +84,25 @@ class Executor:
         ids = {op.seq: op.id for op in self.journal.operations(task_id)}
         results: list[OperationResult] = []
         stopped = False
+        incomplete_inverse: set[int] = set()  # originals whose earlier inverse step did not complete
         for op in plan.operations:
             if stopped:
                 self.journal.set_state(ids[op.seq], OpState.NOT_STARTED, expected=OpState.PLANNED,
                                        detail="not started: the task stopped earlier")
                 results.append(OperationResult(op.seq, op.kind, op.source, op.destination, OpState.NOT_STARTED))
                 continue
+            if op.undo_of is not None and op.undo_of in incomplete_inverse:
+                # Undo of a cross-volume move is restore-then-recycle-the-copy: never recycle the copy unless
+                # the original came back first, or both would end up in the Recycle Bin.
+                detail = "skipped: the original was not restored, so the copy is kept"
+                self.journal.set_state(ids[op.seq], OpState.SKIPPED, expected=OpState.PLANNED, detail=detail)
+                results.append(OperationResult(op.seq, op.kind, op.source, op.destination, OpState.SKIPPED, detail))
+                continue
             step = self._run_one(ids[op.seq], op)
             results.append(OperationResult(op.seq, op.kind, op.source, op.destination, step.state, step.detail,
                                            step.bin_item))
+            if op.undo_of is not None and step.state is not OpState.DONE:
+                incomplete_inverse.add(op.undo_of)
             if step.stop or step.state in (OpState.FAILED, OpState.PERMANENTLY_DELETED,
                                            OpState.INTERRUPTED_BOTH_EXIST):
                 stopped = True
@@ -107,21 +117,36 @@ class Executor:
         return TaskReport(task_id, plan.task_type, state, tuple(results), preview.undo_note)
 
     def _mark_reversed(self, plan, results: list[OperationResult]) -> None:
-        """An undo's successful inverse operations mark the originals `undone`; the original task's state follows."""
+        """An original operation is marked `undone` only when every inverse step for it completed. If only part
+        did (a cross-volume move: original restored, copy not recycled), the original is marked as leaving both
+        copies, which undo and /finish already handle; the original task becomes partly undone."""
         by_seq = {op.seq: op for op in plan.operations}
-        touched: set[int] = set()
+        steps: dict[int, list[OperationResult]] = {}
         for result in results:
             op = by_seq[result.seq]
-            if result.state is OpState.DONE and op.undo_of is not None:
-                original = self.journal.operation(op.undo_of)
-                if plan.task_type is TaskType.FINISH:
-                    if original.state is OpState.INTERRUPTED_BOTH_EXIST:  # the move is complete now
-                        self.journal.set_state(original.id, OpState.DONE, expected=OpState.INTERRUPTED_BOTH_EXIST,
-                                               detail="finished: the original was sent to the Recycle Bin",
-                                               bin_item=result.bin_item)
-                elif original.state in (OpState.DONE, OpState.INTERRUPTED_BOTH_EXIST):
-                    self.journal.mark_undone(op.undo_of)
-                touched.add(original.task_id)
+            if op.undo_of is not None:
+                steps.setdefault(op.undo_of, []).append(result)
+        touched: set[int] = set()
+        partial_tasks: set[int] = set()
+        for original_id, group in steps.items():
+            done = [r for r in group if r.state is OpState.DONE]
+            if not done:
+                continue
+            original = self.journal.operation(original_id)
+            touched.add(original.task_id)
+            if plan.task_type is TaskType.FINISH:
+                if original.state is OpState.INTERRUPTED_BOTH_EXIST:  # the move is complete now
+                    self.journal.set_state(original.id, OpState.DONE, expected=OpState.INTERRUPTED_BOTH_EXIST,
+                                           detail="finished: the original was sent to the Recycle Bin",
+                                           bin_item=done[-1].bin_item)
+            elif len(done) == len(group):
+                if original.state in (OpState.DONE, OpState.INTERRUPTED_BOTH_EXIST):
+                    self.journal.mark_undone(original_id)
+            elif original.state is OpState.DONE:
+                self.journal.set_state(original_id, OpState.INTERRUPTED_BOTH_EXIST, expected=OpState.DONE,
+                                       detail="partly undone: the original was restored; the copy at the "
+                                              "destination remains", bin_item=None)
+                partial_tasks.add(original.task_id)
         for task_id in touched | ({plan.undo_of_task} if plan.undo_of_task else set()):
             states = [o.state for o in self.journal.operations(task_id)]
             if plan.task_type is TaskType.FINISH:
@@ -132,7 +157,7 @@ class Executor:
             remaining = sum(1 for s in states if s in (OpState.DONE, OpState.INTERRUPTED_BOTH_EXIST))
             if undone and not remaining:
                 self.journal.finish_task(task_id, TaskState.UNDONE)
-            elif undone:
+            elif undone or task_id in partial_tasks:
                 self.journal.finish_task(task_id, TaskState.PARTLY_UNDONE)
 
     # --- one operation ----------------------------------------------------------------------------------

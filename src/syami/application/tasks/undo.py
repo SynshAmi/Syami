@@ -93,8 +93,9 @@ def build_undo_preview(task_id: int | None, journal: Journal, env: TaskEnvironme
     verb = "Finish" if finish else "Undo"
     plan = TaskPlan(TaskType.FINISH if finish else TaskType.UNDO, tuple(builder.operations), None,
                     description=f"{verb} task {task_id}: {task.description}", undo_of_task=task_id)
-    note = ("Restored items come back to their original places; copies Syami made go to the Recycle Bin."
-            if not finish else "The original goes to the Recycle Bin; the verified copy stays.")
+    recycles = any(op.kind is OperationKind.RECYCLE for op in builder.operations)
+    note = ("The original goes to the Recycle Bin; the verified copy stays." if finish else
+            "Items go back to their original places" + ("; copies Syami made go to the Recycle Bin." if recycles else "."))
     return Preview(uuid.uuid4().hex, plan, tuple(builder.issues), tuple(builder.recycle_checks),
                    note + " This undo itself cannot be undone.", availability)
 

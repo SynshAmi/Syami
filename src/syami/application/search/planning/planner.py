@@ -275,8 +275,13 @@ class _Planning:
 
     def command_prefix(self) -> None:
         match = re.match(V.COMMAND_PREFIX, self.text, re.IGNORECASE)
+        end = 0
         if match and match.end() > 0:
             self.take(0, match.end(), "command")
+            end = match.end()
+        quantifier = re.compile(V.QUANTIFIER, re.IGNORECASE).match(self.text, end)
+        if quantifier and quantifier.end() < len(self.text.rstrip()):  # "all" alone stays a word
+            self.take(end, quantifier.end(), "quantifier")
 
     def operators(self) -> None:
         for match in _OPERATOR.finditer(self.text):

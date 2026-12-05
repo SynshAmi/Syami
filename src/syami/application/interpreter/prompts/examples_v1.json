@@ -136,6 +136,21 @@
         "reply": null,
         "needs_clarification": false
       }
+    },
+    {
+      "context": "Latest search: R1 \"tax documents 2023\" (6 results). Active workspace: My folders.",
+      "message": "please stick the second and fourth ones into E:\\Taxes",
+      "output": {
+        "kind": "task",
+        "search_text": "the second and fourth ones",
+        "task": "move",
+        "destination": "E:\\Taxes",
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "needs_clarification": false
+      }
     }
   ]
 }

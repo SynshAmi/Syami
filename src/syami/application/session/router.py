@@ -54,7 +54,10 @@ _CUES = re.compile(
     r"\b(?:only|just|instead|except|without|rather|actually|meant|those|these|them|that one|the ones?|"
     r"previous|earlier|last (?:search|results?)|same|more like|first|second|third|fourth|fifth|last one|"
     r"what|why|how|who|whom|when|where|which|can you|could you|would you|will you|do you|are you|is it|"
-    r"tell me|explain|help me|you)\b|\?\s*$|^(?:no|not|but|also|and)\b", re.I)
+    r"tell me|explain|help me|you|"
+    # task wording not at the start (M5): the interpreter may read it as a task over shown results
+    r"put|shift|chuck|throw|stick|back up|get rid|daal|rakh|hata|le jao|karo|kar do|karna)\b"
+    r"|(?<=\s)(?:copy|move|remove|delete)\b|\?\s*$|^(?:no|not|but|also|and)\b", re.I)
 _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)

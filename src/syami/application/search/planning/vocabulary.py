@@ -151,6 +151,10 @@ COMMAND_PREFIX = (
     r"|where\s+(?:is|are|was|were)|where\s+did\s+i\s+(?:put|save|keep|store|leave|write|find))\b"
 )
 
+# A leading exhaustive quantifier ("all", "every", "all of my"), right after the command prefix. It is not a
+# topic word; a metadata-only query that carries it asks for a complete set (D-100).
+QUANTIFIER = r"\s*(?:all|every)(?:\s+(?:of\s+)?(?:the|my|our))?\b"
+
 # --- dates (§9, D-010, D-011) -----------------------------------------------------------------------
 
 MODIFIED_WORDS = frozenset({"modified", "changed", "edited", "updated", "revised"})

@@ -30,7 +30,7 @@ from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneSnapshot
 from syami.application.session.router import route
 from syami.application.status import IndexStatus, index_status
-from syami.domain.request import Request, RequestKind
+from syami.domain.request import Request, RequestKind, Source
 from syami.domain.search import ResponseState, SearchResponse, SearchResult
 from syami.infrastructure.database.db import init_db
 
@@ -92,6 +92,7 @@ class TaskPreviewOutcome:
     """A file task's preview (§7.1). With `approvable`, a yes runs exactly this plan and nothing else."""
     pending: Any  # application.tasks.service.PendingTask
     stale_reason: str | None = None  # the earlier approval was voided because something changed
+    read_as: str | None = None  # M5: the command the language model's reading was checked as
 
     @property
     def preview(self):
@@ -481,7 +482,15 @@ class SessionCoordinator:
             return False
 
     def interpreter_will_run(self, request: Request) -> bool:
-        return request.kind is RequestKind.SEARCH and request.free_form and self._llm_usable()
+        if request.kind is RequestKind.SEARCH and request.free_form:
+            return self._llm_usable()
+        if request.kind is RequestKind.TASK and request.source is Source.FAST_PATH and request.task in ("move", "copy", "delete"):
+            # A task the parser cannot read exactly ("move the first two into my Pictures folder"): the model may
+            # name the references and destination, which are checked and re-read by the parser (M5, D-101).
+            from syami.application.tasks.syntax import ParsedTask, parse_task
+
+            return not isinstance(parse_task(request.text), ParsedTask) and self._llm_usable()
+        return False
 
     def _context(self):
         from syami.application.interpreter.interpreter import SessionContext
@@ -512,6 +521,8 @@ class SessionCoordinator:
             logger.warning("Interpreter failed (%s); searched the words instead.", type(error).__name__)
             return self._dispatch(request)
         interpreted = interpretation.request
+        if request.kind is RequestKind.TASK and interpreted.kind is not RequestKind.TASK:
+            return self._dispatch(request)  # a task verb stays a task: the parser explains what it needs
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
             return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
@@ -534,8 +545,15 @@ class SessionCoordinator:
         if kind is RequestKind.SEARCH:
             with self._lock:
                 self._pending = None
-            return self._run_search(request.search_text or request.text, {}, False, None,
-                                    everywhere=request.everywhere)
+            text = request.search_text or request.text
+            if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(text):
+                # "all images in Downloads": a complete set, so "move them" can act on all of it (D-100).
+                listed = self._list(text)
+                if isinstance(listed, SearchOutcome):
+                    return listed
+                if isinstance(listed, Message) and listed.code != "list_not_complete":
+                    return listed  # e.g. the rescan failed: stated, never silently downgraded
+            return self._run_search(text, {}, False, None, everywhere=request.everywhere)
         if kind is RequestKind.ANSWER:
             return self._answer(request.answers)
         if kind is RequestKind.CANCEL:
@@ -545,7 +563,7 @@ class SessionCoordinator:
         if kind is RequestKind.REFERENCE_ACTION:
             return self._reference(request.args)
         if kind is RequestKind.TASK:
-            return self._task_from_text(request.text, request.task)
+            return self._task_from_text(request.text, request.task, request.args[0] if request.args else None)
         if kind is RequestKind.CHAT:
             return Message("chat", {"text": request.text})
         if kind is RequestKind.OUT_OF_SCOPE:  # produced by the interpreter (chunk 7); answered plainly
@@ -869,10 +887,19 @@ class SessionCoordinator:
 
     # --- file tasks: request → task → selection → preview (§7.1) --------------------------------------------
 
-    def _task_from_text(self, text: str, word: str | None = None) -> Outcome:
-        from syami.application.tasks.syntax import TaskParseError, parse_task
+    def _task_from_text(self, text: str, word: str | None = None, canonical: str | None = None) -> Outcome:
+        """The user's words through the deterministic parser; if they cannot be read and the interpreter gave a
+        checked canonical form (M5, D-101), that form, shown as what Syami read. Approval is unchanged."""
+        from syami.application.tasks.syntax import ParsedTask, TaskParseError, parse_task
 
         parsed = parse_task(text)
+        if not isinstance(parsed, ParsedTask) and canonical:
+            alternative = parse_task(canonical)
+            if isinstance(alternative, ParsedTask):
+                outcome = self._task_preview(alternative, text)
+                if isinstance(outcome, TaskPreviewOutcome):
+                    return replace(outcome, read_as=canonical)
+                return outcome
         if parsed is None:
             # Workflows of M6 (sort, organise, clean up, gather, duplicates) are answered honestly.
             return Message("task_unavailable", {"task": word or "change", "text": text})

@@ -2573,6 +2573,52 @@ Status: **decided** (owner review 2026-12-05; proposed earlier the same day) · 
 - **Never claimed:** that a confirmed file is safe.
 - **Tests:** `tests/unit/test_open_policy.py` (every added extension and its warning, warning accuracy, direction controls on normal and risky files, multiple-suffix disguises, Mark of the Web absent, zones 0–4, unreadable and malformed); `tests/integration/test_session_tasks.py` (missing identity, identity changed between warning and yes, a mark appearing before the yes).
 
+### D-100 Complete sets from plain "all …" searches, and accurate partial undo
+
+Status: **built** (2026-12-05, owner direction "final closure") · Related: D-098, ASSISTANT_TASKS_MODELS §5.1, §8.1 · Code: `application/search/planning/planner.py` (quantifier), `application/search/execution.py` (`asks_for_complete_set`), `application/session/coordinator.py` (`_dispatch`), `application/tasks/executor.py` (`_mark_reversed`)
+
+- **Complete sets in plain words:** a typed search that starts with "all"/"every" ("show me all images in Downloads", "find all of my pdfs in Downloads", "every photo modified in 2024") and is defined by file details only (no topic words, no vague "large"/"recent") becomes a **complete list**, exactly as `/list` makes one (the covering folders are rescanned first). "move them to Pictures" then acts on all of it, with the usual preview and yes. The preview says the items come from a complete list.
+- **Unchanged:** a search with topic words, a vague detail, or without "all"/"every" stays ranked; "them"/"all" on a ranked set is refused (`ranked_all`); picks by number still work on any set. A leading "all" is no longer a topic word in any search (it was a defect: "all pdf files" was a topical search for "all").
+- **Partial undo:** an original operation is marked undone only when every inverse step for it completed. If a cross-volume undo restored the original but could not recycle the copy, the original is marked "both copies exist" (detail: partly undone), the original task is **partly undone**, the undo's report says it is not complete, and `/undo` can finish it later. The copy is never recycled if the original was not restored first (both would otherwise end up in the bin).
+- **Tests:** `test_session_tasks.py` (the demo flow "show me all images in Downloads" → "move them to …" → yes; "all" with topic words or vague details stays ranked); `test_tasks_e19.py` (partly undone, and no copy recycled without the restore).
+- **Limitation:** "in this folder" has no meaning in the REPL (there is no current folder); the workspace is the scope.
+
+### D-101 M5: task requests over result references through the language model
+
+Status: **built** (2026-12-05) · Related: D-061, D-062, D-082, D-096 · Code: `application/interpreter/interpreter.py` (`canonical_task`), `application/session/coordinator.py` (`interpreter_will_run`, `_task_from_text`), `application/session/router.py` (cues)
+
+- **What the model may do:** for a move, copy or delete, name *which shown results* (`search_text`, a reference phrase such as "the first two", "2 and 5", "all") and *where* (`destination`). Schema unchanged; prompt `interpreter-v1.2` explains the use of `search_text` for references.
+- **Checks:** every number must appear in the user's message (digit, English or Hindi word: "teen" = 3); "all" needs an all-word ("all", "them", "sab", "inko", …); first/last need a cue ("pehle", "last", "aakhri"); a handle (R2) must be typed; no other words; the destination must be in the user's words. The fields are rebuilt as the canonical command ("move first 3 to "D:\Archive"") and read by the same deterministic parser as a typed command; references resolve against the session's result sets (ranked sets still refuse "all"). The preview shows "Read as: …". Approval, revalidation and execution are unchanged; the model never selects files or approves.
+- **When the model is asked:** a free-form turn (now also task wording in mid-sentence: "make a copy of 1 and 4…", "… copy kar do"), or a move/copy/delete the parser cannot read. If the model answers anything other than a task for a message starting with a task verb, the parser's explanation is shown (never a search).
+- **Not in M5:** rename, create folder and the M6 workflows through the model (typed forms work); a model reading never fills in a missing destination.
+- **Evaluation (2026-12-05):** `eval/m5/` (30 items: 18 previews, 4 that must ask for more, 8 non-tasks; thresholds fixed before the run: correct previews ≥ 80 %, wrong proposals 0, non-tasks read as tasks 0). Prompt `interpreter-v1.2`, Qwen3.5 4B, CPU.
+  - **First run: FAIL.** Correct previews 12/18 (66.7 %); **wrong proposals 0**; all 4 "ask for more" items asked; non-tasks read as tasks 2/8; latency p50 4.6 s, p95 6.0 s.
+  - **Diagnosis.** One miss was a validator defect: a range "2 to 5" demanded that 3 and 4 also appear in the message. It is fixed and tested; the re-run gives **12 → 13/18 (72.2 %), still FAIL**, wrong proposals 0. The remaining five misses are model behaviour, and each was refused by the checks, so the user sees the form to type, never a wrong preview:
+    - M06 and M18: the model copied the previous search instead of saying "all";
+    - M14, M15 and M17: the model kept Hinglish reference words ("pehle teen", "2 wali", "1 se 3 tak") instead of the English the prompt asks for.
+  - **The two non-tasks** start with "delete"/"copy", so the deterministic router already reads them as tasks. They get the task-form explanation, not a proposal.
+  - **No prompt was tuned on this set.** Reports: `eval/local/reports/m5_eval_20261205_220137.json`, `…_220446.json`.
+  - **Decision:** M5 ships as an optional layer (the LLM is off by default, D-102). Its safety property held (0 wrong proposals); its coverage target was not met.
+  - **Candidate improvement (not done):** Hinglish reference words in the deterministic grammar (`references.py`). It would need new evaluation data, since these items cannot judge it.
+- **Tests:** `test_interpreter.py` (grounding of numbers, all, first/last, destinations; refused invented items; preview with "Read as" and a yes; a task verb never turns into a search).
+
+### D-102 M2 LLM default gate: run, provisional FAIL; the language model stays off by default
+
+Status: **run 2026-12-05** (labels not yet owner-reviewed, so provisional) · Related: D-074, D-082, EVALUATION §3.5 · Data: `eval/m2_gate/dev_set_v1.jsonl` (sha256 `9bc5a594…`), prompt `interpreter-v1.1`, Qwen3.5 4B Q4_K_M, CPU (i5-13450HX, 24 GB RAM), temperature 0 · Report: `eval/local/reports/m2_gate_20261205_215823.json` (git-ignored)
+
+| Metric | Result | Threshold | |
+|---|---|---|---|
+| Validity | 80/80 = 100 % (CI 95.4–100) | 100 % | pass |
+| Kind accuracy | 74/80 = 92.5 % (CI 84.6–96.5) | ≥ 90 % | pass |
+| Task read as search | 0/20 = 0 % (CI 0–16.1) | ≤ 10 % | pass |
+| Search read as task | 1/30 = 3.3 % (CI 0.6–16.7) | ≤ 2 % | **fail** |
+
+Reported, not gated: task-type accuracy 13/18; registers en 34/37, Hinglish 21/23, Indian English 19/20; latency p50 4.7 s, p95 6.6 s (CPU, this 24 GB machine; no 16 GB machine was available, so the 16 GB figure is not measured).
+
+- **Diagnosis (no prompt experiments):** the one gated miss is R08, "the bigger ones, over 5 MB" after the search "budget spreadsheets": the model returned `task: find_duplicates`. With n = 30 the 2 % threshold tolerates no miss at all. The effect in the product is a "not available yet" answer instead of the refined search; no file can change (every task needs a preview and a yes, and duplicates are not built). The other five wrong kinds: four workflow requests (sort, duplicates, clean up, sort by year) answered as out of scope because the capability list says those workflows are not available yet; one chat question ("kya tum internet use karte ho?") answered as out of scope. Of the 11 contestable labels in LABELS.md, none is the gated miss, so the failure does not depend on them. The model matched the proposed label on six of them whose alternative is another kind (C03, C06, H02, H06, O05, R09): kind accuracy would fall below 90 % only if the owner changed three or more of those.
+- **Decision (pre-registered rule):** the gate fails, so the 16 GB default stays **off**; the core works without the model (D-074), and the user can turn it on with `/llm on`. No prompt was tuned on this set. Re-running the gate after the owner's label review cannot change the gated failure.
+- **Prompt after the gate:** `interpreter-v1.2` (D-101) adds task references and states that deleting is off in this build; the gate was run on v1.1 before that change.
+
 ---
 
 ## Provisional defaults
@@ -2593,7 +2639,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
 | P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
 | P-012 | Largest file opened: PDF, Word, Excel 2007+, OpenDocument and EPUB 200 MiB, PowerPoint 500 MiB, Excel 97-2003 100 MiB, RTF, notebooks and email 50 MiB, text, code, HTML, CSV and TSV 20 MiB. At most 2,000,000 spreadsheet cells visited per file (empty cells inside rows count). XML parts and EPUB chapters parsed whole: at most 64 MiB each (D-058). Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
-| P-013 | Recycle Bin safety margin (D-087): refuse when the bin's current size + the batch's total on that drive + max(5 % of capacity, 50 MB) exceeds the capacity, or when one item exceeds capacity − margin | E19 margin experiment (M4) | The M1 proposal, used as a conservative working value; not a proven threshold (D-087). Needs the owner's approval or an E19 measurement (a disposable volume). **2026-12-05:** still provisional. Protocol agreed with five amendments and the harness prepared ([E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md), `spikes/e19_margin/`); not run (needs an elevated VHDX setup). **Until it is validated, recycling is off in this build** (`RECYCLING_ENABLED = False`, D-098 amendment) |
+| P-013 | Recycle Bin safety margin (D-087): refuse when the bin's current size + the batch's total on that drive + max(5 % of capacity, 50 MB) exceeds the capacity, or when one item exceeds capacity − margin | E19 margin experiment (M4) | The M1 proposal, used as a conservative working value; not a proven threshold (D-087). Needs the owner's approval or an E19 measurement (a disposable volume). **2026-12-05:** still provisional. The protocol was reduced (owner direction) to one NTFS volume, four margins up to P-013, two positive controls, 3 repetitions (30 calls); harness prepared ([E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md), `spikes/e19_margin/`); not run (needs the owner's elevated VHDX setup and teardown). **Until it is validated, recycling is off in this build** (`RECYCLING_ENABLED = False`, D-098 amendment) |
 
 ---
 
@@ -3017,7 +3063,9 @@ Status: M1 rounds 1–3 done, not complete (see below) · M1 spike, time-boxed �
   - **Decision (2026-12-04): D-078.** 2b is rejected for the product tier; D-073's default is unchanged. Its weights stay on disk for possible experiments; removing them is a separate operational action.
 
 ### E18 LLM intent interpretation
-Status: planned · M5 · Replaces E15 (D-069) · Related: D-060, D-061, D-064, EVALUATION.md §3.1
+Status: **focused subset run 2026-12-05** (owner direction: focused evaluation instead of the full dataset) · M5 · Replaces E15 (D-069) · Related: D-060, D-061, D-064, EVALUATION.md §3.1
+
+- **2026-12-05:** the M2 gate (80 items, D-102) and the M5 task-reference set (30 items, D-101) were run in place of the full E18 dataset. M2: provisional FAIL on search read as task (1/30). M5: FAIL on coverage (13/18 after a validator fix), 0 wrong proposals. The full dataset below is not built.
 
 - **Data:** ~150–250 single-turn requests and ~30 scripted dialogues (EVALUATION.md §3.1); dev/test split frozen and hashed before prompt work; generators of a different model family than the model under test (D-025).
 - **Metrics:** intent accuracy; parameter exact match; schema-valid rate; clarification precision and recall; follow-up reference resolution; router misroutes; harmful-proposal rate and validator catch rate; latency p50/p95 and peak memory per hardware profile.
@@ -3044,7 +3092,7 @@ Status: planned · M1 (platform proof), M4, M6 · Related: D-063, ASSISTANT_TASK
   - **Still not tested:** removable media, network drives, OneDrive, a disabled bin, power loss.
 - **Decision taken on this evidence (2026-12-03):** D-071 (mechanism, Recycle Bin safety policy, journal). The untested cases above and the M4/M6 suite remain E19 work.
 - **Added 2026-12-04 (D-087):** before recycling ships in M4, an experiment validates the safety margin below the bin's capacity at which Syami refuses a recycle. The 5 % or 50 MB suggested in the M1 analysis is not a proven threshold. Method and decision rule are fixed here before the run.
-- **2026-12-05:** no method or decision rule had been written. A proposed protocol (configurations, margin grid, positive controls, pre-registered decision rule) and an audit of what the implementation proves are in [E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md), **awaiting the owner's review**. Not run: the owner approved a disposable VHDX, but attaching one needs elevation, which the session did not have.
+- **2026-12-05:** method and decision rule written in [E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md). A five-volume design was first agreed, then **replaced the same day by a reduced protocol** (owner direction): one NTFS 1.5 GB volume, margins 0 / 1 MB / 10 MB / P-013, an empty and a half-full bin, an oversized-item and an overflow positive control, 3 repetitions; verdict: P-013 supported if nothing was evicted or deleted at P-013 or at 10 MB and the accounting error stays below 10 MB. Harness ready; not run (the setup and teardown need elevation, done by the owner).
 - **Added 2026-12-04 (D-085):** undo retention of 30 days, clear-history, and the four undo states (available, partly available, unavailable, expired) are covered by the M4 suite.
 
 ### E20 Visual search

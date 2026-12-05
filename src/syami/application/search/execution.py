@@ -281,6 +281,14 @@ class SearchCoordinator:
         finally:
             connection.close()
 
+    def asks_for_complete_set(self, raw_query: str, answers: Mapping[int, str] | None = None) -> bool:
+        """A typed search that is a complete selection in plain words (D-100): it starts with "all"/"every"
+        and its membership is defined by file details only (no topic words, no vague signal). Cheap: plans
+        the query, touches no index."""
+        plan = self._planner.plan(raw_query, dict(answers or {}))
+        return (any(s.role == "quantifier" for s in plan.spans) and plan.mode is QueryMode.METADATA_ONLY
+                and bool(plan.constraints) and not any(c.vague for c in plan.constraints))
+
     def complete(self, raw_query: str, answers: Mapping[int, str] | None = None) -> SearchResponse | str:
         """A complete metadata selection (ASSISTANT_TASKS_MODELS §5.1, §8.1): every indexed file in the scope
         that satisfies **every** stated criterion, without the display cap. Only a plan whose membership is
