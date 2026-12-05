@@ -329,3 +329,19 @@ def test_download_mark_appearing_before_yes_blocks(session):
         stream.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
     refused = turn(session, "yes")
     assert refused.category == "blocked" and "internet" in refused.reason and session._launcher.opened == []
+
+
+def test_build_restriction_through_the_session(env, tmp_path):
+    tasks = TaskService(env.db, make_env(tmp_path, allow_recycle=False))
+    s = SessionCoordinator(env.db, embedder=env.embedder, background=False, tasks=tasks, launcher=FakeLauncher())
+    s.start()
+    try:
+        turn(s, "raft consensus")
+        refused = turn(s, "delete 1")
+        assert isinstance(refused, TaskPreviewOutcome) and not refused.preview.approvable
+        assert refused.preview.blocking[0].code == "recycling_disabled" and s.pending_confirmation() is None
+        copied = turn(s, f'copy 1 to "{tmp_path / "copies"}"')  # ordinary copies still work
+        assert copied.preview.approvable
+        assert turn(s, "yes").report.state is TaskState.DONE
+    finally:
+        s.shutdown()

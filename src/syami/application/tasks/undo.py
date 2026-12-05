@@ -141,6 +141,9 @@ def _invert(builder: _Builder, op: JournalOperation, recycle_items: list) -> boo
         return True
 
     if op.kind is OperationKind.COPY or (op.kind is OperationKind.MOVE and op.state is OpState.INTERRUPTED_BOTH_EXIST):
+        if not builder.env.allow_recycle:
+            return _skip(builder, op, "removing the copy needs the Recycle Bin, which is turned off in this build; "
+                                      "delete it yourself if you don't need it")
         current, reason = _unchanged_at(op.destination, op.result_fingerprint)
         if reason:
             return _skip(builder, op, reason)
@@ -160,6 +163,9 @@ def _invert(builder: _Builder, op: JournalOperation, recycle_items: list) -> boo
         return True
 
     if op.kind is OperationKind.MOVE and op.cross_volume:  # done: restore the original, then recycle the copy
+        if not builder.env.allow_recycle:
+            return _skip(builder, op, "undoing a move to another drive needs the Recycle Bin, which is turned off in "
+                                      "this build")
         if not builder.env.recycler.in_bin(op.bin_item):
             return _skip(builder, op, "the original is no longer in the Recycle Bin, so it cannot be restored")
         current, reason = _unchanged_at(op.destination, op.result_fingerprint)
@@ -179,6 +185,9 @@ def _invert(builder: _Builder, op: JournalOperation, recycle_items: list) -> boo
 def _finish_one(builder: _Builder, op: JournalOperation, recycle_items: list) -> bool:
     """Complete an interrupted cross-volume move: recycle the original, if the verified copy is still intact
     and the original is unchanged."""
+    if not builder.env.allow_recycle:
+        return _skip(builder, op, "finishing needs the Recycle Bin, which is turned off in this build; both copies "
+                                  "stay")
     if not (op.destination and op.source_digest and os.path.lexists(op.destination)
             and fsops.content_digest(op.destination) == op.source_digest):
         return _skip(builder, op, "the copy at the destination is missing or has changed, so the original is kept")

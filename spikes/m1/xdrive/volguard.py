@@ -54,7 +54,8 @@ def device_number(letter: str) -> tuple[int, int]:
 
 
 class Guard:
-    def __init__(self, identity_path: str | Path, sid: str):
+    def __init__(self, identity_path: str | Path, sid: str, test_dir: str = TEST_DIR):
+        self.test_dir = test_dir
         self.identity = json.loads(Path(identity_path).read_text(encoding="utf-8-sig"))
         self.disk_number = int(self.identity["disk"]["number"])
         if self.disk_number == 0:
@@ -68,7 +69,7 @@ class Guard:
         return self.volumes[role]["letter"]
 
     def root(self, role: str) -> Path:
-        return Path(f"{self.letter(role)}:\\{TEST_DIR}")
+        return Path(f"{self.letter(role)}:\\{self.test_dir}")
 
     def verify_volume(self, letter: str) -> None:
         letter = letter.upper()
@@ -87,7 +88,7 @@ class Guard:
             text = text[4:]
         full = os.path.normcase(os.path.abspath(text))
         letter = full[0].upper()
-        allowed = (os.path.normcase(f"{letter}:\\{TEST_DIR}\\"), os.path.normcase(f"{letter}:\\$recycle.bin\\{self.sid}\\"))
+        allowed = (os.path.normcase(f"{letter}:\\{self.test_dir}\\"), os.path.normcase(f"{letter}:\\$recycle.bin\\{self.sid}\\"))
         if not (full + "\\").startswith(allowed) or full.rstrip("\\") in {a.rstrip("\\") for a in allowed}:
             raise NotTestVolume(f"path outside the test area: {path}")
         self.verify_volume(letter)

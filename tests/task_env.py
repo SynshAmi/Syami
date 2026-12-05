@@ -106,7 +106,8 @@ class FakeRecycleBin:
 
 
 def make_env(tmp_path: Path, *, cross: bool = False, crash_at: str | None = None, crash_kind: str | None = None,
-             hooks: dict | None = None, protected: tuple[str, ...] = (), **bin_options) -> TaskEnvironment:
+             hooks: dict | None = None, protected: tuple[str, ...] = (), allow_recycle: bool = True,
+             **bin_options) -> TaskEnvironment:
     bin_ = FakeRecycleBin(tmp_path / "_bin", **bin_options)
     hooks = hooks or {}
 
@@ -116,9 +117,11 @@ def make_env(tmp_path: Path, *, cross: bool = False, crash_at: str | None = None
         if label == crash_at and (crash_kind is None or getattr(op, "kind").value == crash_kind):
             raise SimulatedCrash(label)
 
+    # The engine's recycle paths are tested against the double with recycling allowed; the build's restriction
+    # (RECYCLING_ENABLED = False) has its own tests (pass allow_recycle=False).
     env = TaskEnvironment(bin_, protected=protected,
                           same_volume=(lambda a, b: False) if cross else fsops.same_volume,
-                          checkpoint=checkpoint)
+                          checkpoint=checkpoint, allow_recycle=allow_recycle)
     return env
 
 

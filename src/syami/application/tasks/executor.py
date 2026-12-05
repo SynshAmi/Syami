@@ -289,6 +289,11 @@ class Executor:
 
     def _recycle_source(self, op_id: int, op: PlannedOperation, expected: OpState, digest: str, cross: bool) -> _Step:
         assert op.source
+        if not self.env.allow_recycle:  # backstop: planning already refuses these (RECYCLING_ENABLED)
+            state = OpState.INTERRUPTED_BOTH_EXIST if cross else OpState.SKIPPED
+            detail = "not sent to the Recycle Bin: recycling is turned off in this build; it is untouched"
+            self.journal.set_state(op_id, state, expected=expected, detail=detail)
+            return _Step(state, detail, stop=True)
         checks = self.env.recycler.check([(op.source, op.size)])
         refused = next((c for c in checks if not c.ok), None)
         if refused is not None:

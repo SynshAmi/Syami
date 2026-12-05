@@ -47,6 +47,14 @@ from syami.infrastructure.filesystem import operations as fsops
 
 FREE_SPACE_RESERVE = 100 * 1024 * 1024  # copies leave at least this much free on the destination volume
 
+# Development restriction (owner, 2026-12-05): until the E19 margin experiment validates P-013 (D-087: the margin
+# is validated before recycling ships), nothing is sent to the Recycle Bin. Recycle tasks and moves to another
+# drive (which recycle the original) are refused with the reason; same-volume moves, renames, copies and
+# folders work. Undo that would recycle a copy says so. Set to True only after the owner accepts the E19 result.
+RECYCLING_ENABLED = False
+RECYCLING_OFF = ("Sending files to the Recycle Bin is turned off in this build until its safety check is validated "
+                 "(E19).")
+
 
 @dataclass
 class TaskEnvironment:
@@ -57,6 +65,7 @@ class TaskEnvironment:
     same_volume: Callable[[str, str], bool] = fsops.same_volume
     free_space: Callable[[str], int] = fsops.free_space
     checkpoint: Callable[[str, object], None] = field(default=lambda label, op: None)
+    allow_recycle: bool = RECYCLING_ENABLED
 
 
 def default_protected(home: str | None = None) -> tuple[str, ...]:
@@ -227,6 +236,11 @@ def _transfer(builder: _Builder, kind: str) -> None:
         if not builder.destination_free(destination, None):
             continue
         cross = kind == "move" and not env.same_volume(source, folder)
+        if cross and not env.allow_recycle:
+            builder.issue("cross_volume_disabled", "Moving to another drive is turned off in this build: it removes "
+                                                   "the original through the Recycle Bin. Copy it instead; the original "
+                                                   "stays where it is.", source)
+            continue
         if kind == "copy" or cross:
             totals[fsops.volume_serial(folder)] = totals.get(fsops.volume_serial(folder), 0) + fp.size
             if not fp.is_dir and cloud.is_cloud_only(source):
@@ -266,6 +280,9 @@ def _recycle_checks(builder: _Builder, items: list[tuple[str, int]], cross_move:
 
 
 def _recycle(builder: _Builder) -> None:
+    if not builder.env.allow_recycle:
+        builder.issue("recycling_disabled", RECYCLING_OFF + " Nothing was changed.")
+        return
     items = []
     for item in builder.spec.selection.items if builder.spec.selection else ():
         fp = builder.source(item)
@@ -353,8 +370,10 @@ _UNDO_NOTES = {
 }
 
 
-def undo_note(plan: TaskPlan) -> str:
+def undo_note(plan: TaskPlan, allow_recycle: bool = True) -> str:
     note = _UNDO_NOTES.get(plan.task_type, "")
+    if plan.task_type is TaskType.COPY and not allow_recycle:
+        note = "Undo can't remove copies in this build (the Recycle Bin is turned off); delete them yourself if needed."
     if any(op.cross_volume for op in plan.operations):
         note += (" Moves to another drive copy, verify, then recycle the original; undo restores the original "
                  "from the Recycle Bin and recycles the copy.")
@@ -399,7 +418,7 @@ def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None
     plan = TaskPlan(spec.task_type, tuple(builder.operations), spec.selection, spec.destination,
                     _describe(spec, builder.operations))
     return Preview(token or uuid.uuid4().hex, plan, tuple(builder.issues),
-                   tuple(builder.recycle_checks), undo_note(plan))
+                   tuple(builder.recycle_checks), undo_note(plan, env.allow_recycle))
 
 
 def explicit_selection(paths: list[str] | tuple[str, ...]) -> Selection:

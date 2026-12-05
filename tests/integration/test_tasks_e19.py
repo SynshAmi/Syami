@@ -610,6 +610,7 @@ def test_real_recycle_bin_round_trip(tmp_path):  # pragma: no cover - environmen
     try:
         target = write(folder / "disposable.txt", "disposable e19 content")
         svc = TaskService(tmp_path / "syami_home" / "syami.sqlite3")
+        svc.env.allow_recycle = True  # the opt-in check of the real adapter; the build keeps recycling off
         report = run(svc, spec(TaskType.RECYCLE, [target]))
         assert report.results[0].state is OpState.DONE and "$Recycle.Bin" in (report.results[0].bin_item or "")
         assert not target.exists()
@@ -658,3 +659,48 @@ def test_windows_bin_precheck_refuses_when_reading_fails(monkeypatch):
     monkeypatch.setattr(recycle_bin, "query_bin", broken)
     [check] = recycle_bin.WindowsRecycleBin().check([("C:\\x", 10)])
     assert not check.ok and "could not be checked" in (check.reason or "")
+
+
+# --- the development restriction: no Recycle Bin until E19 validates P-013 ---------------------------------------
+
+def test_this_build_keeps_recycling_off():
+    from syami.application.tasks.planning import RECYCLING_ENABLED, TaskEnvironment
+
+    assert RECYCLING_ENABLED is False
+    assert TaskEnvironment(recycler=FakeRecycleBin(Path("unused"))).allow_recycle is False
+
+
+def test_recycle_is_refused_and_nothing_changes(tmp_path, work):
+    svc = service(tmp_path, allow_recycle=False)
+    before = snapshot(work)
+    preview = svc.preview(spec(TaskType.RECYCLE, [work / "a.txt"])).preview
+    assert not preview.approvable and [i.code for i in preview.blocking] == ["recycling_disabled"]
+    assert snapshot(work) == before and not fake(svc).records
+
+
+def test_cross_volume_move_is_refused_never_turned_into_a_copy(tmp_path, work):
+    svc = service(tmp_path, cross=True, allow_recycle=False)
+    preview = svc.preview(spec(TaskType.MOVE, [work / "a.txt"], work / "dest")).preview
+    assert not preview.approvable and preview.blocking[0].code == "cross_volume_disabled"
+    assert not [op for op in preview.plan.operations if op.kind.value in ("copy", "move")]
+    assert not (work / "dest" / "a.txt").exists() and (work / "a.txt").exists()
+
+
+def test_same_volume_moves_renames_and_copies_still_work(tmp_path, work):
+    svc = service(tmp_path, allow_recycle=False)
+    assert run(svc, spec(TaskType.MOVE, [work / "a.txt"], work / "dest")).state is TaskState.DONE
+    assert run(svc, spec(TaskType.RENAME, [work / "b.pdf"], "b2.pdf")).state is TaskState.DONE
+    copied = run(svc, spec(TaskType.COPY, [work / "folder"], work / "dest"))
+    assert copied.state is TaskState.DONE and "can't remove copies" in copied.undo_note
+    pending = svc.preview(TaskSpec(TaskType.UNDO, undo_task=copied.task_id))  # removing a copy would recycle it
+    assert pending.preview.availability is UndoAvailability.UNAVAILABLE
+    assert "turned off" in pending.preview.warnings[0].message and (work / "dest" / "folder").exists()
+    assert undo(svc, 1).state is TaskState.DONE and (work / "a.txt").exists()  # a same-volume move still undoes
+
+
+def test_executor_refuses_to_recycle_even_if_a_plan_slips_through(tmp_path, work):
+    allowed = service(tmp_path)
+    pending = allowed.preview(spec(TaskType.RECYCLE, [work / "a.txt"]))
+    allowed.env.allow_recycle = False
+    report = Executor(allowed.journal, allowed.env).run(pending.preview)
+    assert report.results[0].state is OpState.SKIPPED and (work / "a.txt").exists() and not fake(allowed).records
