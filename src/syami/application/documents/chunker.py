@@ -30,7 +30,7 @@ from syami.domain.document import DocumentChunk, ProcessedDocument
 CHUNKER_VERSION = 2  # 1: character-based (before S4); 2: token-aware
 MAX_CHUNK_TOKENS = 254  # all-MiniLM-L6-v2 reads 256 tokens including its two special markers (P-006)
 
-_PER_UNIT = {"pptx": "slide_index", "pdf": "page_index", "odp": "slide_index"}
+_PER_UNIT = {"pptx": "slide_index", "pdf": "page_index", "odp": "slide_index", "image": "image_index"}
 _MERGED = {"docx": ("paragraph_index", "paragraph_group", "\n\n"), "text": ("line_index", "section", "\n"),
            "odt": ("paragraph_index", "paragraph_group", "\n\n"), "epub": ("paragraph_index", "paragraph_group", "\n")}
 SPREADSHEET = "spreadsheet"

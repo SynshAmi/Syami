@@ -285,7 +285,7 @@ def test_content_change_marks_old_content_stale(tree):
 
 def test_unsupported_files_get_metadata_rows_without_hashing(tree, monkeypatch):
     root, db = tree
-    (root / "photo.jpg").write_bytes(b"\xff\xd8 not really a jpeg")
+    (root / "clip.mp4").write_bytes(b"\xff\xd8 not really a jpeg")
     (root / "notes.md").write_text("# notes", encoding="utf-8")
     hashed = []
     real_hash = indexing.calculate_file_hash
@@ -299,9 +299,9 @@ def test_unsupported_files_get_metadata_rows_without_hashing(tree, monkeypatch):
 
     result = rows(db)
     assert hashed == ["notes.md"]
-    assert result["photo.jpg"]["processing_status"] == ExtractionStatus.UNSUPPORTED.value
-    assert result["photo.jpg"]["content_state"] == ContentState.UNSUPPORTED.value
-    assert result["photo.jpg"]["content_hash"] is None
+    assert result["clip.mp4"]["processing_status"] == ExtractionStatus.UNSUPPORTED.value
+    assert result["clip.mp4"]["content_state"] == ContentState.UNSUPPORTED.value
+    assert result["clip.mp4"]["content_hash"] is None
     assert result["notes.md"]["processing_status"] == ExtractionStatus.PENDING.value
 
 

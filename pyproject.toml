@@ -21,6 +21,15 @@ dependencies = [
     "wcwidth>=0.9.5",  # prompt_toolkit's character widths (D-075)
     "xlrd>=2.0.2",
     "certifi>=2026.7.22",  # TLS trust for model downloads (D-076)
+    # M8 OCR (D-105, owner-approved 2026-12-05): Windows.Media.Ocr through pywinrt's modular bindings, MIT
+    "winrt-runtime==4.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Media.Ocr==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Storage==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Globalization==4!10.0.28000.2957; sys_platform == 'win32'",
 ]
 
 [project.scripts]

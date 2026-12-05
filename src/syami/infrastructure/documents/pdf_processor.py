@@ -31,10 +31,35 @@ def _has_images(page) -> bool:
     return False
 
 
+OCR_PAGES = 50
+
+
+def _ocr_pages(reader) -> list[ContentUnit]:
+    """Text read by Windows OCR from each page's embedded images (a scan is one image per page)."""
+    try:
+        from syami.infrastructure.ocr.windows_ocr import OcrUnavailable, recognize_images
+    except ImportError:
+        return []
+    units = []
+    for index, page in enumerate(reader.pages[:OCR_PAGES], start=1):
+        try:
+            images = [image.image for image in page.images if image.image is not None]
+            texts = recognize_images(images) if images else []
+        except OcrUnavailable:
+            return []
+        except Exception:  # an image pypdf cannot decode: that page is skipped
+            continue
+        text = "\n".join(t for t in texts if t)
+        if text.strip():
+            units.append(ContentUnit(text=text, unit_type="ocr_page", unit_index=index))
+    return units
+
+
 class PDFProcessor(DocumentProcessor):
     """Text per page. A password-protected PDF is reported as `encrypted` (an empty user password
     is tried first, as viewers do). A PDF with images but no text layer, such as a scan, is reported
-    as `no_text_layer`; OCR is not in V1."""
+    as `no_text_layer` unless Windows OCR reads text from its page images (M8, D-105; up to OCR_PAGES pages,
+    the images pypdf extracts: no renderer)."""
 
     def process(
         self,
@@ -73,7 +98,9 @@ class PDFProcessor(DocumentProcessor):
             raise NoIndexableText("decompression_limit") from None
 
         if not units and image_pages:
-            raise NoIndexableText("no_text_layer")
+            units = _ocr_pages(reader)
+            if not units:
+                raise NoIndexableText("no_text_layer")
 
         return ProcessedDocument(
             document_id=document_id,

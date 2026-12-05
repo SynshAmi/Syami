@@ -37,7 +37,7 @@ def build(root_dir) -> SearchEnv:
     env.write("Docs/zero_shot.txt", "zero-shot learning transfers knowledge to unseen classes", created=at(2026, 9, 1))
     env.write("Docs/shot_words.txt", "learning with zero examples is called shot learning", created=at(2026, 9, 2))
     env.write("Docs/zero_shot_survey.md", "a survey of zero-shot learning methods", created=at(2026, 9, 3))
-    env.write("Archive/diagram.png", b"\x89PNG not really an image", created=at(2026, 8, 1))
+    env.write("Archive/diagram.svg", b"\x89PNG not really an image", created=at(2026, 8, 1))
     env.write("Big/budget_report.txt", "budget figures for the quarter " * 3000, created=at(2026, 7, 1))
     env.write("Docs/CS601_A1.txt", "assignment one about kalman gains", created=at(2026, 6, 1))
     env.index()
@@ -96,7 +96,7 @@ def test_an_identifier_in_a_topical_query_puts_its_file_first(shared):
 def test_a_file_without_content_is_found_by_name_and_labelled(shared):
     # Unsupported files have no LanceDB filename row (processing writes none), so they are found by
     # exact name and by metadata only; see the S6 limitations in results.md.
-    response = shared.search("diagram.png")
+    response = shared.search("diagram.svg")
     [result] = response.results
     assert result.document and result.document.content_state == "unsupported" and not result.passages
 
@@ -395,7 +395,7 @@ ACCEPTANCE_QUERIES = [
     "folder:Archive kalman", "name:slides kalman", '"zero-shot learning"', "size:>10KB budget",
     "markdown files", "files modified last week", "txt files largest first", "large files",
     "kalman filter tutorial slides prediction text file", "CS601_A1 kalman", "pdf files modified in 2001",
-    "maybe a markdown file about zero-shot learning", "modified:2026-11 kalman", "diagram.png",
+    "maybe a markdown file about zero-shot learning", "modified:2026-11 kalman", "diagram.svg",
 ]
 
 

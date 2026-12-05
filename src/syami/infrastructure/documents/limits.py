@@ -26,7 +26,8 @@ MAX_FILE_BYTES = {
     "xls": 100 * MIB,  # read into memory whole by xlrd
     "csv": 20 * MIB,  # as text files: beyond ~3 MB of text the text limit applies anyway
     "odf": 200 * MIB,
-    "epub": 200 * MIB,  # images and fonts are inside; only the text documents are read
+    "epub": 200 * MIB,
+    "image": 50 * MIB,  # decoded for OCR (M8)  # images and fonts are inside; only the text documents are read
 }
 
 # Cells visited in one spreadsheet, counting empty cells inside rows (S7b, D-058). Bounds the work

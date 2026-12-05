@@ -63,6 +63,8 @@ FORMAT_FAMILIES: dict[str, str] = {
     ".csv": "csv", ".tsv": "csv",
     ".odt": "odf", ".ott": "odf", ".ods": "odf", ".ots": "odf", ".odp": "odf", ".otp": "odf",
     ".epub": "epub",
+    # M8 (D-105): text in images through Windows OCR
+    **{extension: "image" for extension in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")},
 }
 
 # Extensions that receive content extraction (QUERY_ARCHITECTURE §10, D-037, D-051, D-058). Every
@@ -84,7 +86,10 @@ EXTENSIONS_ADDED_IN_S7B = frozenset({
 # content_state = metadata_only). The file stays findable by name and metadata (D-018).
 NO_TEXT_REASONS: dict[str, str] = {
     "no_text": "the file contains no extractable text",
-    "no_text_layer": "the PDF's pages are images without a text layer (e.g. a scan); OCR is not in V1",
+    "no_text_layer": "the PDF's pages are images without a text layer (e.g. a scan) and OCR found no text in them",
+    "no_text_in_image": "OCR found no text in the image",
+    "unreadable_image": "the image could not be decoded, so its text was not read",
+    "ocr_unavailable": "Windows OCR is not available on this computer (no OCR language installed), so its text was not read",
     "encrypted": "the file is password-protected",
     "undecodable": "the content is not text in a recognised encoding (e.g. binary data)",
     "too_large": "the file is larger than the size limit for its type",

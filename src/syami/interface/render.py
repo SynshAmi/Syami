@@ -218,11 +218,20 @@ def _match(result: SearchResult) -> str:
     words = []
     if result.identity_tier in _IDENTITY:
         words.append(_IDENTITY[result.identity_tier])
+    ocr = _from_ocr(result)
     for item in result.evidence:
         word = _EVIDENCE_WORDS.get(item.evidence_type)
+        if word == "content" and ocr:
+            word = "OCR text"  # M8: the text was read from an image, so it may contain recognition errors
         if word and word not in words:
             words.append(word)
+    if not words and result.final_score and result.document and not result.evidence and not result.passages:
+        return "visual"  # M7: a visual match has no text evidence
     return ", ".join(words) or "-"
+
+
+def _from_ocr(result: SearchResult) -> bool:
+    return any((p.unit_type or "").startswith("ocr") for p in result.passages)
 
 
 def _label(field: str, value, span: str = "") -> str:
@@ -407,7 +416,8 @@ def render_details(console: Console, outcome: DetailsOutcome) -> None:
         status = label.status.value.replace("_", " ") if label.status else "applied"
         table.add_row("Condition", Text(f"{_label(label.field, label.value, label.span)}: {status}"))
     if result.passages:
-        table.add_row("Passage", Text(" ".join(result.passages[0].text.split())[:400]))
+        table.add_row("Passage (OCR)" if _from_ocr(result) else "Passage",
+                      Text(" ".join(result.passages[0].text.split())[:400]))
     console.print(table)
     if not outcome.exists:
         console.print(Text("This file is no longer at that path: it was moved or deleted since it was indexed.", "warn"))
