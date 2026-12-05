@@ -397,6 +397,72 @@
           "sha256": "c03b6d1fc850d9a345cb4e554aaac2dc1b4cdc05ac1f819e07dac473a93aa70e"
         }
       ]
+    },
+    {
+      "id": "clip-vit-b-32-laion2b",
+      "capability": "vision",
+      "name": "CLIP ViT-B/32 (LAION-2B)",
+      "model_id": "laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
+      "revision": "1a25a446712ba5ee05982a381eed697ef9b435cf",
+      "licence": "MIT",
+      "status": "default",
+      "runtime": "sentence-transformers",
+      "decision": "D-104",
+      "source": {
+        "kind": "huggingface",
+        "repository": "laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        "revision": "1a25a446712ba5ee05982a381eed697ef9b435cf",
+        "provenance": "Owner-approved 2026-12-06 (M7). Licence: MIT, declared in the repository metadata; the repository holds only weights, configuration and tokenizer files, so it covers the weights. The model card's 'out-of-scope use' note (deployed use and unconstrained image search not recommended without in-domain testing) is guidance, not a licence term. Transformers-format files only (the OpenCLIP duplicates are not used); every file matched the upstream revision on 2026-12-06 (model.safetensors by its LFS SHA-256, the others by their git blob ids).",
+        "local_locations": [
+          "huggingface_cache"
+        ]
+      },
+      "estimates": {
+        "memory_mb": 900,
+        "vram_mb": 0
+      },
+      "files": [
+        {
+          "path": "config.json",
+          "size": 4355,
+          "sha256": "1284cbff35169abb23a1c5525a8b0f543c7bd191d4b9aed63880c1571bc4191c"
+        },
+        {
+          "path": "merges.txt",
+          "size": 524618,
+          "sha256": "f1cd414c2d113a28b296afc0fd66ae854c0e0c34d5de373a2f5b7f62e0c02344"
+        },
+        {
+          "path": "model.safetensors",
+          "size": 605157884,
+          "sha256": "74813fbcdc750f235c9784c367ca1394d2a5c25eb0aac92761752ac239db7cff"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 316,
+          "sha256": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd"
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 389,
+          "sha256": "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf"
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2224041,
+          "sha256": "b556ac8c99757ffb677208af34bc8c6721572114111a6e0aaf5fa69ff0b8d842"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 904,
+          "sha256": "e19f34ef773563fb695f96cfcae1e4c7b112ab6ad532f6962061df5242d924f0"
+        },
+        {
+          "path": "vocab.json",
+          "size": 862328,
+          "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
+        }
+      ]
     }
   ]
 }

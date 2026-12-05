@@ -289,7 +289,7 @@ Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | Fol
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
            | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
-           | OpenOutcome)
+           | OpenOutcome | DuplicatesOutcome | CleanupOutcome)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -297,7 +297,8 @@ WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 class SessionCoordinator:
     def __init__(self, db_path=None, *, embedder: Any = None, store: Any = _REGISTRY, planner_factory=None,
                  lane: BackgroundLane | None = None, background: bool = True, events: ActivityBus | None = None,
-                 interval_seconds: float = 1800.0, llm: Any = None, tasks: Any = None, launcher: Any = None):
+                 interval_seconds: float = 1800.0, llm: Any = None, tasks: Any = None, launcher: Any = None,
+                 vision: Any = _REGISTRY):
         """`background=False` (one-shot commands, tests) starts no lane and loads models on first use.
         `lane`, `embedder`, `tasks` (TaskService) and `launcher` may be injected (tests); by default they are
         built lazily."""
@@ -322,6 +323,8 @@ class SessionCoordinator:
         self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
         self._tasks: Any = tasks  # TaskService (M4), built on first use
         self._launcher: Any = launcher  # opens files and File Explorer (D-077), built on first use
+        self._vision_option: Any = vision  # M7 image encoder: injected (tests), or the installed CLIP model
+        self._vision: Any = None
         self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -571,6 +574,10 @@ class SessionCoordinator:
             with self._lock:
                 self._pending = None
             text = request.search_text or request.text
+            from syami.application.images import visual_query
+
+            if not request.everywhere and (description := visual_query(text)) and self.vision() is not None:
+                return self._visual_search(description)  # "photos of a beach": image content (M7)
             if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(text):
                 # "all images in Downloads": a complete set, so "move them" can act on all of it (D-100).
                 listed = self._list(text)
@@ -738,6 +745,102 @@ class SessionCoordinator:
                     logger.warning("Rescan before a complete list failed (%s).", type(error).__name__)
                     return Message("list_rescan_failed", {"reason": type(error).__name__}, error=True)
         return None
+
+    # --- visual search (M7, D-104) ---------------------------------------------------------------------------
+
+    def vision(self) -> Any:
+        """The image encoder, if the vision model is installed (never downloaded); None otherwise."""
+        if self._vision is None:
+            if self._vision_option is not _REGISTRY:
+                self._vision = self._vision_option
+            else:
+                from syami.infrastructure.vision.encoder import ClipEncoder, installed
+
+                self._vision = ClipEncoder() if installed() else None
+        return self._vision
+
+    def _encode_images(self, proceed) -> int:
+        from syami.application.images import encode_pending
+
+        encoder = self.vision()
+        if encoder is None:
+            return 0
+        try:
+            return encode_pending(self.db_path, encoder, proceed)
+        except Exception as error:  # visual search is an addition: it never breaks indexing
+            logger.warning("Encoding images failed (%s); retried next cycle.", type(error).__name__)
+            return 0
+
+    def _visual_set(self, label: str, matches, scope: Any) -> ResultSet:
+        """A ranked set of visual matches (never "every matching image")."""
+        from syami.application.search.planning import QueryPlanner
+        from syami.domain.search import DocumentMetadata, SearchResult
+
+        from syami.infrastructure.database.db import get_connection
+
+        results = []
+        connection = get_connection(self.db_path)
+        try:
+            for match in matches:
+                row = connection.execute("SELECT size, created_at, modified_at, extension FROM documents WHERE id = ?",
+                                         (match.document_id,)).fetchone()
+                if row is None:
+                    continue
+                results.append(SearchResult(match.document_id, DocumentMetadata(
+                    match.document_id, match.path, os.path.basename(match.path), row["extension"], row["size"] or 0,
+                    row["created_at"] or 0.0, row["modified_at"] or 0.0), final_score=match.score))
+        finally:
+            connection.close()
+        response = SearchResponse(QueryPlanner().plan(label), ResponseState.RESULTS if results else ResponseState.NO_RESULTS,
+                                  tuple(results), sort_basis="relevance")
+        with self._lock:
+            result_set = ResultSet(f"R{self._next_handle}", label, response, {}, False,
+                                   scope.id if scope is not None else None, scope.name if scope is not None else None,
+                                   False, kind="ranked", derivation=label)
+            self._next_handle += 1
+            self._result_sets.append(result_set)
+            del self._result_sets[:-MAX_RESULT_SETS]
+            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
+        return result_set
+
+    def _visual_search(self, description: str) -> Outcome:
+        from syami.application.images import counts, search_text
+
+        encoder = self.vision()
+        if encoder is None:
+            return Message("vision_missing")
+        scope = self._scope(False)
+        roots = [root.path for root in scope.roots] if scope is not None else None
+        self._encode_images(lambda: True)  # images added since the last cycle (bounded by what is pending)
+        matches = search_text(self.db_path, encoder, description, roots)
+        result_set = self._visual_set(f"visual matches for \"{description}\"", matches, scope)
+        outcome = SearchOutcome(result_set, None, 0, self._roots())
+        total, done = counts(self.db_path, encoder.model_id)
+        if done < total:
+            self._notice(Message("vision_partial", {"done": done, "total": total}))
+        return outcome
+
+    def _similar(self, phrase: str) -> Outcome:
+        from syami.application.images import IMAGE_EXTENSIONS, search_similar
+
+        encoder = self.vision()
+        if encoder is None:
+            return Message("vision_missing")
+        single = self._single(phrase)
+        if isinstance(single, Message):
+            return single
+        target, number, result = single
+        extension = (result.document.extension or "").lower() if result.document else ""
+        if extension not in IMAGE_EXTENSIONS:
+            return Message("vision_not_image", {"reference": f"{target.handle}.{number}"})
+        self._encode_images(lambda: True)
+        scope = self._scope(False)
+        roots = [root.path for root in scope.roots] if scope is not None else None
+        matches = search_similar(self.db_path, encoder.model_id, result.document_id, roots)
+        if matches is None:
+            return Message("vision_not_encoded", {"reference": f"{target.handle}.{number}"})
+        name = result.document.filename if result.document else f"{target.handle}.{number}"
+        return SearchOutcome(self._visual_set(f"images similar to {name}", matches, scope), target.handle, 0, self._roots())
 
     # --- organising: duplicates and cleanup (M6, D-079) -----------------------------------------------------
 
@@ -973,6 +1076,8 @@ class SessionCoordinator:
             return self._exclude_items(phrase)
         if action == "filter":
             return self._filter(args[2] if len(args) > 2 else "", phrase)
+        if action == "similar":
+            return self._similar(phrase)
         single = self._single(phrase)
         if isinstance(single, Message):
             return single
@@ -1202,6 +1307,10 @@ class SessionCoordinator:
             return self._reference(("filter", what, handle))
         if name == "history":
             return self._history(args)
+        if name == "visual":
+            if not args:
+                return Message("usage", {"command": "visual"}, error=True)
+            return self._visual_search(" ".join(args))
         if name in ("duplicates", "cleanup"):
             text = " ".join(args)
             return self._duplicates(text) if name == "duplicates" else self._cleanup(text)
@@ -1600,7 +1709,10 @@ class SessionCoordinator:
                 ws.sync_scan_scopes(self.db_path, None, remove=False)
             except Exception as error:
                 logger.warning("Updating the scanned folders failed (%s); retried next cycle.", type(error).__name__)
-            return scheduler.run_cycle(checkpoint)
+            result = scheduler.run_cycle(checkpoint)
+            if not result.get("stopped"):
+                self._encode_images(lambda: checkpoint("images"))
+            return result
 
         return cycle
 

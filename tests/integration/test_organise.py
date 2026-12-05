@@ -1,3 +1,4 @@
+# pyrefly: ignore-errors
 """M6 organising workflows (D-079): sort into folders, batch rename, exact duplicates and guided cleanup.
 Golden tests for the pure rules; planning invariants (no overwrite, no swaps, extensions kept, invalid names
 refused); and end-to-end through the session: preview → yes → report → undo. Temporary roots only."""

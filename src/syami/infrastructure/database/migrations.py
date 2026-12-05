@@ -410,6 +410,23 @@ def _migration_9_task_journal(connection: sqlite3.Connection) -> None:
     """)
 
 
+def _migration_10_image_vectors(connection: sqlite3.Connection) -> None:
+    """M7 (D-104): one image vector per document and vision model, valid only while the file's size and
+    modified time match what was encoded (otherwise it is re-encoded). Small: brute-force search."""
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS image_vectors (
+            document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            model_id TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            modified_at REAL NOT NULL,
+            vector BLOB,
+            error TEXT,
+            encoded_at REAL NOT NULL,
+            PRIMARY KEY (document_id, model_id)
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
@@ -420,6 +437,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (7, _migration_7_scan_outcome),
     (8, _migration_8_workspaces),
     (9, _migration_9_task_journal),
+    (10, _migration_10_image_vectors),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

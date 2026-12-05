@@ -31,6 +31,7 @@ COMMANDS = {
     # organising (M6)
     "sort": "sort", "organise": "sort", "organize": "sort", "gather": "gather",
     "duplicates": "duplicates", "dupes": "duplicates", "cleanup": "cleanup",
+    "visual": "visual", "images": "visual",
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
     "llm": "llm", "assistant": "llm",
@@ -74,6 +75,8 @@ _SHOW_IN_EXPLORER = re.compile(r"^(?:show|reveal|locate|open)\s+(?P<ref>.+?)\s+i
                                r"|^(?:open|show)\s+(?:the\s+)?(?:containing\s+)?folder\s+(?:of|for)\s+(?P<ref2>.+?)\s*$",
                                re.I)
 _DETAILS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:the\s+)?details?\s+(?:of\s+|for\s+|about\s+|on\s+)?(?P<ref>.+?)\s*$", re.I)
+_SIMILAR = re.compile(r"^(?:find\s+|show\s+(?:me\s+)?)?(?:(?:more\s+)?(?:images?|photos?|pictures?)\s+"
+                      r"(?:similar\s+to|like|that\s+look\s+like)|similar\s+to)\s+(?P<ref>.+?)\s*$", re.I)
 _EXCLUDE = re.compile(r"^(?:exclude|drop|hide|skip)\s+(?P<ref>.+?)\s*$", re.I)
 _FILTER = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:only|just|all)?\s*(?:the\s+)?(?P<what>[\w.]+)\s+(?:in|from|of)\s+"
                      r"(?P<ref>[Rr]\d+|(?:the\s+)?(?:last|latest|previous|earlier)\s+(?:search|results?|list)|"
@@ -141,7 +144,7 @@ def _reference_action(text: str) -> tuple[str, ...] | None:
         reference = match.group("ref") or match.group("ref2")
         if parse_selection(reference) is not None:
             return ("explorer", reference)
-    for pattern, action in ((_DETAILS, "details"), (_OPEN, "open"), (_EXCLUDE, "exclude")):
+    for pattern, action in ((_DETAILS, "details"), (_OPEN, "open"), (_EXCLUDE, "exclude"), (_SIMILAR, "similar")):
         if (match := pattern.match(text)) and parse_selection(match.group("ref")) is not None:
             return (action, match.group("ref"))
     if (match := _FILTER.match(text)) and type_family(match.group("what")) is not None:

@@ -16,7 +16,7 @@ VALID = {"schema": 1, "catalog_version": "t", "models": [{
 def test_the_shipped_catalog_pins_every_file_and_matches_the_index_model():
     catalog = load_catalog()
     assert {e.id for e in catalog.entries} == {"all-minilm-l6-v2", "qwen3.5-4b-q4km", "llama-cpp-b12774-cpu",
-                                               "llama-cpp-b12774-vulkan"}
+                                               "llama-cpp-b12774-vulkan", "clip-vit-b-32-laion2b"}
     for kind, count in (("cpu", 23), ("vulkan", 24)):  # D-072: the minimal file set plus the OpenMP notice
         runtime = catalog.get(f"llama-cpp-b12774-{kind}")
         assert runtime is not None and runtime.capability == "runtime" and len(runtime.files) == count
