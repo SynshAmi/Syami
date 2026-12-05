@@ -791,15 +791,21 @@ class SessionCoordinator:
             return None
         return {"path": row["display_path"] or row["path"], "file_id": row["file_id"]}
 
-    def _same_document(self, path: str, file_id: str | None) -> bool:
-        """Is the file at `path` still the indexed document (same volume serial and file index)?"""
+    def _identity(self, path: str, file_id: str | None) -> str:
+        """"same" (the file at `path` has the indexed volume serial and file index), "changed" (gone, or another
+        file), or "unknown" (it exists, but the index recorded no identity to compare with: never a match)."""
         from syami.infrastructure.filesystem.scanner import file_identity
 
         try:
             info = os.stat(path)
         except OSError:
-            return False
-        return file_id is None or file_identity(info) == file_id
+            return "changed"
+        if file_id is None:
+            return "unknown"
+        return "same" if file_identity(info) == file_id else "changed"
+
+    def _same_document(self, path: str, file_id: str | None) -> bool:
+        return self._identity(path, file_id) == "same"
 
     def _single(self, phrase_text: str) -> tuple[ResultSet, int, SearchResult] | Message:
         resolved = self._resolve_items(phrase_text)
@@ -826,11 +832,16 @@ class SessionCoordinator:
         if action == "details":
             path = current["path"] if current else indexed_path
             return DetailsOutcome(target.handle, number, result, bool(path) and os.path.exists(path or ""))
-        if current is None or not self._same_document(current["path"], current["file_id"]):
+        identity = self._identity(current["path"], current["file_id"]) if current else "changed"
+        if current is None or identity == "changed":
             return OpenOutcome(action, reference, current["path"] if current else (indexed_path or ""), "blocked",
                                reason="it is no longer at that path (moved or deleted since it was found)")
         path = current["path"]
-        if action == "explorer":
+        if identity == "unknown" and action == "open":  # D-099: no recorded identity, no launch
+            return OpenOutcome("open", reference, path, "blocked",
+                               reason="Syami has no record of this file's identity, so it can't confirm it is the "
+                                      "file that was found")
+        if action == "explorer":  # read-only: allowed for a file whose identity was never recorded
             try:
                 self._launch().show_in_explorer(path)
             except OSError as error:
@@ -1349,7 +1360,13 @@ class SessionCoordinator:
             if not self._same_document(path, file_id):  # rechecked: never open a file swapped in meanwhile
                 return OpenOutcome("open", reference, path, "blocked",
                                    reason="it changed since the warning (moved or replaced)")
-            return self._open_now(reference, path, "risky", os.path.splitext(path)[1].lower())
+            from syami.application.open_policy import classify
+
+            decision = classify(path)  # rechecked too: a download mark may have appeared or become unreadable
+            if decision.category != "risky":
+                return OpenOutcome("open", reference, path, "blocked", extension=decision.extension,
+                                   reason=decision.reason or "it changed since the warning")
+            return self._open_now(reference, path, "risky", decision.extension)
         from syami.application.models.manager import ModelManagerError
 
         try:

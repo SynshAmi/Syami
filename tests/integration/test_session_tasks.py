@@ -286,3 +286,46 @@ def test_the_repl_runs_a_task_end_to_end(env, tmp_path):
     assert "Preview" in output and "Type yes to do exactly this" in output
     assert "Task 1" in output and "Undo 2" in output and "/undo reverses it" in output
     assert (env.root / "Archive" / "raft.txt").exists() and not (dest / "raft.txt").exists()
+
+
+# --- D-099: identity and Mark of the Web at warning and at confirmation ------------------------------------
+
+def _forget_identity(env, name: str) -> None:
+    from syami.infrastructure.database.db import get_connection
+
+    connection = get_connection(env.db)
+    try:
+        connection.execute("UPDATE documents SET file_id = NULL WHERE filename = ?", (name,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_missing_identity_refuses_to_open_but_allows_explorer(session, env):
+    _forget_identity(env, "raft.txt")
+    turn(session, "raft consensus")
+    refused = turn(session, "open 1")
+    assert refused.category == "blocked" and "no record of this file's identity" in refused.reason
+    assert session._launcher.opened == []
+    shown = turn(session, "show 1 in explorer")  # read-only, still offered
+    assert shown.done and len(session._launcher.shown) == 1
+
+
+def test_identity_change_between_warning_and_yes_blocks(session, env):
+    turn(session, "setup.exe")
+    warned = turn(session, "open 1")
+    assert warned.confirm
+    path = Path(warned.path)
+    path.rename(path.with_name("setup_old.exe"))
+    path.write_bytes(b"MZ a different program")  # same name, another file
+    refused = turn(session, "yes")
+    assert refused.category == "blocked" and not refused.done and session._launcher.opened == []
+
+
+def test_download_mark_appearing_before_yes_blocks(session):
+    turn(session, "setup.exe")
+    warned = turn(session, "open 1")
+    with open(warned.path + ":Zone.Identifier", "wb") as stream:
+        stream.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
+    refused = turn(session, "yes")
+    assert refused.category == "blocked" and "internet" in refused.reason and session._launcher.opened == []

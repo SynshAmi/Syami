@@ -118,7 +118,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-096 | M2 (10): the interpreter (natural language → validated requests) | built; LLM gate still to run | 2026-12-05 |
 | D-097 | The mascot redesign: a filled-colour voxel dragon (Sixel, half blocks, text) | built; owner visual review pending | 2026-12-05 |
 | D-098 | M3 + M4: result handles and actions; the task engine (preview, approval, journal, recovery, undo) | built; working decisions open to owner review; the recycle margin is provisional (P-013) | 2026-12-05 |
-| D-099 | Opening files: the proposed risky and blocked lists (D-083) | **proposed, awaiting the owner's review** (implemented as the working default) | 2026-12-05 |
+| D-099 | Opening files: risky and blocked files (D-083) | decided (owner review 2026-12-05) | 2026-12-05 |
 | P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
@@ -2554,14 +2554,22 @@ Status: built; working decisions open to the owner's review · 2026-12-05 · Rel
 
 **D-055 / D-058 review (owner).** No new evidence contradicts any working decision; E2 is unchanged. Items needing a verdict: D-055's working decisions list (planner stages, overlap resolver, degraded plans, the six dev fixes); D-058's ten working decisions (readers, spreadsheet chunking, limits, all-or-nothing extraction, encrypted files, `.xls` sniffing, EPUB failures, lock-file patterns, the `KNOWN_EXTENSIONS` freeze now amended for images, the deferred formats).
 
-### D-099 Opening files: proposed risky and blocked lists (D-083)
+### D-099 Opening files: risky and blocked files (D-083)
 
-Status: **proposed, awaiting the owner's review**; implemented as the working default so `open` is usable · 2026-12-05 · Related: D-077, D-083, D-088
+Status: **decided** (owner review 2026-12-05; proposed earlier the same day) · Related: D-077, D-083, D-088 · Code: `application/open_policy.py`; identity checks in `application/session/coordinator.py`
 
-- **Basis for "risky":** Windows' own high-risk attachment types (Attachment Manager: executables, scripts, shortcuts, installers, control-panel items, script-capable help, registry files), plus types it predates: app packages (`.appx`, `.msix`), ClickOnce, PowerShell modules, `.jar`, Python and other interpreter scripts, mountable disk images (`.iso`, `.img`, `.vhd`, `.vhdx`) and macro-enabled Office files. The full list is in `application/open_policy.py`. A risky file opens only after a yes typed right after the warning (name, extension, consequence); Show in File Explorer is always offered.
-- **Proposed "blocked" conditions:** the file is no longer the indexed document (moved, vanished, or another file at the path: volume serial + file index); a risky type disguised by a document-like inner extension ("invoice.pdf.exe") or bidirectional-override characters; a risky type with Mark of the Web zone 3 or 4 (downloaded); a device path; a folder.
-- **Normal:** everything else, opened through `ShellExecuteExW` with the default verb and the resolved path only.
+- **Risky (103 extensions):** the 94 proposed (Windows' Attachment Manager high-risk types plus app packages, ClickOnce, PowerShell modules, `.jar`, interpreter scripts, mountable disk images, macro-enabled Office and Access formats), none removed, **plus the owner's additions** `.msu`, `.appinstaller`, `.diagcab`, `.cab`, `.jnlp`, `.wim`, `.svg`, `.html`, `.htm`. A risky file opens only after a yes typed right after the warning; Show in File Explorer is always offered.
+- **Warnings:** each extension has exactly one consequence (`WARNING_OF`), never a claim that opening it necessarily runs it: program or installer; script; shortcut (incl. `.grp`); macros; mounts as a drive; system or internet settings; security certificate (`.cer`, `.crt`, `.der`); compiled help that can run embedded scripts (`.chm`, `.hlp`); database that can contain macros or code (Access formats); Windows update (`.msu`); app installation (`.appinstaller`); diagnostic tools (`.diagcab`); Windows package or image (`.cab`, `.wim`); Java application (`.jnlp`); active web content (`.svg`, `.html`, `.htm`).
+- **Blocked (never launched):**
+  1. **Identity:** the file must be the indexed document (volume serial + file index). Moved, vanished or replaced: blocked. **No recorded identity: open is refused** (Show in File Explorer, which is read-only, stays available).
+  2. A device path; a folder.
+  3. **Direction-control characters** (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F) in the name: blocked **for every extension**, normal ones included (stricter than first proposed; kept by the owner).
+  4. **Disguised extension:** a risky extension directly after a document-like suffix (`.pdf .doc .docx .xls .xlsx .ppt .pptx .txt .jpg .jpeg .png .gif .mp3 .mp4 .zip .rtf .csv .htm .html`), case-insensitive, ignoring spaces and dots padded between the two ("invoice.pdf   .exe"). `.html`/`.htm` stay in the document-like list although they are now risky.
+  5. **Mark of the Web, risky types only:** stream absent → no mark; a single valid `ZoneId` 0–4 → zones 3 and 4 blocked; a stream that exists but cannot be read, decoded or parsed (no zone, several, or an unknown value) → **blocked (fail closed)**. On a volume that cannot hold streams (FAT, exFAT) there is no mark; if the volume's capability cannot be read, the stream counts as unreadable.
+- **At the yes:** the identity is checked again and the file is classified again (a mark that appeared or became unreadable blocks it).
+- **Normal:** everything else, through `ShellExecuteExW` with the default verb and the resolved path only.
 - **Never claimed:** that a confirmed file is safe.
+- **Tests:** `tests/unit/test_open_policy.py` (every added extension and its warning, warning accuracy, direction controls on normal and risky files, multiple-suffix disguises, Mark of the Web absent, zones 0–4, unreadable and malformed); `tests/integration/test_session_tasks.py` (missing identity, identity changed between warning and yes, a mark appearing before the yes).
 
 ---
 
@@ -2583,7 +2591,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-010 | Processing lease 30 min; at most 5 attempts; retry delay 5 min × 2^(attempt − 1), capped at 24 h | not scheduled in V1 | Engineering defaults in `application/documents/lifecycle.py`; revisit if real indexing shows long-running documents or frequent transient failures |
 | P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
 | P-012 | Largest file opened: PDF, Word, Excel 2007+, OpenDocument and EPUB 200 MiB, PowerPoint 500 MiB, Excel 97-2003 100 MiB, RTF, notebooks and email 50 MiB, text, code, HTML, CSV and TSV 20 MiB. At most 2,000,000 spreadsheet cells visited per file (empty cells inside rows count). XML parts and EPUB chapters parsed whole: at most 64 MiB each (D-058). Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
-| P-013 | Recycle Bin safety margin (D-087): refuse when the bin's current size + the batch's total on that drive + max(5 % of capacity, 50 MB) exceeds the capacity, or when one item exceeds capacity − margin | E19 margin experiment (M4) | The M1 proposal, used as a conservative working value; not a proven threshold (D-087). Needs the owner's approval or an E19 measurement (a disposable volume) |
+| P-013 | Recycle Bin safety margin (D-087): refuse when the bin's current size + the batch's total on that drive + max(5 % of capacity, 50 MB) exceeds the capacity, or when one item exceeds capacity − margin | E19 margin experiment (M4) | The M1 proposal, used as a conservative working value; not a proven threshold (D-087). Needs the owner's approval or an E19 measurement (a disposable volume). **2026-12-05:** still provisional; the experiment's protocol is proposed in [E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md); not run (no elevation) |
 
 ---
 
@@ -3034,6 +3042,7 @@ Status: planned · M1 (platform proof), M4, M6 · Related: D-063, ASSISTANT_TASK
   - **Still not tested:** removable media, network drives, OneDrive, a disabled bin, power loss.
 - **Decision taken on this evidence (2026-12-03):** D-071 (mechanism, Recycle Bin safety policy, journal). The untested cases above and the M4/M6 suite remain E19 work.
 - **Added 2026-12-04 (D-087):** before recycling ships in M4, an experiment validates the safety margin below the bin's capacity at which Syami refuses a recycle. The 5 % or 50 MB suggested in the M1 analysis is not a proven threshold. Method and decision rule are fixed here before the run.
+- **2026-12-05:** no method or decision rule had been written. A proposed protocol (configurations, margin grid, positive controls, pre-registered decision rule) and an audit of what the implementation proves are in [E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md), **awaiting the owner's review**. Not run: the owner approved a disposable VHDX, but attaching one needs elevation, which the session did not have.
 - **Added 2026-12-04 (D-085):** undo retention of 30 days, clear-history, and the four undo states (available, partly available, unavailable, expired) are covered by the M4 suite.
 
 ### E20 Visual search

@@ -201,7 +201,7 @@ The search text shown is always the text of the user's **current** request, or t
 
 - User confirmation is not a security guarantee: Syami never says a file is safe because the user confirmed it.
 - Nothing is executed silently, and no generated PowerShell or shell command launches a file. **Working default:** the Windows API opens the resolved path with its default verb.
-- **Fixed in M3, for the owner's review:** the exact "risky" extension list (a candidate basis is Windows' own classification of dangerous file types) and the "blocked" conditions. **Proposed in D-099** (implemented as the working default, `application/open_policy.py`).
+- **Fixed in M3, for the owner's review:** the exact "risky" extension list (a candidate basis is Windows' own classification of dangerous file types) and the "blocked" conditions. **Decided in D-099** (owner review 2026-12-05; `application/open_policy.py`).
 
 ---
 
