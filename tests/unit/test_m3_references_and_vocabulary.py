@@ -143,7 +143,7 @@ def test_task_syntax_forms():
     assert parsed("undo task 4").task_number == 4 and parsed("send 2 to the recycle bin").task_type is TaskType.RECYCLE
     assert isinstance(parse_task("remove 3 from the results"), TaskParseError)  # recycle or exclude? asked
     assert isinstance(parse_task("move my resume to D:\\x"), TaskParseError)  # not a reference: never guessed
-    assert parse_task("sort my downloads") is None  # M6 workflow: answered elsewhere
+    assert isinstance(parse_task("sort my downloads"), TaskParseError)  # M6: sort by what? asked, never guessed
 
 
 # --- the proposed open policy (D-099) -----------------------------------------------------------------------

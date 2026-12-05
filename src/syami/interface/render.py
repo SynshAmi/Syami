@@ -22,6 +22,8 @@ from rich.text import Text
 from syami.application.search.labels import describe_value
 from syami.application.session.coordinator import (
     PAGE_SIZE,
+    CleanupOutcome,
+    DuplicatesOutcome,
     DetailsOutcome,
     ExclusionsOutcome,
     FolderAdded,
@@ -52,6 +54,8 @@ from syami.application.session.coordinator import (
 from syami.domain.search import EvidenceType, IdentityTier, ResponseState, ResultGroup, SearchResult
 from syami.interface import copy
 from syami.interface.render_tasks import (
+    render_cleanup,
+    render_duplicates,
     render_elsewhere,
     render_history,
     render_open,
@@ -148,6 +152,10 @@ def render(console: Console, outcome) -> None:
         render_task_report(console, outcome)
     elif isinstance(outcome, HistoryOutcome):
         render_history(console, outcome)
+    elif isinstance(outcome, DuplicatesOutcome):
+        render_duplicates(console, outcome)
+    elif isinstance(outcome, CleanupOutcome):
+        render_cleanup(console, outcome)
     elif isinstance(outcome, OpenOutcome):
         render_open(console, outcome)
     elif isinstance(outcome, Message):

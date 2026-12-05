@@ -124,7 +124,11 @@ def render_task_report(console: Console, outcome) -> None:
     console.print(Text.assemble((f"{kind} {report.task_id}", "bold"), (" · ", "muted"), (state, style)))
     for result in report.results:
         word, word_style = _STATE_WORDS.get(result.state, (result.state.value, ""))
-        line = Text.assemble((f"  {word:<12}", word_style), (_VERBS.get(result.kind, result.kind.value) + " ", "muted"),
+        verb = _VERBS.get(result.kind, result.kind.value)
+        if result.kind is OperationKind.MOVE and result.source and result.destination \
+                and os.path.dirname(result.source).lower() == os.path.dirname(result.destination).lower():
+            verb = "rename"
+        line = Text.assemble((f"  {word:<12}", word_style), (verb + " ", "muted"),
                              (_name(result.source or result.destination), ""))
         if result.destination and result.kind not in (OperationKind.CREATE_FOLDER,):
             line.append(f" → {result.destination}", "muted")
@@ -194,3 +198,69 @@ def render_elsewhere(console: Console, outcome) -> None:
     console.print(Text.assemble((f"Not in {outcome.result_set.workspace}. ", "muted"),
                                 (f"{total} possible match{'es' if total != 1 else ''} in other workspaces: ", ""),
                                 (counts, "brand.soft"), (". Show them? (yes/no)", "")))
+
+
+# --- organising (M6): duplicates and cleanup --------------------------------------------------------------
+
+_SHOWN_GROUPS = 10
+
+
+def render_duplicates(console: Console, outcome) -> None:
+    report, result_set = outcome.report, outcome.result_set
+    if not report.groups:
+        console.print(Text(f"No duplicate files in {outcome.where} (checked {report.checked} same-size files by content)."))
+    else:
+        copies = len(report.copies)
+        console.print(Text.assemble(("Duplicates", "bold"), (" · ", "muted"), (outcome.where, ""), (" · ", "muted"),
+                                    (f"{len(report.groups)} group{'s' if len(report.groups) != 1 else ''}, "
+                                     f"{copies} extra cop{'ies' if copies != 1 else 'y'}, {_size(report.reclaimable)} "
+                                     "could be freed", "")))
+        numbers = {id(c): n for n, c in enumerate(report.copies, 1)}
+        for group in report.groups[:_SHOWN_GROUPS]:
+            console.print(Text.assemble((f"{_size(group.size)} each", "muted"), ("  keep ", "muted"),
+                                        (group.kept.path, "ok"), ("  (oldest)", "muted")))
+            for copy in group.copies:
+                console.print(Text.assemble((f"   {result_set.handle}.{numbers[id(copy)]}  ", "handle"), (copy.path, "")))
+        if len(report.groups) > _SHOWN_GROUPS:
+            console.print(Text(f"... and {len(report.groups) - _SHOWN_GROUPS} more groups (all their copies are in "
+                               f"{result_set.handle}).", "muted"))
+    notes = []
+    if report.hard_links:
+        notes.append(f"{report.hard_links} hard link{'s' if report.hard_links != 1 else ''} (another name for the same "
+                     "file, not a copy) left out")
+    if report.placeholders:
+        notes.append(f"{report.placeholders} online-only file{'s' if report.placeholders != 1 else ''} not read "
+                     "(that would download them)")
+    if report.unreadable:
+        notes.append(f"{report.unreadable} file{'s' if report.unreadable != 1 else ''} could not be read")
+    if notes:
+        console.print(Text("Note: " + "; ".join(notes) + ".", "muted"))
+    if result_set is not None:
+        console.print(Text(f"{result_set.handle} is a complete list of the extra copies. move all of {result_set.handle} "
+                           "to <folder> sets them aside (preview first); exclude <n> keeps one out. Deleting is off "
+                           "in this build.", "brand.soft"))
+
+
+def render_cleanup(console: Console, outcome) -> None:
+    console.print(Text.assemble(("Clean-up", "bold"), (" · ", "muted"), (outcome.where, "")))
+    any_found = False
+    for section in outcome.sections:
+        if section.result_set is None:
+            console.print(Text.assemble(("  none  ", "muted"), (section.title, "")))
+            continue
+        any_found = True
+        console.print(Text.assemble((f"  {section.result_set.handle:<5} ", "handle"),
+                                    (f"{section.count} {section.title}", ""), (f"  ({_size(section.total)})", "muted")))
+        for result in section.result_set.items[:3]:
+            document = result.document
+            if document is not None:
+                console.print(Text.assemble(("        ", ""), (document.path, "muted"),
+                                            (f"  {_size(document.size)}", "muted")))
+        if section.count > 3:
+            console.print(Text(f"        ... and {section.count - 3} more in {section.result_set.handle}", "muted"))
+    if any_found:
+        console.print(Text("Nothing changes unless you ask: e.g. move all of <R#> to D:\\Archive, or exclude <n> first. "
+                           "Each step is previewed and needs your yes. Other thresholds: /list files larger than "
+                           "500 MB, /list files modified:<2020.", "brand.soft"))
+    else:
+        console.print(Text("Nothing to clean up here by these rules.", "ok"))

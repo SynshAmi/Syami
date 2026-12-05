@@ -100,6 +100,31 @@ class TaskPreviewOutcome:
 
 
 @dataclass(frozen=True)
+class DuplicatesOutcome:
+    """M6: exact duplicate groups; `result_set` is a complete handle over the extra copies (oldest kept)."""
+    report: Any  # application.tasks.duplicates.DuplicateReport
+    result_set: "ResultSet | None"
+    where: str
+
+
+@dataclass(frozen=True)
+class CleanupSection:
+    title: str
+    result_set: "ResultSet | None"
+    total: int
+    count: int
+
+
+@dataclass(frozen=True)
+class CleanupOutcome:
+    """M6 guided cleanup: explicit lists (large, old, extra copies), each a complete handle. Nothing proposed
+    runs without an ordinary, previewed task."""
+    sections: tuple[CleanupSection, ...]
+    where: str
+    duplicates: Any
+
+
+@dataclass(frozen=True)
 class TaskReportOutcome:
     report: Any  # domain.tasks.TaskReport
 
@@ -677,21 +702,9 @@ class SessionCoordinator:
         if not text.strip():
             return Message("usage", {"command": "list"}, error=True)
         scope = self._scope(False)
-        if scope is not None:
-            from syami.application.indexing import index_directory
-
-            # Rescan the scanned folders (scan scopes) that cover this workspace, as the background lane
-            # does; scanning a workspace root directly would create a second, overlapping scope.
-            covering = [folder for folder in list_folders(self.db_path)
-                        if any(ws.inside(root.key, folder.key) or ws.inside(folder.key, root.key)
-                               for root in scope.roots)]
-            with self._exclusive():
-                for folder in covering:
-                    try:
-                        index_directory(folder.key, self.db_path, self._active_store_if_loaded())
-                    except Exception as error:  # a stale index is stated, not hidden
-                        logger.warning("Rescan before a complete list failed (%s).", type(error).__name__)
-                        return Message("list_rescan_failed", {"reason": type(error).__name__}, error=True)
+        failed = self._rescan_scope(scope)
+        if failed is not None:
+            return failed
         outcome = self._searcher(scope).complete(text, answers)
         if isinstance(outcome, str):
             return Message("list_not_complete", {"text": text, "reason": outcome})
@@ -706,6 +719,126 @@ class SessionCoordinator:
             self._pending = result_set if asking else None
             self._shown[result_set.handle] = min(PAGE_SIZE, len(outcome.results))
         return SearchOutcome(result_set, refined_from, 0, self._roots())
+
+    def _rescan_scope(self, scope: Any) -> Message | None:
+        """Rescan the scanned folders (scan scopes) that cover the workspace, as the background lane does, so a
+        complete list matches the disk (§8.2); scanning a workspace root directly would create a second,
+        overlapping scope. A failure is returned (a stale index is stated, not hidden)."""
+        if scope is None:
+            return None
+        from syami.application.indexing import index_directory
+
+        covering = [folder for folder in list_folders(self.db_path)
+                    if any(ws.inside(root.key, folder.key) or ws.inside(folder.key, root.key) for root in scope.roots)]
+        with self._exclusive():
+            for folder in covering:
+                try:
+                    index_directory(folder.key, self.db_path, self._active_store_if_loaded())
+                except Exception as error:
+                    logger.warning("Rescan before a complete list failed (%s).", type(error).__name__)
+                    return Message("list_rescan_failed", {"reason": type(error).__name__}, error=True)
+        return None
+
+    # --- organising: duplicates and cleanup (M6, D-079) -----------------------------------------------------
+
+    def _organise_scope(self, text: str) -> tuple[Any, str | None, str] | Message:
+        """(workspace, folder or None, label) for "find duplicates in Downloads" / "clean up D:\\Stuff". The
+        folder must be inside the active workspace: only indexed files are candidates."""
+        from syami.application.tasks.syntax import resolve_known
+
+        scope = self._scope(False)
+        if scope is None:
+            return Message("no_folders")
+        tail = re.sub(r"^\s*(?:(?:please\s+|can you\s+|could you\s+)*(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*"
+                      r"duplicates?(?:\s+files)?|duplicate\s+files|(?:please\s+)?(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
+                      "", text, flags=re.I).strip()
+        tail = re.sub(r"^(?:in|from|inside|under|of)\s+", "", tail, flags=re.I).strip().rstrip(".?!")
+        if not tail or re.fullmatch(r"(?:my\s+)?(?:files|everything|all|workspace|this workspace)", tail, re.I):
+            return scope, None, scope.name
+        folder = resolve_known(tail)
+        if folder is None:
+            return Message("task_help", {"message": f"I couldn't find the folder \"{tail}\". Use a full path or a known "
+                                                    "folder (Downloads, Documents, ...)."})
+        if not any(ws.inside(_key(folder), root.key) or ws.inside(root.key, _key(folder)) for root in scope.roots):
+            return Message("task_help", {"message": f"{folder} is not in the workspace {scope.name}, so its files are "
+                                                    "not indexed. Add it with /folders add first."})
+        return scope, folder, folder
+
+    def _candidates(self, scope: Any, folder: str | None):
+        from syami.application.tasks.duplicates import Candidate
+        from syami.infrastructure.database.db import get_connection
+
+        connection = get_connection(self.db_path)
+        try:
+            rows = connection.execute("SELECT id, path, display_path, size, modified_at FROM documents "
+                                      "WHERE deleted_at IS NULL").fetchall()
+        finally:
+            connection.close()
+        keys = [root.key for root in scope.roots]
+        out = []
+        for row in rows:
+            path = row["display_path"] or row["path"]
+            key = _key(path)
+            if not any(ws.inside(key, root) for root in keys) or (folder and not ws.inside(key, _key(folder))):
+                continue
+            out.append(Candidate(row["id"], path, row["size"] or 0, row["modified_at"] or 0.0))
+        return out
+
+    def _complete_set(self, label: str, candidates, scope: Any) -> ResultSet:
+        """A complete handle over files a finder chose (duplicates, cleanup lists): acted on like /list."""
+        from syami.application.search.planning import QueryPlanner
+        from syami.domain.search import DocumentMetadata, SearchResult
+
+        results = tuple(SearchResult(c.document_id, DocumentMetadata(c.document_id, c.path, os.path.basename(c.path),
+                                                                     os.path.splitext(c.path)[1].lower() or None,
+                                                                     c.size, 0.0, c.modified_at))
+                        for c in candidates)
+        response = SearchResponse(QueryPlanner().plan(label), ResponseState.RESULTS if results else ResponseState.NO_RESULTS,
+                                  results, sort_basis="relevance")
+        with self._lock:
+            result_set = ResultSet(f"R{self._next_handle}", label, response, {}, False, scope.id, scope.name, False,
+                                   kind="complete", derivation=label)
+            self._next_handle += 1
+            self._result_sets.append(result_set)
+            del self._result_sets[:-MAX_RESULT_SETS]
+            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
+        return result_set
+
+    def _duplicates(self, text: str) -> Outcome:
+        from syami.application.tasks.duplicates import find_duplicates
+
+        where = self._organise_scope(text)
+        if isinstance(where, Message):
+            return where
+        scope, folder, label = where
+        failed = self._rescan_scope(scope)
+        if failed is not None:
+            return failed
+        report = find_duplicates(self._candidates(scope, folder))
+        result_set = self._complete_set(f"duplicates in {label}: the extra copies", report.copies, scope) if report.groups else None
+        return DuplicatesOutcome(report, result_set, label)
+
+    def _cleanup(self, text: str) -> Outcome:
+        import time
+
+        from syami.application.tasks.duplicates import LARGE_BYTES, OLD_DAYS, find_duplicates, large_files, old_files
+
+        where = self._organise_scope(text)
+        if isinstance(where, Message):
+            return where
+        scope, folder, label = where
+        failed = self._rescan_scope(scope)
+        if failed is not None:
+            return failed
+        candidates = self._candidates(scope, folder)
+        report = find_duplicates(candidates)
+        sections = []
+        for title, chosen in ((f"files of {LARGE_BYTES // (1024 * 1024)} MB or more", large_files(candidates)),
+                              (f"files not modified for {OLD_DAYS // 365} years", old_files(candidates, time.time())),
+                              ("extra copies of duplicate files", report.copies)):
+            result_set = self._complete_set(f"{title} in {label}", chosen, scope) if chosen else None
+            sections.append(CleanupSection(title, result_set, sum(c.size for c in chosen), len(chosen)))
+        return CleanupOutcome(tuple(sections), label, report)
 
     # --- derived handles (§5.1): filter, exclude ----------------------------------------------------------
 
@@ -892,6 +1025,8 @@ class SessionCoordinator:
         checked canonical form (M5, D-101), that form, shown as what Syami read. Approval is unchanged."""
         from syami.application.tasks.syntax import ParsedTask, TaskParseError, parse_task
 
+        if word in ("find duplicates", "clean up"):
+            return self._duplicates(text) if word == "find duplicates" else self._cleanup(text)
         parsed = parse_task(text)
         if not isinstance(parsed, ParsedTask) and canonical:
             alternative = parse_task(canonical)
@@ -901,7 +1036,6 @@ class SessionCoordinator:
                     return replace(outcome, read_as=canonical)
                 return outcome
         if parsed is None:
-            # Workflows of M6 (sort, organise, clean up, gather, duplicates) are answered honestly.
             return Message("task_unavailable", {"task": word or "change", "text": text})
         if isinstance(parsed, TaskParseError):
             return Message("task_help", {"message": parsed.message})
@@ -936,7 +1070,8 @@ class SessionCoordinator:
                                          self._workspace_of(path)))
                 selection = Selection(tuple(items), "handle", target.handle, target.kind,
                                       f"{target.handle} {_numbers_text(numbers)}")
-            spec = TaskSpec(parsed.task_type, selection, parsed.destination, text)
+            spec = TaskSpec(parsed.task_type, selection, parsed.destination, text,
+                            sort_by=getattr(parsed, "sort_by", None), rename_rule=getattr(parsed, "rename_rule", None))
         try:
             self.tasks.set_workspace_roots(tuple(root.path for w in ws.list_workspaces(self.db_path) for root in w.roots))
             pending = self.tasks.preview(spec)
@@ -1067,7 +1202,10 @@ class SessionCoordinator:
             return self._reference(("filter", what, handle))
         if name == "history":
             return self._history(args)
-        if name in ("mkdir", "copy", "move", "rename", "recycle", "delete", "undo", "finish"):
+        if name in ("duplicates", "cleanup"):
+            text = " ".join(args)
+            return self._duplicates(text) if name == "duplicates" else self._cleanup(text)
+        if name in ("mkdir", "copy", "move", "rename", "recycle", "delete", "undo", "finish", "sort", "gather"):
             from syami.application.tasks.syntax import TaskParseError, from_slash
 
             parsed = from_slash(name, args, raw)

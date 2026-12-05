@@ -337,6 +337,138 @@ def _rename(builder: _Builder) -> None:
                 outside_workspaces=builder.outside(source))
 
 
+_SKIP_NAMES = frozenset({"desktop.ini", "thumbs.db"})
+
+
+def _folder_files(folder: str) -> list[str]:
+    """The files directly in `folder` that sorting acts on: not subfolders, links, hidden or system files."""
+    paths = []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.lower() in _SKIP_NAMES or entry.name.startswith(".") or entry.name.endswith(PARTIAL_SUFFIX):
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=False) or fsops.is_reparse_point(entry.path):
+                    continue
+                attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+            except OSError:
+                continue
+            if attributes & 0x6:  # FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
+                continue
+            paths.append(entry.path)
+    return sorted(paths, key=str.lower)
+
+
+def _sort(builder: _Builder) -> None:
+    """M6: files into subfolders named by type, extension, year, month or size. A single folder sorts the
+    files directly inside it, into subfolders of it; picked items go into subfolders of the named folder (or
+    of their common folder). Only create-folder and same-drive moves: undo moves them back and removes the
+    new folders while empty."""
+    from syami.domain.organise import SORT_KEYS, sort_folder
+
+    spec, env = builder.spec, builder.env
+    if spec.sort_by not in SORT_KEYS:
+        builder.issue("sort_key", "Sort by type, extension, year, month or size.")
+        return
+    items = list(spec.selection.items) if spec.selection else []
+    root = os.path.abspath(os.path.expanduser(spec.destination)) if spec.destination else None
+    if len(items) == 1 and os.path.isdir(items[0].path) and spec.selection and spec.selection.source == "paths":
+        folder = os.path.abspath(items[0].path)
+        if not builder.check_path(folder, "folder") or fsops.is_reparse_point(folder):
+            if fsops.is_reparse_point(folder):
+                builder.issue("link", "This is a link or junction; Syami's file tasks do not act on links.", folder)
+            return
+        root = root or folder
+        try:
+            items = [ItemRef(path) for path in _folder_files(folder)]
+        except OSError as error:
+            builder.issue("unreadable", f"The folder could not be read ({error.strerror or error}).", folder)
+            return
+        if not items:
+            builder.issue("nothing_to_sort", "There are no files directly in this folder to sort (subfolders, hidden "
+                                             "and system files are left alone).", folder)
+            return
+    if root is None:
+        parents = {_key(os.path.dirname(os.path.abspath(i.path))) for i in items}
+        if len(parents) != 1:
+            builder.issue("sort_needs_destination", "These items are in different folders; say where to sort them, "
+                                                    "e.g. sort R2 by year into D:\\Photos.")
+            return
+        root = os.path.dirname(os.path.abspath(items[0].path))
+    if not builder.destination_folder(root):
+        return
+    in_place = 0
+    for item in items:
+        fp = builder.source(item)
+        if fp is None:
+            continue
+        if fp.is_dir:
+            builder.issue("sort_folder_item", "Folders are not sorted; only files are.", item.path, warning=True)
+            continue
+        source = os.path.abspath(item.path)
+        target = os.path.join(root, sort_folder(spec.sort_by, os.path.basename(source), fp.size, fp.mtime_ns / 1e9))
+        if _key(os.path.dirname(source)) == _key(target):
+            in_place += 1
+            continue
+        if not env.same_volume(source, root):
+            builder.issue("cross_volume_disabled", "Sorting moves files within one drive; this file is on another "
+                                                   "drive. Copy it instead.", source)
+            continue
+        if not builder.destination_folder(target):
+            continue
+        destination = os.path.join(target, os.path.basename(source))
+        if not builder.destination_free(destination, None):
+            continue
+        builder.add(kind=OperationKind.MOVE, source=source, destination=destination, is_dir=False, size=fp.size,
+                    fingerprint=fp, document_id=item.document_id, reference=item.reference,
+                    outside_workspaces=builder.outside(source))
+    if in_place:
+        what = f"{in_place} files are" if in_place != 1 else "1 file is"
+        builder.issue("already_sorted", f"{what} already in the right folder and left where it is.", warning=True)
+
+
+def _batch_rename(builder: _Builder) -> None:
+    """M6: one rename rule over several items, each staying in its folder. Extensions are kept; a new name
+    that already exists (including another selected item's current name: no swaps) blocks the task."""
+    from syami.domain.organise import new_name
+
+    spec = builder.spec
+    rule = spec.rename_rule
+    items = spec.selection.items if spec.selection else ()
+    if rule is None:
+        builder.issue("rename_rule", "Say how to rename them: add prefix, add suffix, replace, number or add date.")
+        return
+    seen: set[str] = set()
+    unchanged = 0
+    for index, item in enumerate(items, 1):
+        if _key(item.path) in seen:
+            builder.issue("duplicate_item", "The same item is selected twice.", item.path)
+            continue
+        seen.add(_key(item.path))
+        fp = builder.source(item)
+        if fp is None:
+            continue
+        source = os.path.abspath(item.path)
+        old = os.path.basename(source)
+        name = new_name(rule, old, index, len(items), fp.mtime_ns / 1e9, fp.is_dir)
+        if name == old:
+            unchanged += 1
+            continue
+        problem = name_problem(name)
+        if problem:
+            builder.issue("bad_name", f"{old} → {name}: not allowed: {problem}.", source)
+            continue
+        destination = os.path.join(os.path.dirname(source), name)
+        if not builder.destination_free(destination, source if same_name(name, old) else None):
+            continue
+        builder.add(kind=OperationKind.MOVE, source=source, destination=destination, is_dir=fp.is_dir, size=fp.size,
+                    fingerprint=fp, document_id=item.document_id, reference=item.reference,
+                    outside_workspaces=builder.outside(source))
+    if unchanged:
+        builder.issue("rename_unchanged", f"{unchanged} item{'s keep their names' if unchanged != 1 else ' keeps its name'}"
+                                          " (the rule does not change them).", warning=True)
+
+
 def _create(builder: _Builder) -> None:
     targets = builder.spec.new_paths
     if not targets:
@@ -365,6 +497,8 @@ _UNDO_NOTES = {
     TaskType.RENAME: "Undo renames it back, if nothing has taken the old name.",
     TaskType.COPY: "Undo sends the copies to the Recycle Bin, if they are unchanged.",
     TaskType.MOVE: "Undo moves the items back, if nothing has taken their old places.",
+    TaskType.SORT: "Undo moves the files back and removes the new folders while they are empty.",
+    TaskType.BATCH_RENAME: "Undo gives the items their old names back, if nothing has taken them.",
     TaskType.RECYCLE: ("Undo restores the items from the Recycle Bin while they are still there; Windows or "
                        "you can remove Recycle Bin items at any time, and then they cannot be restored."),
 }
@@ -388,6 +522,13 @@ def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
     if spec.task_type is TaskType.CREATE_FOLDER:
         made = [op.destination for op in operations if op.kind is OperationKind.CREATE_FOLDER]
         return f"Create folder {made[-1]}" if len(made) == 1 else f"Create {len(made)} folders"
+    if spec.task_type is TaskType.SORT:
+        moved = [op for op in operations if op.kind is OperationKind.MOVE]
+        made = sum(1 for op in operations if op.kind is OperationKind.CREATE_FOLDER)
+        return (f"Sort {len(moved)} file{'s' if len(moved) != 1 else ''} by {spec.sort_by}"
+                + (f" ({made} new folder{'s' if made != 1 else ''})" if made else ""))
+    if spec.task_type is TaskType.BATCH_RENAME and spec.rename_rule is not None:
+        return f"Rename {noun}: {spec.rename_rule.describe()}"
     if spec.task_type is TaskType.RENAME and operations:
         last = operations[-1]
         return f"Rename {os.path.basename(last.source or '')} to {os.path.basename(last.destination or '')}"
@@ -407,6 +548,10 @@ def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None
         _rename(builder)
     elif spec.task_type is TaskType.RECYCLE:
         _recycle(builder)
+    elif spec.task_type is TaskType.SORT:
+        _sort(builder)
+    elif spec.task_type is TaskType.BATCH_RENAME:
+        _batch_rename(builder)
     else:
         raise ValueError(f"not a planned task type: {spec.task_type}")
     if spec.selection is not None and not spec.selection.items and spec.task_type is not TaskType.CREATE_FOLDER:

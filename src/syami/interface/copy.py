@@ -30,6 +30,9 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("move <items> to <folder>", "also copy; items: 2, 1-3, R2.4, the first three from R1, or \"full paths\""),
     ("rename <n> to <name>", "rename one file or folder  ·  delete <items> sends them to the Recycle Bin"),
     ("create folder <path>", "e.g. create folder D:\\Projects\\Thesis  ·  /mkdir <path>"),
+    ("sort <folder> by type", "or by extension, year, month, size; also sort R2 by year into <folder>"),
+    ("add prefix <text> to <items>", "batch rename: add suffix, replace <a> with <b> in, number <items> as <name>, add date to"),
+    ("find duplicates [in <folder>]", "identical files (the oldest copy is kept)  ·  clean up [<folder>]: large, old, duplicates"),
     ("undo", "undo the latest task (preview first)  ·  /undo <#>  ·  /history [clear]  ·  /finish <#>"),
     ("/list <details>", "a complete list by file details, e.g. /list pdf files modified:<2024 (\"all\" works on it)"),
     ("exclude <n>", "a new result set without those items  ·  only the pdfs in R2 (or /filter R2 pdf)"),
@@ -105,9 +108,9 @@ MESSAGES = {
 
 def task_unavailable(task: str) -> str:
     action = _TASK_NAMES.get(task, task)
-    return (f"I can't {action} files automatically yet: organising workflows arrive in a later step. What works now, "
-            "each with a preview and your yes: move, copy, rename, delete (to the Recycle Bin), create folders, undo. "
-            "If you meant a search, start with \"find\".")
+    return (f"I couldn't read that as a task to {action}. What works, each with a preview and your yes: move, copy, "
+            "rename, create folders, sort <folder> by type|year|month|size, add prefix/suffix, replace, number, "
+            "find duplicates, clean up, undo. If you meant a search, start with \"find\".")
 
 
 def action_unavailable(action: str, handle: str, number: int) -> str:

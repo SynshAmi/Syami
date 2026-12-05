@@ -28,6 +28,9 @@ COMMANDS = {
     # file tasks (M4): structured syntax, same parser and services as plain language
     "mkdir": "mkdir", "copy": "copy", "move": "move", "rename": "rename", "recycle": "recycle", "delete": "delete",
     "undo": "undo", "finish": "finish", "history": "history",
+    # organising (M6)
+    "sort": "sort", "organise": "sort", "organize": "sort", "gather": "gather",
+    "duplicates": "duplicates", "dupes": "duplicates", "cleanup": "cleanup",
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
     "llm": "llm", "assistant": "llm",
@@ -162,6 +165,11 @@ def task_word(text: str) -> str | None:
         return None  # "copy of my resume" is a search
     if word == "clean" and not re.match(r"clean\s*(?:up|out)?\b", body, re.I):
         return None
+    if word in ("add", "prefix", "suffix", "replace", "number", "date"):
+        from syami.application.tasks.syntax import parse_task
+
+        parsed = parse_task(body)  # a batch rename only when it reads exactly as one ("number of pages" is a search)
+        return "rename" if parsed is not None and getattr(parsed, "rename_rule", None) is not None else None
     if word == "make" and not re.search(r"\bfolders?\b", body, re.I):
         return None  # "make" is an action here only for folders
     if word == "create" and not re.search(r"\bfolders?\b", body, re.I):

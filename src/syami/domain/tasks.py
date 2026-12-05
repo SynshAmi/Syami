@@ -17,6 +17,8 @@ import hashlib
 import json
 import re
 
+from syami.domain.organise import RenameRule
+
 
 class TaskType(str, Enum):
     CREATE_FOLDER = "create_folder"
@@ -24,6 +26,8 @@ class TaskType(str, Enum):
     MOVE = "move"
     RENAME = "rename"
     RECYCLE = "recycle"
+    SORT = "sort"  # M6: files into subfolders by type, extension, date or size (create folder + move)
+    BATCH_RENAME = "batch_rename"  # M6: a rename rule over several items (moves within their folders)
     UNDO = "undo"
     FINISH = "finish"  # complete an interrupted cross-volume move (recycle the kept source)
 
@@ -120,6 +124,8 @@ class TaskSpec:
     text: str = ""  # the user's words
     new_paths: tuple[str, ...] = ()  # CREATE_FOLDER: the folders to create (absolute paths)
     undo_task: int | None = None  # UNDO / FINISH: the task it concerns
+    sort_by: str | None = None  # SORT: one of domain.organise.SORT_KEYS
+    rename_rule: "RenameRule | None" = None  # BATCH_RENAME
 
 
 # --- fingerprints ---------------------------------------------------------------------------------

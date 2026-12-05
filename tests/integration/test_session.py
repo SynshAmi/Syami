@@ -109,8 +109,9 @@ def test_broader_search_reruns_the_latest_search(session):
 def test_file_operations_chat_and_unknown_commands_get_honest_replies(session):
     # M4: a task whose destination is not a full path or a known folder is explained, never guessed.
     assert turn(session, "move these to the Archive folder").code == "task_help"
-    # Organising workflows (M6) are still answered honestly.
-    assert turn(session, "sort my downloads") == Message("task_unavailable", {"task": "sort", "text": "sort my downloads"})
+    # Organising (M6): a sort without its rule is asked about, never guessed.
+    sort = turn(session, "sort my downloads")
+    assert sort.code == "task_help" and "Sort by what?" in sort.data["message"]
     assert turn(session, "hi").code == "chat"
     unknown = turn(session, "/frobnicate")
     assert unknown.code == "unknown_command" and unknown.error
