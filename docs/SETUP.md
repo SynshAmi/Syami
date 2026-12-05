@@ -46,6 +46,25 @@ The greeting appears at once. The search model loads in the background, so the f
 - `/undo` reverses the latest task (also previewed), `/history` lists tasks (kept 30 days);
 - in this version, deleting (to the Recycle Bin) and moving to another drive are turned off; copying works.
 
+**Organising** (each one is previewed and needs `yes`; `/undo` reverses it):
+- `sort Downloads by type` (also by extension, year, month, size; `sort R2 by year into D:\Photos` for picked results): files go into subfolders; subfolders, hidden and system files are left alone;
+- `add prefix 2024- to 1-5`, `add suffix _final to R2`, `replace IMG with Trip in R3`, `number R3 as Goa`, `add date to 1-3`: extensions are kept; a name that already exists stops the task (Syami never replaces files and does not do swaps);
+- `find duplicates [in <folder>]`: identical files by content; the oldest copy is kept and the others become a list (`move all of R5 to D:\Duplicates`);
+- `clean up [<folder>]`: lists of large (100 MB+), old (untouched for 2 years) and duplicate files to act on; other thresholds with `/list files larger than 500 MB`.
+
+**Text in images (OCR)** needs nothing extra: Windows' built-in OCR reads screenshots, photos of documents and scanned PDFs during indexing, with the Windows languages installed (Settings → Time & language). Matches show "OCR text"; recognition can make mistakes. A scanned PDF is read from its page images (first 50 pages).
+
+## Optional: visual search
+
+Find photos by what is in them: `photos of a beach`, `pictures with dogs`, `/visual <description>`, `similar to 3`. It uses CLIP ViT-B/32 (LAION-2B, MIT licence, about 609 MB), downloaded once and then verified:
+
+```text
+.venv\Scripts\python -m syami.infrastructure.vision --download
+.venv\Scripts\syami models import clip-vit-b-32-laion2b --yes
+```
+
+Images are encoded in the background after indexing. Results are ranked "visual matches", never a complete list. The model card advises testing on your own photos; short English descriptions work best.
+
 ## Optional: the local language model
 
 Off by default. With it, Syami also understands free-form requests ("could you put the first two into my Pictures folder", Hinglish included), refinements and questions. Everything it proposes goes through the same checks and preview; it cannot change files on its own. It needs about 3 GB of free memory and answers in about 5 s per request on a recent laptop CPU.
@@ -67,7 +86,9 @@ Use a throwaway folder with a few documents and images, outside `%TEMP%` and `%L
 4. `show me all images in the SyamiDemo folder` (a folder other than Desktop, Documents, Downloads, Pictures, Music or Videos needs the word "folder"), then `copy them to Pictures`: read the preview, type `yes`.
 5. `move 2 to C:\Users\<you>\SyamiDemo\Archive` (the preview shows the new folder), `yes`, then `/undo`, `yes`.
 6. `/history`.
-7. With the language model on: `could you put the first two into my Documents folder` (the preview shows how it was read).
+7. Organise: `find duplicates`, then `sort C:\Users\<you>\SyamiDemo\Downloads by type`, `yes`, `/undo`, `yes`.
+8. With a screenshot in the folder: search for words in it (the Match column says "OCR text"). With the visual model installed: `photos of a beach`, then `similar to 1`.
+9. With the language model on: `could you put the first two into my Documents folder` (the preview shows how it was read).
 
 ## Models: local import, verified
 

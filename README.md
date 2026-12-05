@@ -2,16 +2,18 @@
 
 A Windows-first, privacy-first, local-first AI assistant for your files. You talk to it in a terminal session: it finds files from whatever you remember about them, answers questions about them, and organises them (create folders, copy, move, rename, find duplicates, clean up) with a preview, your approval and undo. Everything runs on your computer; AI models are optional downloads you approve.
 
-## Status (2026-12-05)
+## Status (2026-12-06)
 
 - **Works now:**
-  - local indexing of folders you choose, content extraction for 136 file extensions, and hybrid search (words, meaning, file details) with clarifying questions and labelled results;
+  - local indexing of folders you choose, content extraction for 144 file extensions (including text in screenshots, photos of documents and scanned PDFs, read by Windows' built-in OCR), and hybrid search (words, meaning, file details) with clarifying questions and labelled results;
   - the terminal session `syami lockin`: workspaces, background indexing, status, a mascot companion;
   - result references ("open 2", "details R1.3", "only the pdfs in R2") and complete lists ("show me all images in Downloads", `/list`);
   - file tasks with a preview, an explicit yes, a journal, crash recovery and undo: create folders, copy, move and rename on the same drive, also on results ("move them to Pictures");
+  - organising: sort a folder by type, extension, year, month or size; batch rename (prefix, suffix, replace, numbering, date); find exact duplicates; a guided clean-up (large, old and duplicate files as lists you act on);
+  - visual search ("photos of a beach", "similar to 3") with a local CLIP model (an optional, approved one-time download);
   - an optional local language model (Qwen3.5 4B through llama.cpp, off by default) that reads free-form requests, refinements and task requests; everything it proposes is checked and previewed.
 - **Turned off in this version:** sending files to the Recycle Bin and moving files to another drive, until a Recycle Bin safety check (E19) has been run.
-- **Not built yet:** automatic organising workflows (sort, gather, batch rename, duplicates, clean-up), visual search and OCR. See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Known limits:** see [docs/SETUP.md](docs/SETUP.md) and [docs/results.md](docs/results.md) (D-102–D-105). Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Setup
 

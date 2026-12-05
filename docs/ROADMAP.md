@@ -199,6 +199,7 @@ Every milestone ends with its acceptance checks, a report (CODING_RULES §9), th
 | **Tests and acceptance** | Golden tests per generator; rename invariants (no collisions, extensions kept unless asked, swaps via temporaries, Windows-invalid names refused); duplicates: equal-content groups exact against a reference, hard links labelled not duplicated, placeholders not hashed without opt-in; E19 suite extended and green |
 | **Risks / unresolved** | Hashing large folders is slow: progress, cancellation and the background lane rules apply |
 | **Definition of done** | Each workflow works end to end with preview, approval, report and undo |
+| **Status (2026-12-06)** | **Built (D-103):** sort, batch rename, gather, duplicates, guided cleanup, all through the task engine (preview, yes, journal, undo). Not built: swaps/chains in batch rename (blocked instead), workflows through the language model, recycling duplicates (off until E19). |
 
 ---
 
@@ -228,6 +229,7 @@ The checkpoint is a quality gate, not the end of the project: visual search (M7)
 | **Tests and acceptance** | Image vectors valid only for the current content hash; document search results and E16 unchanged (no regression); visual results always labelled and `ranked`; E20: Recall@10, nDCG@10, Precision@10 on the public set, images per second on CPU, peak RAM; thresholds set before implementation (O-028) |
 | **Risks / unresolved** | Licence restrictions on some CLIP weights; CPU encoding time for large photo folders |
 | **Definition of done** | Visual search works on a real photo folder through the assistant; E20 recorded |
+| **Status (2026-12-06)** | **Built (D-104)** with the owner-approved CLIP ViT-B/32 (LAION-2B, MIT); E20 dropped by owner direction (no model comparison); works on a real photo set (Windows wallpapers) through the session. |
 
 ---
 
@@ -243,6 +245,7 @@ The checkpoint is a quality gate, not the end of the project: visual search (M7)
 | **Tests and acceptance** | OCR text flows through the same lifecycle (D-050 reprocessing, D-054 limits, reconciliation); labels mark OCR evidence; E21: character error rate, word recall, extraction success and failure handling on public screenshots and scans, and end-to-end retrieval of screenshots by their text; thresholds set before implementation (O-028) |
 | **Risks / unresolved** | Windows OCR language packs vary by machine; a renderer dependency may be needed for scanned PDFs |
 | **Definition of done** | A screenshot and a scanned PDF are found by words they contain; E21 recorded |
+| **Status (2026-12-06)** | **Built (D-105)** with Windows.Media.Ocr (owner-approved bindings, MIT): a screenshot and a scanned PDF are found by their words through the session; E21 dropped by owner direction. |
 
 ---
 
