@@ -1241,7 +1241,13 @@ class SessionCoordinator:
                 request = route(reply, pending_questions=self.pending_questions(),
                                 pending_confirmation=self.pending_confirmation() is not None)
                 return self._interpret_and_dispatch(request) if request is not None else Message("cancelled")
-            if isinstance(value, str):
+            from syami.application.interpreter.interpreter import UNCLEAR
+
+            if value == UNCLEAR:  # "whatever looks neat": Syami does not choose for the user
+                result = replace(question, problem=("I'd rather not guess: pick one, or say cancel." if
+                                                    question.slot.options else "I'd rather not guess: type it, or "
+                                                                              "say cancel."))
+            elif isinstance(value, str):
                 result = answer(question, value)
             elif not question.slot.options:  # never turn a chatty reply into a name, text or folder
                 result = replace(question, problem="I couldn't pick out the answer; type just that part, or say cancel.")

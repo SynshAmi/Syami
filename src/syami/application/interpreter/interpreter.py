@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.5"  # v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
+PROMPT_VERSION = "interpreter-v1.6"  # v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -344,6 +344,7 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
 
 # --- answers to a pending task question (M3, D-109) -------------------------------------------------------------
 ANSWER_PROMPT_VERSION = "answer-v1"
+UNCLEAR = "\0unclear"  # the reply responds but does not choose: the question is asked again, nothing is picked
 
 
 def answer_messages(question: Any, reply: str) -> tuple[list[dict[str, str]], dict[str, Any]]:
@@ -352,7 +353,7 @@ def answer_messages(question: Any, reply: str) -> tuple[list[dict[str, str]], di
     options = [value for value, _, _ in slot.options]
     listed = "; ".join(f"{value} ({label})" for value, label, _ in slot.options) or "none: the answer is free text"
     schema = {"type": "object", "properties": {
-        "kind": {"enum": ["answer", "other"]},
+        "kind": {"enum": ["answer", "unclear", "other"]},
         "value": {"enum": [*options, None]} if options else {"type": ["string", "null"]},
         "evidence": {"type": ["string", "null"]}},
         "required": ["kind", "value", "evidence"], "additionalProperties": False}
@@ -362,13 +363,15 @@ def answer_messages(question: Any, reply: str) -> tuple[list[dict[str, str]], di
 
 
 def read_answer(raw: Any, question: Any, reply: str) -> str | None:
-    """The validated value of the model's reading, or None when the reply is not an answer. Raises
-    InterpretationError when the reading cannot be used. The evidence must be the user's own words, and a free-text
-    value must appear in the reply exactly: nothing is invented."""
-    if not isinstance(raw, dict) or raw.get("kind") not in ("answer", "other"):
+    """The validated value of the model's reading, UNCLEAR when the reply does not choose, or None when the reply
+    is not an answer. Raises InterpretationError when the reading cannot be used. The evidence must be the user's
+    own words, and a free-text value must appear in the reply exactly: nothing is invented."""
+    if not isinstance(raw, dict) or raw.get("kind") not in ("answer", "unclear", "other"):
         raise InterpretationError("not an answer reading")
     if raw["kind"] == "other":
         return None
+    if raw["kind"] == "unclear":
+        return UNCLEAR
     if _verbatim(raw.get("evidence"), reply) is None:
         raise InterpretationError("the evidence is not in the reply")
     options = [value for value, _, _ in question.slot.options]

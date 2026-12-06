@@ -94,6 +94,15 @@ def test_a_reply_that_is_not_an_answer_becomes_a_new_request(listed):
     assert not isinstance(turn(session, "2"), TaskPreviewOutcome)  # the question was dropped
 
 
+def test_a_reply_that_does_not_choose_keeps_the_question_and_nothing_is_picked(listed):
+    session, llm = listed({"kind": "unclear", "value": None, "evidence": None})
+    turn(session, "rename R1 consistently")
+    again = turn(session, "whatever looks neat")
+    assert isinstance(again, TaskQuestionOutcome) and again.question.slot.name == "rule"
+    assert "rather not guess" in (again.question.problem or "")
+    assert isinstance(turn(session, "add the date"), TaskPreviewOutcome)  # the question was kept
+
+
 def test_a_line_without_task_structure_stays_a_search_whatever_the_model_reads(listed):
     session, llm = listed(out("task", task="cleanup"), out("task", task="recycle", search_text="older version"))
     assert isinstance(turn(session, "which ones are larger than 10 mb"), SearchOutcome)
