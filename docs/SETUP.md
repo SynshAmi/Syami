@@ -1,29 +1,35 @@
 # Setup
 
-How to install Syami on a Windows computer and run it offline. Later in M2 ([ROADMAP.md](ROADMAP.md)) the model download moves into Syami's model manager, with a consent step (ASSISTANT_TASKS_MODELS §13); the download command below is the current, interim route.
+How to install Syami on a Windows computer and run it offline. Models are downloaded by explicit commands below; Syami itself never downloads anything (D-092).
 
 ## Requirements
 
-- Windows 10 or 11.
-- Python 3.12.
-- [uv](https://docs.astral.sh/uv/) (developed with 0.13).
-- About 1.3 GB of disk for the environment (mostly PyTorch, CPU build) and 90 MB for the embedding model.
+- Windows 10 or 11, 64-bit.
+- Python 3.12 (64-bit). Check with `py -3.12 --version`; install from [python.org](https://www.python.org/downloads/windows/) if missing.
+- [uv](https://docs.astral.sh/uv/) (developed with 0.13). Install with `py -3.12 -m pip install uv`, or see uv's own instructions.
+- About 2 GB of disk: 1.3 GB for the environment (mostly PyTorch, CPU build), 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model.
+- 8 GB of RAM is enough without the language model; with it, about 3 GB more must be free.
+- Windows Terminal is recommended (the classic console works, with simpler graphics).
 
 ## Install (needs a network connection once)
 
-From the repository folder:
+In PowerShell, from the repository folder (cloned with `git clone`, or unpacked from an archive):
 
-```text
-uv sync
+```powershell
+uv sync --frozen
 .venv\Scripts\python -m syami.infrastructure.embedding --download
+.venv\Scripts\syami lockin
 ```
 
-1. **`uv sync`** installs the exact versions in `uv.lock`; `pyproject.toml` pins every package (D-038).
+1. **`uv sync --frozen`** creates `.venv` and installs the exact versions in `uv.lock` (about 1–2 minutes with a warm cache, longer on first download); `pyproject.toml` pins every package (D-038). If `py -3.12` is not the Python uv finds, add `--python 3.12`.
    - Runtime: the embedding model's stack, LanceDB, the document readers (pypdf, python-docx, python-pptx, openpyxl, xlrd, defusedxml; FORMAT_AUDIT.md §5), and the terminal stack (rich, prompt_toolkit, wcwidth; D-075).
    - It also installs the `syami` command into the environment (`.venv\Scripts\syami.exe`).
    - Dev group (installed by default): pytest, pyrefly, and the `.xls` test-fixture writer xlwt.
    - `uv sync --no-dev` installs the runtime only.
-2. **The model download** fetches `all-MiniLM-L6-v2` into the local model cache. It is the only step in Syami that uses the network (D-057); nothing downloads it implicitly.
+2. **The model download** fetches `all-MiniLM-L6-v2` (90 MB) into the local Hugging Face cache. Syami uses the network only in these explicit download commands (D-057); nothing downloads implicitly. Without the model, search still works on words and file details and says so.
+3. **`syami lockin`** starts a session. The first time, Syami asks what to index: your user folder, folders you pick in a Windows folder window, or common locations (Documents, Downloads, Desktop, Pictures…), or "not now" (add folders later with `/folders add <path>`). Indexing runs in the background; `/status` shows progress.
+
+To run `syami` without the `.venv\Scripts\` prefix, activate the environment first: `.venv\Scripts\Activate.ps1` (if PowerShell refuses to run scripts: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`).
 
 ## Use
 
@@ -69,10 +75,19 @@ Images are encoded in the background after indexing. Results are ranked "visual 
 
 Off by default. With it, Syami also understands free-form requests ("could you put the first two into my Pictures folder", Hinglish included), refinements and questions. Everything it proposes goes through the same checks and preview; it cannot change files on its own. It needs about 3 GB of free memory and answers in about 5 s per request on a recent laptop CPU.
 
-```text
-.venv\Scripts\syami models import llama-cpp-b12774-cpu <folder with llama-server.exe> --yes
+It needs two pieces, both pinned by SHA-256 in Syami's catalog (an import with different bytes is refused):
+
+1. **The engine:** llama.cpp release **b12774**, archive `llama-b12774-bin-win-cpu-x64.zip` from the [llama.cpp releases page](https://github.com/ggml-org/llama.cpp/releases/tag/b12774) (SHA-256 `44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836`). Unzip it to a folder.
+2. **The model:** Qwen3.5 4B Q4_K_M as published in Ollama's library. With [Ollama](https://ollama.com) installed, `ollama pull qwen3.5:4b` puts it in Ollama's store, where Syami finds it. (Qwen publishes no GGUF with these exact bytes, so this is the supported source.) If Ollama has since republished that tag with different bytes, the import is refused: the pinned file's SHA-256 is `a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50`.
+
+Then import both:
+
+```powershell
+.venv\Scripts\syami models import llama-cpp-b12774-cpu C:\path\to\llama-b12774-bin-win-cpu-x64 --yes
 .venv\Scripts\syami models import qwen3.5-4b-q4km --yes    # finds the GGUF in Ollama's store, or give its path
 ```
+
+The llama.cpp binaries are not code-signed; a managed PC may block them, and Syami then reports the model as unavailable.
 
 Then, in a session: `/llm on`, `/llm status`, `/llm off`. If the model is missing or fails, Syami says so and searches your words instead.
 
@@ -87,8 +102,9 @@ Use a throwaway folder with a few documents and images, outside `%TEMP%` and `%L
 5. `move 2 to C:\Users\<you>\SyamiDemo\Archive` (the preview shows the new folder), `yes`, then `/undo`, `yes`.
 6. `/history`.
 7. Organise: `find duplicates`, then `sort C:\Users\<you>\SyamiDemo\Downloads by type`, `yes`, `/undo`, `yes`.
-8. With a screenshot in the folder: search for words in it (the Match column says "OCR text"). With the visual model installed: `photos of a beach`, then `similar to 1`.
-9. With the language model on: `could you put the first two into my Documents folder` (the preview shows how it was read).
+8. Delete: `delete all of R<n>` on the duplicates list. The preview shows the Recycle Bin check (room used and kept free); `yes` sends them to the bin, `/undo`, `yes` restores them.
+9. With a screenshot or scanned PDF in the folder: search for words in it (the Match column says "OCR text"). With the visual model installed: `photos of a beach`, then `similar to 1`.
+10. With the language model on: `could you put the first two into my Documents folder` (the preview shows how it was read).
 
 ## Models: local import, verified
 
@@ -97,7 +113,7 @@ Syami keeps its own verified copy of each model under `%LOCALAPPDATA%\Syami\mode
 ```text
 .venv\Scripts\syami models                                   # what Syami can use, and what is installed
 .venv\Scripts\syami models import all-minilm-l6-v2 --yes     # from the copy the download step above put in the Hugging Face cache
-.venv\Scripts\syami models import qwen3.5-4b-q4km <file> --yes   # the local language model's GGUF (used from a later M2 step)
+.venv\Scripts\syami models import qwen3.5-4b-q4km <file> --yes   # the local language model's GGUF
 .venv\Scripts\syami models verify                            # re-check installed models
 ```
 
@@ -120,6 +136,23 @@ Without a path, `import` uses a copy it finds on this computer: the Hugging Face
 
 - The index is stored under `%LOCALAPPDATA%\Syami` (D-022). Set `SYAMI_HOME` to use another folder (tests and portable use).
 - Only folders the owner selects are scanned. Default exclusions leave out development folders, generated files, Office lock files and secrets (D-051, D-058).
+
+## Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. |
+| `uv sync` picks another Python | `uv sync --frozen --python 3.12`. |
+| `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not with its output piped or redirected. For scripts use `syami search <words> --json`. |
+| `/status` says the search model is not installed, or files wait with `embedding_model_unavailable` | Run `.venv\Scripts\python -m syami.infrastructure.embedding --download` once (needs the network). Check with `--check`. |
+| A folder is not indexed | `/exclusions why <path>` says which rule leaves it out. `%TEMP%`, `%LOCALAPPDATA%`, system and program folders are always excluded, so test folders must live elsewhere (e.g. in your user folder). |
+| `photos of …` says visual search is unavailable | Install the visual model (above); images are encoded in the background after indexing, so give it a minute. |
+| No "OCR text" matches | OCR needs a Windows language with OCR support (Settings → Time & language → Language). `details <n>` on an image says if its text was not read. Images indexed while no OCR language was installed are not re-read automatically. |
+| A delete or move to another drive is refused | The preview says why: the drive is not an NTFS fixed drive, the Recycle Bin is turned off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |
+| A task stopped part-way | `/history` shows what was done; `/undo <#>` reverses the completed steps; an interrupted move to another drive is finished with `/finish <#>`. Syami also recovers interrupted tasks at start-up. |
+| `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; import both pieces (above). Search keeps working on your words. |
+| Something went wrong (an error name) | Details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (or under `SYAMI_HOME`). |
+| Start again from scratch | Leave Syami, delete `%LOCALAPPDATA%\Syami` (the index, journal and Syami's model copies; your files are not touched), start again. |
 
 ## Checks
 

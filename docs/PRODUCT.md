@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Product vision and capability scope for the current cycle (D-059). Version 1.3, 2026-12-04: M2 scope (D-089). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 reflected. Version 1.1, 2026-12-03: D-071–D-077. |
+| Status | Product vision and capability scope for the current cycle (D-059). What is actually built: [ROADMAP.md](ROADMAP.md) §1 (2026-12-07: the Status column below says what is built, with the gaps). Version 1.3, 2026-12-04: M2 scope (D-089). Version 1.2, 2026-12-04: the owner's M1 review decisions D-078–D-088 reflected. Version 1.1, 2026-12-03: D-071–D-077. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | Behaviour contracts | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md), [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) |
 | Delivery | [ROADMAP.md](ROADMAP.md) |
@@ -45,17 +45,17 @@ Syami is meant to be usable by other people, not just demonstrable.
 
 | Capability | Status | Where defined |
 |---|---|---|
-| Local index of selected folders: metadata for every file, content for 136 file extensions | **Built** (S1–S7b) | QUERY_ARCHITECTURE §10, §18; FORMAT_AUDIT.md |
+| Local index of selected folders: metadata for every file, content for 144 file extensions (136 documents, 8 image types read by OCR) | **Built** (S1–S7b, M8) | QUERY_ARCHITECTURE §10, §18; FORMAT_AUDIT.md |
 | Hybrid search: identity, lexical and semantic channels, metadata constraints, operators, quoted phrases, clarification, labelled result groups, opt-in broader search | **Built** (S5–S6) | QUERY_ARCHITECTURE |
-| Conversational REPL (`syami lockin`) with search, status, folder and exclusion management, background indexing in the session, and the Syami mascot | This cycle (M2) | ASSISTANT_TASKS_MODELS §14, §17 |
-| Model management: consent, integrity, storage, enable/disable/remove (embedding model first) | This cycle (M2) | ASSISTANT_TASKS_MODELS §13 |
-| Result-set references; result actions (open with the normal/risky/blocked policy, show in File Explorer, details); image and age vocabulary for metadata discovery | This cycle (M3) | ASSISTANT_TASKS_MODELS §5; QUERY_ARCHITECTURE §10 |
-| File tasks: create folders, copy, move, rename, send to Recycle Bin (refused when Windows could delete the item or older bin items permanently); preview, approval, journal, undo for 30 days with a check of what is still recoverable, crash recovery | This cycle (M4) | ASSISTANT_TASKS_MODELS §6–§11 |
-| Local LLM (`qwen3.5:4b` in `llama-server`): interpretation, clarification, follow-ups, refinement, conversational replies | This cycle: search, refinement, chat, help and status in M2 (D-089); file tasks in M5; optional install; off by default on 8 GB machines; no smaller model tier (D-078) | ASSISTANT_TASKS_MODELS §2–§4, §13, §14 |
-| Organising: gather; organise and sort by extension, type, date (year, month), size and other metadata; batch rename (prefix, suffix, text replacement, numbering, metadata date); folder structures; exact duplicates; old/large files; guided cleanup; batch requests and follow-up refinements in natural language (D-079) | This cycle (M6) | ASSISTANT_TASKS_MODELS §7, §12 |
-| Visual search: images by description, similar images | This cycle (M7); optional install; model chosen by benchmark (D-080) | ASSISTANT_TASKS_MODELS §15 |
-| OCR: text in screenshots, photos of documents and scanned PDFs | This cycle (M8); optional install; engine and renderer chosen by a spike (D-081) | ASSISTANT_TASKS_MODELS §16 |
-| Evaluation report with measured results per capability | This cycle (M9) | EVALUATION.md |
+| Conversational REPL (`syami lockin`) with search, status, folder and exclusion management, background indexing in the session, and the Syami mascot | **Built** (M2, D-090–D-097) | ASSISTANT_TASKS_MODELS §14, §17 |
+| Model management: consent, integrity, storage, enable/disable/remove (embedding model first) | **Built as local import** with SHA-256 verification, list, verify, remove (D-091); downloads are explicit setup commands, not an in-app consent screen (D-092) | ASSISTANT_TASKS_MODELS §13 |
+| Result-set references; result actions (open with the normal/risky/blocked policy, show in File Explorer, details); image and age vocabulary for metadata discovery | **Built** (M3, D-098, D-100) | ASSISTANT_TASKS_MODELS §5; QUERY_ARCHITECTURE §10 |
+| File tasks: create folders, copy, move, rename, send to Recycle Bin (refused when Windows could delete the item or older bin items permanently); preview, approval, journal, undo for 30 days with a check of what is still recoverable, crash recovery | **Built** (M4, D-098); Recycle Bin on NTFS fixed drives only (D-106) | ASSISTANT_TASKS_MODELS §6–§11 |
+| Local LLM (`qwen3.5:4b` in `llama-server`): interpretation, clarification, follow-ups, refinement, conversational replies | This cycle: search, refinement, chat, help and status in M2 (D-089); file tasks in M5; optional install; off by default on 8 GB machines; no smaller model tier (D-078). **Built:** search, refinement, chat, help, status, and move/copy/delete over result references (D-096, D-101); **off by default** after its gate (D-102); not built for rename, create folder or organising | ASSISTANT_TASKS_MODELS §2–§4, §13, §14 |
+| Organising: gather; organise and sort by extension, type, date (year, month), size and other metadata; batch rename (prefix, suffix, text replacement, numbering, metadata date); folder structures; exact duplicates; old/large files; guided cleanup; batch requests and follow-up refinements in natural language (D-079) | **Built as typed commands** (M6, D-103): gather, sort, batch rename, duplicates, old/large lists, guided cleanup. Not built: organising through the language model; renames that need swaps or chains (blocked) | ASSISTANT_TASKS_MODELS §7, §12 |
+| Visual search: images by description, similar images | **Built** (M7, D-104); optional install; CLIP ViT-B/32 chosen by the owner, the E20 benchmark dropped | ASSISTANT_TASKS_MODELS §15 |
+| OCR: text in screenshots, photos of documents and scanned PDFs | This cycle (M8); optional install; engine and renderer chosen by a spike (D-081). **Built** (M8, D-105) with Windows OCR, nothing to install; the E21 spike dropped | ASSISTANT_TASKS_MODELS §16 |
+| Evaluation report with measured results per capability | **Partly done:** results per decision in results.md; no consolidated report, several evaluations not run (ROADMAP §1, M9) | EVALUATION.md |
 
 **Deferred, with reasons in results.md** (D-059, D-063, D-066): LLM fine-tuning; summarising documents with the LLM; any cloud provider; near-duplicates; automatic content- or image-based categorisation; regex renames; folder merging and archiving; permanent deletion and overwriting; "files I haven't opened" (unreliable access times); image captioning; face recognition; a standalone executable; legacy `.doc`/`.ppt` and other deferred formats (D-058).
 

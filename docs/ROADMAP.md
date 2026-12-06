@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Binding** delivery plan for the current development cycle (D-059). Version 1.3, 2026-12-04: M2 re-scoped as the production conversational assistant (D-089); M1 closed (commit `074005f`). Version 1.2: D-078–D-088 reflected in M1–M8. Version 1.1, 2026-12-03: D-071–D-077. Replaces IMPLEMENTATION_PLAN.md stages S8–S10. |
+| Status | **Binding** delivery plan for the current development cycle (D-059). Version 1.4, 2026-12-07: §1 rewritten as the current status (M0–M8 built; M9 and M10 partly done). Version 1.3, 2026-12-04: M2 re-scoped as the production conversational assistant (D-089); M1 closed (commit `074005f`). Version 1.2: D-078–D-088 reflected in M1–M8. Version 1.1, 2026-12-03: D-071–D-077. Replaces IMPLEMENTATION_PLAN.md stages S8–S10. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
 | What is built | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) (search) and [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) (assistant, tasks, models, visual search, OCR) |
 | How work is done | [CODING_RULES.md](CODING_RULES.md) |
@@ -13,27 +13,25 @@ There are no dates. The order follows dependencies, and each milestone ends when
 
 ---
 
-## 1. Current state (verified 2026-12-03, commit `cbef7dd`)
+## 1. Current state (verified 2026-12-07, after commit `656fe28`)
 
-| Area | State | Evidence |
+The cycle's capabilities are built. What is left is evidence and release work (M9, M10), not features.
+
+| Milestone | State | Evidence |
 |---|---|---|
-| Indexing lifecycle: scan, move/copy resolution, safe deletion, isolated extraction, chunking, embedding, reconciliation, rebuild | Built (S1–S4) | `application/indexing.py`, `application/documents/*`, `application/reconciliation.py`, `application/index_rebuild.py`; D-039, D-050–D-054 |
-| Content extraction | Built for 136 extensions (`CONTENT_INDEXED_EXTENSIONS`; S4, S7b) | QUERY_ARCHITECTURE §10, FORMAT_AUDIT.md; `eval/run_format_check.py` 43/43 |
-| Planner v2 | Built (S5) | D-055; E2 dev run: 0 harmful hard constraints on the failure bank |
-| Search execution, ranking, groups, labels, clarification, broader search | Built (S6) | D-056; `eval/run_s6_acceptance.py` passed (261 dev queries, no invariant violations) |
-| Offline model loading; explicit download command | Built | D-057; `python -m syami.infrastructure.embedding --download / --check` |
-| Tests | 710 passed (2 warnings on the 2026-12-03 re-runs); pyrefly 55 errors, none in `src/` (baseline) | C3 verification 2026-12-02; re-verified 2026-12-03 |
-| **User interface** | **None.** No CLI, REPL or `--json` mode exists; there is no `[project.scripts]` entry. The only command is the embedding download/check. | `pyproject.toml`; `src/syami` has no `interface/` |
-| Background processing | `DocumentProcessingScheduler` exists (interval 1800 s) but nothing starts it | `application/documents/scheduler.py`; no caller in `src/` |
-| Folder and exclusion management | Scopes are created implicitly by a scan; no list or remove service. User exclusions are read but there is no service to add or remove them. Default rules can be switched (`set_default_rule_enabled`). No status service. | `application/indexing.py` `_get_or_create_scope`; `application/exclusion/policy.py` |
-| File operations, task journal, undo | None | no file-operation code in `src/` |
-| Search caps | Metadata-only results capped at 100; topical retrieval ranked and capped by channel budgets (P-005) | `application/search/execution.py` |
-| Images | Recorded by name and metadata (`unsupported`); not content-hashed; no image vocabulary in the planner (`png`, `jpg` work as extensions) | `domain/document.py`, `planning/vocabulary.py` |
-| Retrieval quality baseline | Not recorded for the full pipeline. A lexical-only measurement exists (D-048). | results.md |
-| Evaluation still open from earlier stages | Real-file E12 (4 choices to settle); the test split is unscored; E1, E3–E5, E9–E11, E13, E14 planned | results.md |
-| Owner reviews still open | D-055 working decisions; D-058 working decisions | results.md |
+| M0, M1 | Done | results.md up to D-087; spike reports in `docs/spikes/` |
+| M2 foundation and conversational assistant | **Built** (D-090 to D-097). The LLM gate ran with a provisional FAIL on one metric (search read as a task: 1/30, threshold 2 %), so the language model stays **off by default** (D-102) | `syami lockin`, `syami search --json`, `syami models` |
+| M3 search experience and result handles | **Built** (D-098, D-100) | handles, references, complete lists, actions |
+| M4 task core | **Built** (D-098); E19 safety suite green; recycling and cross-drive moves enabled on NTFS fixed drives after the E19 margin run (D-106) | journal, recovery, undo, Recycle Bin pre/post-checks |
+| M5 language model over tasks | **Built, focused scope** (D-101): move, copy and delete over result references; evaluated on a 30-item set instead of the full E18 dataset | `eval/m5/` |
+| M6 organising | **Built** (D-103) | sort, batch rename, gather, duplicates, clean-up |
+| Stability checkpoint | Not formally confirmed by the owner; its checks are covered by the suite and the 2026-12-07 walkthrough | see below |
+| M7 visual search | **Built** (D-104); E20 dropped by owner direction | CLIP ViT-B/32 (LAION-2B) |
+| M8 OCR | **Built** (D-105); E21 dropped by owner direction | Windows.Media.Ocr |
+| M9 evaluation and hardening | **Partly done.** Done: E16 dev baseline, M2 gate, M5 set, E19 suite and margin run. Not done: E16 test split, E12 real files, E13 performance, E18 full dataset, E22 hardware profiles, real-root reliability run | results.md |
+| M10 showcase and setup | **Partly done (2026-12-07).** Done: README, SETUP and limits updated; a clean clone installs with `uv sync --frozen` and starts; a scripted end-to-end walkthrough on a disposable folder. Not done: setup on a clean Windows account or machine (no uv cache, no models), a demo recording, the owner's release acceptance | this file, SETUP.md |
 
----
+Tests: 1,269 passed, 5 skipped (opt-in: Developer Mode symlinks, two live-LLM tests, the real Recycle Bin round trip, a second volume); pyrefly 55 errors, none in `src/` (the known baseline).
 
 ## 2. Milestones
 
@@ -135,7 +133,7 @@ Every milestone ends with its acceptance checks, a report (CODING_RULES §9), th
 | **Tests and acceptance** | End to end: add a fixture folder, index, search, answer a clarification, opt into broader search, remove the folder (rows and vectors removed, D-039). JSON schema of every search response state. Rendering: result tables at 40, 60 and 100 columns never exceed the width, and paths in previews are never cut; non-Latin names survive redirected output. Model manager: consent required, hash mismatch rejected, offline load with every socket blocked, missing model degrades search (D-057). Background lane yields during a turn (test with an instrumented job). E16 recorded. All existing tests pass. |
 | **Risks / unresolved** | Moving the embedding model's storage must not trigger a separate-index rebuild (the model id is unchanged; verify the registry spec); scheduler shutdown latency (it stops only between cycles today) |
 | **Definition of done** | A new user can install with `uv`, install the embedding model through the consent flow, add a folder, index it and find files using only documented commands, and, with the LLM installed, search, refine and chat in natural language; E16 and the M2 LLM gate recorded |
-| **Status (2026-12-04)** | **In progress.** Done (D-090): (1) E16 dev baseline; (2) session core, router and minimal references; (3) folder, exclusion, status and scan services; (4) session coordinator and background lane; (6) the REPL with D-077 rendering and `syami search --json`; (7) dependencies pinned. Done (D-091): (5) model manager with local import and SHA-256 verification; MiniLM loads from Syami's verified copy. Downloads: not in M2; local import only for now (D-092). Done (D-093): (8) the mascot companion, functionally verified; its presentation is being redesigned (D-094). **Added (D-094, owner decisions 2026-12-04):** (11) onboarding, named workspaces with an active-workspace search scope, exclusion tiers, and safe recursive traversal; (12) the mascot redesign. **Order (approved):** A safe traversal and exclusion tiers → B workspaces (data model, scope, service) → C onboarding and commands (**A–C done, D-094**) → (9) LLM runtime (**done, D-095**) → (10) interpreter (**pipeline built, D-096; the LLM gate still to run**); mascot redesign done (D-097) → (10) interpreter and the LLM gate → hardening. D, the mascot redesign, is independent and done after C or alongside; it blocks nothing. |
+| **Status (2026-12-04; built, see §1)** | **In progress.** Done (D-090): (1) E16 dev baseline; (2) session core, router and minimal references; (3) folder, exclusion, status and scan services; (4) session coordinator and background lane; (6) the REPL with D-077 rendering and `syami search --json`; (7) dependencies pinned. Done (D-091): (5) model manager with local import and SHA-256 verification; MiniLM loads from Syami's verified copy. Downloads: not in M2; local import only for now (D-092). Done (D-093): (8) the mascot companion, functionally verified; its presentation is being redesigned (D-094). **Added (D-094, owner decisions 2026-12-04):** (11) onboarding, named workspaces with an active-workspace search scope, exclusion tiers, and safe recursive traversal; (12) the mascot redesign. **Order (approved):** A safe traversal and exclusion tiers → B workspaces (data model, scope, service) → C onboarding and commands (**A–C done, D-094**) → (9) LLM runtime (**done, D-095**) → (10) interpreter (**pipeline built, D-096; the LLM gate still to run**); mascot redesign done (D-097) → (10) interpreter and the LLM gate → hardening. D, the mascot redesign, is independent and done after C or alongside; it blocks nothing. |
 
 ---
 
@@ -199,7 +197,7 @@ Every milestone ends with its acceptance checks, a report (CODING_RULES §9), th
 | **Tests and acceptance** | Golden tests per generator; rename invariants (no collisions, extensions kept unless asked, swaps via temporaries, Windows-invalid names refused); duplicates: equal-content groups exact against a reference, hard links labelled not duplicated, placeholders not hashed without opt-in; E19 suite extended and green |
 | **Risks / unresolved** | Hashing large folders is slow: progress, cancellation and the background lane rules apply |
 | **Definition of done** | Each workflow works end to end with preview, approval, report and undo |
-| **Status (2026-12-06)** | **Built (D-103):** sort, batch rename, gather, duplicates, guided cleanup, all through the task engine (preview, yes, journal, undo). Not built: swaps/chains in batch rename (blocked instead), workflows through the language model, recycling duplicates (off until E19). |
+| **Status (2026-12-06)** | **Built (D-103):** sort, batch rename, gather, duplicates, guided cleanup, all through the task engine (preview, yes, journal, undo). Not built: swaps/chains in batch rename (blocked instead), workflows through the language model. Recycling duplicates (`delete all of R<n>`) works since D-106. |
 
 ---
 

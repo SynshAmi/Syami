@@ -237,8 +237,8 @@ def render_duplicates(console: Console, outcome) -> None:
         console.print(Text("Note: " + "; ".join(notes) + ".", "muted"))
     if result_set is not None:
         console.print(Text(f"{result_set.handle} is a complete list of the extra copies. move all of {result_set.handle} "
-                           "to <folder> sets them aside (preview first); exclude <n> keeps one out. Deleting is off "
-                           "in this build.", "brand.soft"))
+                           f"to <folder> sets them aside, delete all of {result_set.handle} sends them to the Recycle "
+                           "Bin (each previewed first); exclude <n> keeps one out.", "brand.soft"))
 
 
 def render_cleanup(console: Console, outcome) -> None:
@@ -259,7 +259,8 @@ def render_cleanup(console: Console, outcome) -> None:
         if section.count > 3:
             console.print(Text(f"        ... and {section.count - 3} more in {section.result_set.handle}", "muted"))
     if any_found:
-        console.print(Text("Nothing changes unless you ask: e.g. move all of <R#> to D:\\Archive, or exclude <n> first. "
+        console.print(Text("Nothing changes unless you ask: e.g. move all of <R#> to D:\\Archive or delete all of <R#> "
+                           "(to the Recycle Bin), after exclude <n> for any to keep. "
                            "Each step is previewed and needs your yes. Other thresholds: /list files larger than "
                            "500 MB, /list files modified:<2020.", "brand.soft"))
     else:
