@@ -223,3 +223,20 @@ def test_an_answer_reading_needs_the_users_words_as_evidence():
     assert read_answer({"kind": "answer", "value": "Goa trip", "evidence": "Goa trip"}, text, said) == "Goa trip"
     with pytest.raises(InterpretationError):
         read_answer({"kind": "answer", "value": "Beach", "evidence": "Goa trip"}, text, said)
+
+
+@pytest.mark.parametrize("task, message, rebuilt", [
+    ("move", "back up results 2 to 5 into D:\Backup", False),  # the user said back up: never a move
+    ("copy", "back up results 2 to 5 into D:\Backup", True),
+    ("copy", "shift 2 and 5 to Downloads", False),  # the user said shift: never a copy
+    ("move", "stick a copy of the top three in Documents", True),  # both words: the reading may stand
+    ("recycle", "copy 2 to Documents", False),  # a delete always needs a delete word
+    ("recycle", "I don't need the last one anymore, get rid of it", True),
+])
+def test_the_task_type_must_be_backed_by_the_users_verb(task, message, rebuilt):
+    destination = None if task == "recycle" else ("D:\Backup" if "Backup" in message else "Documents")
+    raw = out("task", task=task, search_text="the last one" if "last one" in message else (
+        "results 2 to 5" if "results" in message else "2" if message.startswith("copy 2") else
+        "2 and 5" if "2 and 5" in message else "the top three"), destination=destination)
+    request = validate(raw, message, COMPLETE).request
+    assert bool(request.args) is rebuilt

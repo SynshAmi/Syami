@@ -208,6 +208,25 @@ def _phrase(items: Any, text: str, context: SessionContext) -> str | None:
     return phrase if _reference_grounded(phrase, text) else None
 
 
+_COPY_WORDS = re.compile(r"\b(?:copy|copies|copied|back\s*up|backup|duplicate|clone)\b", re.I)
+_MOVE_WORDS = re.compile(r"\b(?:move|put|shift|chuck|throw|stick|place|transfer|send|gather|collect|relocate|daal|"
+                         r"daalo|rakh|rakho|le\s+jao|bhej)\w*", re.I)
+_DELETE_WORDS = re.compile(r"\b(?:delete|remove|erase|recycle|trash|bin|get\s+rid|throw\s+(?:it\s+|them\s+)?away|"
+                           r"hata|hatao|mita|mitao|useless|don'?t\s+need|not\s+needed)\w*", re.I)
+
+
+def _verb_backed(verb: str, text: str) -> bool:
+    """The task type is the user's, not the model's (D-111): a move needs a move word unless no copy word was said, a
+    copy needs a copy word unless no move word was said, and a delete always needs a delete word. A reading that
+    contradicts the user's verb is never rebuilt; the user is asked instead."""
+    copy, move = _COPY_WORDS.search(text) is not None, _MOVE_WORDS.search(text) is not None
+    if verb == "move":
+        return move or not copy
+    if verb == "copy":
+        return copy or not move
+    return _DELETE_WORDS.search(text) is not None
+
+
 def canonical_task(task: str, items: Any, destination: str | None, text: str, context: SessionContext,
                    sort_by: str | None = None, rename: dict | None = None, folder: str | None = None) -> str | None:
     """The command a typed request would have been, or None when the model's fields cannot be checked. A command
@@ -233,7 +252,7 @@ def canonical_task(task: str, items: Any, destination: str | None, text: str, co
             return f"add {rule} {_quoted(value)} to {phrase}" if value else f"add {rule} to {phrase}"
         return f"replace {_quoted(value)} with {_quoted(new)} in {phrase}" if value and new else f"rename {phrase} by replacing"
     verb = "move" if task == "gather" else _CANONICAL_VERBS.get(task)
-    phrase = _phrase(items, text, context) if verb else None
+    phrase = _phrase(items, text, context) if verb and _verb_backed(verb, text) else None
     if verb is None or phrase is None:
         return None
     if verb == "delete":
