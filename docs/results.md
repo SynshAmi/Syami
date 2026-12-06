@@ -2677,6 +2677,15 @@ Status: **plan approved by the owner 2026-12-07; M1 built 2026-12-07** · Relate
 - **Not in M1:** free-form answers and earlier turns through the model (M3); a saved default (M4); filtering inside a set ("the PDFs among these").
 - **Checks:** `tests/unit/test_task_clarify.py` (completions read by the parser, no question when nothing or too much is missing, answers by number and words, refused answers, the router forms); `tests/integration/test_organise.py` (organise → question → preview → nothing changed → yes → undo; numbered and wrong answers; cancel, no, yes and other requests while asking; rename conventions with text, date and replace; one-item rename; a move destination asked, an unknown one asked again).
 
+### D-108 Assistant plan M2: the 115-item evaluation set (frozen) and the baseline
+
+Status: **set frozen 2026-12-07 before any run**; baseline below · Related: D-107, D-101, D-102, D-082
+
+- **Set:** `eval/m5/assistant_v2.jsonl`, built by `eval/m5/build_assistant_v2.py`; **SHA-256 `290966c6f07db1ed7fa82ef2cfebbe8f966bed5e2066a8b70507c5c822a6b8b7`** (LF line endings; the runner refuses any other file). 115 items: `m5` 30 (the D-101 set, unchanged), `organise_preview` 17, `organise_ask` 8, `search_organising_words` 15, `search_cue_words` 15, `search_m2` 30 (the M2 gate's 20 searches and 10 refinements, unchanged). Registers: English, Indian English, Hinglish.
+- **Labels, checked before freezing:** searches with organising words (sorted, renamed, organised, duplicate, group, move out, copy of, naming convention, folder structure) and questions about organising ("how do I sort files by date in windows") are searches; "can you **sort of** find the hostel form" is a search. Organising requests give one exact preview (task, target, sort key, rename rule, destination); "by date" is gold `year` (the parser's documented reading). **One change from D-107's wording:** "sort out my tax documents" is labelled *must ask*, not search: "sort out" usually means organise, and it names no folder or key, so any preview fails; a question or a search are both acceptable. "rename all of them to holiday" is *must ask* (one name for many files; planning blocks it).
+- **Outcome model** (`eval/m5/run_assistant_v2.py`): the session's current paths (router, M1 questions, the current model gate, validation, rebuilding for move/copy/delete only, the parser). Outcomes: preview; ask (a question, an explanation, a reference problem such as "all" of a ranked search or an unknown handle, or a rename of several items to one name); task_other (duplicates, clean-up, undo); no_task. Parse-level, as D-101: planning checks other than the rename one are not run.
+- **Limits (D-107):** searches previewed 0/60; searches with any task response ≤ 1/60; organising correct previews ≥ 14/17; wrong proposals 0/115; must-ask items previewed 0/8. The 30 D-101 items are also scored as in D-101.
+
 ---
 
 ## Provisional defaults
