@@ -1,0 +1,194 @@
+"""Follow-up questions for an incomplete task (M1 of the assistant plan, 2026-12-07). Deterministic; no model.
+
+When the user's words name a task and its files but leave out one thing that changes what would happen, Syami
+asks for exactly that thing instead of explaining the command form:
+- a sort without its key ("organise my Downloads folder") -> how to sort (type, year, month, extension, size);
+- a rename of several items without a rule ("rename these consistently") -> which convention, then its text;
+- a rename of one item without the new name ("rename 3") -> the new name;
+- a move, copy or gather without a destination ("move 1-3", "move these into a separate folder") -> where to.
+
+Each question keeps the user's own words with a gap. The answer fills the gap, and the completed command is read
+by the same parser (application/tasks/syntax.py) as a typed one: the preview, the explicit yes, the journal and
+undo are unchanged. Nothing is ever guessed: no default key, rule, name or destination is filled in.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import re
+
+from syami.application.session.references import parse_selection
+from syami.application.tasks import syntax
+
+SORT_KEYS = (
+    ("type", "by file type (Documents, Images, Audio, ...)", ("type", "types", "kind", "file type", "file types")),
+    ("year", "by year (modified)", ("year", "years", "date", "dates", "year modified")),
+    ("month", "by month (modified)", ("month", "months")),
+    ("extension", "by extension (.pdf, .jpg, ...)", ("extension", "extensions", "ext", "file extension")),
+    ("size", "by size", ("size", "sizes")),
+)
+RENAME_RULES = (
+    ("number", "number them (Trip 01, Trip 02, ...)", ("number", "numbers", "numbering", "number them")),
+    ("date", "add the modified date to each name", ("date", "dates", "add date", "add the date")),
+    ("prefix", "add the same text at the start", ("prefix", "add prefix", "add a prefix")),
+    ("suffix", "add the same text at the end", ("suffix", "add suffix", "add a suffix")),
+    ("replace", "replace some text in the names", ("replace", "replace text")),
+)
+# The rename form for each rule, and the text it still needs (slot name, question).
+_RENAME_FORMS = {
+    "number": ("number {items} as {text}", (("text", "Number them as what? (e.g. Trip gives Trip 01, Trip 02, ...)"),)),
+    "date": ("add date to {items}", ()),
+    "prefix": ("add prefix {text} to {items}", (("text", "What text should go at the start of each name?"),)),
+    "suffix": ("add suffix {text} to {items}", (("text", "What text should go at the end of each name?"),)),
+    "replace": ("replace {old} with {new} in {items}", (("old", "Which text should be replaced?"),
+                                                         ("new", "And what should replace it?"))),
+}
+_MANNER = re.compile(r"\s+(?:consistently|properly|nicely|neatly|uniformly|in\s+(?:a|one)\s+(?:consistent|standard|"
+                     r"uniform|proper)\s+(?:way|format|style)|(?:using|with|to\s+follow|following)\s+(?:a\s+|the\s+|one\s+)?"
+                     r"(?:consistent\s+|proper\s+|standard\s+|uniform\s+|common\s+)?(?:naming\s+)?"
+                     r"(?:convention|scheme|pattern|format|style))\s*$", re.I)
+_VAGUE_PLACE = re.compile(r"\s+(?:to|into|in)\s+(?:a|an|another|some|its\s+own|their\s+own|one)\s+(?:separate\s+|new\s+|"
+                          r"different\s+|single\s+)?folder\s*$", re.I)
+_SORT_NO_KEY = re.compile(r"^(?:sort|organi[sz]e)\s+(?P<items>.+)$", re.I)
+_RENAME = re.compile(r"^rename\s+(?P<items>.+)$", re.I)
+_PLACE = re.compile(r"^(?P<verb>move|copy|gather|collect)\s+(?P<items>.+)$", re.I)
+
+
+@dataclass(frozen=True)
+class Slot:
+    name: str
+    prompt: str
+    options: tuple[tuple[str, str, tuple[str, ...]], ...] = ()  # (value, label, accepted words); empty = free text
+
+
+@dataclass(frozen=True)
+class TaskQuestion:
+    """An incomplete task: the user's words, the command form with gaps, and the gaps still to fill (the first
+    is the one being asked)."""
+    text: str
+    template: str
+    slots: tuple[Slot, ...]
+    values: tuple[tuple[str, str], ...] = ()
+    problem: str | None = None  # why the last answer could not be used (shown with the question again)
+
+    @property
+    def slot(self) -> Slot:
+        return self.slots[0]
+
+
+def _body(text: str) -> str:
+    return syntax._POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+
+
+def _items_ok(text: str, folders: bool = False) -> bool:
+    if folders:
+        return not isinstance(syntax._sort_items(text), syntax.TaskParseError)
+    return not isinstance(syntax._items(syntax._whole(text)), syntax.TaskParseError)
+
+
+def _single(items: str) -> bool:
+    """One item: a single number or R2.4, or one path."""
+    phrase = parse_selection(syntax._whole(items))
+    if phrase is None:
+        parsed = syntax._items(items)
+        return not isinstance(parsed, syntax.TaskParseError) and len(parsed[1]) == 1
+    return len(phrase.numbers) == 1 and not (phrase.all_items or phrase.first or phrase.last)
+
+
+def clarify(text: str) -> TaskQuestion | None:
+    """The question to ask for an incomplete task in `text`, or None when nothing (or more than one thing) is
+    missing, or the files themselves cannot be read: then the parser's explanation stands."""
+    body = _body(text)
+    if (match := _SORT_NO_KEY.match(body)) and not re.search(r"\bby\b", body, re.I):
+        items = re.sub(r"^out\s+", "", match.group("items"), flags=re.I)
+        if _items_ok(items, folders=True):
+            return TaskQuestion(text, f"sort {items} by {{key}}",
+                                (Slot("key", f"How should I sort {items}?", SORT_KEYS),), (("items", items),))
+    if (match := _RENAME.match(body)) and not syntax._RENAME_TO.search(match.group("items")):
+        items = _MANNER.sub("", match.group("items")).strip()
+        if items and _items_ok(items):
+            if _single(items):
+                return TaskQuestion(text, "rename {items} to {name}",
+                                    (Slot("name", "What should the new name be?"),), (("items", items),))
+            return TaskQuestion(text, "", (Slot("rule", "How should I rename them?", RENAME_RULES),),
+                                (("items", items),))
+    if (match := _PLACE.match(body)) and syntax._DEST.search(" " + match.group("items")) is None:
+        items = _VAGUE_PLACE.sub("", match.group("items")).strip()
+        if items and _items_ok(items):
+            verb = "move" if match.group("verb").lower() in ("gather", "collect") else match.group("verb").lower()
+            return TaskQuestion(text, f"{verb} {{items}} to {{dest}}",
+                                (Slot("dest", "Which folder should they go to? A full path (D:\\Archive) or a known "
+                                              "folder (Documents, Pictures\\Trips, ...)."),), (("items", items),))
+    return None
+
+
+def _normal(reply: str) -> str:
+    text = re.sub(r"[.!?,]+$", "", reply.strip().lower())
+    text = re.sub(r"^(?:just\s+|please\s+|pls\s+|ok\s+|okay\s+)*(?:sort\s+|do\s+it\s+|organi[sz]e\s+)?(?:them\s+|it\s+)?",
+                  "", text)
+    return re.sub(r"^by\s+(?:the\s+)?", "", text).strip()
+
+
+def choose(slot: Slot, reply: str) -> str | None:
+    """The option a reply picks: its number, or its words ("by type", "type", "2"). None if it picks none."""
+    text = _normal(reply)
+    if text.isdigit():
+        number = int(text)
+        return slot.options[number - 1][0] if 1 <= number <= len(slot.options) else None
+    for value, _, words in slot.options:
+        if text in words:
+            return value
+    return None
+
+
+def accepts(question: TaskQuestion, reply: str) -> bool:
+    """Whether `reply` is meant as the answer (else it is routed as a new request and the question dropped).
+    A choice needs a matching option or a number; free text takes anything that is not a command, a yes or
+    no, or a new task request."""
+    from syami.application.session.router import task_word
+
+    stripped = reply.strip()
+    if not stripped or stripped.startswith("/"):
+        return False
+    if question.slot.options:  # "by colour" is a wrong answer (asked again), not a new search
+        return (choose(question.slot, stripped) is not None or stripped.isdigit()
+                or re.match(r"^(?:just\s+|sort\s+(?:them\s+|it\s+)?)?by\s+\w", stripped, re.I) is not None)
+    lowered = stripped.lower().rstrip(".!")
+    if lowered in ("yes", "y", "no", "n", "cancel", "never mind", "nevermind", "stop", "forget it"):
+        return False
+    return task_word(stripped) is None
+
+
+def _text_value(reply: str) -> str | None:
+    """Free text for a command: quoted when it has spaces. A double quote inside cannot be passed on."""
+    value = syntax._unquote(reply.strip())
+    if not value or '"' in value:
+        return None
+    return f'"{value}"' if re.search(r"\s", value) else value
+
+
+def answer(question: TaskQuestion, reply: str) -> TaskQuestion | str:
+    """The next question, or the completed command. An answer that cannot be used returns the same question with
+    `problem` set."""
+    slot = question.slot
+    if slot.options:
+        value = choose(slot, reply)
+        if value is None:
+            labels = ", ".join(f"{n} {label.split(' (')[0]}" for n, (_, label, _) in enumerate(slot.options, 1))
+            return replace(question, problem=f"Pick one by number or name: {labels}.")
+    elif slot.name == "dest":  # always quoted: the parser then checks it as one folder name or path
+        value = syntax._unquote(reply.strip())
+        if not value or '"' in value:
+            return replace(question, problem="Name a folder (a full path or a known folder), or say cancel.")
+        value = f'"{value}"'
+    else:
+        value = _text_value(reply)
+        if value is None:
+            return replace(question, problem="That text can't be used (no double quotes); try again, or say cancel.")
+    values = question.values + ((slot.name, value),)
+    template, rest = question.template, question.slots[1:]
+    if slot.name == "rule":
+        template, more = _RENAME_FORMS[value]
+        rest = tuple(Slot(name, prompt) for name, prompt in more) + rest
+    if rest:
+        return TaskQuestion(question.text, template, rest, values)
+    return template.format(**dict(values))

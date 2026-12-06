@@ -242,7 +242,8 @@ def test_structured_syntax_and_history(session, tmp_path):
     turn(session, "yes")
     history = turn(session, "/history")
     assert isinstance(history, HistoryOutcome) and history.entries[0].state is TaskState.DONE
-    assert turn(session, "rename 2").code == "task_help"
+    # No results shown yet: that is said before any question about the new name (D-107; never guessed).
+    assert turn(session, "rename 2").code == "reference_problem"
     assert turn(session, "remove 3 from the results").code == "task_help"  # never guessed: recycle or exclude?
     assert turn(session, "/undo 999").code == "undo_not_possible"
 

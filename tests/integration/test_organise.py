@@ -238,3 +238,131 @@ def test_scope_outside_the_workspace_is_explained(session, tmp_path):
     outside.mkdir()
     message = turn(session, f'/duplicates "{outside}"')
     assert isinstance(message, Message) and "not in the workspace" in message.data["message"]
+
+
+# --- follow-up questions for an incomplete task (assistant plan M1, 2026-12-07) ---------------------------------
+
+def test_organise_without_a_key_asks_how_then_previews_and_changes_nothing_until_yes(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    mixed = env.root / "Mixed"
+    before = sorted(p.name for p in mixed.iterdir())
+    asked = turn(session, f'organise "{mixed}"')
+    assert isinstance(asked, TaskQuestionOutcome)
+    assert [value for value, _, _ in asked.question.slot.options] == ["type", "year", "month", "extension", "size"]
+    preview = turn(session, "by type")
+    assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable
+    assert preview.read_as is not None and preview.read_as.endswith("by type")
+    assert sorted(p.name for p in mixed.iterdir()) == before  # nothing happens before yes
+    assert turn(session, "yes").report.state is TaskState.DONE
+    assert sorted(p.name for p in mixed.iterdir()) == ["Documents", "Images"]
+    turn(session, "undo")
+    turn(session, "yes")
+    assert sorted(p.name for p in mixed.iterdir()) == before
+
+
+def test_a_numbered_answer_works_and_a_wrong_answer_asks_again(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    turn(session, f'sort "{env.root / "Mixed"}"')
+    again = turn(session, "7")
+    assert isinstance(again, TaskQuestionOutcome) and "Pick one" in again.question.problem
+    preview = turn(session, "2")  # by year
+    assert isinstance(preview, TaskPreviewOutcome) and preview.read_as.endswith("by year")
+
+
+def test_a_question_is_dropped_by_cancel_no_or_any_other_request(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    mixed = f'"{env.root / "Mixed"}"'
+    assert isinstance(turn(session, f"organise {mixed}"), TaskQuestionOutcome)
+    assert turn(session, "cancel").code == "cancelled"
+    assert not isinstance(turn(session, "type"), TaskPreviewOutcome)  # no question pending: not an answer
+    assert isinstance(turn(session, f"organise {mixed}"), TaskQuestionOutcome)
+    assert turn(session, "no").code == "cancelled"
+    assert isinstance(turn(session, f"organise {mixed}"), TaskQuestionOutcome)
+    assert isinstance(turn(session, "trip photo caption"), SearchOutcome)  # not an option: a new request
+    assert not isinstance(turn(session, "by type"), TaskPreviewOutcome)  # the question was dropped
+    assert isinstance(turn(session, f"organise {mixed}"), TaskQuestionOutcome)
+    still = turn(session, "yes")  # a yes is never an answer, and never approves anything here
+    assert isinstance(still, TaskQuestionOutcome) and "Answer the question first" in still.question.problem
+
+
+def test_rename_without_a_rule_asks_for_the_convention_then_its_text(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    listed = turn(session, "/list txt files in the Trip folder")
+    handle = listed.result_set.handle
+    asked = turn(session, f"rename {handle} using a consistent naming convention")
+    assert isinstance(asked, TaskQuestionOutcome) and asked.question.slot.name == "rule"
+    text = turn(session, "number them")
+    assert isinstance(text, TaskQuestionOutcome) and text.question.slot.name == "text"
+    preview = turn(session, "Goa trip")
+    assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable
+    assert preview.read_as == f'number {handle} as "Goa trip"'
+    assert turn(session, "yes").report.state is TaskState.DONE
+    assert sorted(p.name for p in (env.root / "Trip").iterdir()) == ["Goa trip 01.txt", "Goa trip 02.txt",
+                                                                    "Goa trip 03.txt"]
+
+
+def test_rename_date_needs_no_more_text_and_replace_asks_twice(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    handle = turn(session, "/list txt files in the Trip folder").result_set.handle
+    turn(session, f"rename {handle} consistently")
+    assert isinstance(turn(session, "add date"), TaskPreviewOutcome)
+    turn(session, "no")
+    turn(session, f"rename {handle} consistently")
+    assert turn(session, "5").question.slot.name == "old"
+    assert turn(session, "IMG").question.slot.name == "new"
+    preview = turn(session, "Photo")
+    assert isinstance(preview, TaskPreviewOutcome) and preview.read_as == f"replace IMG with Photo in {handle}"
+    assert isinstance(turn(session, "no"), Message)
+    assert sorted(p.name for p in (env.root / "Trip").iterdir()) == ["IMG_0.txt", "IMG_1.txt", "IMG_2.txt"]
+
+
+def test_rename_of_one_item_asks_for_the_new_name(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    turn(session, "/list txt files in the Trip folder")
+    asked = turn(session, "rename 1")
+    assert isinstance(asked, TaskQuestionOutcome) and asked.question.slot.name == "name"
+    preview = turn(session, "first-photo.txt")
+    assert isinstance(preview, TaskPreviewOutcome) and preview.read_as.endswith("to first-photo.txt")
+
+
+def test_move_without_a_destination_asks_where_and_never_guesses(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    handle = turn(session, "/list txt files in the Trip folder").result_set.handle
+    asked = turn(session, f"move all of {handle} into a separate folder")
+    assert isinstance(asked, TaskQuestionOutcome) and asked.question.slot.name == "dest"
+    again = turn(session, "Somewhere Vague")
+    assert isinstance(again, TaskQuestionOutcome) and "couldn't find the folder" in again.question.problem
+    target = env.root / "Sorted" / "Trip"
+    preview = turn(session, str(target))
+    assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable
+    assert not target.exists()  # previewed only
+    turn(session, "no")
+
+
+def test_a_wrong_by_answer_keeps_the_question(session, env):
+    from syami.application.session.coordinator import TaskQuestionOutcome
+
+    turn(session, f'organise "{env.root / "Mixed"}"')
+    again = turn(session, "by colour")
+    assert isinstance(again, TaskQuestionOutcome) and "Pick one" in again.question.problem
+    assert isinstance(turn(session, "by type"), TaskPreviewOutcome)
+
+
+def test_items_that_cannot_be_acted_on_are_reported_before_any_question(session, env):
+    search = turn(session, "trip photo caption")  # a ranked search: "all" of it is never acted on
+    assert isinstance(search, SearchOutcome) and search.result_set.kind != "complete"
+    for text in (f"rename {search.result_set.handle} consistently", f"move all of {search.result_set.handle}",
+                 "rename R9 consistently"):
+        outcome = turn(session, text)
+        assert isinstance(outcome, Message) and outcome.code == "reference_problem", text
+        from syami.domain.request import RequestKind
+
+        request = session.route("by type")
+        assert request is not None and request.kind is not RequestKind.ANSWER  # no question was left pending

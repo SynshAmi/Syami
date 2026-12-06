@@ -205,6 +205,19 @@ def render_elsewhere(console: Console, outcome) -> None:
 _SHOWN_GROUPS = 10
 
 
+def render_task_question(console: Console, outcome) -> None:
+    """The one thing an incomplete task still needs (application/tasks/clarify.py)."""
+    question = outcome.question
+    if question.problem:
+        console.print(Text(question.problem, "warn"))
+    slot = question.slot
+    console.print(Text(slot.prompt, "bold"))
+    for number, (_, label, _) in enumerate(slot.options, 1):
+        console.print(Text.assemble((f"  {number}  ", "handle"), (label, "")))
+    how = "Answer with a number or in words" if slot.options else "Type it"
+    console.print(Text(f"{how}, or say cancel. Nothing changes until you see the preview and say yes.", "muted"))
+
+
 def render_duplicates(console: Console, outcome) -> None:
     report, result_set = outcome.report, outcome.result_set
     if not report.groups:

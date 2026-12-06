@@ -236,6 +236,11 @@ _NUMBER = re.compile(rf"^number\s+(?P<items>.+?)(?:\s+as\s+(?P<text>{_TEXT}|.+))
 _DATE = re.compile(r"^(?:add\s+(?:the\s+)?(?:modified\s+)?dates?\s+to|date[- ]?stamp)\s+(?P<items>.+)$", re.I)
 
 
+def is_sort_form(text: str) -> bool:
+    """`text` has the sort form "<verb> <items> by <key>" (the items may still fail to resolve)."""
+    return _SORT.match(_POLITE.sub("", text.strip()).strip().rstrip(".!? ")) is not None
+
+
 def _whole(text: str) -> str:
     """In the organise forms a bare handle ("sort R2 by month") means the whole set; resolution still refuses
     "all" of a ranked search."""

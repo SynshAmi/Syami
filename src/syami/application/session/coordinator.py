@@ -100,6 +100,13 @@ class TaskPreviewOutcome:
 
 
 @dataclass(frozen=True)
+class TaskQuestionOutcome:
+    """An incomplete task: the one thing still missing is asked (application/tasks/clarify.py). The answer
+    completes the command, which then gets the ordinary preview; nothing runs without the explicit yes."""
+    question: Any  # application.tasks.clarify.TaskQuestion
+
+
+@dataclass(frozen=True)
 class DuplicatesOutcome:
     """M6: exact duplicate groups; `result_set` is a complete handle over the extra copies (oldest kept)."""
     report: Any  # application.tasks.duplicates.DuplicateReport
@@ -289,7 +296,7 @@ Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | Fol
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
            | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
-           | OpenOutcome | DuplicatesOutcome | CleanupOutcome)
+           | OpenOutcome | DuplicatesOutcome | CleanupOutcome | TaskQuestionOutcome)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -314,6 +321,7 @@ class SessionCoordinator:
         self._result_sets: list[ResultSet] = []
         self._next_handle = 1
         self._pending: ResultSet | None = None  # a result set waiting for clarification answers
+        self._task_question: Any = None  # an incomplete task waiting for its missing part (clarify.TaskQuestion)
         self._shown: dict[str, int] = {}  # handle -> items shown so far
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
@@ -446,7 +454,14 @@ class SessionCoordinator:
     # --- turns ----------------------------------------------------------------------------------
 
     def route(self, text: str) -> Request | None:
-        return route(text, pending_questions=self.pending_questions(),
+        with self._lock:
+            question = self._task_question
+        if question is not None:
+            from syami.application.tasks.clarify import accepts
+
+            if accepts(question, text):  # the answer to the task question just asked
+                return Request(RequestKind.ANSWER, Source.FAST_PATH, text.strip())
+        return route(text, pending_questions=max(self.pending_questions(), int(question is not None)),
                      pending_confirmation=self.pending_confirmation() is not None)
 
     def is_cancellable(self, request: Request) -> bool:
@@ -494,6 +509,8 @@ class SessionCoordinator:
         """What this turn genuinely does, for the activity events."""
         if request.kind is RequestKind.SEARCH and request.free_form and self._llm_usable():
             return Activity.INTERPRETING
+        if request.kind is RequestKind.ANSWER and self._task_question is not None:
+            return Activity.WORKING
         if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
             return Activity.SEARCHING
         if request.kind is RequestKind.APPROVE and self.pending_confirmation() in ("import", "remove_model", "task"):
@@ -566,10 +583,22 @@ class SessionCoordinator:
 
     def _dispatch(self, request: Request) -> Outcome:
         kind = request.kind
+        with self._lock:
+            question = self._task_question
         if kind in (RequestKind.APPROVE, RequestKind.REJECT):
+            if question is not None:  # a yes is not an answer to a question; a no drops it
+                if kind is RequestKind.REJECT:
+                    with self._lock:
+                        self._task_question = None
+                    return Message("cancelled")
+                return TaskQuestionOutcome(replace(question, problem="Answer the question first, or say cancel."))
             return self._confirmation(kind is RequestKind.APPROVE)
         with self._lock:
             self._confirm = None  # any other request drops an unanswered confirmation: a later yes never approves it
+        if kind is RequestKind.ANSWER and question is not None:
+            return self._answer_task(request.text)
+        with self._lock:
+            self._task_question = None  # any other request (a cancel included) drops an unanswered task question
         if kind is RequestKind.SEARCH:
             with self._lock:
                 self._pending = None
@@ -1143,8 +1172,53 @@ class SessionCoordinator:
         if parsed is None:
             return Message("task_unavailable", {"task": word or "change", "text": text})
         if isinstance(parsed, TaskParseError):
+            from syami.application.tasks.clarify import clarify
+
+            question = clarify(text)  # one missing part (a sort key, rename rule, name or destination) is asked
+            if question is not None:
+                problem = self._items_problem(dict(question.values)["items"])
+                if problem is not None:  # the files themselves can't be acted on: say so before asking anything
+                    return problem
+                with self._lock:
+                    self._task_question, self._pending = question, None
+                return TaskQuestionOutcome(question)
             return Message("task_help", {"message": parsed.message})
         return self._task_preview(parsed, text)
+
+    def _items_problem(self, items: str) -> Message | None:
+        """Why result references in `items` can't be acted on (stale handle, "all" of a ranked search, ...)."""
+        from syami.application.session.references import parse_selection
+        from syami.application.tasks.syntax import _whole
+
+        phrase = parse_selection(_whole(items))
+        if phrase is None:
+            return None  # paths or a folder: checked by the preview
+        resolved = self._resolve_items_phrase(phrase)
+        return resolved if isinstance(resolved, Message) else None
+
+    def _answer_task(self, reply: str) -> Outcome:
+        """The answer to the pending task question: the next question, or the completed command read by the
+        parser and previewed like a typed one (the preview says how it was read). Approval is unchanged."""
+        from syami.application.tasks.clarify import TaskQuestion, answer
+        from syami.application.tasks.syntax import ParsedTask, parse_task
+
+        with self._lock:
+            question = self._task_question
+        result = answer(question, reply)
+        if isinstance(result, TaskQuestion):
+            with self._lock:
+                self._task_question = result
+            return TaskQuestionOutcome(result)
+        parsed = parse_task(result)
+        if not isinstance(parsed, ParsedTask):  # e.g. a folder that does not exist: asked again, nothing guessed
+            problem = parsed.message if parsed is not None else "That doesn't complete a task I can do."
+            with self._lock:
+                self._task_question = replace(question, problem=problem)
+            return TaskQuestionOutcome(self._task_question)
+        with self._lock:
+            self._task_question = None
+        outcome = self._task_preview(parsed, question.text)
+        return replace(outcome, read_as=result) if isinstance(outcome, TaskPreviewOutcome) else outcome
 
     def _task_preview(self, parsed, text: str) -> Outcome:
         from syami.application.tasks.planning import explicit_selection

@@ -47,6 +47,7 @@ from syami.application.session.coordinator import (
     SearchOutcome,
     StatusOutcome,
     TaskPreviewOutcome,
+    TaskQuestionOutcome,
     TaskReportOutcome,
     WorkspaceInfo,
     WorkspacesOutcome,
@@ -60,6 +61,7 @@ from syami.interface.render_tasks import (
     render_history,
     render_open,
     render_task_preview,
+    render_task_question,
     render_task_report,
 )
 
@@ -148,6 +150,8 @@ def render(console: Console, outcome) -> None:
         console.print(Text.assemble(("Removed ", "ok"), (outcome.entry.name, "bold"), (" from Syami's model store.", "")))
     elif isinstance(outcome, TaskPreviewOutcome):
         render_task_preview(console, outcome)
+    elif isinstance(outcome, TaskQuestionOutcome):
+        render_task_question(console, outcome)
     elif isinstance(outcome, TaskReportOutcome):
         render_task_report(console, outcome)
     elif isinstance(outcome, HistoryOutcome):

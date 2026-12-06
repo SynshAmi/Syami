@@ -55,6 +55,7 @@ The greeting appears at once. The search model loads in the background, so the f
 **Organising** (each one is previewed and needs `yes`; `/undo` reverses it):
 - `sort Downloads by type` (also by extension, year, month, size; `sort R2 by year into D:\Photos` for picked results): files go into subfolders; subfolders, hidden and system files are left alone;
 - `add prefix 2024- to 1-5`, `add suffix _final to R2`, `replace IMG with Trip in R3`, `number R3 as Goa`, `add date to 1-3`: extensions are kept; a name that already exists stops the task (Syami never replaces files and does not do swaps);
+- **when one thing is missing, Syami asks for it** instead of guessing: `organise my Downloads folder` asks how to sort (type, year, month, extension or size); `rename R2 consistently` asks which convention, then its text; `rename 3` asks for the new name; `move 1-3` or `move these into a separate folder` asks which folder. Answer with a number or in words, or say `cancel`. The answer gives the usual preview, which shows how it was read; nothing changes until `yes`. `group R2 by type` is the same as `sort R2 by type`;
 - `find duplicates [in <folder>]`: identical files by content; the oldest copy is kept and the others become a list (`move all of R5 to D:\Duplicates`);
 - `clean up [<folder>]`: lists of large (100 MB+), old (untouched for 2 years) and duplicate files to act on; other thresholds with `/list files larger than 500 MB`.
 

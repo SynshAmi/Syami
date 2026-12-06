@@ -173,6 +173,10 @@ def task_word(text: str) -> str | None:
 
         parsed = parse_task(body)  # a batch rename only when it reads exactly as one ("number of pages" is a search)
         return "rename" if parsed is not None and getattr(parsed, "rename_rule", None) is not None else None
+    if word in ("group", "arrange"):
+        from syami.application.tasks.syntax import is_sort_form
+
+        return "sort" if is_sort_form(body) else None  # "group R2 by type" sorts; "group project report" is a search
     if word == "make" and not re.search(r"\bfolders?\b", body, re.I):
         return None  # "make" is an action here only for folders
     if word == "create" and not re.search(r"\bfolders?\b", body, re.I):
