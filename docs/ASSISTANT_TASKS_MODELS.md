@@ -603,6 +603,7 @@ Ollama is an experimental comparison only, not a production dependency.
 - **Fallbacks:** a simpler rendering where colour or block characters are limited; no mascot for non-interactive output or `--json`.
 - **Artwork:** hand-authored sprites in a replaceable format, based on the owner's reference. They are not published until ownership and licensing are confirmed.
 - **Personality** stays out of factual errors, warnings, previews and confirmations (§3.4). Syami matches the user's language and register (English, Hinglish, casual Indian English).
+- **Preferences and custom personality** *(D-110, D-111)*: five saved preferences (`/memory`) and an optional custom personality (a description read once by the local model into fixed, validated traits: tone, formality, expressiveness, humour, reply length, explanations, challenge, patient). Precedence for a reply: the message's own instruction, then this session's one-time instructions, then this session's personality, then the saved personality, then saved preferences, then the defaults. A session personality is never saved without an explicit yes. Both shape conversational replies only, never search, task interpretation, selection, previews, approval, execution, undo, reports or errors.
 
 ### 17.2 Workspaces, search scope and exclusions *(D-094)*
 
