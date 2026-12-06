@@ -142,10 +142,13 @@ def action_unavailable(action: str, handle: str, number: int) -> str:
 def chat_reply(text: str, style: dict | None = None) -> str:
     """The deterministic conversational replies, in the user's style (preferences, D-110): language, humour,
     reply length and explanation depth. Only these light replies vary; nothing factual or safety-related does."""
+    from syami.application.preferences import reply_budget
+
     style = style or {}
     hinglish = style.get("language") == "Hinglish"
-    humour, length = style.get("humour", "light"), style.get("reply_length", "normal")
-    detailed = length == "detailed" or style.get("explanations") == "detailed"
+    humour = style.get("humour", "light")
+    length = reply_budget(style, text) if style else "normal"  # the message, then explanations, then reply_length
+    detailed = length == "detailed"
     lowered = text.lower()
     if any(word in lowered for word in ("thank", "thx", "shukriya", "dhanyavaad")) or lowered.strip(" !.") == "ty":
         if hinglish:

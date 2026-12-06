@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import logging
-import os
 from pathlib import Path
 
 from syami.infrastructure.runtime.paths import resolve_home
@@ -53,15 +52,10 @@ def load_settings(path: Path | None = None) -> MascotSettings:
 
 
 def save_settings(settings: MascotSettings, path: Path | None = None) -> bool:
-    target = path or settings_path()
-    data = _read(target)
-    data["mascot"] = {"shown": settings.shown, "style": settings.style}
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(temporary, target)
-        return True
-    except OSError as error:
-        logger.warning("The mascot setting could not be saved (%s).", type(error).__name__)
+    from syami.infrastructure.runtime.settings_file import update_section
+
+    problem = update_section(path or settings_path(), "mascot", {"shown": settings.shown, "style": settings.style})
+    if problem is not None:  # never over an unreadable file (D-111)
+        logger.warning("The mascot setting could not be saved: %s.", problem)
         return False
+    return True

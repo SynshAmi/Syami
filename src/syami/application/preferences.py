@@ -24,12 +24,11 @@ safety messages, previews, reports or errors.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-import json
-import os
 from pathlib import Path
 import re
+from typing import Any
 
 from syami.infrastructure.runtime.paths import resolve_home
 
@@ -68,6 +67,7 @@ class Preference:
 class Memory:
     values: dict[str, Preference] = field(default_factory=dict)
     learning_paused: bool = False
+    personality: Any = None  # a saved custom personality (personality.Profile), set only after a yes (D-111)
 
 
 def settings_path() -> Path:
@@ -93,19 +93,10 @@ def normal_value(key: str, value: str) -> str:
     raise PreferenceError(f"{key} can be {', '.join(KEYS[key])} (not \"{value}\").")
 
 
-def _read(path: Path) -> dict | None:
-    """The settings as a dict; {} when there is no file; None when the file exists but cannot be read."""
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def load(path: Path | None = None) -> Memory:
-    data = _read(path or settings_path()) or {}
+    from syami.infrastructure.runtime.settings_file import read
+
+    data = read(path or settings_path()) or {}
     raw = data.get(SECTION)
     if not isinstance(raw, dict):
         return Memory()
@@ -120,24 +111,23 @@ def load(path: Path | None = None) -> Memory:
         evidence = entry.get("evidence")
         values[key] = Preference(key, value, source, str(entry.get("updated") or ""),
                                  evidence if isinstance(evidence, int) and evidence >= 0 else 0)
-    return Memory(values, raw.get("learning_paused") is True)
+    from syami.application.personality import Profile
+
+    personality = Profile.from_stored(raw.get("personality"))  # validated like everything else (D-111)
+    return Memory(values, raw.get("learning_paused") is True, personality)
 
 
 def _save(memory: Memory, path: Path | None = None) -> None:
-    target = path or settings_path()
-    data = _read(target)
-    if data is None:
-        raise PreferenceError("Syami's settings file can't be read, so nothing was saved (it was left as it is).")
-    data[SECTION] = {"learning_paused": memory.learning_paused,
+    from syami.infrastructure.runtime.settings_file import update_section
+
+    section: dict = {"learning_paused": memory.learning_paused,
                      "values": {k: {"value": p.value, "source": p.source, "updated": p.updated, "evidence": p.evidence}
                                 for k, p in memory.values.items()}}
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, target)
-    except OSError as error:
-        raise PreferenceError(f"Syami's settings file couldn't be written ({error.strerror or error}).") from error
+    if memory.personality is not None:
+        section["personality"] = memory.personality.stored()
+    problem = update_section(path or settings_path(), SECTION, section)
+    if problem is not None:
+        raise PreferenceError(f"Nothing was saved: {problem}.")
 
 
 def remember(key: str, value: str, source: str = "stated", path: Path | None = None) -> tuple[Memory, bool]:
@@ -154,7 +144,7 @@ def remember(key: str, value: str, source: str = "stated", path: Path | None = N
     values = dict(memory.values)
     values[key] = Preference(key, value, source, datetime.now().isoformat(timespec="seconds"),
                              current.evidence if current else 0)
-    memory = Memory(values, memory.learning_paused)
+    memory = replace(memory, values=values)
     _save(memory, path)
     return memory, True
 
@@ -165,32 +155,59 @@ def forget(key: str, path: Path | None = None) -> tuple[Memory, bool]:
     if key not in memory.values:
         return memory, False
     values = {k: v for k, v in memory.values.items() if k != key}
-    memory = Memory(values, memory.learning_paused)
+    memory = replace(memory, values=values)
     _save(memory, path)
     return memory, True
 
 
 def clear(path: Path | None = None) -> Memory:
-    memory = Memory({}, load(path).learning_paused)
+    memory = Memory({}, load(path).learning_paused)  # the saved personality goes too
     _save(memory, path)
     return memory
 
 
 def set_paused(paused: bool, path: Path | None = None) -> Memory:
-    memory = Memory(load(path).values, paused)
+    memory = replace(load(path), learning_paused=paused)
     _save(memory, path)
     return memory
 
 
-def effective(memory: Memory, session: dict[str, str] | None = None) -> dict[str, str]:
-    """The values in force: this session's one-time instructions, then saved values, then the defaults."""
-    values = dict(DEFAULTS)
+def save_personality(profile: Any, path: Path | None = None) -> Memory:
+    """Keep a custom personality as the default (only after the user's explicit yes)."""
+    memory = replace(load(path), personality=profile)
+    _save(memory, path)
+    return memory
+
+
+def forget_personality(path: Path | None = None) -> tuple[Memory, bool]:
+    memory = load(path)
+    if memory.personality is None:
+        return memory, False
+    memory = replace(memory, personality=None)
+    _save(memory, path)
+    return memory, True
+
+
+def effective(memory: Memory, session: dict[str, str] | None = None, personality: Any = None) -> dict[str, Any]:
+    """The style in force (D-111), lowest layer first: Syami's defaults; the individual saved preferences; the active
+    custom personality (this session's, else the saved default: its traits replace the matching preferences, and it
+    adds manner traits such as tone); this session's one-time instructions (newer and more specific, so they win).
+    An explicit instruction in the current message wins over all of these for that reply (`reply_budget`, and the
+    prompt's rule)."""
+    values: dict[str, Any] = dict(DEFAULTS)
     values.update({k: p.value for k, p in memory.values.items()})
+    if personality is not None:
+        values.update(personality.values())
     values.update(session or {})
     return values
 
 
-def describe_style(values: dict[str, str]) -> str:
+_MANNER = (("tone", {"warm": "warm tone", "direct": "direct, frank tone"}),
+           ("formality", {"casual": "casual", "formal": "formal"}),
+           ("expressiveness", {"restrained": "restrained", "expressive": "expressive"}))
+
+
+def describe_style(values: dict[str, Any]) -> str:
     """The line the language model sees about the reply style (only what differs from the defaults)."""
     parts = []
     if values.get("reply_length") != DEFAULTS["reply_length"]:
@@ -201,7 +218,40 @@ def describe_style(values: dict[str, str]) -> str:
         parts.append(f"{values['explanations']} explanations")
     if values.get("language") != DEFAULTS["language"]:
         parts.append(f"language {values['language']}")
+    for trait, words in _MANNER:
+        if values.get(trait) in words:
+            parts.append(words[values[trait]])
+    if values.get("challenge"):
+        parts.append("question the user's assumptions and point out flaws, politely but frankly")
+    if values.get("patient"):
+        parts.append("patient, step by step")
     return "; ".join(parts)
+
+
+# --- how long this reply should be (D-111) ------------------------------------------------------------------------
+
+_SHORT_NOW = re.compile(r"\b(?:briefly|in brief|in short|short answer|in one line|one line|quick(?:ly)?|tl;?dr|"
+                        r"concisely|in a sentence|keep it short)\b", re.I)
+_DETAILED_NOW = re.compile(r"\b(?:in (?:more |full |great )?detail|detailed|thoroughly|step by step|in depth|"
+                           r"elaborate|at length)\b", re.I)
+_EXPLAIN = re.compile(r"\b(?:explain|explanation|why|how (?:does|do|did|is|are|can|would|should)|walk me through|"
+                      r"what(?:'s| is) the difference|tell me (?:how|why)|samjha(?:o|ao|na)?|kaise|kyun|kyon)\b", re.I)
+
+
+def reply_budget(values: dict[str, Any], message: str) -> str:
+    """short | normal | detailed for the reply to `message`: (1) a length the message itself asks for ("briefly",
+    "in detail"); (2) for a request to explain something, the `explanations` preference (detailed, or brief: no
+    longer than a normal reply); (3) otherwise `reply_length`."""
+    if _SHORT_NOW.search(message):
+        return "short"
+    if _DETAILED_NOW.search(message):
+        return "detailed"
+    length = values.get("reply_length", "normal")
+    if _EXPLAIN.search(message):
+        if values.get("explanations") == "detailed" or values.get("patient"):
+            return "detailed"
+        return "short" if length == "short" else "normal"
+    return length
 
 
 # --- explicit instructions about Syami's style (deterministic; no model) ------------------------------------------

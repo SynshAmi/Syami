@@ -107,6 +107,17 @@ class MemoryOutcome:
     memory: Any  # preferences.Memory
     session: dict
     note: str | None = None
+    personality: Any = None  # this session's custom personality, if any (D-111)
+    personality_off: bool = False
+
+
+@dataclass(frozen=True)
+class PersonalityOutcome:
+    """A personality request (D-111): what is in force now, and whether saving it as the default is being asked."""
+    action: str  # set | reset | restore | save | failed | needs_model | nothing_to_save
+    profile: Any = None  # personality.Profile now in force (None: Syami's normal personality)
+    note: str | None = None
+    asking_to_save: bool = False
 
 
 @dataclass(frozen=True)
@@ -315,7 +326,7 @@ Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | Fol
            | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
            | OpenOutcome | DuplicatesOutcome | CleanupOutcome | TaskQuestionOutcome | MemoryOutcome
-           | PreferenceOutcome)
+           | PreferenceOutcome | PersonalityOutcome)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -342,6 +353,8 @@ class SessionCoordinator:
         self._pending: ResultSet | None = None  # a result set waiting for clarification answers
         self._task_question: Any = None  # an incomplete task waiting for its missing part (clarify.TaskQuestion)
         self._session_style: dict[str, str] = {}  # one-time style instructions: this session only, never saved
+        self._personality: Any = None  # this session's custom personality (personality.Profile), never saved by itself
+        self._personality_off = False  # "go back to your normal personality": no custom personality this session
         self._shown: dict[str, int] = {}  # handle -> items shown so far
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
@@ -578,7 +591,10 @@ class SessionCoordinator:
         from syami.application.llm.runtime import LLMUnavailable
 
         try:
-            interpretation = Interpreter(self.llm.chat).interpret(request.text, self._context())
+            from syami.application.preferences import reply_budget
+
+            context = replace(self._context(), budget=reply_budget(self.style(), request.text))
+            interpretation = Interpreter(self.llm.chat).interpret(request.text, context)
         except LLMUnavailable as error:
             self._notice(Message("llm_fallback", {"reason": error.reason}))
             return self._dispatch(request)
@@ -1400,7 +1416,15 @@ class SessionCoordinator:
 
         with self._lock:
             session = dict(self._session_style)
-        return preferences.effective(preferences.load(), session)
+        memory = preferences.load()
+        return preferences.effective(memory, session, self._active_personality(memory))
+
+    def _active_personality(self, memory):
+        """This session's personality, else the saved default (unless the user went back to normal)."""
+        with self._lock:
+            if self._personality is not None:
+                return self._personality
+            return None if self._personality_off else memory.personality
 
     def _memory(self, args: tuple[str, ...]) -> Outcome:
         from syami.application import preferences
@@ -1410,7 +1434,7 @@ class SessionCoordinator:
             session = dict(self._session_style)
         try:
             if action in ("show", "list"):
-                return MemoryOutcome(preferences.load(), session)
+                return MemoryOutcome(preferences.load(), session, None, self._session_personality())
             if action == "set":
                 if len(args) < 3:
                     return Message("memory_usage", error=True)
@@ -1420,6 +1444,10 @@ class SessionCoordinator:
                     self._session_style.pop(key, None)
                     session = dict(self._session_style)
                 return MemoryOutcome(memory, session, "Memory updated." if changed else "Already set; nothing changed.")
+            if action in ("forget", "remove", "delete") and len(args) > 1 and args[1].lower() == "personality":
+                memory, changed = preferences.forget_personality()
+                return MemoryOutcome(memory, session, "Memory updated." if changed else
+                                     "No personality was saved.", self._session_personality())
             if action in ("forget", "remove", "delete"):
                 if len(args) < 2:
                     return Message("memory_usage", error=True)
@@ -1441,6 +1469,59 @@ class SessionCoordinator:
         except preferences.PreferenceError as error:
             return Message("memory_error", {"message": str(error)}, error=True)
         return Message("memory_usage", error=True)
+
+    def _session_personality(self):
+        with self._lock:
+            return self._personality
+
+    def _personality_request(self, text: str) -> Outcome:
+        """A custom personality (D-111): read once by the model into checked traits for this session; going back to
+        normal, restoring the saved default, or asking (yes/no) before saving it as the default. Communication only:
+        nothing here touches search, tasks, selection, previews, approval or execution."""
+        from syami.application import personality, preferences
+
+        request = personality.read_request(text)
+        if request is None:
+            return Message("chat", {"text": text, "style": self.style()})
+        action, description = request
+        memory = preferences.load()
+        if action == "reset":
+            with self._lock:
+                self._personality, self._personality_off = None, True
+            return PersonalityOutcome("reset", None, "Back to my normal personality for this chat."
+                                      + (" Your saved preferences still apply (/memory)." if memory.values else ""))
+        if action == "restore":
+            with self._lock:
+                self._personality, self._personality_off = None, False
+            if memory.personality is None:
+                return PersonalityOutcome("restore", None, "You haven't saved a personality, so I'm using my normal one.")
+            return PersonalityOutcome("restore", memory.personality, "Using your saved personality.")
+        if action == "save":
+            current = self._session_personality()
+            if current is None:
+                return PersonalityOutcome("nothing_to_save", None, "There's no custom personality in this chat to save. "
+                                          "Describe one first, e.g. \"for this chat, be a patient teacher\".")
+            with self._lock:
+                self._confirm = ("personality_save", current)
+            return PersonalityOutcome("save", current, None, asking_to_save=True)
+        if not self._llm_usable():
+            return PersonalityOutcome("needs_model", self._active_personality(memory),
+                                      "A custom personality needs the language model (/llm on); nothing changed. Single "
+                                      "preferences work without it: /memory set humour off.")
+        try:
+            profile = personality.interpret(self.llm.chat, description)  # the only model call for this personality
+        except Exception as error:  # the previous personality stays, whatever went wrong
+            reason = str(error) if isinstance(error, personality.PersonalityError) else "the language model couldn't read it"
+            return PersonalityOutcome("failed", self._active_personality(memory),
+                                      f"I kept my current personality: {reason}. Try describing the style differently.")
+        with self._lock:
+            self._personality, self._personality_off = profile, False
+            for key in personality.SHARED:  # a new personality replaces older one-time instructions it covers
+                if key in profile.values():
+                    self._session_style.pop(key, None)
+            if action == "set_and_offer_save":
+                self._confirm = ("personality_save", profile)
+        return PersonalityOutcome("set", profile, None, asking_to_save=action == "set_and_offer_save")
 
     def _prefer(self, text: str) -> Outcome:
         """An explicit instruction about Syami's style. Saved when the user says it is permanent ("from now on"), or
@@ -1533,6 +1614,8 @@ class SessionCoordinator:
             return Message("help")
         if name == "memory":
             return self._memory(args)
+        if name == "personality":
+            return self._personality_request(raw)
         if name == "prefer":
             return self._prefer(raw)
         if name == "quit":
@@ -1880,6 +1963,16 @@ class SessionCoordinator:
             return Message("not_done")
         if action == "task":
             return self._run_task(payload)
+        if action == "personality_save":
+            from syami.application import preferences
+
+            try:
+                preferences.save_personality(payload)
+            except preferences.PreferenceError as error:
+                return Message("memory_error", {"message": str(error)}, error=True)
+            return PersonalityOutcome("saved", payload, "Memory updated: this is now your default personality. "
+                                      "\"Use my usual personality\" brings it back; /memory forget personality "
+                                      "removes it.")
         if action == "memory_clear":
             from syami.application import preferences
 

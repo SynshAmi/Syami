@@ -170,6 +170,10 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
 
     if read_instructions(stripped):  # "keep your replies short from now on", "from now on, organise by date"
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="prefer")
+    from syami.application.personality import read_request
+
+    if read_request(stripped):  # "for this chat, act like a strict mentor", "go back to your normal personality"
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="personality")
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped,

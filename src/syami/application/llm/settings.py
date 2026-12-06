@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 
 from syami.infrastructure.runtime.paths import resolve_home
@@ -55,14 +54,7 @@ def load_settings(path: Path | None = None) -> LLMSettings:
 
 def save_settings(settings: LLMSettings, path: Path | None = None) -> bool:
     """Write atomically, keeping every other key. False if it could not be written."""
-    target = path or settings_path()
-    data = _read(target)
-    data[KEY] = {"enabled": settings.enabled, "device": settings.device, "idle_minutes": settings.idle_minutes}
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(temporary, target)
-        return True
-    except OSError:
-        return False
+    from syami.infrastructure.runtime.settings_file import update_section
+
+    section = {"enabled": settings.enabled, "device": settings.device, "idle_minutes": settings.idle_minutes}
+    return update_section(path or settings_path(), KEY, section) is None  # never over an unreadable file (D-111)

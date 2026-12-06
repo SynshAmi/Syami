@@ -47,6 +47,7 @@ from syami.application.session.coordinator import (
     SearchOutcome,
     StatusOutcome,
     MemoryOutcome,
+    PersonalityOutcome,
     PreferenceOutcome,
     TaskPreviewOutcome,
     TaskQuestionOutcome,
@@ -158,6 +159,8 @@ def render(console: Console, outcome) -> None:
         render_memory(console, outcome)
     elif isinstance(outcome, PreferenceOutcome):
         render_preference(console, outcome)
+    elif isinstance(outcome, PersonalityOutcome):
+        render_personality(console, outcome)
     elif isinstance(outcome, TaskReportOutcome):
         render_task_report(console, outcome)
     elif isinstance(outcome, HistoryOutcome):
@@ -752,6 +755,12 @@ def render_memory(console: Console, outcome) -> None:
     else:
         console.print(Text("Nothing saved yet: Syami uses its defaults (normal replies, a little humour, brief "
                            "explanations, English; it asks how to organise).", "muted"))
+    if memory.personality is not None:
+        console.print(Text.assemble(("Saved personality: ", "brand.soft"), (memory.personality.summary(), ""),
+                                    ("  (/memory forget personality removes it)", "muted")))
+    if outcome.personality is not None:
+        console.print(Text.assemble(("This chat's personality (not saved): ", "brand.soft"),
+                                    (outcome.personality.summary(), "")))
     if outcome.session:
         console.print(Text("For this session only (not saved): " +
                            ", ".join(copy.style_words(k, v) for k, v in outcome.session.items()) + ".", "muted"))
@@ -761,6 +770,22 @@ def render_memory(console: Console, outcome) -> None:
     console.print(Text("/memory set <preference> <value>  ·  /memory forget <preference>  ·  /memory clear  ·  "
                        "/memory pause | resume", "brand.soft"))
     console.print(Text("  ·  ".join(f"{key}: {' | '.join(values)}" for key, values in KEYS.items()), "muted"))
+
+
+def render_personality(console: Console, outcome) -> None:
+    """A personality request (D-111): the traits in force are shown from the validated profile, never from model text."""
+    if outcome.action == "set" and outcome.profile is not None:
+        console.print(Text.assemble(("Personality for this chat: ", "ok"), (outcome.profile.summary(), "")))
+        if not outcome.asking_to_save:
+            console.print(Text("It isn't saved. \"Go back to your normal personality\" undoes it; \"from now on, always "
+                               "behave this way\" offers to keep it.", "muted"))
+    elif outcome.note:
+        console.print(Text(outcome.note, "warn" if outcome.action in ("failed", "needs_model") else "ok"))
+        if outcome.action == "restore" and outcome.profile is not None:
+            console.print(Text(outcome.profile.summary(), "muted"))
+    if outcome.asking_to_save and outcome.profile is not None:
+        console.print(Text(f"Save this as your default personality ({outcome.profile.summary()})? It would apply in "
+                           "every chat until you change it. Type yes to save, or no.", "brand.soft"))
 
 
 def render_preference(console: Console, outcome) -> None:

@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.7"  # v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
+PROMPT_VERSION = "interpreter-v1.8"  # v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -59,17 +59,25 @@ class SessionContext:
     workspace: str | None = None
     latest_complete: bool = False  # the latest set is a complete list ("all" can mean every item)
     style: str = ""  # the user's reply style (preferences.describe_style), "" for the defaults (M4, D-110)
+    budget: str = ""  # this reply's length (preferences.reply_budget), "" when normal (D-111)
 
     def describe(self) -> str:
         complete = ", a complete list" if self.latest_complete else ""
         latest = (f'R{self.latest_handle.lstrip("R")} "{self.latest_search}" ({self.latest_count} results{complete})'
                   if self.latest_handle and self.latest_search is not None else "none")
         style = f" Reply style: {self.style}." if self.style else ""
-        return f"Latest search: {latest}. Active workspace: {self.workspace or 'none'}.{style}"
+        budget = f" Length for this reply: {self.budget}." if self.budget and self.budget != "normal" else ""
+        return f"Latest search: {latest}. Active workspace: {self.workspace or 'none'}.{style}{budget}"
+
+    @property
+    def length(self) -> str:
+        if self.budget:
+            return self.budget
+        return "short" if "replies short" in self.style else "detailed" if "replies detailed" in self.style else "normal"
 
     @property
     def reply_limit(self) -> int:
-        return 220 if "replies short" in self.style else 700 if "replies detailed" in self.style else MAX_REPLY
+        return {"short": 220, "detailed": 700}.get(self.length, MAX_REPLY)
 
 
 @dataclass(frozen=True)
@@ -261,7 +269,7 @@ class Interpreter:
     def interpret(self, text: str, context: SessionContext) -> Interpretation:
         """Raises InterpretationError when the output cannot be used; LLM errors propagate."""
         _, schema, _ = load_prompt()
-        tokens = 320 if "replies detailed" in context.style else 200  # room for a detailed reply (D-110)
+        tokens = 320 if context.length == "detailed" else 200  # room for a detailed reply (D-110, D-111)
         result = self._chat(build_messages(text, context), schema=schema, max_tokens=tokens, temperature=0.0)
         try:
             raw = json.loads(result.content)
