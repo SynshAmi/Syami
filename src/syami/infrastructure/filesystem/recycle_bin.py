@@ -5,10 +5,12 @@ Ported from the M1 spike (`spikes/m1/fsops/winshell.py`), which E19 rounds 1–2
   the shell does not mark as recyclable (stops the no-bin case). One item per call.
 - `check()`: the pre-check the sink cannot replace (an item over the bin's capacity is announced as
   recyclable and then deleted permanently; a full bin makes Windows purge its oldest items): drive type,
-  "don't use the bin" settings and policies, the bin's capacity and current size with a safety margin.
+  file system (NTFS only), "don't use the bin" settings and policies, the bin's capacity and current size
+  with the safety margin P-013.
   Anything that cannot be read means **refuse** (fail safe).
 - the post-check (T10): the shell must report a bin item, the path must be gone, and the bin must have
-  grown by exactly one item; a path gone without a bin item is a permanent deletion by Windows.
+  grown by exactly one item and by the item's size; a path gone without a bin item is a permanent deletion
+  by Windows.
 - `restore()`: undo by a validated no-replace move of the `$R` item, then removal of its `$I` record,
   only when the `$I` record parses, names the journaled original path and the item still matches its
   digest. The shell's own "restore" verb is not used (it left orphaned records in testing).
@@ -31,11 +33,17 @@ from syami.infrastructure.filesystem import operations as fsops
 
 logger = logging.getLogger(__name__)
 
-# D-087: the margin that defines "unacceptable risk" of Windows purging older bin items. PROVISIONAL:
-# the M1 proposal (5 % of capacity or 50 MB, whichever is larger) until the E19 margin experiment
-# validates a value (docs/results.md D-098). It is deliberately conservative.
+# D-087 / P-013: the room the bin must keep after a recycle, max(5 % of capacity, 50 MiB). Validated by E19
+# (2026-12-06, D-106) on one NTFS fixed volume with the default bin size: no eviction, no permanent deletion and
+# zero accounting error at P-013, 10 MB, 1 MB and 0 margins (3 repetitions each, empty and half-full bin).
+# Supported scope: NTFS fixed drives only (`check` refuses everything else).
 MARGIN_FRACTION = 0.05
 MARGIN_MIN_BYTES = 50 * 1024 * 1024
+SUPPORTED_FILE_SYSTEMS = ("NTFS",)
+# Post-check (T10): the bin must grow by exactly one item and by the item's size. E19 measured a byte delta equal
+# to the logical size (error 0); the tolerance only absorbs folder bookkeeping. Anything larger, e.g. an older item
+# purged in the same moment, stops the task.
+SIZE_TOLERANCE = 1024 * 1024
 
 S_OK = 0
 E_NOINTERFACE = -2147467262
@@ -237,6 +245,25 @@ def margin_for(capacity: int) -> int:
     return max(int(capacity * MARGIN_FRACTION), MARGIN_MIN_BYTES)
 
 
+def bin_changed_unexpectedly(before: tuple[int, int], after: tuple[int, int], expected_size: int | None) -> bool:
+    """The post-check (T10) on SHQueryRecycleBinW (bytes, items) before and after one recycle: anything but
+    exactly one more item and a byte growth within SIZE_TOLERANCE of the item's size is unexpected. An unknown
+    item size cannot be verified, so it counts as unexpected (fail safe)."""
+    if after[1] - before[1] != 1 or expected_size is None:
+        return True
+    return abs((after[0] - before[0]) - expected_size) > SIZE_TOLERANCE
+
+
+def _logical_size(path: str) -> int | None:
+    """The item's size as the bin accounts it: a file's length, or the total of a folder's files."""
+    try:
+        if os.path.isdir(path) and not fsops.is_reparse_point(path):
+            return fsops.tree_summary(path).size
+        return os.lstat(path).st_size
+    except OSError:
+        return None
+
+
 # --- the current user's bin folder and $I records --------------------------------------------------------
 
 _SID: list[str] = []
@@ -336,7 +363,7 @@ class RecycleOutcome:
     bin_item: str | None  # the $R item Windows reported
     gone: bool  # the source path no longer exists
     detail: str = ""
-    bin_changed_unexpectedly: bool = False  # the bin did not grow by exactly this one item
+    bin_changed_unexpectedly: bool = False  # the bin did not grow by exactly this one item and its size
 
 
 class WindowsRecycleBin:
@@ -344,7 +371,7 @@ class WindowsRecycleBin:
 
     def check(self, items: list[tuple[str, int]]) -> list[RecycleCheck]:
         """§10.4 pre-check per drive for the items to recycle ((path, size) pairs): refuse network,
-        removable and unknown drives, a disabled bin, unreadable settings, an item larger than the bin,
+        removable and unknown drives, file systems other than NTFS, a disabled bin, unreadable settings, an item larger than the bin,
         and a batch total that would bring the bin within the safety margin of its capacity (D-087)."""
         by_drive: dict[str, list[tuple[str, int]]] = {}
         for path, size in items:
@@ -357,6 +384,12 @@ class WindowsRecycleBin:
                 if kind != fsops.DRIVE_FIXED:
                     checks.append(RecycleCheck(drive, False, f"{fsops.DRIVE_TYPE_NAMES.get(kind, 'this')} drives are "
                                                "not recycled by Syami (Windows may delete permanently there)", batch=batch))
+                    continue
+                system = fsops.file_system(drive)
+                if system not in SUPPORTED_FILE_SYSTEMS:
+                    checks.append(RecycleCheck(drive, False, f"Syami recycles only on NTFS drives (this drive is "
+                                               f"{system or 'of an unknown file system'}), the only kind its "
+                                               "Recycle Bin check was validated on", batch=batch))
                     continue
                 settings = bin_settings(drive)
                 if settings.disabled:
@@ -387,6 +420,7 @@ class WindowsRecycleBin:
     def recycle(self, path: str) -> RecycleOutcome:
         """Recycle one item (one call per item) and post-check it (T10)."""
         before = query_bin(path)
+        expected_size = _logical_size(path)
         _com_init()
         ole32 = ctypes.OleDLL("ole32")
         shell32 = ctypes.OleDLL("shell32")
@@ -428,7 +462,7 @@ class WindowsRecycleBin:
         unexpected = False
         try:
             after = query_bin(path)
-            unexpected = bool(bin_item) and after[1] - before[1] != 1
+            unexpected = bool(bin_item) and bin_changed_unexpectedly(before, after, expected_size)
         except OSError:
             unexpected = True
         detail = "" if bin_item else f"the shell did not recycle it (0x{hr:08x})"

@@ -43,6 +43,10 @@ if _kernel32 is not None:
     _kernel32.GetVolumePathNameW.restype = wt.BOOL
     _kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
     _kernel32.GetVolumeNameForVolumeMountPointW.restype = wt.BOOL
+    _kernel32.GetVolumeInformationW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD, ctypes.POINTER(wt.DWORD),
+                                                ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD), wt.LPWSTR,
+                                                wt.DWORD]
+    _kernel32.GetVolumeInformationW.restype = wt.BOOL
 
 
 class DestinationExists(FileExistsError):
@@ -182,6 +186,16 @@ def drive_type(path: str) -> int:
     if _kernel32 is None:
         return DRIVE_FIXED
     return int(_kernel32.GetDriveTypeW(volume_root(path)))
+
+
+def file_system(path: str) -> str | None:
+    """The file system name of the volume holding `path` ("NTFS", "ReFS", "exFAT", ...); None if unknown."""
+    if _kernel32 is None:
+        return None
+    name = ctypes.create_unicode_buffer(64)
+    if not _kernel32.GetVolumeInformationW(volume_root(path), None, 0, None, None, None, name, len(name)):
+        return None
+    return name.value or None
 
 
 def free_space(path: str) -> int:

@@ -648,7 +648,7 @@ def test_real_recycle_bin_round_trip(tmp_path):  # pragma: no cover - environmen
     try:
         target = write(folder / "disposable.txt", "disposable e19 content")
         svc = TaskService(tmp_path / "syami_home" / "syami.sqlite3")
-        svc.env.allow_recycle = True  # the opt-in check of the real adapter; the build keeps recycling off
+        assert svc.env.allow_recycle  # the opt-in check of the real adapter (it touches this drive's real bin)
         report = run(svc, spec(TaskType.RECYCLE, [target]))
         assert report.results[0].state is OpState.DONE and "$Recycle.Bin" in (report.results[0].bin_item or "")
         assert not target.exists()
@@ -677,6 +677,7 @@ def test_windows_bin_precheck_refuses_every_unsafe_case(monkeypatch, drive, sett
 
     monkeypatch.setattr(recycle_bin.fsops, "volume_root", lambda path: "C:\\")
     monkeypatch.setattr(recycle_bin.fsops, "drive_type", lambda path: drive)
+    monkeypatch.setattr(recycle_bin.fsops, "file_system", lambda path: "NTFS")
     monkeypatch.setattr(recycle_bin, "bin_settings", lambda path: recycle_bin.BinSettings(settings[0], settings[1], "test"))
     monkeypatch.setattr(recycle_bin, "query_bin", lambda path: (used, 3))
     [check] = recycle_bin.WindowsRecycleBin().check([(f"C:\\x\\{i}", size) for i, size in enumerate(items)])
@@ -684,11 +685,67 @@ def test_windows_bin_precheck_refuses_every_unsafe_case(monkeypatch, drive, sett
     assert reason is None or reason in (check.reason or "")
 
 
+@pytest.mark.parametrize("system", ["ReFS", "exFAT", "FAT32", None])
+def test_windows_bin_precheck_refuses_every_file_system_but_ntfs(monkeypatch, system):
+    """E19 validated P-013 on NTFS only (D-106): other file systems on fixed drives are refused, unread ones too."""
+    from syami.infrastructure.filesystem import recycle_bin
+
+    monkeypatch.setattr(recycle_bin.fsops, "volume_root", lambda path: "D:\\")
+    monkeypatch.setattr(recycle_bin.fsops, "drive_type", lambda path: 3)
+    monkeypatch.setattr(recycle_bin.fsops, "file_system", lambda path: system)
+    monkeypatch.setattr(recycle_bin, "bin_settings", lambda path: recycle_bin.BinSettings(10**9, False, "test"))
+    monkeypatch.setattr(recycle_bin, "query_bin", lambda path: (0, 0))
+    [check] = recycle_bin.WindowsRecycleBin().check([("D:\\x", 10)])
+    assert not check.ok and "only on NTFS" in (check.reason or "")
+
+
+def test_windows_bin_precheck_uses_p013_at_the_e19_capacity(monkeypatch):
+    """The tested volume: capacity 160,432,128 bytes, P-013 = 50 MiB. Up to capacity - P-013 is allowed."""
+    from syami.infrastructure.filesystem import recycle_bin
+
+    capacity, used = 160_432_128, 10 * 2**20
+    assert recycle_bin.margin_for(capacity) == 50 * 2**20
+    monkeypatch.setattr(recycle_bin.fsops, "volume_root", lambda path: "C:\\")
+    monkeypatch.setattr(recycle_bin.fsops, "drive_type", lambda path: 3)
+    monkeypatch.setattr(recycle_bin.fsops, "file_system", lambda path: "NTFS")
+    monkeypatch.setattr(recycle_bin, "bin_settings", lambda path: recycle_bin.BinSettings(capacity, False, "test"))
+    monkeypatch.setattr(recycle_bin, "query_bin", lambda path: (used, 2))
+    room = capacity - 50 * 2**20 - used
+    [fits] = recycle_bin.WindowsRecycleBin().check([("C:\\x", room)])
+    [over] = recycle_bin.WindowsRecycleBin().check([("C:\\x", room + 1)])
+    assert fits.ok and not over.ok and "nearly full" in (over.reason or "")
+
+
+@pytest.mark.parametrize("before, after, size, unexpected", [
+    ((100, 2), (100 + 5000, 3), 5000, False),  # one more item, exactly its size (what E19 measured)
+    ((100, 2), (100 + 5000 + 2**20, 3), 5000, False),  # within the tolerance
+    ((100, 2), (100 + 5000, 2), 5000, True),  # same count: an older item went while this one arrived
+    ((100, 2), (100 + 5000, 4), 5000, True),  # two more items: something else changed the bin
+    ((100 * 2**20, 4), (100 * 2**20 + 40 * 2**20 - 30 * 2**20, 5), 40 * 2**20, True),  # count +1 but bytes short
+    ((100, 2), (100 + 5000, 3), None, True),  # the item's size could not be read: cannot verify
+])
+def test_post_check_compares_item_count_and_size(before, after, size, unexpected):
+    from syami.infrastructure.filesystem import recycle_bin
+
+    assert recycle_bin.bin_changed_unexpectedly(before, after, size) is unexpected
+
+
+def test_logical_size_of_a_file_and_a_folder(tmp_path):
+    from syami.infrastructure.filesystem import recycle_bin
+
+    write(tmp_path / "f" / "a.txt", "12345")
+    write(tmp_path / "f" / "sub" / "b.txt", "123")
+    assert recycle_bin._logical_size(str(tmp_path / "f" / "a.txt")) == 5
+    assert recycle_bin._logical_size(str(tmp_path / "f")) == 8
+    assert recycle_bin._logical_size(str(tmp_path / "missing")) is None
+
+
 def test_windows_bin_precheck_refuses_when_reading_fails(monkeypatch):
     from syami.infrastructure.filesystem import recycle_bin
 
     monkeypatch.setattr(recycle_bin.fsops, "volume_root", lambda path: "C:\\")
     monkeypatch.setattr(recycle_bin.fsops, "drive_type", lambda path: 3)
+    monkeypatch.setattr(recycle_bin.fsops, "file_system", lambda path: "NTFS")
     monkeypatch.setattr(recycle_bin, "bin_settings", lambda path: recycle_bin.BinSettings(10**9, False, "test"))
 
     def broken(path):
@@ -699,13 +756,18 @@ def test_windows_bin_precheck_refuses_when_reading_fails(monkeypatch):
     assert not check.ok and "could not be checked" in (check.reason or "")
 
 
-# --- the development restriction: no Recycle Bin until E19 validates P-013 ---------------------------------------
+# --- the recycling switch: on since E19 validated P-013 (D-106); the off path stays tested -----------------------
 
-def test_this_build_keeps_recycling_off():
+def test_this_build_enables_recycling():
     from syami.application.tasks.planning import RECYCLING_ENABLED, TaskEnvironment
 
-    assert RECYCLING_ENABLED is False
-    assert TaskEnvironment(recycler=FakeRecycleBin(Path("unused"))).allow_recycle is False
+    assert RECYCLING_ENABLED is True
+    assert TaskEnvironment(recycler=FakeRecycleBin(Path("unused"))).allow_recycle is True
+
+
+def test_the_file_system_of_this_repository_drive_is_read():
+    system = fsops.file_system(str(Path(__file__)))
+    assert system is None or system.isalnum()  # e.g. "NTFS"; None only off Windows
 
 
 def test_recycle_is_refused_and_nothing_changes(tmp_path, work):

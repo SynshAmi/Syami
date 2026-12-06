@@ -47,13 +47,12 @@ from syami.infrastructure.filesystem import operations as fsops
 
 FREE_SPACE_RESERVE = 100 * 1024 * 1024  # copies leave at least this much free on the destination volume
 
-# Development restriction (owner, 2026-12-05): until the E19 margin experiment validates P-013 (D-087: the margin
-# is validated before recycling ships), nothing is sent to the Recycle Bin. Recycle tasks and moves to another
-# drive (which recycle the original) are refused with the reason; same-volume moves, renames, copies and
-# folders work. Undo that would recycle a copy says so. Set to True only after the owner accepts the E19 result.
-RECYCLING_ENABLED = False
-RECYCLING_OFF = ("Sending files to the Recycle Bin is turned off in this build until its safety check is validated "
-                 "(E19).")
+# Recycling ships (owner, 2026-12-06, D-106): E19 validated P-013 on an NTFS fixed drive. The adapter's pre-check
+# refuses every other drive type and file system, and any recycle that would leave less than P-013 of room. With
+# False (a test or a future restriction), recycle tasks and moves to another drive (which recycle the original)
+# are refused with the reason; same-volume moves, renames, copies and folders still work.
+RECYCLING_ENABLED = True
+RECYCLING_OFF = "Sending files to the Recycle Bin is turned off in this build."
 
 
 @dataclass

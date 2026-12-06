@@ -1,6 +1,6 @@
 # E19: Recycle Bin safety-margin experiment (P-013, D-087)
 
-**Status: reduced protocol (owner direction 2026-12-05); harness prepared and corrected after the owner's review (2026-12-05: incomplete `$I`/`$R` pairs, verified prefill, host-bin and completeness checks in the verdict, recoverable setup); not run.** It replaces the earlier five-volume, ~180-case design, which was disproportionate. The run needs an elevated attach and detach of a disposable VHDX (the owner runs those two scripts).
+**Status: run 2026-12-06 (third attempt): valid, P-013 supported (exit code 0); decision D-106 in `docs/results.md`, recycling enabled on NTFS fixed drives only.** Capacity C = 160,432,128 bytes, P-013 = 50 MiB; 30/30 calls; no eviction or permanent deletion at any margin down to 0; accounting error 0; A+ and B+ detected 3/3; host bin unchanged. Reduced protocol (owner direction 2026-12-05); harness corrected after the owner's review (2026-12-05) and after two failed attempts (2026-12-06: ctypes signatures; deferred eviction, rule 0). It replaces the earlier five-volume, ~180-case design, which was disproportionate. The run needs an elevated attach and detach of a disposable VHDX (the owner runs those two scripts).
 
 ## 1. The question
 
@@ -75,4 +75,4 @@ Elevation is needed only to create/attach and to detach/delete the VHDX; the exp
 - Setup fails after creating the VHDX (`SETUP FAILED`, then `RECOVERY: …` and `Next: run vhd_teardown_e19.ps1`): run step 4. Without `identity.json` it runs in recovery mode, identifies the disk from the VHDX path alone (path, file-backed bus, 4 GB, never disk 0/boot/system), detaches it and deletes only that file. If it prints `RECOVERY FAILED` or `TEARDOWN FAILED`, stop and send the output; do not detach or delete disks by number in Disk Management.
 - The runner aborts or reports invalid: run step 4 anyway, then send the output.
 
-**Untested until the run:** the elevated scripts (parsed and checked statically; derived from the M1 scripts that ran in round 2); the runtime.
+**Tested by the 2026-12-06 run:** the elevated setup and teardown (teardown left the disks and volumes as in the pre-setup snapshot).
