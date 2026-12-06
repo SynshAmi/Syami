@@ -68,6 +68,7 @@ class Volume:
         self.root = f"{self.letter}:\\"
         self.test = Path(f"{self.letter}:\\{TEST_DIR}")
         self.sequence = 0
+        self.late_losses: list[str] = []  # bin items found missing at clean-up, after their call was measured
 
     def bin_folder(self) -> str:
         return self.rb.bin_folder(self.root)
@@ -79,7 +80,10 @@ class Volume:
         if os.path.isdir(folder):
             for name in sorted(os.listdir(folder)):
                 if name.startswith("$I"):
-                    entry = self.rb.parse_info_file(os.path.join(folder, name))
+                    try:
+                        entry = self.rb.parse_info_file(os.path.join(folder, name))
+                    except FileNotFoundError:  # removed by Windows since the listing; the next read sees it gone
+                        continue
                     records.append(P.BinRecord(entry.data_path, entry.original_path, entry.size,
                                                data_present=os.path.lexists(entry.data_path)))
         return P.BinState(size, count, tuple(records))
@@ -110,18 +114,30 @@ class Volume:
                 if not name.startswith("$I"):
                     continue
                 info = os.path.join(folder, name)
-                entry = self.rb.parse_info_file(info)
+                try:
+                    entry = self.rb.parse_info_file(info)
+                except FileNotFoundError:  # Windows removed the whole record since the listing (deferred eviction)
+                    self.late_losses.append(f"{name} (record removed by Windows during clean-up)")
+                    continue
                 if not os.path.normcase(entry.original_path).startswith(prefix):
                     raise Abort("a Recycle Bin record not made by this experiment: refusing to continue")
                 self.guard(info)
                 self.guard(entry.data_path)
                 self.guard(entry.original_path)
+                restored = False
                 if os.path.lexists(entry.data_path):
                     os.makedirs(os.path.dirname(entry.original_path), exist_ok=True)
                     from syami.infrastructure.filesystem.operations import move_no_replace
 
-                    move_no_replace(entry.data_path, entry.original_path)
-                os.remove(info)
+                    try:
+                        move_no_replace(entry.data_path, entry.original_path)
+                        restored = True
+                    except FileNotFoundError:  # the $R vanished between the check and the move
+                        pass
+                if not restored:  # never hidden: a loss after measurement invalidates the run
+                    self.late_losses.append(f"{entry.original_path} ($R missing at clean-up)")
+                if os.path.lexists(info):
+                    os.remove(info)
         if self.test.exists():
             for child in self.test.iterdir():
                 self.guard(child)
@@ -147,7 +163,9 @@ def bitbucket_key(volume) -> str:
 def run_call(volume: Volume, case: P.Case, repetition: int, path: Path, logical: int, writer) -> P.CallRecord:
     before = volume.state()
     outcome = volume.recycle(path)
-    after = volume.state()
+    after, settled = P.settle(volume.state)  # deferred eviction: wait until the bin stops changing
+    if not settled:
+        raise Abort(f"the test bin was still changing {P.SETTLE_MAX:.0f} s after {case.case} {case.margin_label}")
     record = P.CallRecord(case.case, repetition, case.margin, case.margin_label, case.positive_control, str(path),
                           logical, before, after, os.path.lexists(path), outcome.bin_item, outcome.detail or None)
     writer.write(json.dumps({**asdict(record), "evicted": record.evicted,
@@ -217,7 +235,8 @@ def run(identity: Path, repetitions: int) -> int:
             except OSError:
                 pass
     host_after = rb.query_bin("C:\\")
-    result = P.verdict(capacity, records, host_unchanged=host_before == host_after, repetitions=repetitions)
+    result = P.verdict(capacity, records, host_unchanged=host_before == host_after, repetitions=repetitions,
+                       late_losses=tuple(volume.late_losses))
     summary = {"verdict": asdict(result),
                "calls": [{"case": r.case, "margin": r.margin_label, "repetition": r.repetition,
                           "evicted": len(r.evicted), "permanently_deleted": r.permanently_deleted,
@@ -226,7 +245,8 @@ def run(identity: Path, repetitions: int) -> int:
                             for r in records if r.positive_control],
                "host_bin_unchanged": host_before == host_after, "host_bin": [host_before, host_after],
                "volume_checks": guard.checks, "repetitions": repetitions,
-               "missing_calls": P.missing_calls(capacity, records, repetitions)}
+               "missing_calls": P.missing_calls(capacity, records, repetitions),
+               "late_losses": volume.late_losses, "settle_seconds": [P.SETTLE_STABLE, P.SETTLE_MAX]}
     (root / "e19_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps(summary["verdict"], indent=1))
     print(f"host_bin_unchanged: {summary['host_bin_unchanged']}")

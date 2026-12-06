@@ -4,6 +4,7 @@ static checks of the scripts. Nothing here creates, attaches or recycles anythin
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -246,3 +247,76 @@ def test_scripts_keep_the_identity_safeguards():
     assert not {"SHEmptyRecycleBinW", "SHEmptyRecycleBin", "EmptyRecycleBin"} & names  # code, not docstrings
     assert "SetValueEx" not in names  # no registry writes
     assert runner.count("guard(") >= 6 and "query_bin(\"C:\\\\\")" in runner
+
+
+# --- deferred eviction (run 2, 2026-12-06): settle before measuring; losses at clean-up invalidate ------------
+
+def test_settle_waits_until_the_bin_stops_changing():
+    clock = [0.0]
+    reads = iter([1, 1, 2, 2, 2] + [2] * 50)  # the bin changes once (a deferred eviction), then stays still
+    value, settled = P.settle(lambda: next(reads), stable_for=3, max_wait=60, clock=lambda: clock[0],
+                              sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+    assert value == 2 and settled and clock[0] >= 5  # 2 s until the change, then 3 s stable
+    counter = iter(range(1000))
+    value, settled = P.settle(lambda: next(counter), stable_for=3, max_wait=10, clock=lambda: clock[0],
+                              sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+    assert not settled  # never still: reported, never treated as settled
+
+
+def test_a_loss_found_after_measurement_invalidates_an_otherwise_clean_run():
+    result = P.verdict(CAP, _records(set()), host_unchanged=True, late_losses=("P:\syami_e19_x\prefill\m82",))
+    assert not result.valid and not result.supported and "after their call was measured" in result.reason
+
+
+def test_clear_records_a_vanished_data_file_instead_of_crashing(tmp_path):
+    from types import SimpleNamespace
+
+    from spikes.e19_margin import run_e19_margin as R
+
+    test = tmp_path / "syami_e19_x"
+    (test / "prefill").mkdir(parents=True)
+    bin_folder = tmp_path / "bin"
+    bin_folder.mkdir()
+    kept, lost = test / "prefill" / "m1.syami-e19", test / "prefill" / "m2.syami-e19"
+    (bin_folder / "$Ia").write_bytes(b"")
+    (bin_folder / "$Ra").write_bytes(b"data")
+    (bin_folder / "$Ib").write_bytes(b"")  # its $R was evicted by Windows: missing
+    entries = {"$Ia": (bin_folder / "$Ra", kept), "$Ib": (bin_folder / "$Rb", lost)}
+    rb = SimpleNamespace(
+        bin_folder=lambda root: str(bin_folder), query_bin=lambda root: (0, 0),
+        parse_info_file=lambda info: SimpleNamespace(data_path=str(entries[os.path.basename(info)][0]),
+                                                     original_path=str(entries[os.path.basename(info)][1]), size=4))
+    volume = R.Volume.__new__(R.Volume)
+    volume.rb, volume.guard, volume.root, volume.test, volume.late_losses = rb, lambda p: None, "P:\\", test, []  # pyrefly: ignore[bad-assignment]
+    volume.clear()
+    assert volume.late_losses == [f"{lost} ($R missing at clean-up)"]  # recorded, not hidden
+    assert os.listdir(bin_folder) == []  # both records removed; the kept item was restored, then deleted
+
+
+def test_clear_survives_the_data_file_vanishing_during_the_move(tmp_path, monkeypatch):
+    """The run-2 crash: the $R existed when checked and was gone when moved (WinError 2)."""
+    from types import SimpleNamespace
+
+    from spikes.e19_margin import run_e19_margin as R
+    from syami.infrastructure.filesystem import operations
+
+    test = tmp_path / "syami_e19_x"
+    test.mkdir()
+    bin_folder = tmp_path / "bin"
+    bin_folder.mkdir()
+    (bin_folder / "$Ic").write_bytes(b"")
+    (bin_folder / "$Rc").write_bytes(b"data")
+    original = test / "prefill" / "m3.syami-e19"
+
+    def vanished(source, destination):
+        os.remove(source)  # Windows evicts it at that moment
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    monkeypatch.setattr(operations, "move_no_replace", vanished)
+    rb = SimpleNamespace(bin_folder=lambda root: str(bin_folder), query_bin=lambda root: (0, 0),
+                         parse_info_file=lambda info: SimpleNamespace(data_path=str(bin_folder / "$Rc"),
+                                                                      original_path=str(original), size=4))
+    volume = R.Volume.__new__(R.Volume)
+    volume.rb, volume.guard, volume.root, volume.test, volume.late_losses = rb, lambda p: None, "P:\\", test, []  # pyrefly: ignore[bad-assignment]
+    volume.clear()
+    assert volume.late_losses == [f"{original} ($R missing at clean-up)"] and os.listdir(bin_folder) == []

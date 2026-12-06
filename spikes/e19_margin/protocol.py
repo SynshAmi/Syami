@@ -20,6 +20,11 @@ PREFILL = 0.50
 CONTROL_PREFILL = 0.80
 MARKER_SUFFIX = ".syami-e19"  # every file the experiment creates carries it
 MARKER_HEADER = b"SYAMI-E19-MARKER\n"
+# Windows evicts older bin items *after* the recycle call returns (seen in run 2, 2026-12-06: B+ showed no
+# eviction at once; the oldest marker vanished seconds later). The "after" state is therefore read only once the
+# bin listing has been unchanged for SETTLE_STABLE seconds (at most SETTLE_MAX).
+SETTLE_STABLE = 10.0
+SETTLE_MAX = 120.0
 
 
 def p013_margin(capacity: int) -> int:
@@ -86,6 +91,27 @@ class BinState:
     def originals(self) -> set[str]:
         """Originals held recoverably: a complete $I/$R pair names them."""
         return {r.original.lower() for r in self.complete()}
+
+
+def settle(read, stable_for: float = SETTLE_STABLE, max_wait: float = SETTLE_MAX, clock=None, sleep=None,
+           interval: float = 1.0):
+    """Poll `read()` until it returns the same value for `stable_for` seconds. Returns (value, settled)."""
+    import time
+
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    start = clock()
+    value = read()
+    since = start
+    while True:
+        now = clock()
+        if now - since >= stable_for:
+            return value, True
+        if now - start >= max_wait:
+            return value, False
+        sleep(interval)
+        current = read()
+        if current != value:
+            value, since = current, clock()
 
 
 def check_start(state: BinState, expected: list[str], target: int) -> list[str]:
@@ -179,10 +205,12 @@ def missing_calls(capacity: int, records: list[CallRecord], repetitions: int = R
 
 
 def verdict(capacity: int, records: list[CallRecord], *, host_unchanged: bool,
-            repetitions: int = REPETITIONS) -> Verdict:
+            repetitions: int = REPETITIONS, late_losses: tuple[str, ...] = ()) -> Verdict:
     """The pre-registered rule (protocol §2):
     1. valid only if every planned call ran exactly once per repetition, every positive control was detected
-       in every repetition, and the host C: Recycle Bin is unchanged (otherwise the run proves nothing);
+       in every repetition, the host C: Recycle Bin is unchanged, and no item disappeared after its call was
+       measured (`late_losses`: a loss the settled snapshot missed cannot be attributed to a call); otherwise
+       the run proves nothing;
     2. P-013 is supported if no call at the P-013 margin or at the grid step below it evicted or deleted
        anything, and the largest accounting error is below that lower step;
     3. otherwise it is not supported, and recycling stays off."""
@@ -197,6 +225,10 @@ def verdict(capacity: int, records: list[CallRecord], *, host_unchanged: bool,
     if not host_unchanged:
         return Verdict(False, capacity, p013, smallest_clean, max_error, False,
                        "INVALID: the C: Recycle Bin changed during the run, so the result cannot be accepted")
+    if late_losses:
+        return Verdict(False, capacity, p013, smallest_clean, max_error, False,
+                       f"INVALID: {len(late_losses)} item(s) disappeared from the bin after their call was measured: "
+                       + "; ".join(late_losses[:3]))
     missing = missing_calls(capacity, records, repetitions)
     if repetitions < REPETITIONS or missing:
         return Verdict(False, capacity, p013, smallest_clean, max_error, False,
