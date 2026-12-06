@@ -91,10 +91,23 @@ def test_a_profile_keeps_only_the_fixed_traits():
     assert "delete" not in json.dumps(profile.stored())
 
 
+def test_explicit_humour_words_fill_a_missing_humour_trait_only():
+    assert pers.Profile.from_raw({"formality": "formal"}, "be formal, no jokes at all").values()["humour"] == "off"
+    assert pers.Profile.from_raw({"tone": "warm"}, "be witty and warm").values()["humour"] == "playful"
+    assert pers.Profile.from_raw({"humour": "light"}, "no jokes").values()["humour"] == "light"  # the model's stands
+
+
+def test_middle_values_carry_no_style_and_are_dropped():
+    raw = {"tone": "neutral", "formality": "neutral", "expressiveness": "balanced", "reply_length": "normal",
+           "humour": "playful"}
+    assert pers.Profile.from_raw(raw, "x").values() == {"humour": "playful"}
+    with pytest.raises(pers.PersonalityError):
+        pers.Profile.from_raw({"tone": "neutral", "reply_length": "normal"}, "x")
+
+
 @pytest.mark.parametrize("raw", [
-    {"understood": False, "tone": "warm"},  # not a description
-    {"understood": True, "tone": "angry", "humour": "very"},  # nothing usable
-    {"understood": True},
+    {"tone": "angry", "humour": "very"},  # nothing usable
+    {},
     "not an object",
 ])
 def test_unusable_readings_are_refused(raw):

@@ -38,6 +38,10 @@ TRAITS: dict[str, tuple[str, ...]] = {
 }
 FLAGS = ("challenge", "patient")
 SHARED = ("humour", "reply_length", "explanations")  # the traits that are also M4 preferences
+_NEUTRAL = ("neutral", "balanced", "normal")
+_NO_HUMOUR = re.compile(r"\b(?:no|without(?:\s+(?:any|unnecessary))?|zero)\s+(?:jokes|humou?r|banter)\b|\b(?:don'?t|do not)"
+                        r"\s+joke\b|\bno\s+jokes\b", re.I)
+_PLAYFUL = re.compile(r"\b(?:witty|playful|funny|jokey)\b", re.I)
 PROMPT = Path(__file__).with_name("interpreter") / "prompts" / "personality_v1.md"
 PROMPT_VERSION = "personality-v1"
 MAX_DESCRIPTION = 160  # the user's words, kept for display only (never given to the model again)
@@ -58,9 +62,16 @@ class Profile:
     def from_raw(cls, raw: Any, description: str) -> "Profile":
         """A validated profile from the model's output: unknown fields and values are dropped. Raises
         PersonalityError when nothing usable is left."""
-        if not isinstance(raw, dict) or raw.get("understood") is False:
+        if not isinstance(raw, dict):
             raise PersonalityError("that didn't read as a description of how I should talk")
-        traits = tuple(sorted((k, raw[k]) for k in TRAITS if raw.get(k) in TRAITS[k]))
+        # the middle values say nothing about a style; kept, they would override the user's saved preferences
+        found = {k: raw[k] for k in TRAITS if raw.get(k) in TRAITS[k] and raw[k] not in _NEUTRAL}
+        if "humour" not in found:  # explicit words the small model sometimes misses ("no jokes at all")
+            if _NO_HUMOUR.search(description):
+                found["humour"] = "off"
+            elif _PLAYFUL.search(description):
+                found["humour"] = "playful"
+        traits = tuple(sorted(found.items()))
         flags = tuple(f for f in FLAGS if raw.get(f) is True)
         if not traits and not flags:
             raise PersonalityError("I couldn't turn that into a style I can follow")
@@ -154,8 +165,7 @@ def read_request(text: str) -> tuple[str, str] | None:
 # --- reading a description with the model (once per request) ---------------------------------------------------------
 
 def schema() -> dict:
-    properties: dict[str, Any] = {"understood": {"type": "boolean"}}
-    properties.update({trait: {"enum": [*values, None]} for trait, values in TRAITS.items()})
+    properties: dict[str, Any] = {trait: {"enum": [*values, None]} for trait, values in TRAITS.items()}
     properties.update({flag: {"type": ["boolean", "null"]} for flag in FLAGS})
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
