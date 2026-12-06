@@ -261,7 +261,8 @@ class Interpreter:
     def interpret(self, text: str, context: SessionContext) -> Interpretation:
         """Raises InterpretationError when the output cannot be used; LLM errors propagate."""
         _, schema, _ = load_prompt()
-        result = self._chat(build_messages(text, context), schema=schema, max_tokens=320 if "replies detailed" in context.style else 200, temperature=0.0)
+        tokens = 320 if "replies detailed" in context.style else 200  # room for a detailed reply (D-110)
+        result = self._chat(build_messages(text, context), schema=schema, max_tokens=tokens, temperature=0.0)
         try:
             raw = json.loads(result.content)
         except ValueError as error:

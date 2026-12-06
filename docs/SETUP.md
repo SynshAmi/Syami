@@ -60,6 +60,21 @@ The greeting appears at once. The search model loads in the background, so the f
 - `find duplicates [in <folder>]`: identical files by content; the oldest copy is kept and the others become a list (`move all of R5 to D:\Duplicates`);
 - `clean up [<folder>]`: lists of large (100 MB+), old (untouched for 2 years) and duplicate files to act on; other thresholds with `/list files larger than 500 MB`.
 
+**Preferences (`/memory`)**: Syami remembers five things about how you like it to work, and nothing else:
+
+| Preference | Values | What it changes |
+|---|---|---|
+| `reply_length` | short, normal, detailed | how long its conversational replies are |
+| `humour` | off, light, playful | how much humour they carry |
+| `explanations` | brief, detailed | how much it explains |
+| `language` | English, Hinglish | the language of its conversational replies |
+| `organise_by` | type, extension, year, month, size | how to sort when you say "organise <folder>" without saying how |
+
+- `/memory` shows what is saved, where each value came from ("you said so"), and whether learning is paused; `/memory set <preference> <value>`, `/memory forget <preference>`, `/memory clear` (asks first), `/memory pause` / `/memory resume`.
+- Or just say it: "keep your replies short from now on", "from now on, organise by date" are saved ("Memory updated."). Without "from now on", an instruction ("don't joke around", "let's use Hinglish") applies to this session only. "Actually, …" corrects a value you saved before.
+- Preferences change only conversational replies (with the language model on, its replies follow them too) and the default sort key, which the preview names. Previews, confirmations, reports, warnings and errors are always the same plain English. A saved `organise_by` never skips a question about anything else, the preview or your yes.
+- They are kept in `settings.json` in Syami's data folder, on this computer. Learning from repeated feedback is a later step; `/memory pause` already stops it.
+
 **Text in images (OCR)** needs nothing extra: Windows' built-in OCR reads screenshots, photos of documents and scanned PDFs during indexing, with the Windows languages installed (Settings → Time & language). Matches show "OCR text"; recognition can make mistakes. A scanned PDF is read from its page images (first 50 pages).
 
 ## Optional: visual search
