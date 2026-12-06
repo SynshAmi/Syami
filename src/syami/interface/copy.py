@@ -14,9 +14,16 @@ def time_greeting(hour: int) -> str:
     return "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 17 else "Good evening"
 
 
-def greeting(first_time: bool, hour: int) -> str:
+def greeting(first_time: bool, hour: int, style: dict | None = None) -> str:
     if first_time:
         return f"{time_greeting(hour)}! Welcome to Syami. Let's set up your first workspace."
+    style = style or {}
+    if style.get("language") == "Hinglish":
+        return f"{time_greeting(hour)}! Wapas swagat hai. Batao, kya dhoondhna hai?"
+    if style.get("humour") == "off" or style.get("reply_length") == "short":
+        return f"{time_greeting(hour)}. Ready when you are."
+    if style.get("humour") == "playful":
+        return f"{time_greeting(hour)}! Welcome back. Which file are we hunting today?"
     return f"{time_greeting(hour)}! Welcome back. Ready when you are."
 
 HELP_INTRO = ("Tell me what you remember about a file (words in it, its name, type, folder or dates) "
@@ -48,6 +55,8 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/status", "folders, index, queue and models"),
     ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/llm", "the local language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
+    ("/memory", "what I remember about your preferences  ·  set <preference> <value>  ·  forget <preference>  ·  "
+                "clear  ·  pause | resume  ·  or just say \"keep replies short from now on\""),
     ("/mascot", "on · off (hide Syami; sleep and wake work too)  ·  auto · sixel · blocks · text (saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
@@ -92,6 +101,12 @@ MESSAGES = {
     "no_workspaces": "There's no workspace yet. Create one with /workspaces new <name>, or add a folder with /folders add <path>.",
     "workspace_error": "{reason}",
     "chat_llm": "{text}",
+    "memory_usage": ("Forms: /memory, /memory set <preference> <value>, /memory forget <preference>, /memory clear, "
+                     "/memory pause, /memory resume. Preferences: reply_length, humour, explanations, language, "
+                     "organise_by."),
+    "memory_error": "{message}",
+    "memory_clear_confirm": ("Clear every saved preference? Syami goes back to its defaults (learning stays as it "
+                             "is). Type yes to clear, or no."),
     "refine_unclear": ("I couldn't work out how to change the last search (\"{previous}\"). "
                        "Type the whole search you want, e.g. {previous} from 2023."),
     "undo_unavailable": "There's nothing to undo yet.",
@@ -124,13 +139,74 @@ def action_unavailable(action: str, handle: str, number: int) -> str:
             f"For now, details {number} shows where {handle}.{number} lives.")
 
 
-def chat_reply(text: str) -> str:
+def chat_reply(text: str, style: dict | None = None) -> str:
+    """The deterministic conversational replies, in the user's style (preferences, D-110): language, humour,
+    reply length and explanation depth. Only these light replies vary; nothing factual or safety-related does."""
+    style = style or {}
+    hinglish = style.get("language") == "Hinglish"
+    humour, length = style.get("humour", "light"), style.get("reply_length", "normal")
+    detailed = length == "detailed" or style.get("explanations") == "detailed"
     lowered = text.lower()
     if any(word in lowered for word in ("thank", "thx", "shukriya", "dhanyavaad")) or lowered.strip(" !.") == "ty":
-        return "Anytime."
+        if hinglish:
+            return "Arre, koi baat nahi!" if humour == "playful" else "Koi baat nahi."
+        return {"off": "You're welcome.", "playful": "Anytime. Files are my cardio."}.get(humour, "Anytime.")
     if any(phrase in lowered for phrase in ("who are you", "what are you", "what is syami", "who is syami",
                                             "about yourself")):
-        return ("I'm Syami, a file assistant that runs on this computer. I find files from whatever you remember "
-                "about them, and I can move, copy, rename and recycle them with a preview first. Nothing leaves your "
-                "machine; /help shows what works.")
-    return "Hey. What are we looking for?"
+        if hinglish:
+            return ("Main Syami hoon: is computer ki files dhoondhti aur organise karti hoon, har change se pehle "
+                    "preview ke saath. Sab kuch isi machine par rehta hai; /help dekho.")
+        if length == "short":
+            return "I'm Syami: I find and organise the files on this computer, with a preview before any change."
+        about = ("I'm Syami, a file assistant that runs on this computer. I find files from whatever you remember "
+                 "about them, and I can move, copy, rename and recycle them with a preview first. Nothing leaves your "
+                 "machine; /help shows what works.")
+        if detailed:
+            about += (" Searches combine words, meaning and file details; organising (sort, batch rename, duplicates, "
+                      "clean-up) works the same way: you see the plan, say yes, and can undo it.")
+        return about
+    if hinglish:
+        return "Haan ji! Aaj kaunsi file dhoondhni hai?" if humour == "playful" else "Haan, bolo: kya dhoondhna hai?"
+    return {"off": "Hi. What should I find?", "playful": "Hey! Which file are we hunting today?"}.get(
+        humour, "What should I find?" if length == "short" else "Hey. What are we looking for?")
+
+
+def out_of_scope(style: dict | None = None) -> str:
+    style = style or {}
+    if style.get("language") == "Hinglish":
+        return "Yeh mere kaam se bahar hai: main is computer ki files dhoondhti aur organise karti hoon. /help dekho."
+    if style.get("reply_length") == "short":
+        return "That's outside what I do. /help shows what works."
+    if style.get("humour") == "playful":
+        return ("I wish, but my world is the files on this computer. Ask me to find or organise something; /help "
+                "shows what works.")
+    return MESSAGES["out_of_scope"]
+
+
+_STYLE_WORDS = {
+    ("reply_length", "short"): "short replies", ("reply_length", "normal"): "normal-length replies",
+    ("reply_length", "detailed"): "detailed replies", ("humour", "off"): "no jokes",
+    ("humour", "light"): "a little humour", ("humour", "playful"): "playful replies",
+    ("explanations", "brief"): "brief explanations", ("explanations", "detailed"): "detailed explanations",
+    ("language", "English"): "English", ("language", "Hinglish"): "Hinglish",
+}
+
+
+def style_words(key: str, value: str) -> str:
+    if key == "organise_by":
+        return f"organising by {value} when you don't say how"
+    return _STYLE_WORDS.get((key, value), f"{key} {value}")
+
+
+def preference_ack(saved: tuple, session_only: tuple, style: dict) -> list[str]:
+    """The acknowledgement of a style instruction: what was saved, and what holds for this session only."""
+    lines = []
+    if saved:
+        lines.append("Memory updated: " + ", ".join(style_words(i.key, i.value) for i in saved) + ". /memory shows it.")
+    if session_only:
+        what = ", ".join(style_words(i.key, i.value) for i in session_only)
+        if style.get("language") == "Hinglish":
+            lines.append(f"Theek hai: {what}, is session ke liye. Hamesha ke liye chahiye to \"from now on\" bolo.")
+        else:
+            lines.append(f"Okay: {what} for this session. Say \"from now on\" to keep it.")
+    return lines

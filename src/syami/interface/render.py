@@ -46,6 +46,8 @@ from syami.application.session.coordinator import (
     RemoveWorkspacePreview,
     SearchOutcome,
     StatusOutcome,
+    MemoryOutcome,
+    PreferenceOutcome,
     TaskPreviewOutcome,
     TaskQuestionOutcome,
     TaskReportOutcome,
@@ -152,6 +154,10 @@ def render(console: Console, outcome) -> None:
         render_task_preview(console, outcome)
     elif isinstance(outcome, TaskQuestionOutcome):
         render_task_question(console, outcome)
+    elif isinstance(outcome, MemoryOutcome):
+        render_memory(console, outcome)
+    elif isinstance(outcome, PreferenceOutcome):
+        render_preference(console, outcome)
     elif isinstance(outcome, TaskReportOutcome):
         render_task_report(console, outcome)
     elif isinstance(outcome, HistoryOutcome):
@@ -710,7 +716,9 @@ def render_message(console: Console, message: Message) -> None:
     elif message.code == "action_unavailable":
         text = copy.action_unavailable(message.data["action"], message.data["handle"], message.data["number"])
     elif message.code == "chat":
-        text = copy.chat_reply(message.data.get("text", ""))
+        text = copy.chat_reply(message.data.get("text", ""), message.data.get("style"))
+    elif message.code == "out_of_scope":
+        text = copy.out_of_scope(message.data.get("style"))
     else:
         template = copy.MESSAGES.get(message.code, message.code)
         try:
@@ -718,6 +726,46 @@ def render_message(console: Console, message: Message) -> None:
         except (KeyError, IndexError):
             text = template
     console.print(Text(text, "error" if message.error else ""))
+
+
+_SOURCE_WORDS = {"stated": "you said so", "confirmed": "you confirmed it", "inferred": "learned from use"}
+
+
+def render_memory(console: Console, outcome) -> None:
+    """`/memory`: what Syami remembers, where each value came from, this session's one-time style, learning."""
+    from syami.application.preferences import KEYS
+
+    memory = outcome.memory
+    if outcome.note:
+        console.print(Text(outcome.note, "ok"))
+    console.print(Text.assemble(("Memory", "bold"), ("  ·  kept in Syami's settings.json, on this computer", "muted")))
+    if memory.values:
+        table = Table(box=None, pad_edge=False, expand=False, header_style="muted")
+        for column in ("Preference", "Value", "From", "Updated"):
+            table.add_column(column, no_wrap=column != "From")
+        for key in KEYS:
+            if key in memory.values:
+                entry = memory.values[key]
+                table.add_row(Text(key, "brand.soft"), Text(entry.value), Text(_SOURCE_WORDS.get(entry.source, entry.source)),
+                              Text(entry.updated.replace("T", " ")[:16], "muted"))
+        console.print(table)
+    else:
+        console.print(Text("Nothing saved yet: Syami uses its defaults (normal replies, a little humour, brief "
+                           "explanations, English; it asks how to organise).", "muted"))
+    if outcome.session:
+        console.print(Text("For this session only (not saved): " +
+                           ", ".join(copy.style_words(k, v) for k, v in outcome.session.items()) + ".", "muted"))
+    console.print(Text.assemble(("Learning: ", "muted"), ("paused" if memory.learning_paused else "on", "warn" if
+                                memory.learning_paused else "ok"),
+                                (" (saved preferences apply either way)" if memory.learning_paused else "", "muted")))
+    console.print(Text("/memory set <preference> <value>  ·  /memory forget <preference>  ·  /memory clear  ·  "
+                       "/memory pause | resume", "brand.soft"))
+    console.print(Text("  ·  ".join(f"{key}: {' | '.join(values)}" for key, values in KEYS.items()), "muted"))
+
+
+def render_preference(console: Console, outcome) -> None:
+    for line in copy.preference_ack(outcome.saved, outcome.session_only, outcome.style):
+        console.print(Text(line, "ok" if line.startswith("Memory updated") else ""))
 
 
 def render_help(console: Console) -> None:

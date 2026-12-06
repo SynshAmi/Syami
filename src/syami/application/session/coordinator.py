@@ -93,10 +93,28 @@ class TaskPreviewOutcome:
     pending: Any  # application.tasks.service.PendingTask
     stale_reason: str | None = None  # the earlier approval was voided because something changed
     read_as: str | None = None  # M5: the command the language model's reading was checked as
+    default_note: str | None = None  # M4 (D-110): a saved default filled a missing part (said in the preview)
 
     @property
     def preview(self):
         return self.pending.preview
+
+
+@dataclass(frozen=True)
+class MemoryOutcome:
+    """`/memory`: what Syami remembers (application/preferences.py), this session's one-time style, and what
+    just changed."""
+    memory: Any  # preferences.Memory
+    session: dict
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class PreferenceOutcome:
+    """An explicit style instruction: what was saved, and what applies to this session only."""
+    saved: tuple  # preferences.Instruction
+    session_only: tuple
+    style: dict  # the style now in force (the acknowledgement uses it)
 
 
 @dataclass(frozen=True)
@@ -296,7 +314,8 @@ Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | Fol
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
            | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
-           | OpenOutcome | DuplicatesOutcome | CleanupOutcome | TaskQuestionOutcome)
+           | OpenOutcome | DuplicatesOutcome | CleanupOutcome | TaskQuestionOutcome | MemoryOutcome
+           | PreferenceOutcome)
 
 WRITE_COMMANDS = frozenset({"folders", "exclude", "models", "workspaces"})
 
@@ -322,6 +341,7 @@ class SessionCoordinator:
         self._next_handle = 1
         self._pending: ResultSet | None = None  # a result set waiting for clarification answers
         self._task_question: Any = None  # an incomplete task waiting for its missing part (clarify.TaskQuestion)
+        self._session_style: dict[str, str] = {}  # one-time style instructions: this session only, never saved
         self._shown: dict[str, int] = {}  # handle -> items shown so far
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
@@ -541,9 +561,12 @@ class SessionCoordinator:
 
         latest = self.latest()
         active = ws.active_workspace(self.db_path)
+        from syami.application.preferences import describe_style
+
         return SessionContext(latest.handle if latest else None, latest.search_text if latest else None,
                               len(latest.items) if latest else 0, active.name if active else None,
-                              latest_complete=bool(latest and latest.kind == "complete"))
+                              latest_complete=bool(latest and latest.kind == "complete"),
+                              style=describe_style(self.style()))
 
     def _interpret_and_dispatch(self, request: Request) -> Outcome:
         """A free-form turn goes through the interpreter when the language model can run; its validated
@@ -632,9 +655,9 @@ class SessionCoordinator:
         if kind is RequestKind.TASK:
             return self._task_from_text(request.text, request.task, request.args[0] if request.args else None)
         if kind is RequestKind.CHAT:
-            return Message("chat", {"text": request.text})
+            return Message("chat", {"text": request.text, "style": self.style()})
         if kind is RequestKind.OUT_OF_SCOPE:  # produced by the interpreter (chunk 7); answered plainly
-            return Message("out_of_scope", {"text": request.text})
+            return Message("out_of_scope", {"text": request.text, "style": self.style()})
         if kind is RequestKind.COMMAND:
             return self._command(request.command or "", request.args, request.text)
         return Message("not_supported", {"kind": kind.value}, error=True)
@@ -1207,6 +1230,21 @@ class SessionCoordinator:
         if problem is not None:  # the files themselves can't be acted on: say so before asking anything
             return problem
         question = replace(clarified, text=text)
+        if question.slot.name == "key":  # a saved organise_by default answers only this question (M4, D-110)
+            from syami.application import preferences
+            from syami.application.tasks.clarify import answer
+
+            saved = preferences.load().values.get("organise_by")
+            if saved is not None:
+                command = answer(question, saved.value)
+                parsed = parse_task(command) if isinstance(command, str) else None
+                if isinstance(command, str) and isinstance(parsed, ParsedTask):
+                    outcome = self._preview_read_as(parsed, text, command)
+                    if isinstance(outcome, TaskPreviewOutcome):
+                        return replace(outcome, default_note=(
+                            f"By {saved.value}: your saved default (organise_by). Say \"by type\", \"by month\" or "
+                            "another key to choose differently, or /memory forget organise_by to be asked."))
+                    return outcome
         with self._lock:
             self._task_question, self._pending = question, None
         return TaskQuestionOutcome(question)
@@ -1353,6 +1391,79 @@ class SessionCoordinator:
         self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
         return TaskReportOutcome(outcome)
 
+    # --- preferences and /memory (M4, D-110) -------------------------------------------------------------------
+
+    def style(self) -> dict[str, str]:
+        """The conversational style in force: this session's one-time instructions over saved preferences over the
+        defaults. Used for conversational replies only, never for previews, reports, safety messages or errors."""
+        from syami.application import preferences
+
+        with self._lock:
+            session = dict(self._session_style)
+        return preferences.effective(preferences.load(), session)
+
+    def _memory(self, args: tuple[str, ...]) -> Outcome:
+        from syami.application import preferences
+
+        action = args[0].lower() if args else "show"
+        with self._lock:
+            session = dict(self._session_style)
+        try:
+            if action in ("show", "list"):
+                return MemoryOutcome(preferences.load(), session)
+            if action == "set":
+                if len(args) < 3:
+                    return Message("memory_usage", error=True)
+                key = preferences.normal_key(args[1])
+                memory, changed = preferences.remember(key, " ".join(args[2:]), "stated")
+                with self._lock:
+                    self._session_style.pop(key, None)
+                    session = dict(self._session_style)
+                return MemoryOutcome(memory, session, "Memory updated." if changed else "Already set; nothing changed.")
+            if action in ("forget", "remove", "delete"):
+                if len(args) < 2:
+                    return Message("memory_usage", error=True)
+                key = preferences.normal_key(args[1])
+                memory, changed = preferences.forget(key)
+                with self._lock:
+                    self._session_style.pop(key, None)
+                    session = dict(self._session_style)
+                return MemoryOutcome(memory, session, "Memory updated." if changed else f"Nothing was saved for {key}.")
+            if action == "clear":
+                with self._lock:
+                    self._confirm = ("memory_clear", None)
+                return Message("memory_clear_confirm")
+            if action in ("pause", "resume"):
+                memory = preferences.set_paused(action == "pause")
+                note = ("Learning paused: nothing new is learned; saved preferences still apply." if action == "pause"
+                        else "Learning resumed.")
+                return MemoryOutcome(memory, session, note)
+        except preferences.PreferenceError as error:
+            return Message("memory_error", {"message": str(error)}, error=True)
+        return Message("memory_usage", error=True)
+
+    def _prefer(self, text: str) -> Outcome:
+        """An explicit instruction about Syami's style. Saved when the user says it is permanent ("from now on"), or
+        when it corrects a value already saved ("actually, ..."); otherwise it applies to this session only."""
+        from syami.application import preferences
+
+        memory = preferences.load()
+        saved, session_only = [], []
+        try:
+            for instruction in preferences.read_instructions(text):
+                if instruction.persistent or (instruction.correction and instruction.key in memory.values):
+                    memory, _ = preferences.remember(instruction.key, instruction.value, "stated")
+                    with self._lock:
+                        self._session_style.pop(instruction.key, None)
+                    saved.append(instruction)
+                else:
+                    with self._lock:
+                        self._session_style[instruction.key] = instruction.value
+                    session_only.append(instruction)
+        except preferences.PreferenceError as error:
+            return Message("memory_error", {"message": str(error)}, error=True)
+        return PreferenceOutcome(tuple(saved), tuple(session_only), self.style())
+
     def _history(self, args: tuple[str, ...]) -> Outcome:
         if args and args[0].lower() == "clear":
             cleared = self.tasks.clear_history()
@@ -1420,6 +1531,10 @@ class SessionCoordinator:
     def _command(self, name: str, args: tuple[str, ...], raw: str = "") -> Outcome:
         if name == "help":
             return Message("help")
+        if name == "memory":
+            return self._memory(args)
+        if name == "prefer":
+            return self._prefer(raw)
         if name == "quit":
             return Quit()
         if name == "clear":
@@ -1765,6 +1880,17 @@ class SessionCoordinator:
             return Message("not_done")
         if action == "task":
             return self._run_task(payload)
+        if action == "memory_clear":
+            from syami.application import preferences
+
+            try:
+                memory = preferences.clear()
+            except preferences.PreferenceError as error:
+                return Message("memory_error", {"message": str(error)}, error=True)
+            with self._lock:
+                self._session_style.clear()
+                session = dict(self._session_style)
+            return MemoryOutcome(memory, session, "Memory cleared: every preference was removed.")
         if action == "show_external":
             return self._show_external(payload)
         if action == "open_risky":
@@ -1915,7 +2041,9 @@ def _maybe_answer(text: str) -> bool:
     if stripped.lower().rstrip(".!") in ("yes", "y", "no", "n", "cancel", "never mind", "nevermind", "stop",
                                          "forget it", "haan", "nahi"):
         return False
-    return task_word(stripped) is None
+    from syami.application.preferences import read_instructions
+
+    return task_word(stripped) is None and not read_instructions(stripped)
 
 
 def _numbers_text(numbers: tuple[int, ...] | list[int]) -> str:

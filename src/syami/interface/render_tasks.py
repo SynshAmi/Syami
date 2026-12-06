@@ -69,6 +69,8 @@ def render_task_preview(console: Console, outcome) -> None:
         console.print(Text(f"Not done: {outcome.stale_reason}. Here is the plan as things are now.", "warn"))
     if getattr(outcome, "read_as", None):
         console.print(Text.assemble(("Read as: ", "muted"), (outcome.read_as, "brand.soft")))
+    if getattr(outcome, "default_note", None):
+        console.print(Text(outcome.default_note, "muted"))
     title = Text.assemble(("Preview", "bold"), (" · ", "muted"), (plan.description, ""))
     if plan.selection is not None and plan.selection.handle:
         title.append(f"  ({plan.selection.description})", "muted")

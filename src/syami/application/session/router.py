@@ -35,6 +35,7 @@ COMMANDS = {
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
     "llm": "llm", "assistant": "llm",
+    "memory": "memory", "preferences": "memory", "prefs": "memory",
     "quit": "quit", "exit": "quit", "q": "quit",
 }
 
@@ -165,6 +166,10 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
     if match := (_SEARCH_ALL.match(stripped) or _SEARCH_ALL_SUFFIX.match(stripped)):
         return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=match.group("q").strip(),
                        everywhere=True)
+    from syami.application.preferences import read_instructions
+
+    if read_instructions(stripped):  # "keep your replies short from now on", "from now on, organise by date"
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="prefer")
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped,

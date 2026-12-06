@@ -158,7 +158,7 @@ def _start(coordinator: SessionCoordinator, companion: Companion, animate: bool)
 
     coordinator.start()
     first_time = not coordinator.workspace_summaries()
-    companion.banner(animate=animate, greeting=copy.greeting(first_time, datetime.now().hour))
+    companion.banner(animate=animate, greeting=copy.greeting(first_time, datetime.now().hour, coordinator.style()))
 
 
 def _workspace_line(console: Console, coordinator: SessionCoordinator) -> None:

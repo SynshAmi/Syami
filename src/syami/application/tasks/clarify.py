@@ -177,7 +177,9 @@ def accepts(question: TaskQuestion, reply: str) -> bool:
     lowered = stripped.lower().rstrip(".!")
     if lowered in ("yes", "y", "no", "n", "cancel", "never mind", "nevermind", "stop", "forget it"):
         return False
-    return task_word(stripped) is None
+    from syami.application.preferences import read_instructions
+
+    return task_word(stripped) is None and not read_instructions(stripped)
 
 
 def _text_value(reply: str) -> str | None:

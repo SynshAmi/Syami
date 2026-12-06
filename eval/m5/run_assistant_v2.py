@@ -16,6 +16,8 @@ organising correct previews >= 14/17; wrong proposals 0/115; must-ask items prev
 also scored as in D-101 for comparison.
 
     .venv\\Scripts\\python eval\\m5\\run_assistant_v2.py
+    .venv\\Scripts\\python eval\\m5\\run_assistant_v2.py --style "replies short; no humour; language Hinglish"
+      (the same set with a reply style line in the model's context, D-110: routing must not change)
 """
 from __future__ import annotations
 
@@ -65,7 +67,7 @@ def _several(phrase) -> bool:
     return phrase.all_items or phrase.first > 1 or phrase.last > 1 or len(phrase.numbers) > 1
 
 
-def resolve_outcome(item: dict, chat) -> dict:
+def resolve_outcome(item: dict, chat, style: str = "") -> dict:
     from syami.application.interpreter.interpreter import (InterpretationError, SessionContext, build_messages,
                                                            consults_model, load_prompt, validate)
     from syami.application.session.router import has_task_structure, route
@@ -76,7 +78,7 @@ def resolve_outcome(item: dict, chat) -> dict:
 
     ctx = item.get("context") or {}
     context = SessionContext(ctx.get("handle"), ctx.get("search"), ctx.get("count", 0), "My folders",
-                             latest_complete=ctx.get("kind") == "complete")
+                             latest_complete=ctx.get("kind") == "complete", style=style)
     request = route(item["message"])
     assert request is not None
     record: dict = {"path": "deterministic", "route": request.kind.value, "latency_ms": None, "raw": None}
@@ -292,6 +294,7 @@ def main() -> int:
         print(f"{DATA.name} is not the frozen set (sha256 {digest}, frozen {DATA_SHA256}). Nothing was run.")
         return 2
     items = load_items()
+    style = sys.argv[sys.argv.index("--style") + 1] if "--style" in sys.argv else ""  # D-110 check
     runtime = LLMRuntime()
     if not runtime.usable():
         print("The language model is not installed or is turned off (/llm status). Nothing was run.")
@@ -300,7 +303,7 @@ def main() -> int:
     records: dict[str, dict] = {}
     try:
         for number, item in enumerate(items, 1):
-            records[item["id"]] = resolve_outcome(item, runtime.chat)
+            records[item["id"]] = resolve_outcome(item, runtime.chat, style)
             record = records[item["id"]]
             print(f"{number:>3}/{len(items)} {item['id']:<6} {item['category']:<24} {record['outcome']:<10} "
                   f"({record['path']}) {record.get('read_as', '') or record.get('detail', '')}", flush=True)
@@ -312,6 +315,7 @@ def main() -> int:
     summary = score(items, records)
     settings = runtime.settings()
     summary["run"] = {
+        "reply_style": style or None,
         "at": datetime.now().isoformat(timespec="seconds"), "data": DATA.name, "data_sha256": digest,
         "items": len(items), "commit": _git("rev-parse", "HEAD"),
         "working_tree": _git("status", "--porcelain") or "clean", "prompt_version": PROMPT_VERSION,
