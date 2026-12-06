@@ -104,6 +104,8 @@ def test_file_operations_need_a_target(text, task):
     ("sorted invoices from 2023", False),
     ("can you find the ones from last week", False),
     ("do you have my driving licence scan", False),
+    ("kindly do one thing, copy the 1st file to D:\\Submissions", True),  # "do one thing" is not a question
+    ("is there a copy of my passport", False),
     ("notes about sorting algorithms", False),
 ])
 def test_task_structure(text, structured):

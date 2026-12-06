@@ -84,8 +84,11 @@ _IMPERATIVE = re.compile(
     rf"|\b(?:them|these|those|it|ones?|\d+)\s+{_TASK_VERBS}\b"
     r"|\b(?:kar\s*do|karo|kardo|karna\s+hai|daal\s*do|daalo|rakh\s*do|rakho|hata\s*do|hatao|laga\s*do|lagao|"
     r"badal\s*do|badlo|le\s+jao|bhej\s*do|bhejo|bana\s*do|banao)\b", re.I)
-_QUESTION = re.compile(r"^(?:which|where|what|how|why|who|when|whose|is|are|was|were|do|does|did|kya|kahan|kaun|kab)\b",
-                       re.I)
+# "do you have ...", "is it ..." are questions; "do one thing, copy ..." is an instruction (an auxiliary verb
+# opens a question only when a subject follows it).
+_QUESTION = re.compile(r"^(?:which|where|what|how|why|who|when|whose|kya|kahan|kaun|kab)\b"
+                       r"|^(?:is|are|was|were|do|does|did|have|has|had)\s+(?:you|u|i|we|they|it|he|she|there|this|"
+                       r"that|these|those|my|the|any)\b", re.I)
 
 
 def has_task_structure(text: str) -> bool:
