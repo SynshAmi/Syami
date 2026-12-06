@@ -1,5 +1,5 @@
 {
-  "version": "interpreter-examples-v1",
+  "version": "interpreter-examples-v1 (M3, D-109: organising and renaming)",
   "about": "Few-shot examples (development data only, ASSISTANT_TASKS_MODELS §3.2). Never taken from the E18 test set.",
   "examples": [
     {
@@ -14,6 +14,9 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -29,6 +32,9 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -44,6 +50,9 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -59,6 +68,9 @@
         "item": 3,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -74,6 +86,9 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -89,6 +104,9 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": true
       }
     },
@@ -104,6 +122,9 @@
         "item": null,
         "command": null,
         "reply": "That's outside what I do; I stick to the files on this computer.",
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -119,6 +140,9 @@
         "item": null,
         "command": null,
         "reply": "Hi! Tell me anything you remember about a file (words in it, its name, type or dates) and I'll find it.",
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -134,6 +158,9 @@
         "item": null,
         "command": "folders",
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     },
@@ -149,6 +176,147 @@
         "item": null,
         "command": null,
         "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "put my Videos folder in order by month",
+      "output": {
+        "kind": "task",
+        "search_text": null,
+        "task": "sort",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": "month",
+        "rename": null,
+        "folder": "Videos",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"all pdf files in Documents\" (9 results, a complete list). Active workspace: My folders.",
+      "message": "arrange everything in R1 into folders by size",
+      "output": {
+        "kind": "task",
+        "search_text": "everything in R1",
+        "task": "sort",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": "size",
+        "rename": null,
+        "folder": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "mere Music folder mein extension wise folders bana do",
+      "output": {
+        "kind": "task",
+        "search_text": null,
+        "task": "sort",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": "extension",
+        "rename": null,
+        "folder": "Music",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R2 \"goa trip photos\" (14 results). Active workspace: My folders.",
+      "message": "call the top three Goa 1, Goa 2 and so on",
+      "output": {
+        "kind": "task",
+        "search_text": "the top three",
+        "task": "rename",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": {
+          "rule": "number",
+          "text": "Goa",
+          "with": null
+        },
+        "folder": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"all pdf files in Documents\" (9 results, a complete list). Active workspace: My folders.",
+      "message": "swap draft for final in the names of all of these",
+      "output": {
+        "kind": "task",
+        "search_text": "all of these",
+        "task": "rename",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": {
+          "rule": "replace",
+          "text": "draft",
+          "with": "final"
+        },
+        "folder": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: R1 \"all pdf files in Documents\" (9 results, a complete list). Active workspace: My folders.",
+      "message": "put a prefix on these",
+      "output": {
+        "kind": "task",
+        "search_text": "these",
+        "task": "rename",
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": {
+          "rule": "prefix",
+          "text": null,
+          "with": null
+        },
+        "folder": null,
+        "needs_clarification": true
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "notes on how merge sort works",
+      "output": {
+        "kind": "search",
+        "search_text": "notes on how merge sort works",
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
         "needs_clarification": false
       }
     }

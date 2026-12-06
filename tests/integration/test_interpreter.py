@@ -241,10 +241,12 @@ def test_canonical_task_is_built_only_from_the_users_words():
     # refused: a number, an "all", a destination or a filter word the user did not say; no results to refer to
     assert canonical_task("move", "3", "D:\\Archive", "move the first one to D:\\Archive", KALMAN) is None
     assert canonical_task("move", "all", "D:\\Archive", "move the good ones to D:\\Archive", KALMAN) is None
-    assert canonical_task("move", "1", None, "move 1 somewhere safe", KALMAN) is None
+    # no destination said: the form without one, so the destination is asked (D-109), never guessed
+    assert canonical_task("move", "1", None, "move 1 somewhere safe", KALMAN) == "move 1"
     assert canonical_task("move", "the pdf ones", "D:\\A", "move the pdf ones to D:\\A", KALMAN) is None
     assert canonical_task("move", "1", "D:\\A", "move 1 to D:\\A", SessionContext()) is None
-    assert canonical_task("sort", "1", "D:\\A", "sort 1 into D:\\A", KALMAN) is None  # M6 workflows: not here
+    # a sort without its key (the model's destination is not a key): the key is asked (D-109)
+    assert canonical_task("sort", "1", "D:\\A", "sort 1 into D:\\A", KALMAN) == "sort 1"
 
 
 def _task_session(llm, db, folder, tmp_path):

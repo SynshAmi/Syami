@@ -32,8 +32,8 @@ _ALL = re.compile(r"\b(?:all(?:\s+of\s+(?:them|these|those))?|them|these|those|e
 _RANGE = re.compile(r"\b(\d+)\s*(?:-|–|to|through|till|until)\s*(\d+)\b", re.I)
 _FIRST_N = re.compile(r"\b(first|top|last)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
 _LAST_ONE = re.compile(r"\b(?:the\s+)?last\s+(?:one|result|item|file)\b", re.I)
-_NOISE = re.compile(r"\b(?:the|result|results|item|items|file|files|one|ones|number|numbers|no|and|or|plus|also|"
-                    r"from|in|of|please|pls|#)\b|[,.;&#]", re.I)
+_NOISE = re.compile(r"\b(?:the|result|results|item|items|file|files|document|documents|one|ones|number|numbers|no|"
+                    r"and|or|plus|also|from|in|of|please|pls|#)\b|[,.;&#]", re.I)
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,7 @@ class SelectionPhrase:
     first: int = 0  # "the first N"
     last: int = 0  # "the last N"
     all_items: bool = False
+    kind: str | None = None  # a type word naming the items ("all these PDFs"): checked against them, never a filter
 
 
 @dataclass(frozen=True)
@@ -100,17 +101,24 @@ def parse_selection(text: str) -> SelectionPhrase | None:
     for token in re.findall(r"\b\d+\b", rest):
         numbers.append(int(token))
     rest = re.sub(r"\b\d+\b", " ", rest)
-    if match := _ALL.search(rest):
+    while match := _ALL.search(rest):  # "all these", "all of them": every all-word is consumed
         all_items = True
         rest = rest[:match.start()] + " " + rest[match.end():]
-    if _NOISE.sub(" ", rest).strip():
+    kind = None
+    leftover = _NOISE.sub(" ", rest).split()
+    if len(leftover) == 1:
+        from syami.application.search.planning.vocabulary import type_family
+
+        if type_family(leftover[0]) is not None:  # "all these PDFs": the items are said to be PDFs (checked)
+            kind, leftover = leftover[0], []
+    if leftover:
         return None  # words that are not part of a reference
     if not (numbers or first or last or all_items):
         return None
     if all_items and (numbers or first or last):
         all_items = False  # "all of 1-3": the explicit numbers decide
     unique = tuple(dict.fromkeys(numbers))
-    return SelectionPhrase(handle, unique, first, last, all_items)
+    return SelectionPhrase(handle, unique, first, last, all_items, kind)
 
 
 def resolve(phrase: SelectionPhrase, sets: list, issued: int) -> tuple[Any, tuple[int, ...]] | ReferenceProblem:
@@ -147,7 +155,7 @@ def resolve(phrase: SelectionPhrase, sets: list, issued: int) -> tuple[Any, tupl
                 f"{target.handle} is a search ranked by relevance, not a complete list of matching files, so Syami "
                 f"won't act on \"all\" of it. Pick items by number (e.g. 1-{min(count, 5)}), or ask for a complete "
                 "list with /list (e.g. /list pdf files in Downloads).")
-        return target, tuple(range(1, count + 1))
+        return _kind_checked(phrase, target, tuple(range(1, count + 1)))
     numbers = list(phrase.numbers)
     if phrase.first:
         numbers += range(1, phrase.first + 1)
@@ -157,4 +165,24 @@ def resolve(phrase: SelectionPhrase, sets: list, issued: int) -> tuple[Any, tupl
     if bad or (phrase.first and phrase.first > count) or (phrase.last and phrase.last > count):
         return ReferenceProblem("out_of_range", f"{target.handle} has {count} result{'s' if count != 1 else ''}; "
                                                 f"pick numbers from 1 to {count}.")
-    return target, tuple(dict.fromkeys(numbers))
+    return _kind_checked(phrase, target, tuple(dict.fromkeys(numbers)))
+
+
+def _kind_checked(phrase: SelectionPhrase, target: Any, positions: tuple[int, ...]):
+    """A type word in the reference ("all these PDFs") must be true of every item it picks; it never filters
+    them silently. If one is not, the user is asked to filter first."""
+    if phrase.kind is None:
+        return target, positions
+    import os
+
+    from syami.application.search.planning.vocabulary import type_family
+
+    family = type_family(phrase.kind) or frozenset()
+    for number in positions:
+        document = target.items[number - 1].document
+        if document is None or os.path.splitext(document.path)[1].lower() not in family:
+            return ReferenceProblem(
+                "kind_mismatch",
+                f"Not everything picked in {target.handle} is {phrase.kind}. To act only on those, filter first "
+                f"(only the {phrase.kind} in {target.handle}), then use the new list.")
+    return target, positions

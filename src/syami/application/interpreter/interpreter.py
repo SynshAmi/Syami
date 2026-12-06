@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.4"  # v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
+PROMPT_VERSION = "interpreter-v1.5"  # v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -57,9 +57,11 @@ class SessionContext:
     latest_search: str | None = None
     latest_count: int = 0
     workspace: str | None = None
+    latest_complete: bool = False  # the latest set is a complete list ("all" can mean every item)
 
     def describe(self) -> str:
-        latest = (f'R{self.latest_handle.lstrip("R")} "{self.latest_search}" ({self.latest_count} results)'
+        complete = ", a complete list" if self.latest_complete else ""
+        latest = (f'R{self.latest_handle.lstrip("R")} "{self.latest_search}" ({self.latest_count} results{complete})'
                   if self.latest_handle and self.latest_search is not None else "none")
         return f"Latest search: {latest}. Active workspace: {self.workspace or 'none'}."
 
@@ -167,20 +169,82 @@ def _reference_grounded(phrase: str, text: str) -> bool:
     return all(w in said or re.fullmatch(r"r\d+(?:\.\d+)?", w) for w in leftovers)
 
 
-def canonical_task(task: str, items: Any, destination: str | None, text: str, context: SessionContext) -> str | None:
-    """The command a typed request would have been, or None when the model's fields cannot be checked."""
-    verb = _CANONICAL_VERBS.get(task)
-    if verb is None or context.latest_handle is None or not isinstance(items, str) or not items.strip():
+SORT_KEYS = ("type", "extension", "year", "month", "size")
+RENAME_RULES = ("number", "date", "prefix", "suffix", "replace")
+
+
+def _quoted(text: str) -> str:
+    return f'"{text}"' if re.search(r"\s", text) else text
+
+
+def _verbatim(value: Any, text: str) -> str | None:
+    """`value` exactly as the user wrote it (case-insensitive match), or None if it is not in their message or
+    could not be passed on (a double quote)."""
+    if not isinstance(value, str) or not value.strip() or '"' in value:
+        return None
+    start = text.lower().find(value.strip().lower())
+    return text[start:start + len(value.strip())] if start >= 0 else None
+
+
+def _phrase(items: Any, text: str, context: SessionContext) -> str | None:
+    """The model's reference phrase, if it is backed by the user's words and there are results to refer to."""
+    if context.latest_handle is None or not isinstance(items, str) or not items.strip():
         return None
     phrase = " ".join(items.split())
-    if not _reference_grounded(phrase, text):
+    return phrase if _reference_grounded(phrase, text) else None
+
+
+def canonical_task(task: str, items: Any, destination: str | None, text: str, context: SessionContext,
+                   sort_by: str | None = None, rename: dict | None = None, folder: str | None = None) -> str | None:
+    """The command a typed request would have been, or None when the model's fields cannot be checked. A command
+    with a part still missing ("sort R2", "add prefix to R2") is read by the follow-up questions (clarify.py), so
+    only that part is asked."""
+    if task == "sort":
+        target = _quoted(folder) if folder else _phrase(items, text, context)
+        if target is None:
+            return None
+        return f"sort {target} by {sort_by}" if sort_by else f"sort {target}"
+    if task == "rename":
+        phrase = _phrase(items, text, context)
+        if phrase is None:
+            return None
+        if rename is None:
+            return f"rename {phrase} to {_quoted(destination)}" if destination else f"rename {phrase}"
+        rule, value, new = rename["rule"], rename.get("text"), rename.get("with")
+        if rule == "date":
+            return f"add date to {phrase}"
+        if rule == "number":
+            return f"number {phrase} as {_quoted(value)}" if value else f"rename {phrase} by numbering"
+        if rule in ("prefix", "suffix"):
+            return f"add {rule} {_quoted(value)} to {phrase}" if value else f"add {rule} to {phrase}"
+        return f"replace {_quoted(value)} with {_quoted(new)} in {phrase}" if value and new else f"rename {phrase} by replacing"
+    verb = "move" if task == "gather" else _CANONICAL_VERBS.get(task)
+    phrase = _phrase(items, text, context) if verb else None
+    if verb is None or phrase is None:
         return None
     if verb == "delete":
         return f"delete {phrase}"
     if not destination or not destination.strip():
-        return None
+        return f"{verb} {phrase}"  # the destination is asked (clarify.py), never guessed
     where = destination.strip().strip("\"'")
     return f'{verb} {phrase} to "{where}"' if re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", where) else f"{verb} {phrase} to {where}"
+
+
+# --- which turns the model reads (the gate) ----------------------------------------------------------------------
+INTERPRETED_TASKS = {"move", "copy", "delete", "rename", "sort", "organise", "gather"}
+
+
+def consults_model(request: Request) -> bool:
+    """Whether the session asks the model about this request (when the model is available): a free-form line, or
+    a file operation the parser cannot read and whose one missing part cannot be asked deterministically."""
+    if request.kind is RequestKind.SEARCH and request.free_form:
+        return True
+    if request.kind is RequestKind.TASK and request.source is Source.FAST_PATH and request.task in INTERPRETED_TASKS:
+        from syami.application.tasks.clarify import clarify
+        from syami.application.tasks.syntax import ParsedTask, parse_task
+
+        return not isinstance(parse_task(request.text), ParsedTask) and clarify(request.text) is None
+    return False
 
 
 class Interpreter:
@@ -205,11 +269,13 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         raise InterpretationError("the output is not an object")
     kind = raw.get("kind")
     expected = {"search": ("search_text",), "refine_search": ("search_text",),
-                "task": ("task", "destination", "search_text"), "reference_action": ("action", "item"),
+                "task": ("task", "destination", "search_text", "sort_by", "rename", "folder"),
+                "reference_action": ("action", "item"),
                 "command": ("command",), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",)}
     if kind not in expected:
         raise InterpretationError(f"kind {kind!r} is not allowed")
-    for name in ("search_text", "task", "destination", "action", "item", "command", "reply"):
+    for name in ("search_text", "task", "destination", "action", "item", "command", "reply", "sort_by", "rename",
+                 "folder"):
         if name not in expected[kind] and raw.get(name) is not None:
             raise InterpretationError(f"{name} is not allowed for {kind}")
 
@@ -244,7 +310,19 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         destination = raw.get("destination")
         if destination is not None and not (isinstance(destination, str) and _grounded(destination, text)):
             destination = None  # a path the user did not say is never kept (§3.3)
-        canonical = canonical_task(task, raw.get("search_text"), destination, text, context)
+        sort_by = raw.get("sort_by")
+        if sort_by not in SORT_KEYS:
+            sort_by = None  # not said (or not a key): asked, never assumed
+        folder = raw.get("folder")
+        folder = folder.strip() if isinstance(folder, str) and folder.strip() and _grounded(folder, text) else None
+        rename = raw.get("rename")
+        if isinstance(rename, dict) and rename.get("rule") in RENAME_RULES:
+            # texts are kept only as the user wrote them; a missing or unbacked one is asked for
+            rename = {"rule": rename["rule"], "text": _verbatim(rename.get("text"), text),
+                      "with": _verbatim(rename.get("with"), text)}
+        else:
+            rename = None
+        canonical = canonical_task(task, raw.get("search_text"), destination, text, context, sort_by, rename, folder)
         return Interpretation(Request(RequestKind.TASK, Source.LLM, text, task=TASKS[task],
                                       args=(canonical,) if canonical else ()))
 
@@ -262,4 +340,59 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
     reply = raw.get("reply")
     reply = " ".join(reply.split())[:MAX_REPLY] if isinstance(reply, str) and reply.strip() else None
     return Interpretation(Request(RequestKind.CHAT, Source.LLM, text), reply=reply)
+
+
+# --- answers to a pending task question (M3, D-109) -------------------------------------------------------------
+ANSWER_PROMPT_VERSION = "answer-v1"
+
+
+def answer_messages(question: Any, reply: str) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """The messages and schema for reading `reply` as the answer to `question` (clarify.TaskQuestion)."""
+    slot = question.slot
+    options = [value for value, _, _ in slot.options]
+    listed = "; ".join(f"{value} ({label})" for value, label, _ in slot.options) or "none: the answer is free text"
+    schema = {"type": "object", "properties": {
+        "kind": {"enum": ["answer", "other"]},
+        "value": {"enum": [*options, None]} if options else {"type": ["string", "null"]},
+        "evidence": {"type": ["string", "null"]}},
+        "required": ["kind", "value", "evidence"], "additionalProperties": False}
+    system = (PROMPTS / "answer_v1.md").read_text(encoding="utf-8")
+    user = f"Task: {question.text}\nQuestion: {slot.prompt}\nOptions: {listed}\nReply: {reply}"
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}], schema
+
+
+def read_answer(raw: Any, question: Any, reply: str) -> str | None:
+    """The validated value of the model's reading, or None when the reply is not an answer. Raises
+    InterpretationError when the reading cannot be used. The evidence must be the user's own words, and a free-text
+    value must appear in the reply exactly: nothing is invented."""
+    if not isinstance(raw, dict) or raw.get("kind") not in ("answer", "other"):
+        raise InterpretationError("not an answer reading")
+    if raw["kind"] == "other":
+        return None
+    if _verbatim(raw.get("evidence"), reply) is None:
+        raise InterpretationError("the evidence is not in the reply")
+    options = [value for value, _, _ in question.slot.options]
+    if options:
+        from syami.application.tasks.clarify import choose
+
+        if raw.get("value") not in options:
+            raise InterpretationError("not one of the options")
+        named = choose(question.slot, raw["evidence"])
+        if named is not None and named != raw["value"]:
+            raise InterpretationError("the evidence names another option")
+        return raw["value"]
+    value = _verbatim(raw.get("value"), reply)
+    if value is None:
+        raise InterpretationError("the value is not in the reply")
+    return value
+
+
+def interpret_answer(chat: Callable[..., Any], question: Any, reply: str) -> str | None:
+    messages, schema = answer_messages(question, reply)
+    result = chat(messages, schema=schema, max_tokens=80, temperature=0.0)
+    try:
+        raw = json.loads(result.content)
+    except ValueError as error:
+        raise InterpretationError("the output is not JSON") from error
+    return read_answer(raw, question, reply)
 

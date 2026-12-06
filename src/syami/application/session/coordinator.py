@@ -28,7 +28,7 @@ from syami.application import workspaces as ws
 from syami.application.folders import Folder, FolderError, FolderRemoval, list_folders
 from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneSnapshot
-from syami.application.session.router import route
+from syami.application.session.router import has_task_structure, route
 from syami.application.status import IndexStatus, index_status
 from syami.domain.request import Request, RequestKind, Source
 from syami.domain.search import ResponseState, SearchResponse, SearchResult
@@ -461,6 +461,8 @@ class SessionCoordinator:
 
             if accepts(question, text):  # the answer to the task question just asked
                 return Request(RequestKind.ANSWER, Source.FAST_PATH, text.strip())
+            if self._llm_usable() and _maybe_answer(text):  # an informal answer: the model reads it (or says "other")
+                return Request(RequestKind.ANSWER, Source.LLM, text.strip())
         return route(text, pending_questions=max(self.pending_questions(), int(question is not None)),
                      pending_confirmation=self.pending_confirmation() is not None)
 
@@ -527,15 +529,12 @@ class SessionCoordinator:
             return False
 
     def interpreter_will_run(self, request: Request) -> bool:
-        if request.kind is RequestKind.SEARCH and request.free_form:
-            return self._llm_usable()
-        if request.kind is RequestKind.TASK and request.source is Source.FAST_PATH and request.task in ("move", "copy", "delete"):
-            # A task the parser cannot read exactly ("move the first two into my Pictures folder"): the model may
-            # name the references and destination, which are checked and re-read by the parser (M5, D-101).
-            from syami.application.tasks.syntax import ParsedTask, parse_task
+        """A free-form line, or a file operation the parser cannot read and whose one missing part cannot be asked
+        deterministically (M5 D-101; organising and renaming M3 D-109): the model may name its parts, which are
+        checked and re-read by the parser."""
+        from syami.application.interpreter.interpreter import consults_model
 
-            return not isinstance(parse_task(request.text), ParsedTask) and self._llm_usable()
-        return False
+        return consults_model(request) and self._llm_usable()
 
     def _context(self):
         from syami.application.interpreter.interpreter import SessionContext
@@ -543,7 +542,8 @@ class SessionCoordinator:
         latest = self.latest()
         active = ws.active_workspace(self.db_path)
         return SessionContext(latest.handle if latest else None, latest.search_text if latest else None,
-                              len(latest.items) if latest else 0, active.name if active else None)
+                              len(latest.items) if latest else 0, active.name if active else None,
+                              latest_complete=bool(latest and latest.kind == "complete"))
 
     def _interpret_and_dispatch(self, request: Request) -> Outcome:
         """A free-form turn goes through the interpreter when the language model can run; its validated
@@ -568,6 +568,12 @@ class SessionCoordinator:
         interpreted = interpretation.request
         if request.kind is RequestKind.TASK and interpreted.kind is not RequestKind.TASK:
             return self._dispatch(request)  # a task verb stays a task: the parser explains what it needs
+        if request.kind is RequestKind.SEARCH and interpreted.kind is RequestKind.TASK \
+                and not has_task_structure(request.text):
+            # The structural guard (D-109): a line not shaped like an instruction ("which ones are larger than
+            # 10 mb", "the same report but older") stays what the user typed, whatever the model read.
+            logger.info("A task reading of a line without task structure was not used; searched instead.")
+            return self._dispatch(request)
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
             return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
@@ -1161,29 +1167,49 @@ class SessionCoordinator:
 
         if word in ("find duplicates", "clean up"):
             return self._duplicates(text) if word == "find duplicates" else self._cleanup(text)
+        from syami.application.tasks.clarify import clarify
+
         parsed = parse_task(text)
         if not isinstance(parsed, ParsedTask) and canonical:
             alternative = parse_task(canonical)
             if isinstance(alternative, ParsedTask):
-                outcome = self._task_preview(alternative, text)
-                if isinstance(outcome, TaskPreviewOutcome):
-                    return replace(outcome, read_as=canonical)
-                return outcome
+                return self._preview_read_as(alternative, text, canonical)
+            # The model's reading with one part still missing ("sort Downloads", "add prefix to R2"): only that
+            # part is asked; the question keeps the user's own words (M3, D-109).
+            asked = self._ask_or_preview(clarify(canonical), text)
+            if asked is not None:
+                return asked
         if parsed is None:
             return Message("task_unavailable", {"task": word or "change", "text": text})
         if isinstance(parsed, TaskParseError):
-            from syami.application.tasks.clarify import clarify
-
-            question = clarify(text)  # one missing part (a sort key, rename rule, name or destination) is asked
-            if question is not None:
-                problem = self._items_problem(dict(question.values)["items"])
-                if problem is not None:  # the files themselves can't be acted on: say so before asking anything
-                    return problem
-                with self._lock:
-                    self._task_question, self._pending = question, None
-                return TaskQuestionOutcome(question)
+            # one missing part (a sort key, rename rule, name or destination) is asked
+            asked = self._ask_or_preview(clarify(text), text)
+            if asked is not None:
+                return asked
             return Message("task_help", {"message": parsed.message})
         return self._task_preview(parsed, text)
+
+    def _preview_read_as(self, parsed, text: str, command: str) -> Outcome:
+        outcome = self._task_preview(parsed, text)
+        return replace(outcome, read_as=command) if isinstance(outcome, TaskPreviewOutcome) else outcome
+
+    def _ask_or_preview(self, clarified, text: str) -> Outcome | None:
+        """A follow-up question (kept pending) or, for a complete command, its preview; None if neither."""
+        from syami.application.tasks.clarify import TaskQuestion
+        from syami.application.tasks.syntax import ParsedTask, parse_task
+
+        if isinstance(clarified, str):
+            parsed = parse_task(clarified)
+            return self._preview_read_as(parsed, text, clarified) if isinstance(parsed, ParsedTask) else None
+        if not isinstance(clarified, TaskQuestion):
+            return None
+        problem = self._items_problem(dict(clarified.values)["items"])
+        if problem is not None:  # the files themselves can't be acted on: say so before asking anything
+            return problem
+        question = replace(clarified, text=text)
+        with self._lock:
+            self._task_question, self._pending = question, None
+        return TaskQuestionOutcome(question)
 
     def _items_problem(self, items: str) -> Message | None:
         """Why result references in `items` can't be acted on (stale handle, "all" of a ranked search, ...)."""
@@ -1205,6 +1231,20 @@ class SessionCoordinator:
         with self._lock:
             question = self._task_question
         result = answer(question, reply)
+        if self._llm_usable() and not _plain_answer(question, reply, result):
+            # An informal answer ("hmm, maybe by date I guess", "call them Goa trip I think"): the model reads it,
+            # with the user's words as evidence; it may also say the reply is not an answer (M3, D-109).
+            value = self._model_answer(question, reply)
+            if value is _NOT_AN_ANSWER:
+                with self._lock:
+                    self._task_question = None
+                request = route(reply, pending_questions=self.pending_questions(),
+                                pending_confirmation=self.pending_confirmation() is not None)
+                return self._interpret_and_dispatch(request) if request is not None else Message("cancelled")
+            if isinstance(value, str):
+                result = answer(question, value)
+            elif not question.slot.options:  # never turn a chatty reply into a name, text or folder
+                result = replace(question, problem="I couldn't pick out the answer; type just that part, or say cancel.")
         if isinstance(result, TaskQuestion):
             with self._lock:
                 self._task_question = result
@@ -1217,8 +1257,26 @@ class SessionCoordinator:
             return TaskQuestionOutcome(self._task_question)
         with self._lock:
             self._task_question = None
-        outcome = self._task_preview(parsed, question.text)
-        return replace(outcome, read_as=result) if isinstance(outcome, TaskPreviewOutcome) else outcome
+        return self._preview_read_as(parsed, question.text, result)
+
+    def _model_answer(self, question, reply: str):
+        """The model's checked reading of an informal answer: the value, _NOT_AN_ANSWER, or None (unusable: the
+        deterministic reading stands)."""
+        from syami.application.interpreter.interpreter import InterpretationError, interpret_answer
+        from syami.application.llm.runtime import LLMUnavailable
+
+        try:
+            value = interpret_answer(self.llm.chat, question, reply)
+        except LLMUnavailable as error:
+            self._notice(Message("llm_fallback", {"reason": error.reason}))
+            return None
+        except InterpretationError as error:
+            logger.info("The answer reading was not usable (%s).", error)
+            return None
+        except Exception as error:
+            logger.warning("The answer reading failed (%s).", type(error).__name__)
+            return None
+        return _NOT_AN_ANSWER if value is None else value
 
     def _task_preview(self, parsed, text: str) -> Outcome:
         from syami.application.tasks.planning import explicit_selection
@@ -1823,6 +1881,35 @@ def _key(path: str) -> str:
     from syami.application.folders import folder_key
 
     return folder_key(path)
+
+
+_NOT_AN_ANSWER = object()
+_FILLER_WORDS = re.compile(r"\b(?:maybe|perhaps|guess|think|let'?s|lets|say|call|how about|um+|hm+|uh|probably|"
+                           r"i'?d|like|please|just|name them|wala|wali|karo|kar do|do it)\b", re.I)
+
+
+def _plain_answer(question, reply: str, result) -> bool:
+    """The deterministic reading is enough: a choice it could pick, or a short free-text answer with no filler
+    words (which would otherwise become part of a name, prefix or folder)."""
+    from syami.application.tasks.clarify import TaskQuestion
+
+    if question.slot.options:
+        return not (isinstance(result, TaskQuestion) and result.problem)
+    return len(reply.split()) <= 3 and _FILLER_WORDS.search(reply) is None
+
+
+def _maybe_answer(text: str) -> bool:
+    """A reply that could be an informal answer to the pending task question (the model decides): not a command,
+    a yes or no, a cancel, or a new file operation."""
+    from syami.application.session.router import task_word
+
+    stripped = text.strip()
+    if not stripped or stripped.startswith("/"):
+        return False
+    if stripped.lower().rstrip(".!") in ("yes", "y", "no", "n", "cancel", "never mind", "nevermind", "stop",
+                                         "forget it", "haan", "nahi"):
+        return False
+    return task_word(stripped) is None
 
 
 def _numbers_text(numbers: tuple[int, ...] | list[int]) -> str:

@@ -13,8 +13,8 @@ M5 = Path(__file__).resolve().parents[1] / "m5"
 
 def _load():
     spec = importlib.util.spec_from_file_location("run_assistant_v2", M5 / "run_assistant_v2.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
 
@@ -84,12 +84,29 @@ class Reply:
         self.content = content
 
 
-def test_a_model_sort_reading_is_not_rebuilt_today_so_it_asks():
+def test_a_model_sort_reading_without_a_key_asks_for_it():
     output = {"kind": "task", "search_text": "these", "task": "sort", "destination": None, "action": None,
               "item": None, "command": None, "reply": None, "needs_clarification": False}
+    record = v2.resolve_outcome(item("can you put these into folders please", COMPLETE),
+                                lambda *a, **k: Reply(json.dumps(output)))
+    assert record["path"] == "model" and record["outcome"] == "ask" and record["detail"] == "question: key"
+
+
+def test_a_model_sort_reading_with_its_key_is_rebuilt_and_previewed():
+    output = {"kind": "task", "search_text": "these", "task": "sort", "destination": None, "action": None,
+              "item": None, "command": None, "reply": None, "sort_by": "type", "rename": None, "folder": None,
+              "needs_clarification": False}
     record = v2.resolve_outcome(item("can you put these into folders by kind please", COMPLETE),
                                 lambda *a, **k: Reply(json.dumps(output)))
-    assert record["path"] == "model" and record["outcome"] == "ask" and record["model_task"] == "sort"
+    assert record["outcome"] == "preview" and record["read_as"] == "sort these by type" and record["all"]
+
+
+def test_a_task_reading_of_a_line_without_task_structure_is_a_search():
+    output = {"kind": "task", "search_text": None, "task": "cleanup", "destination": None, "action": None,
+              "item": None, "command": None, "reply": None, "needs_clarification": False}
+    record = v2.resolve_outcome(item("which ones are bigger than 1 GB", RANKED),
+                                lambda *a, **k: Reply(json.dumps(output)))
+    assert record["outcome"] == "no_task" and "guard" in record
 
 
 def test_a_model_move_reading_is_rebuilt_and_previewed():

@@ -11,7 +11,7 @@ from syami.domain.request import RequestKind
 
 def complete(text: str, *replies: str) -> str:
     question = clarify(text)
-    assert question is not None, text
+    assert isinstance(question, TaskQuestion), text
     for reply in replies:
         result = answer(question, reply)
         if isinstance(result, str):
@@ -69,12 +69,12 @@ def test_choices_by_number_or_words_and_bad_answers_ask_again():
 
 def test_a_question_accepts_only_answers():
     choice = clarify("organise Downloads")
-    assert choice is not None
+    assert isinstance(choice, TaskQuestion)
     assert accepts(choice, "by type") and accepts(choice, "3") and accepts(choice, "9")  # 9: asked again
     assert accepts(choice, "by colour") and accepts(choice, "just by name")  # answer attempts: asked again
     assert not accepts(choice, "kalman notes") and not accepts(choice, "/status") and not accepts(choice, "")
     text = clarify("move 1-3")
-    assert text is not None
+    assert isinstance(text, TaskQuestion)
     assert accepts(text, "D:\\Archive") and accepts(text, "Documents")
     for reply in ("yes", "no", "cancel", "never mind", "/help", "move 2 to D:\\Other", "delete 3"):
         assert not accepts(text, reply), reply
@@ -82,7 +82,7 @@ def test_a_question_accepts_only_answers():
 
 def test_text_answers_with_quotes_are_refused():
     question = clarify("rename these consistently")
-    assert question is not None
+    assert isinstance(question, TaskQuestion)
     question = answer(question, "prefix")
     assert isinstance(question, TaskQuestion)
     again = answer(question, 'a "quoted" word')

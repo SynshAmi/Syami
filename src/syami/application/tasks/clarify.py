@@ -20,18 +20,20 @@ from syami.application.session.references import parse_selection
 from syami.application.tasks import syntax
 
 SORT_KEYS = (
-    ("type", "by file type (Documents, Images, Audio, ...)", ("type", "types", "kind", "file type", "file types")),
-    ("year", "by year (modified)", ("year", "years", "date", "dates", "year modified")),
-    ("month", "by month (modified)", ("month", "months")),
+    ("type", "by file type (Documents, Images, Audio, ...)", ("type", "types", "kind", "kinds", "file type",
+                                                             "file types", "category", "kism", "prakar")),
+    ("year", "by year (modified)", ("year", "years", "date", "dates", "year modified", "saal", "saalon", "sal")),
+    ("month", "by month (modified)", ("month", "months", "mahina", "mahine", "mahino")),
     ("extension", "by extension (.pdf, .jpg, ...)", ("extension", "extensions", "ext", "file extension")),
-    ("size", "by size", ("size", "sizes")),
+    ("size", "by size", ("size", "sizes", "big", "bigger", "large", "small")),
 )
 RENAME_RULES = (
-    ("number", "number them (Trip 01, Trip 02, ...)", ("number", "numbers", "numbering", "number them")),
-    ("date", "add the modified date to each name", ("date", "dates", "add date", "add the date")),
-    ("prefix", "add the same text at the start", ("prefix", "add prefix", "add a prefix")),
-    ("suffix", "add the same text at the end", ("suffix", "add suffix", "add a suffix")),
-    ("replace", "replace some text in the names", ("replace", "replace text")),
+    ("number", "number them (Trip 01, Trip 02, ...)", ("number", "numbers", "numbering", "number them", "numbered")),
+    ("date", "add the modified date to each name", ("date", "dates", "add date", "add the date", "dated")),
+    ("prefix", "add the same text at the start", ("prefix", "add prefix", "add a prefix", "start", "beginning",
+                                                  "front", "aage")),
+    ("suffix", "add the same text at the end", ("suffix", "add suffix", "add a suffix", "end", "peeche")),
+    ("replace", "replace some text in the names", ("replace", "replace text", "replacing", "swap out")),
 )
 # The rename form for each rule, and the text it still needs (slot name, question).
 _RENAME_FORMS = {
@@ -49,6 +51,14 @@ _MANNER = re.compile(r"\s+(?:consistently|properly|nicely|neatly|uniformly|in\s+
 _VAGUE_PLACE = re.compile(r"\s+(?:to|into|in)\s+(?:a|an|another|some|its\s+own|their\s+own|one)\s+(?:separate\s+|new\s+|"
                           r"different\s+|single\s+)?folder\s*$", re.I)
 _SORT_NO_KEY = re.compile(r"^(?:sort|organi[sz]e)\s+(?P<items>.+)$", re.I)
+# A rename whose rule is known but whose text is not ("rename R2 by numbering", "add a prefix to R2"): only the
+# text is asked. The interpreter produces these forms when the model names a rule without its text (M3).
+_RENAME_BY = re.compile(r"^rename\s+(?P<items>.+?)\s+(?:by|with|using)\s+(?:a\s+|an\s+|the\s+)?(?P<rule>numbering|"
+                        r"numbers?|dates?|prefix(?:es)?|suffix(?:es)?|replac(?:e|ing))$", re.I)
+_ADD_AFFIX = re.compile(r"^add\s+(?:a\s+|the\s+)?(?P<rule>prefix|suffix)\s+to\s+(?P<items>.+)$", re.I)
+_RULE_WORDS = {"numbering": "number", "number": "number", "numbers": "number", "date": "date", "dates": "date",
+               "prefix": "prefix", "prefixes": "prefix", "suffix": "suffix", "suffixes": "suffix", "replace": "replace",
+               "replacing": "replace"}
 _RENAME = re.compile(r"^rename\s+(?P<items>.+)$", re.I)
 _PLACE = re.compile(r"^(?P<verb>move|copy|gather|collect)\s+(?P<items>.+)$", re.I)
 
@@ -94,10 +104,18 @@ def _single(items: str) -> bool:
     return len(phrase.numbers) == 1 and not (phrase.all_items or phrase.first or phrase.last)
 
 
-def clarify(text: str) -> TaskQuestion | None:
+def clarify(text: str) -> TaskQuestion | str | None:
     """The question to ask for an incomplete task in `text`, or None when nothing (or more than one thing) is
-    missing, or the files themselves cannot be read: then the parser's explanation stands."""
+    missing, or the files themselves cannot be read: then the parser's explanation stands. A rule that needs no
+    text ("rename R2 by date") gives its complete command instead."""
     body = _body(text)
+    if match := (_RENAME_BY.match(body) or _ADD_AFFIX.match(body)):
+        items, rule = match.group("items").strip(), _RULE_WORDS[match.group("rule").lower()]
+        if _items_ok(items):
+            template, more = _RENAME_FORMS[rule]
+            if not more:
+                return template.format(items=items)
+            return TaskQuestion(text, template, tuple(Slot(name, prompt) for name, prompt in more), (("items", items),))
     if (match := _SORT_NO_KEY.match(body)) and not re.search(r"\bby\b", body, re.I):
         items = re.sub(r"^out\s+", "", match.group("items"), flags=re.I)
         if _items_ok(items, folders=True):
@@ -129,7 +147,9 @@ def _normal(reply: str) -> str:
 
 
 def choose(slot: Slot, reply: str) -> str | None:
-    """The option a reply picks: its number, or its words ("by type", "type", "2"). None if it picks none."""
+    """The option a reply picks: its number, or its words ("by type", "type", "2"), also inside an informal
+    answer ("hmm, maybe by date I guess", "saal ke hisaab se") when exactly one option is named. None if it picks
+    none or names two."""
     text = _normal(reply)
     if text.isdigit():
         number = int(text)
@@ -137,7 +157,9 @@ def choose(slot: Slot, reply: str) -> str | None:
     for value, _, words in slot.options:
         if text in words:
             return value
-    return None
+    named = {value for value, _, words in slot.options
+             if any(re.search(rf"\b{re.escape(word)}\b", reply, re.I) for word in words)}
+    return named.pop() if len(named) == 1 else None
 
 
 def accepts(question: TaskQuestion, reply: str) -> bool:

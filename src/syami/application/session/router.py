@@ -60,8 +60,42 @@ _CUES = re.compile(
     r"what|why|how|who|whom|when|where|which|can you|could you|would you|will you|do you|are you|is it|"
     r"tell me|explain|help me|you|"
     # task wording not at the start (M5): the interpreter may read it as a task over shown results
-    r"put|shift|chuck|throw|stick|back up|get rid|daal|rakh|hata|le jao|karo|kar do|karna)\b"
+    r"put|shift|chuck|throw|stick|back up|get rid|daal|rakh|hata|le jao|karo|kar do|karna|laga|lagao|badal|badlo)\b"
     r"|(?<=\s)(?:copy|move|remove|delete)\b|\?\s*$|^(?:no|not|but|also|and)\b", re.I)
+# Structure (assistant plan M3, D-107): a move, copy or delete names its files or its destination. Without either
+# ("move out checklist for the flat", "delete wali files kahan hain") the leading word is not an instruction.
+_NEEDS_TARGET = {"move", "copy", "delete", "remove", "erase", "recycle", "trash", "gather"}
+_TARGET = re.compile(r"\b(?:\d+|r\d+(?:\.\d+)?|these|those|them|this|that|it|all|both|everything|each|first|second|"
+                     r"third|fourth|fifth|last|top)\b|[\"']|\b[A-Za-z]:[\\/]|\\\\|\b(?:to|into|inside|under|onto)\s+\S"
+                     r"|\b(?:in|from)\s+(?:the\s+|my\s+)?(?:desktop|documents|downloads|pictures|music|videos)\b", re.I)
+# Imperative task structure for a free-form line the model reads as a task: a task verb at the start (after a
+# politeness or filler word), after a comma or "can you / please / just", or right after a reference ("all of them
+# put inside ..."), or a Hindi/Hinglish imperative ending ("... kar do", "... laga do"). Questions ("which ones are
+# larger", "how do I sort") and statements without a task verb ("the same report but older") have none.
+_TASK_VERBS = (r"(?:move|copy|delete|remove|erase|recycle|trash|rename|sort|organi[sz]e|arrange|group|gather|collect|"
+               r"put|shift|chuck|throw|stick|place|send|transfer|number|stamp|add|prefix|suffix|replace|swap|call|"
+               r"back\s+up|"
+               r"get\s+rid|make\s+(?:a\s+)?cop(?:y|ies)|tidy|clean)")
+_FILLER = r"(?:(?:bro|yaar|ok|okay|so|now|hey|kindly|please|pls|just|also|and|then)[,!]?\s+)*"
+_NOT_VERB = r"(?!(?:sort|copy|move)\s+of\b)"  # "sort of", "copy of": not instructions
+_IMPERATIVE = re.compile(
+    rf"^{_FILLER}{_NOT_VERB}{_TASK_VERBS}\b"
+    rf"|(?:[,;:]\s*|\b(?:can|could|would|will)\s+(?:you|u)\s+|\bplease\s+|\bjust\s+){_FILLER}{_NOT_VERB}{_TASK_VERBS}\b"
+    rf"|\b(?:them|these|those|it|ones?|\d+)\s+{_TASK_VERBS}\b"
+    r"|\b(?:kar\s*do|karo|kardo|karna\s+hai|daal\s*do|daalo|rakh\s*do|rakho|hata\s*do|hatao|laga\s*do|lagao|"
+    r"badal\s*do|badlo|le\s+jao|bhej\s*do|bhejo|bana\s*do|banao)\b", re.I)
+_QUESTION = re.compile(r"^(?:which|where|what|how|why|who|when|whose|is|are|was|were|do|does|did|kya|kahan|kaun|kab)\b",
+                       re.I)
+
+
+def has_task_structure(text: str) -> bool:
+    """Whether a free-form line is shaped like an instruction to change files (not a search or a question)."""
+    body = _POLITE.sub("", text.strip()).strip()
+    if _QUESTION.match(body) and not re.match(r"^(?:can|could|would|will)\b", text.strip(), re.I):
+        return False
+    return _IMPERATIVE.search(body) is not None
+
+
 _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)
@@ -164,8 +198,10 @@ def task_word(text: str) -> str | None:
     if first is None:
         return None
     word = first.group(0)
-    if word in ("copy", "move") and re.match(r"[a-z]+\s+of\b", body, re.I):
-        return None  # "copy of my resume" is a search
+    if word in ("copy", "move", "sort") and re.match(r"[a-z]+\s+of\b", body, re.I):
+        return None  # "copy of my resume", "sort of find the hostel form" are searches
+    if word in _NEEDS_TARGET and not _TARGET.search(body[len(word):]):
+        return None  # "move out checklist for the flat": no files and no destination, so not a file operation
     if word == "clean" and not re.match(r"clean\s*(?:up|out)?\b", body, re.I):
         return None
     if word in ("add", "prefix", "suffix", "replace", "number", "date"):

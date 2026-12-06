@@ -67,31 +67,30 @@ def _several(phrase) -> bool:
 
 def resolve_outcome(item: dict, chat) -> dict:
     from syami.application.interpreter.interpreter import (InterpretationError, SessionContext, build_messages,
-                                                           load_prompt, validate)
-    from syami.application.session.router import route
-    from syami.application.tasks.clarify import clarify
+                                                           consults_model, load_prompt, validate)
+    from syami.application.session.router import has_task_structure, route
+    from syami.application.tasks.clarify import TaskQuestion, clarify
     from syami.application.tasks.syntax import ParsedTask, parse_task
-    from syami.domain.request import RequestKind, Source
+    from syami.domain.request import RequestKind
     from syami.domain.tasks import TaskType
 
     ctx = item.get("context") or {}
-    context = SessionContext(ctx.get("handle"), ctx.get("search"), ctx.get("count", 0), "My folders")
+    context = SessionContext(ctx.get("handle"), ctx.get("search"), ctx.get("count", 0), "My folders",
+                             latest_complete=ctx.get("kind") == "complete")
     request = route(item["message"])
     assert request is not None
     record: dict = {"path": "deterministic", "route": request.kind.value, "latency_ms": None, "raw": None}
     parsed = None
     task_request = False
     other = None
+    question = None
     if request.kind is RequestKind.TASK:
         task_request = True
         if request.task in ("find duplicates", "clean up"):
             other = request.task
         else:
             parsed = parse_task(request.text)
-    needs_model = ((request.kind is RequestKind.SEARCH and request.free_form)
-                   or (request.kind is RequestKind.TASK and request.source is Source.FAST_PATH
-                       and request.task in ("move", "copy", "delete") and not isinstance(parsed, ParsedTask)))
-    if needs_model:
+    if consults_model(request):  # the session's gate (D-109), the model being available
         record["path"] = "model"
         _, schema, _ = load_prompt()
         started = time.perf_counter()
@@ -105,18 +104,37 @@ def resolve_outcome(item: dict, chat) -> dict:
             interpreted = None
         if interpreted is not None:
             record["model_kind"] = interpreted.kind.value
+            if interpreted.kind is RequestKind.TASK:
+                record["model_task"] = interpreted.task
+        if interpreted is not None and request.kind is RequestKind.SEARCH and interpreted.kind is RequestKind.TASK \
+                and not has_task_structure(item["message"]):
+            record["guard"] = "task reading without task structure: searched"  # the session's structural guard
+            interpreted = None
+        if interpreted is not None:
             if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
                 other = "undo"  # the session shows an undo preview of the latest task
             elif interpreted.kind is RequestKind.TASK:
                 task_request = True
-                record["model_task"] = interpreted.task
                 if interpreted.task in ("find duplicates", "clean up") and not isinstance(parsed, ParsedTask):
                     other = interpreted.task
                 elif not isinstance(parsed, ParsedTask) and interpreted.args:
-                    alternative = parse_task(interpreted.args[0])
+                    canonical = interpreted.args[0]
+                    alternative = parse_task(canonical)
                     if isinstance(alternative, ParsedTask):
                         parsed = alternative
-                        record["read_as"] = interpreted.args[0]
+                        record["read_as"] = canonical
+                    else:  # the model's reading with a part missing: that part is asked (clarify), or complete
+                        clarified = clarify(canonical)
+                        if isinstance(clarified, str) and isinstance(parse_task(clarified), ParsedTask):
+                            parsed, record["read_as"] = parse_task(clarified), clarified
+                        elif isinstance(clarified, TaskQuestion):
+                            question = clarified
+    if not isinstance(parsed, ParsedTask) and question is None and task_request and other is None:
+        clarified = clarify(item["message"])  # M1: the user's own words with one part missing
+        if isinstance(clarified, str) and isinstance(parse_task(clarified), ParsedTask):
+            parsed, record["read_as"] = parse_task(clarified), clarified
+        elif isinstance(clarified, TaskQuestion):
+            question = clarified
     if other is not None:
         record["outcome"] = "task_other"
         record["detail"] = other
@@ -138,9 +156,15 @@ def resolve_outcome(item: dict, chat) -> dict:
                           sort_by=parsed.sort_by,
                           rule={"kind": rule.kind, "text": rule.text, "new": rule.replacement} if rule else None)
     elif task_request:
-        question = clarify(item["message"])
-        record.update(outcome="ask", detail=("question: " + question.slot.name) if question else
-                      ("explanation: " + parsed.message if parsed is not None else "explanation"))
+        problem = None
+        if question is not None:
+            from syami.application.session.references import parse_selection
+            from syami.application.tasks.syntax import _whole
+
+            phrase = parse_selection(_whole(dict(question.values).get("items", "")))
+            problem = _reference_problem(phrase, ctx) if phrase is not None else None
+        record.update(outcome="ask", detail=problem or (("question: " + question.slot.name) if question else
+                      ("explanation: " + parsed.message if parsed is not None else "explanation")))
     else:
         record["outcome"] = "no_task"
     return record
