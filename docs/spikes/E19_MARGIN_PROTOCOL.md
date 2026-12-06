@@ -39,7 +39,8 @@ Not covered, and not claimed even after a successful run: other file systems and
 **Positive controls:** A+ passes only if the source is gone and no new record names it; B+ passes only if an older marker's pair disappeared. If either fails in any repetition, the run proves nothing.
 
 **Pre-registered verdict** (`protocol.verdict`):
-1. Valid only if every planned call ran exactly once in each of the 3 repetitions (10 cases × 3), every positive control passed in every repetition, and the host C: bin's size and count are unchanged. A partial or malformed run is invalid and cannot support P-013.
+0. **Deferred eviction (found in run 2, 2026-12-06):** Windows evicts older items seconds *after* the recycle call returns. The "after" state is therefore read once the bin listing has been unchanged for 10 s (at most 120 s, else the run aborts), and any item found missing later, at clean-up, is a late loss that makes the run INVALID (never ignored).
+1. Valid only if no late loss occurred, and every planned call ran exactly once in each of the 3 repetitions (10 cases × 3), every positive control passed in every repetition, and the host C: bin's size and count are unchanged. A partial or malformed run is invalid and cannot support P-013.
 2. **P-013 is supported** if no call at P-013 or at the step below it (10 MB) evicted or deleted anything, and the largest accounting error is below 10 MB.
 3. Otherwise not supported: recycling and cross-drive moves stay off; nothing else is blocked.
 
