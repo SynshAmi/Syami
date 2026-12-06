@@ -17,7 +17,15 @@ import os
 from pathlib import Path
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE]
 kernel32.CreateFileW.restype = wt.HANDLE
+kernel32.DeviceIoControl.argtypes = [wt.HANDLE, wt.DWORD, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, wt.DWORD,
+                                     ctypes.POINTER(wt.DWORD), ctypes.c_void_p]
+kernel32.DeviceIoControl.restype = wt.BOOL
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.CloseHandle.restype = wt.BOOL
+kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+kernel32.GetVolumeNameForVolumeMountPointW.restype = wt.BOOL
 IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x2D1080
 INVALID_HANDLE = wt.HANDLE(-1).value
 TEST_DIR = "syami_m1_x"

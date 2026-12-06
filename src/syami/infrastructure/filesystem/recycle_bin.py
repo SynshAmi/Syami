@@ -242,12 +242,31 @@ def margin_for(capacity: int) -> int:
 _SID: list[str] = []
 
 
+def _token_api():
+    """advapi32 and kernel32 with full signatures for the token calls. Without argtypes, ctypes passes Python
+    ints as 32-bit C ints: the current-process pseudo-handle (-1, i.e. 0xFFFFFFFFFFFFFFFF as a 64-bit HANDLE)
+    then fails with OverflowError, and handles or pointers could be truncated."""
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wt.HANDLE
+    advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, POINTER(wt.HANDLE)]
+    advapi32.OpenProcessToken.restype = wt.BOOL
+    advapi32.GetTokenInformation.argtypes = [wt.HANDLE, ctypes.c_int, c_void_p, wt.DWORD, POINTER(wt.DWORD)]
+    advapi32.GetTokenInformation.restype = wt.BOOL
+    advapi32.ConvertSidToStringSidW.argtypes = [c_void_p, POINTER(c_wchar_p)]
+    advapi32.ConvertSidToStringSidW.restype = wt.BOOL
+    kernel32.LocalFree.argtypes = [c_void_p]
+    kernel32.LocalFree.restype = c_void_p
+    kernel32.CloseHandle.argtypes = [wt.HANDLE]
+    kernel32.CloseHandle.restype = wt.BOOL
+    return advapi32, kernel32
+
+
 def current_user_sid() -> str:
     if _SID:
         return _SID[0]
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.GetCurrentProcess.restype = wt.HANDLE
+    advapi32, kernel32 = _token_api()
     token = wt.HANDLE()
     if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, byref(token)):  # TOKEN_QUERY
         raise ctypes.WinError(ctypes.get_last_error())
@@ -259,7 +278,6 @@ def current_user_sid() -> str:
             raise ctypes.WinError(ctypes.get_last_error())
         sid_pointer = ctypes.cast(buffer, POINTER(c_void_p))[0]
         text = c_wchar_p()
-        advapi32.ConvertSidToStringSidW.argtypes = [c_void_p, POINTER(c_wchar_p)]
         if not advapi32.ConvertSidToStringSidW(sid_pointer, byref(text)):
             raise ctypes.WinError(ctypes.get_last_error())
         _SID.append(text.value or "")
