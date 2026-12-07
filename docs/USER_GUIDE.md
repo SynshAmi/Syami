@@ -1,0 +1,249 @@
+# Syami User Guide
+
+Syami finds and organises the files on your Windows computer. You type to it in a terminal window, in your own words. It works entirely on this computer: nothing is uploaded, and there is no account.
+
+This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command below is real. `/help` in a session lists them all.
+
+**The three rules to know:**
+
+1. Searching never changes anything.
+2. Any change to your files is shown first as a **preview**, and happens only when you type `yes`.
+3. Completed changes can be **undone** (`/undo`) for 30 days.
+
+---
+
+## 1. First-time setup
+
+1. Start Syami: double-click `syami.cmd` in the Syami folder, or run `.\syami.cmd` in PowerShell from that folder.
+2. Syami asks **"What should I index?"**:
+   - *My user files*: everything in your user folder (system and app folders are always left out);
+   - *Specific folders*: choose them in a Windows folder window, one at a time;
+   - *Common locations*: Documents, Downloads, Desktop, Pictures and so on;
+   - or not now (add folders later with `/folders add <path>`).
+3. Name the workspace (for example "My user files") and confirm.
+4. Indexing starts in the background. You can search straight away; results grow as indexing proceeds.
+
+**Leave the first session open for a while.** Syami first lists every file, then reads their contents. For a whole user folder the listing alone can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "0 waiting to be read" means it's done. Closing earlier is safe: the next start carries on.
+
+## 2. Starting and closing
+
+| To | Do |
+|---|---|
+| Start | `syami.cmd` (double-click), or `.\syami.cmd` in PowerShell |
+| Leave | `/quit`, or Ctrl+C twice on an empty line |
+| Clear the screen | `/clear` |
+| See what's going on | `/status` |
+
+Leaving stops background indexing at a safe point ("Stopping background indexing at a safe point..."). The greeting appears at once; the search model loads in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
+
+Only one Syami window can change files at a time. A second window can search, but tells you to use the first for file tasks.
+
+## 3. Workspaces and folders
+
+A **workspace** is a named set of folders. Searches look in the active workspace.
+
+```text
+/workspaces                       list workspaces
+/workspaces new Thesis            create one (then add folders to it)
+/workspaces use Thesis            switch to it
+/workspaces info Thesis           what it covers
+/workspaces rename Uni thesis     rename the active one
+/workspaces remove Thesis         remove it (asks first; your files are not touched)
+/folders                          the active workspace's folders
+/folders add D:\Projects\Thesis   add a folder (indexed in the background)
+/folders remove 2                 remove a folder from the workspace
+/search all kalman notes          search every workspace once
+```
+
+A file in two workspaces is indexed once.
+
+## 4. Indexing
+
+Indexing is automatic. Syami scans when a session starts, when you add a folder, every 30 minutes while it runs, and when you type `/scan`.
+
+| Command | Effect |
+|---|---|
+| `/scan` | scan the folders now (new, changed, moved and deleted files are picked up) |
+| `/pause`, `/resume` | pause or resume background indexing |
+| `/status` | folders, file counts, what is readable, the queue, and model states |
+
+What `/status` means:
+
+- **readable**: contents were read and are searchable by meaning and words;
+- **name and details only**: the file is known by name, type, size and dates, but has no readable text (an empty file, an image with no text, a damaged document);
+- **unsupported type**: a format Syami doesn't read (found by name with `name:`);
+- **failed**: reading failed; Syami retries later.
+
+Syami reads 144 file extensions: PDF, Word, PowerPoint, Excel and their OpenDocument equivalents, text and Markdown, about 60 programming languages, configuration files, HTML, RTF, e-mail (`.eml`), EPUB, notebooks and more. Text in images and scanned PDFs is read with Windows' OCR. Files that exist only in OneDrive's cloud are listed by name and date, never downloaded.
+
+## 5. Searching naturally
+
+Type whatever you remember. There is no special syntax to learn.
+
+| You remember | Type |
+|---|---|
+| what it's about | `notes about kalman filters` |
+| part of its name | `thesis` |
+| words inside it | `router firmware` |
+| its exact name | `kalman_filter_notes.txt` |
+| its type | `csv files`, `pdfs about transformers` |
+| when | `files modified today`, `pdfs from last month`, `photos from 2024` |
+| text in a screenshot or scan | `invoice 4471` |
+| what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3` |
+
+**Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf`, `folder:Downloads`, `modified:<2024`.
+
+If a request is genuinely ambiguous, Syami asks a numbered question; answer with the number (`1`), or in words.
+
+## 6. Understanding results
+
+```text
+R1 · Validation · 34 results
+ #   Name                          Folder                             Type   Modified     Match
+ 1   kalman_filter_notes (1).txt   Syami_ReadinessCheck › Downloads   txt    2026-12-07   name, content
+ 2   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   name, content
+10   Screenshot 2026-11-02.png     Syami_ReadinessCheck › Downloads   png    2026-12-07   name, OCR text
+Showing 1 to 10 of 34. more shows the next 10.
+```
+
+- **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session.
+- **Match** says why a file is there: its *name*, its *content*, *OCR text*, *details* (type or date), *exact name*, or *visual match*.
+- **Understood:** lines show how Syami read your dates, types or folders (for example `Understood: modified 2026-12-07 to 2026-12-07 ("today")`).
+- A normal search is **ranked**: best matches first, and not a promise of "every matching file". For a complete list use the details form: `show me all images in the Downloads folder`, or `/list pdf files modified:<2024`.
+
+Working with results:
+
+| Command | Effect |
+|---|---|
+| `more` | the next 10 |
+| `details 2` (or `details R1.2`, `the second one`) | everything about a result, including the matching passage |
+| `open 2` | open with its usual program (risky types ask first; some are blocked) |
+| `show 2 in Explorer` | open its folder with the file selected |
+| `only the pdfs in R1`, `/filter R1 pdf` | narrow a set |
+| `exclude 3` | a new set without item 3 |
+| `/broader` | search again with preferences relaxed |
+
+If a file was moved or deleted after the search, Syami says so ("This file is no longer at that path") and refuses to act on it. Search again to pick it up.
+
+## 7. Using the assistant (language model)
+
+With the optional language model installed (on by default on computers with more than 8 GB of RAM), you can also write freely:
+
+- "could you put the first two into my Pictures folder"
+- "Downloads ko type ke hisaab se sort kar do"
+- "what is a haiku?" (a short answer, marked "General knowledge; may be wrong", then back to files)
+
+The model only **reads** your request. Syami checks what it understood, rebuilds it as an ordinary command (shown as "Read as: …"), and previews it. It can't change files on its own. It doesn't answer coding requests, anything that changes over time (news, weather, prices), or medical, legal or financial questions.
+
+The first answer after starting takes longer while the model loads (20–40 s on a laptop CPU). `/llm status` shows its state; `/llm off` and `/llm on` switch it (saved); `/llm unload` frees its memory now. Without it, everything in this guide except free-form wording still works.
+
+## 8. Organising, moving, copying, renaming
+
+| Task | Example |
+|---|---|
+| Move | `move 1-3 to D:\Archive`, `move R2.4 to Documents` |
+| Copy | `copy them to Pictures` (on a complete list) |
+| Rename | `rename 2 to notes-2024.pdf` |
+| Create a folder | `create folder D:\Projects\Thesis` (or `/mkdir <path>`) |
+| Delete (to the Recycle Bin) | `delete 2`, `delete all of R5` |
+| Sort a folder | `sort C:\Users\you\Downloads by type` (or by extension, year, month, size) |
+| Organise, letting Syami ask how | `organise my Downloads folder` |
+| Group picked results | `group R2 by year`, `sort R2 by year into D:\Photos` |
+| Batch rename | `add prefix 2024- to 1-5`, `add suffix _final to R2`, `replace IMG with Trip in R3`, `number R3 as Goa`, `add date to 1-3` |
+| Duplicates | `find duplicates`, `find duplicates in D:\Photos` (the oldest copy is kept) |
+| Clean up | `clean up`, `clean up D:\Downloads` (large, old and duplicate files to act on) |
+
+Items can be given as `2`, `1-3`, `1, 4 and 7`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes.
+
+When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`.
+
+**Safety rules Syami always applies:**
+
+- It never overwrites a file; a name clash stops the task.
+- It never deletes permanently: deleting goes to the Recycle Bin. That works only on NTFS internal drives, and only if the bin is on, large enough, and won't be pushed into discarding older items. Otherwise Syami refuses before changing anything. It never empties the bin.
+- A move to another drive copies, verifies, then recycles the original.
+- System and program folders, and Syami's own data, are protected.
+
+## 9. Previewing and approving
+
+Every task shows a preview first:
+
+```text
+Preview · Move 1 item to C:\…\Syami_ReadinessCheck\Archive
+1  create folder  Archive           C:\…\Syami_ReadinessCheck\Archive
+2  move           grocery_list.txt  C:\…\Notes\grocery_list.txt → C:\…\Archive\grocery_list.txt
+1 item, 52 bytes.
+Undo moves the items back, if nothing has taken their old places.
+Type yes to do exactly this, or no. Anything else cancels it.
+```
+
+- Type `yes` to do exactly what is shown. `no`, or anything else, cancels it.
+- If something changed on disk between the preview and your `yes` (a file edited, a name taken, the bin filled), Syami doesn't run the old plan; it shows a fresh preview to approve.
+- The report afterwards lists each step as done or not done.
+
+## 10. Undo and history
+
+| Command | Effect |
+|---|---|
+| `/undo` (or `undo`) | undo the latest task: previewed, then `yes` |
+| `/undo 3` | undo task 3 |
+| `/history` | the tasks of the last 30 days and their results |
+| `/history clear` | clear the visible history |
+| `/finish 3` | finish a move to another drive that was interrupted |
+
+Undo moves items back, removes folders it created (while empty), recycles copies it made, and restores deleted items from the Recycle Bin, provided nothing has taken their places. An undo can't itself be undone. If Syami was closed or crashed in the middle of a task, it works out what happened at the next start, before accepting requests.
+
+## 11. Preferences, memory and personality
+
+Syami remembers five preferences, and nothing else about you:
+
+| Preference | Values | Changes |
+|---|---|---|
+| `reply_length` | short, normal, detailed | length of conversational replies |
+| `humour` | off, light, playful | humour in them |
+| `explanations` | brief, detailed | how much it explains |
+| `language` | English, Hinglish | language of conversational replies |
+| `organise_by` | type, extension, year, month, size | the sort used when you say "organise <folder>" without saying how |
+
+- Say it: "keep your replies short from now on" → "Memory updated: short replies." Without "from now on", an instruction ("don't joke around") lasts for this session only. "Actually, …" corrects a saved value.
+- Or use commands: `/memory` (what's saved and where it came from), `/memory set reply_length short`, `/memory forget humour`, `/memory clear` (asks first), `/memory pause` and `/memory resume` (learning).
+- **Habits:** if you keep giving the same instruction or sorting the same way, Syami suggests saving it, as a command you can run. With strong, consistent evidence over several sessions it saves it itself and tells you how to undo that (`/memory forget …`). It records only counts, never what you typed. Language is only ever suggested. `/memory dismiss <preference>` turns a suggestion down; `/memory reconsider` makes it eligible again.
+- **Personality** (with the language model): "for this chat, act like a strict mentor and challenge my assumptions". Syami shows the style it understood and uses it for this session. "Go back to your normal personality" drops it; "from now on, always behave this way" asks before saving it; "use my usual personality" restores it; `/memory forget personality` removes it.
+
+Preferences and personality change only how Syami talks, and the default sort. Previews, confirmations, reports and errors are always the same plain wording.
+
+## 12. Exclusions and privacy
+
+- Syami reads only the folders in your workspaces.
+- **Always excluded** (cannot be switched off): Windows and installed programs, application data (including temporary files and browser caches), the Recycle Bin, Syami's own data, keys, credentials and `.env` files.
+- **Excluded by default** (can be switched off): Git internals, `node_modules` and other dependencies, virtual environments, build output, caches.
+- Your own exclusions:
+
+```text
+/exclusions                        list the rules and your own exclusions
+/exclusions add D:\Private         leave a folder out everywhere
+/exclusions add -w *.iso           leave a type out of this workspace only
+/exclusions remove user:2          remove one of your own exclusions
+/exclusions off javascript_dependencies     switch a default rule off (on to switch it back)
+/exclusions why D:\Projects\app\node_modules   which rule leaves a path out
+```
+
+- Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands.
+- What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
+- To remove everything Syami knows, close it and delete `%LOCALAPPDATA%\Syami` ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
+
+## 13. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| A search finds nothing yet | Indexing may still be running: `/status`. Leave the session open until nothing is waiting. |
+| "Limited search: … vector channels skipped" | The search model isn't installed; search uses names and words only. See SETUP §2. |
+| A file you know exists isn't found | Unreadable or unsupported files are found by name: `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. |
+| "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
+| "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
+| A delete is refused | The preview says why (drive type, bin off, too small or too full). |
+| The language model answer is slow or missing | `/llm status`. It loads on first use; if it is missing, Syami just searches your words. |
+| Photos aren't found by what they show | Install the visual model (SETUP §4.1) and give background encoding a minute. |
+| An error | The message names it; details are in `%LOCALAPPDATA%\Syami\logs\syami.log`. |
+
+More in [SETUP.md §8](SETUP.md#8-troubleshooting).

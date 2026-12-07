@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| Status | Overview of the system and map of the documents. Version 1.2, 2026-12-04 (the owner's M1 review decisions D-078–D-088); version 1.1, 2026-12-03 (D-071–D-077). Descriptive: the rules it summarises are defined in the documents it links to, which win on any difference. |
+| Status | The architecture as built. Version 2.0, 2026-12-07 (readiness audit: rewritten from the code; earlier versions described planned components). Descriptive: the rules it summarises are defined in the documents it links to, which win on any difference. |
 | Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
+| Explained for a reader | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) |
 
 ---
 
@@ -14,17 +15,17 @@
 | [PRINCIPLES.md](PRINCIPLES.md) | The principles every decision follows | Yes, highest |
 | [PRODUCT.md](PRODUCT.md) | Vision, experience, capability scope | Scope is decided in results.md (D-059) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | This overview | No (descriptive) |
+| [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How and why it works, for presentations | No (descriptive) |
 | [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) | Contract: query interpretation, retrieval, ranking, results | Yes |
 | [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) | Contract: assistant, routing, LLM, session state, file tasks, models, resources, visual search, OCR, interface | Yes |
-| [ROADMAP.md](ROADMAP.md) | Milestones M0–M10 of the current cycle | Yes |
+| [ROADMAP.md](ROADMAP.md) | Milestones of the current cycle and their state | Yes |
 | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | Stages S0–S7b (complete); the invariants and data-consistency rules | Yes (invariants, §9); stages are history |
 | [CODING_RULES.md](CODING_RULES.md) | How work is done | Yes |
 | [EVALUATION.md](EVALUATION.md) | What is evaluated and how | Yes |
 | [results.md](results.md) | Decisions, provisional values, experiments, results, open questions | Authoritative for decisions |
 | [FORMAT_AUDIT.md](FORMAT_AUDIT.md) | Format matrix and limits | Reference for QUERY_ARCHITECTURE §10 |
-| [SETUP.md](SETUP.md) | Installation and checks | Reference |
-| [spikes/](spikes/) | Spike reports: evidence for open decisions (M1 onward) | No (evidence; decisions are recorded in results.md) |
-| [archive/](archive/) | Superseded research and historical records | No |
+| [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami | Reference |
+| [spikes/](spikes/), [archive/](archive/) | Spike evidence; superseded records | No |
 
 Each rule lives in one place. Other documents link to it instead of restating it (D-070).
 
@@ -34,131 +35,170 @@ Each rule lives in one place. Other documents link to it instead of restating it
 
 ```mermaid
 flowchart TD
-    UI["interface: REPL, rendering, --json (planned, M2)"] --> AS["application: assistant (router, LLM interpreter, session) (planned, M2/M5)"]
-    UI --> SE["application: search (planner, execution, ranking, labels) (built)"]
-    AS --> SE
-    AS --> TK["application: tasks (selection, validation, preview, executor, journal, undo) (planned, M4)"]
-    AS --> MM["application: models (catalog, consent, lifecycle) (planned, M2)"]
-    SE --> DM["domain: pure types and logic"]
+    UI["interface: cli, repl, render, render_tasks, json_output, onboarding, mascot"] --> SS["application/session: SessionCoordinator, router, references, lane"]
+    SS --> IP["application/interpreter: Interpreter (optional LLM)"]
+    SS --> SE["application/search: planner, execution, admission, ranking, labels"]
+    SS --> TK["application/tasks: syntax, clarify, planning, service, executor, journal, recovery, undo"]
+    SS --> PR["application: preferences, personality, folders, workspaces, status, images, open_policy"]
+    SS --> MM["application/models + application/llm"]
+    LANE["background lane"] --> IX["application: indexing, documents (processing, scheduler, chunker), reconciliation, index_rebuild, images"]
+    SE --> DM["domain: query_plan, request, search, tasks, organise, document, model_catalog"]
     TK --> DM
-    IX["application: indexing, processing, reconciliation, rebuild (built)"] --> DM
-    SE --> INF["infrastructure: SQLite, LanceDB, filesystem, extraction, embedding, (planned) file operations, LLM runtime adapter, vision, OCR"]
-    INF -.-> LS["llama-server child process (planned, M5; D-072): loopback, API key, Job Object"]
+    IX --> DM
+    SE --> INF["infrastructure: database, vector, filesystem, documents, embedding, ocr, vision, llm, models, runtime"]
     TK --> INF
     IX --> INF
     MM --> INF
+    INF -.-> LS["llama-server child process: Job Object, loopback, per-start key"]
+    INF -.-> EX["extraction child process: per-file time limit"]
 ```
 
-- **Domain** is pure: no I/O. Planning, ranking, labelling and task-operation generation are pure functions.
-- **Application** orchestrates.
-- **Infrastructure** performs I/O.
-- The **interface** renders and collects input; it holds no search or task logic.
+- **domain/** is pure: no I/O. Plans, requests, task specifications and organising rules.
+- **application/** orchestrates use cases and owns every decision.
+- **infrastructure/** performs all I/O: SQLite, LanceDB, the filesystem, Windows APIs, models, child processes.
+- **interface/** renders typed outcomes and collects input. It holds no search or task logic, and the `--json` output is produced from the same outcomes.
 
 ---
 
 ## 3. Components
 
-| Component | Location | State |
+| Component | Modules | Responsibility |
 |---|---|---|
-| Scanner, move/copy resolution, safe deletion | `application/indexing.py`, `infrastructure/filesystem/` | Built; links and junctions never followed, cloud-only files never read, batched with checkpoints (D-094) |
-| Extraction (isolated child process), chunking, embedding | `application/documents/`, `infrastructure/documents/`, `infrastructure/embedding/` | Built |
-| SQLite store and migrations | `infrastructure/database/` | Built |
-| LanceDB store, filters, index registry, rebuild, reconciliation | `infrastructure/vector/`, `application/index_registry.py`, `application/index_rebuild.py`, `application/reconciliation.py` | Built |
-| Exclusion policy | `application/exclusion/` | Built: mandatory, default and own (global or per workspace) tiers (D-094) |
-| Workspaces (named sets of roots; scanned folders are their minimal cover; active-workspace search scope) | `application/workspaces.py` | Built (D-094) |
-| Planner v2 | `application/search/planning/` | Built |
-| Search execution, ranking, labels, clarification | `application/search/` | Built |
-| Processing scheduler | `application/documents/scheduler.py` | Built; run by the session's background lane (D-090) |
-| Interface (REPL with Rich output and a prompt_toolkit input line, D-075; `--json`; the mascot as a presentation component, D-089) | `interface/` | Built: `syami lockin`, `syami search --json`, rendering (D-090); the mascot companion, `interface/mascot/` (D-093) |
-| Session coordinator (lifecycle, background lane, LLM load and idle unload, shutdown; D-084) | `application/session/` | Built: lifecycle, turns, lane, events (D-090); LLM residency (D-095) |
-| LLM runtime (`llama-server` in a Job Object, loopback and key, device choice, on-demand load, idle unload, memory policy) | `infrastructure/llm/`, `application/llm/` | Built (D-095) |
-| Interpreter (free-form turns → schema-constrained output → deterministic validation → requests) | `application/interpreter/` (versioned prompts in `prompts/`) | Built (D-096); the LLM gate is pending |
-| Router and interpreter (search, refinement, chat, help, status: M2; tasks: M5), result handles and actions (M3) | `application/session/`, `application/assistant/` | Planned, M2, M3, M5 |
-| Folder, exclusion and status services | `application/folders.py`, `application/status.py`, `application/exclusion/` | Built (D-090) |
-| Model manager (catalog, consent, `certifi`-verified downloads, D-076) | `application/models/`, `infrastructure/models/` | Planned, M2 |
-| Task engine and journal (Recycle Bin policy and journal states, D-071) | `domain/tasks.py`, `application/tasks/`, `infrastructure/filesystem/operations.py` | Planned, M4, M6 |
-| LLM runtime adapter (`llama-server` lifecycle, D-072; model `qwen3.5:4b`, D-073) | `infrastructure/llm/` | Planned, M2 (D-089) |
-| Image lane and visual index | `application/images/`, `infrastructure/vision/` | Planned, M7 |
-| OCR | `infrastructure/ocr/` | Planned, M8 |
-
-Module names in "planned" rows are proposals; the boundaries are binding (IMPLEMENTATION_PLAN §3).
+| Entry points | `interface/cli.py` (`syami lockin`, `syami search … --json`, `syami models …`); `syami.cmd` (launcher) | Start a session or a one-shot command |
+| REPL and rendering | `interface/repl.py`, `render.py`, `render_tasks.py`, `console.py` (`SafeConsole`), `copy.py` (all fixed wording), `onboarding.py`, `folder_picker.py`, `mascot/` | Input line, output, first-run flow; control and bidi characters stripped from all output |
+| Session | `application/session/coordinator.py` (`SessionCoordinator`), `router.py`, `references.py`, `lane.py`, `events.py` | Lifecycle, turns, result sets (last 20, memory only), pending questions and approvals; background lane |
+| Interpreter (optional) | `application/interpreter/interpreter.py`, `prompts/` | Free-form text → schema-constrained JSON → deterministic validation → `Request` |
+| LLM runtime | `application/llm/runtime.py` (`LLMRuntime`), `settings.py`; `infrastructure/llm/llama_server.py`, `process.py`, `devices.py`, `system.py` | On-demand load, idle unload, memory checks, device choice; on by default above 8 GB RAM (D-117) |
+| Search | `application/search/planning/` (`QueryPlanner`), `execution.py` (`SearchCoordinator`), `admission.py`, `ranking.py`, `labels.py` | Deterministic plan → identity, metadata or four-channel topical retrieval → SQLite admission → RRF ranking → evidence |
+| Visual search | `application/images.py`; `infrastructure/vision/encoder.py` | CLIP image vectors (SQLite table), text-to-image and similar-image search |
+| Scanning | `application/indexing.py`; `infrastructure/filesystem/scanner.py`, `cloud.py`, `hasher.py` | Walk, identity, moves, confirmed deletion, checkpoints |
+| Exclusions | `application/exclusion/policy.py` (`ExclusionPolicy`) | Mandatory, default and user tiers; counted skips |
+| Workspaces and folders | `application/workspaces.py`, `folders.py`, `status.py` | Named sets of roots; minimal scan scopes; `/status` |
+| Processing | `application/documents/processing.py` (`DocumentProcessingService`), `scheduler.py`, `chunker.py`, `lifecycle.py`, `worker.py` | Extract → chunk → embed (with reuse) → write LanceDB → record in SQLite; retries |
+| Extraction | `infrastructure/documents/` (`registry.py`, per-format processors, `isolation.py`, `limits.py`, `image_ocr.py`); `infrastructure/ocr/windows_ocr.py` | 144 extensions in an isolated child process; Windows OCR |
+| Embedding | `infrastructure/embedding/embedder.py` (`SentenceTransformerEmbedder`) | all-MiniLM-L6-v2, offline loading; explicit `--download` only |
+| Vector store | `infrastructure/vector/lancedb_store.py` (`LanceDBVectorStore`), `schema.py`, `filters.py` | `chunks` and `documents` (filename) tables, vectors plus full-text indexes |
+| Consistency | `application/reconciliation.py`, `consistency.py`, `index_registry.py`, `index_rebuild.py` | Repair LanceDB from SQLite; separate-index rebuild and switch |
+| File tasks | `application/tasks/` (`TaskService`, `Executor`, `Journal`, `planning.py`, `syntax.py`, `clarify.py`, `duplicates.py`, `recovery.py`, `undo.py`); `domain/tasks.py`, `domain/organise.py`; `infrastructure/filesystem/operations.py`, `recycle_bin.py` (`WindowsRecycleBin`), `launch.py` | Preview, approval, journaled execution, recovery, undo, Recycle Bin |
+| Opening files | `application/open_policy.py` | Normal, risky (ask), blocked |
+| Preferences and personality | `application/preferences.py`, `personality.py`; `infrastructure/runtime/settings_file.py` | Five closed preferences, learning by counts, session personality; safe `settings.json` writes |
+| Models | `application/models/manager.py` (`ModelManager`), `catalog.json`; `infrastructure/models/store.py` (`ModelStore`) | Catalog with per-file SHA-256; verified local import; verify and remove |
+| Runtime paths and logging | `infrastructure/runtime/paths.py`, `logging_setup.py` | Data folder (`SYAMI_HOME`), log file |
 
 ---
 
-## 4. Stores and authority
+## 4. Persistence boundaries
 
-| Store | Holds | Authority |
-|---|---|---|
-| SQLite (`%LOCALAPPDATA%\Syami`) | File identity, metadata, lifecycle and content state, scopes, exclusions, index registry, task journal (planned, D-071): user-visible history kept 30 days and clearable; internal recovery records kept only until recovery is resolved (D-085; ASSISTANT_TASKS_MODELS §11.4) | Authoritative (D-016) |
-| LanceDB | Text chunks, filename rows and their vectors; image vectors (planned). Text and image vectors are separate spaces, each with its own specification: model id, dimensions, normalisation (D-088) | Derived; rebuildable from SQLite and the files |
-| Model store (`%LOCALAPPDATA%\Syami\models`, planned) | Downloaded model files, the pinned `llama-server` build, and their manifest | Verified against the shipped catalog (SHA-256) |
-| Session memory | Conversation state, result handles, pending plans | Discarded at session end |
+| Store | Location | Holds | Authority |
+|---|---|---|---|
+| SQLite `syami.db` | data folder | Documents and lifecycle, scopes, workspaces, exclusions, index registry, image vectors, the task journal and history (30 days) | **Authoritative** (D-016); migrations run at start-up |
+| LanceDB `lancedb/` | data folder | `chunks` (text, vector, full-text index) and `documents` (filename rows) | Derived; admitted against SQLite on every search; repaired by reconciliation; rebuildable |
+| Model store `models/` | data folder | Imported models and engines, `manifest.json` | Verified against the catalog's SHA-256 values |
+| `settings.json` | data folder | `llm`, `preferences` (including a saved personality and the learning counts), mascot | Written only through `settings_file.update_section`; an unreadable file is never overwritten |
+| `logs/syami.log` | data folder | Counts, states, error types; no contents, queries, conversations or full private paths (D-023) | — |
+| `tasks.lock` | data folder | OS file lock: one task-running session | — |
+| Session memory | process | Result sets, pending question, pending preview, session personality and instructions | Discarded at session end (D-064) |
+| Hugging Face cache | outside (`HF_HOME`) | Downloaded MiniLM and CLIP | Read offline only |
+
+The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`. It is always excluded from scanning.
 
 ---
 
 ## 5. Process model
 
-- **One Syami process per session**, started by the user. A session coordinator owns its lifecycle: start-up and recovery, the background lane, the LLM runtime, and shutdown (D-084). No Windows service and no resident daemon (D-021).
-- **Extraction** runs in a long-lived child process with per-file time limits (D-051).
-- **The LLM runtime** is `llama-server`, a session-scoped child process: started and stopped by Syami, killed with it (Job Object), loopback-only with a per-session key (D-072; the one exception in CODING_RULES §7). Without it, search and structured tasks work unchanged. On 8 GB machines it is off by default (D-074).
-- **Background work** (indexing, image encoding, OCR) runs inside the session at lower priority than interactive turns. It can be paused and stopped, does not overlap unsafely with file-task execution, and on machines with 8 GB RAM or less does not run alongside loading the LLM (ASSISTANT_TASKS_MODELS §14; D-084).
-- **No generated commands.** Syami never executes generated PowerShell or shell commands. File operations and opening files go through its own code and Windows APIs (D-088).
-- **Network** is used only by explicit, consented model and runtime downloads, verified against `certifi` (D-076) and pinned SHA-256 values (invariant 11).
+- **One process per session**, started by the user; no service, no daemon (D-021). `SessionCoordinator.start()` returns at once; the embedding model loads on a thread (D-089).
+- **Background lane** (`session/lane.py`): one thread runs cycles. Each cycle scans every scope, maintains the index, processes the queue, reconciles, then encodes images. Cycles run at start, on `/scan` or a new folder, and every 30 minutes. A step is never interrupted. Between steps the lane yields to interactive turns, waits while an exclusive section runs, and stops at the next checkpoint on `/quit`.
+- **Extraction child process** with a per-file time limit; killed and restarted on a hang or crash (D-051).
+- **`llama-server` child process**, only when the model is needed: suspended start inside a kill-on-close Job Object, `127.0.0.1` only, a random per-start API key, proxy bypassed (D-072).
+- **No generated commands:** Syami never runs generated PowerShell or shell. File operations and opening files use its own code and Windows APIs (D-088).
+- **Network:** only the explicit model-download commands (`embedding --download`, `vision --download`). Everything else is offline (invariant 11).
 
 ---
 
-## 6. Main flows
+## 6. Main data flows
 
-### 6.1 Indexing (built)
+### 6.1 Indexing
 
-Scan selected folders → SQLite rows for every file (D-018) → content-indexed types hashed and queued → isolated extraction → chunking → embedding (with reuse, D-053) → LanceDB, new rows before old are retired (D-052) → reconciliation repairs differences. Details: IMPLEMENTATION_PLAN §9, results.md D-039 to D-054.
+```text
+scan scope → scanner (no links, once per folder, no cloud reads) → exclusion policy
+  → SQLite row per file (identity, metadata) → moves by identity → confirmed deletions
+  → content-indexed types hashed and queued
+  → scheduler → isolated extraction → chunker (≤ 256 tokens) → embedder (reuse unchanged texts)
+  → LanceDB rows written (new before old retired) → SQLite records live versions
+  → reconciliation repairs any difference → image encoding (CLIP) for images
+```
 
-### 6.2 Search (built)
+### 6.2 Search
 
-Query → planner v2 (spans, two-axis classification, QueryPlan) → clarification if material → retrieval (identity, four topical channels, prefilters, lanes) → verification → ranking → groups → hydration from SQLite → labels. Details: QUERY_ARCHITECTURE §3.
+```text
+text → QueryPlanner → QueryPlan (topic, constraints, ambiguities)
+  → clarification if material → SearchCoordinator:
+      identity | metadata-only | topical (filename FTS, filename vector, content FTS, content vector)
+  → admission against SQLite → ranking (MaxP, RRF k=60, capped soft adjustment)
+  → hydration → labels and evidence → ResultSet Rn (session memory)
+```
 
-### 6.3 An assistant turn (planned)
+### 6.3 An assistant turn
 
 ```mermaid
 flowchart LR
-    T["User turn"] --> R{"Router"}
-    R -- "command, answer, approval, reference, plain search" --> F["Deterministic fast path"]
-    R -- "free-form request" --> L["Local LLM (if installed)"]
-    R -- "structured syntax" --> S["Parser"]
-    F --> Q["Structured request"]
-    L --> Q
-    S --> Q
-    Q --> V{"Validate"}
-    V -- "search" --> SE["Planner + search (6.2)"]
-    V -- "task" --> TK["Task pipeline (6.4)"]
-    V -- "invalid" --> E["Explain; nothing runs"]
-    SE --> H["Result handle R#"]
+    T["User line"] --> R{"router.py"}
+    R -- "command, answer, approval, reference, task verb" --> D["Deterministic path"]
+    R -- "free-form, model on" --> I["Interpreter: LLM JSON → validation"]
+    R -- "anything else" --> S["Search"]
+    I -- "search / refine / reference / task recognised" --> Q["Request"]
+    I -- "invalid or unavailable" --> S
+    D --> Q
+    Q --> H["SessionCoordinator.handle"]
+    H --> SE["SearchCoordinator"]
+    H --> TS["TaskService.preview"]
+    H --> OT["memory, personality, status, models, workspaces…"]
 ```
 
-Details: ASSISTANT_TASKS_MODELS §2–§5.
+### 6.4 A file task
 
-### 6.4 A file task (planned)
-
-Structured task → selection resolution (complete or explicit) → operation generation (four primitives) → validation (conflicts, names, protected paths) → deterministic preview → explicit approval → per-operation precondition recheck, journal, execute → report from the journal → targeted rescan → undo offer. Details: ASSISTANT_TASKS_MODELS §6–§11.
-
-### 6.5 Model lifecycle (planned)
-
-Catalog entry → consent screen (size, disk, RAM, licence, source) → download → SHA-256 verification → store → load on demand → unload when idle (timeout to be measured, D-084) or under memory pressure → disable or remove. Details: ASSISTANT_TASKS_MODELS §13.
+```text
+Request → TaskSpec → selection (document ids re-read from SQLite; identity checked)
+  → build_preview (deterministic; never overwrite; names; protected paths; links refused;
+    Recycle Bin pre-check) → Preview + plan hash → "yes"
+  → TaskService.execute: lock → re-plan → digest compare (any difference → fresh preview)
+  → Executor per operation: precondition (incl. protected re-check) → journal state → step → journal result
+  → report from the journal → targeted rescan → /undo offered
+```
 
 ---
 
-## 7. Cross-cutting rules (where they are defined)
+## 7. Safety-critical paths
+
+| Path | Guard | Where |
+|---|---|---|
+| Any change to user files | Preview, explicit `yes`, re-plan and compare at approval, per-operation preconditions | `tasks/service.py`, `planning.py`, `executor.py` |
+| Crash during a task | Journal state committed (FULL sync) before each step; compare-and-set; unique approval token; recovery before the first request | `tasks/journal.py`, `recovery.py` |
+| Overwriting | Never: no-replace rename and publish; collisions block the task | `filesystem/operations.py`, `tasks/planning.py` |
+| Deleting | Recycle Bin only, on NTFS fixed drives; capacity margin max(5 %, 50 MB); progress sink aborts non-recyclable items; count-and-size post-check; the bin is never emptied | `filesystem/recycle_bin.py` (D-071, D-087, D-106) |
+| Copies and cross-drive moves | Exclusive temporary copy, fsync, SHA-256 verify, source re-check, then recycle the original | `tasks/executor.py` |
+| Protected locations | System, program, application data and Syami's own folders refused at planning and re-checked per operation (real paths, so links can't redirect) | `tasks/planning.py`, `executor.py` |
+| Stale results | Acting on an item re-reads its path and identity; moved or replaced files are refused | `session/coordinator.py`, `references.py` |
+| Language model output | Schema-constrained, validated, rebuilt as an ordinary request; never executed; no file contents in its context | `interpreter/interpreter.py` |
+| Opening files | Risky types ask; blocked types never launch; identity verified | `open_policy.py` |
+| Untrusted file parsing | Child process, time limit, size and decompression limits | `documents/isolation.py`, `limits.py` |
+| Output to the terminal | Control and bidi characters sanitised | `interface/console.py` |
+| Settings | Unreadable `settings.json` never overwritten | `runtime/settings_file.py` |
+
+---
+
+## 8. Cross-cutting rules (where they are defined)
 
 | Concern | Defined in |
 |---|---|
-| Privacy, local-only operation, logging | PRINCIPLES 7; CODING_RULES §4.1; invariant 11 |
+| Privacy, local-only operation, logging | PRINCIPLES 7; CODING_RULES §4.1; D-023; invariant 11 |
 | Safe failure, confirmed deletion only | PRINCIPLES 8; D-020; IMPLEMENTATION_PLAN §4 |
-| Recycle Bin safety (stop and ask; refuse when older bin items could be purged; never a silent permanent deletion) | D-071, D-087; ASSISTANT_TASKS_MODELS §10.4, T10 |
-| Undo retention and recoverability (30 days; four states) | D-085; ASSISTANT_TASKS_MODELS §11.2 |
-| Opening files from results (normal, risky, blocked) | D-083; ASSISTANT_TASKS_MODELS §5.5 |
-| No generated PowerShell or shell execution | D-088; CODING_RULES §4.6 |
-| Clarification only when material | D-009, D-077; QUERY_ARCHITECTURE §13; ASSISTANT_TASKS_MODELS §4.1 |
+| Recycle Bin safety | D-071, D-087, D-106; ASSISTANT_TASKS_MODELS §10.4 |
+| Undo retention and recoverability | D-085; ASSISTANT_TASKS_MODELS §11.2 |
+| Opening files | D-083, D-099; ASSISTANT_TASKS_MODELS §5.5 |
+| No generated shell execution | D-088; CODING_RULES §4.6 |
+| Clarification only when material | D-009, D-077; QUERY_ARCHITECTURE §13 |
 | Degradation is visible | PRINCIPLES 10; QUERY_ARCHITECTURE §19; ASSISTANT_TASKS_MODELS §18 |
-| File-operation safety | ASSISTANT_TASKS_MODELS §6–§11, §19 |
-| Dependencies and licences | CODING_RULES §7; D-034; D-041; D-075, D-076; D-072 (runtime executable) |
-| Resource priority | ASSISTANT_TASKS_MODELS §14 |
+| Language model default and boundaries | D-074, D-102, D-109, D-117; ASSISTANT_TASKS_MODELS §2–§5, §13 |
+| Preferences, learning, personality | D-110 to D-114 |
+| Dependencies and licences | CODING_RULES §7; D-034; D-041; D-072 |

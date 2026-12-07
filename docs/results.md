@@ -2604,6 +2604,8 @@ Status: **built** (2026-12-05) · Related: D-061, D-062, D-082, D-096 · Code: `
 
 ### D-102 M2 LLM default gate: run, provisional FAIL; the language model stays off by default
 
+> **Amended by D-117 (2026-12-07):** the default is on above 8 GB of RAM, off at 8 GB or less; the gate result below is unchanged.
+
 Status: **run 2026-12-05** (labels not yet owner-reviewed, so provisional) · Related: D-074, D-082, EVALUATION §3.5 · Data: `eval/m2_gate/dev_set_v1.jsonl` (sha256 `9bc5a594…`), prompt `interpreter-v1.1`, Qwen3.5 4B Q4_K_M, CPU (i5-13450HX, 24 GB RAM), temperature 0 · Report: `eval/local/reports/m2_gate_20261205_215823.json` (git-ignored)
 
 | Metric | Result | Threshold | |
@@ -2825,6 +2827,15 @@ Status: **built 2026-12-07** (commits `235c2a2`, `f61270e`, `9940b05` and the co
 - **Frozen D-108 set (`9940b05`, v1.9): PASS.** Searches previewed 0/60, searches with a task response 0/60, organising previews **14/17** (M5: 15/17; O11 now asks for the rename rule), wrong proposals 0/115, must-ask previewed 0/8; D-101 items 13/18 (M5: 14/18). **M2 test (v1.9): provisional FAIL as at D-102**: validity 80/80, kind accuracy 76/80 (D-102: 74/80), task type 17/18 (13/18), tasks read as searches 0/20, searches read as tasks **2/30** (1/30): two refinements ("the bigger ones, over 5 MB", "actually I meant the final draft one") read as tasks by the model, which the session's structural guard (D-109) keeps as searches (the frozen set's G-R08/G-R09 pass). The model stays off by default.
 - **15-turn real-model conversation (reviewed by hand):** short answers with the caution for a haiku, Romeo and Juliet, the moon's distance; the third and fourth off-topic turns teased lightly; weather and a Python script got no answer; a file search reset the run; "could you be a bit more concise with me from now on" was read and saved; answers and cautions then got shorter; "explain it in detail" gave a longer answer; organising, its question, preview and "no" were unchanged.
 - **Limitations:** the model sometimes adds its own hedge before Syami's caution (it reads twice); general answers can be wrong (that is what the caution says); the guard words are a fixed list; coverage cost of the longer prompt (O11).
+
+### D-117 The language model's default: on above 8 GB of RAM (amends D-102)
+
+Status: **decided by the owner 2026-12-07** (readiness audit) · Related: D-074, D-102, D-109, D-116
+
+- **Found:** D-102 decided the model stays off by default. The runtime was written before that gate (`f2eb747`, D-095) and never changed: `LLMRuntime.enabled()` treats an unset choice as on unless the machine has 8 GB of RAM or less. So on the owner's 24 GB laptop, with no `settings.json`, the model was on; README, SETUP and ROADMAP said "off by default".
+- **Decision (owner):** keep the code's behaviour and correct the record. With no saved choice the model is **on** when the machine has more than 8 GB of RAM and **off** at 8 GB or less (D-074). `/llm off` and `/llm on` save the owner's choice, which then always wins.
+- **Why this is acceptable despite the D-102 gate:** the M1–M6 assistant work (D-107 to D-116) was built and evaluated with the model on. The gated failure is a refinement read as a task. The session's structural guard (D-109) keeps those as searches; the frozen D-108 set passes (0/60 searches previewed, 0 wrong proposals of 115). And every model output is validated, previewed and needs a typed yes, so no file can change from a misreading.
+- **Changed:** documentation only (README, SETUP, ROADMAP, USER_GUIDE, TECHNICAL_OVERVIEW). No code change.
 
 ---
 

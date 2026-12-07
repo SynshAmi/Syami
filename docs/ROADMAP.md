@@ -20,7 +20,7 @@ The cycle's capabilities are built. What is left is evidence and release work (M
 | Milestone | State | Evidence |
 |---|---|---|
 | M0, M1 | Done | results.md up to D-087; spike reports in `docs/spikes/` |
-| M2 foundation and conversational assistant | **Built** (D-090 to D-097). The LLM gate ran with a provisional FAIL on one metric (search read as a task: 1/30, threshold 2 %), so the language model stays **off by default** (D-102) | `syami lockin`, `syami search --json`, `syami models` |
+| M2 foundation and conversational assistant | **Built** (D-090 to D-097). The LLM gate ran with a provisional FAIL on one metric (search read as a task: 1/30, threshold 2 %), D-102 kept it off by default; the code never applied that and the owner kept the code's rule: **on above 8 GB of RAM, off at 8 GB or less** (D-117) | `syami lockin`, `syami search --json`, `syami models` |
 | M3 search experience and result handles | **Built** (D-098, D-100) | handles, references, complete lists, actions |
 | M4 task core | **Built** (D-098); E19 safety suite green; recycling and cross-drive moves enabled on NTFS fixed drives after the E19 margin run (D-106) | journal, recovery, undo, Recycle Bin pre/post-checks |
 | M5 language model over tasks | **Built, focused scope** (D-101): move, copy and delete over result references; evaluated on a 30-item set instead of the full E18 dataset | `eval/m5/` |
@@ -29,7 +29,7 @@ The cycle's capabilities are built. What is left is evidence and release work (M
 | M7 visual search | **Built** (D-104); E20 dropped by owner direction | CLIP ViT-B/32 (LAION-2B) |
 | M8 OCR | **Built** (D-105); E21 dropped by owner direction | Windows.Media.Ocr |
 | M9 evaluation and hardening | **Partly done.** Done: E16 dev baseline, M2 gate, M5 set, E19 suite and margin run. Not done: E16 test split, E12 real files, E13 performance, E18 full dataset, E22 hardware profiles, real-root reliability run | results.md |
-| M10 showcase and setup | **Partly done (2026-12-07).** Done: README, SETUP and limits updated; a clean clone installs with `uv sync --frozen` and starts; a scripted end-to-end walkthrough on a disposable folder. Not done: setup on a clean Windows account or machine (no uv cache, no models), a demo recording, the owner's release acceptance | this file, SETUP.md |
+| M10 showcase and setup | **Partly done (2026-12-07, readiness audit).** Done: README, SETUP, USER_GUIDE, TECHNICAL_OVERVIEW and ARCHITECTURE rewritten from the code; the `syami.cmd` launcher; a clean clone installs offline with `uv sync --frozen --offline` and starts with a fresh data folder; a scripted real-world validation on disposable data (search kinds, changes and rescan, stale handles, task and undo, restart persistence, missing search model, the real language model). Not done: setup on a clean Windows account or machine (no uv cache, no models), a demo recording, the owner's release acceptance | this file, SETUP.md |
 
 Tests: 1,269 passed, 5 skipped (opt-in: Developer Mode symlinks, two live-LLM tests, the real Recycle Bin round trip, a second volume); pyrefly 55 errors, none in `src/` (the known baseline).
 
