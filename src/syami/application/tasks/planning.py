@@ -86,6 +86,12 @@ def inside(child: str, parent: str) -> bool:
     return child_key == parent_key or child_key.startswith(parent_key + os.sep)
 
 
+def in_protected(path: str, protected: tuple[str, ...]) -> bool:
+    """Whether `path` really lies in a protected place (its real location; D-112, D-114). Used when planning and
+    again by the executor immediately before each operation."""
+    return _special(path) or any(inside(path, p) for p in protected)
+
+
 def _is_drive_root(path: str) -> bool:
     absolute = os.path.abspath(path)
     return os.path.dirname(absolute.rstrip("\\/")) == absolute.rstrip("\\/") or absolute.rstrip("\\/").endswith(":")
@@ -127,7 +133,7 @@ class _Builder:
             self.issue("stream", f"The {role} names a hidden data stream (a \":\" after the drive); Syami's file tasks "
                                  "act on whole files and folders only.", path)
             return False
-        if _special(path) or any(inside(path, p) for p in self.env.protected):
+        if in_protected(path, self.env.protected):
             self.issue("protected", f"The {role} is in a protected location (Windows, program files, the Recycle "
                                     "Bin or Syami's own data); Syami does not change files there.", path)
             return False

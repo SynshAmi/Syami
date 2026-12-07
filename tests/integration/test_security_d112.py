@@ -14,7 +14,7 @@ from rich.text import Text
 
 from syami.application.session.coordinator import Message, TaskPreviewOutcome
 from syami.application.tasks.planning import TaskEnvironment, build_preview, explicit_selection
-from syami.domain.tasks import TaskSpec, TaskType
+from syami.domain.tasks import TaskReport, TaskSpec, TaskType
 from syami.infrastructure.filesystem import operations as fsops
 from syami.interface.console import make_console, safe_text
 from tests.integration.test_organise import env, session, turn  # noqa: F401
@@ -123,3 +123,59 @@ def test_a_handle_whose_file_was_replaced_is_refused(session, env, tmp_path):
     outcome = turn(session, f'move 1 to "{tmp_path / "elsewhere"}"')
     assert isinstance(outcome, Message) and outcome.data["code"] == "stale_item"
     assert isinstance(turn(session, f'move 2 to "{tmp_path / "elsewhere"}"'), TaskPreviewOutcome)  # untouched items work
+
+
+# --- the window between approval and each operation (D-114) ------------------------------------------------------
+
+def test_a_destination_swapped_for_a_junction_after_approval_is_refused(tmp_path):
+    from syami.application.tasks.service import TaskService
+    from syami.domain.tasks import OpState
+    from tests.task_env import make_env, write
+
+    home = tmp_path / "SyamiData"
+    home.mkdir()
+    (home / "syami.db").write_text("database")
+    destination = tmp_path / "Sorted"
+    destination.mkdir()
+    first, second = write(tmp_path / "in" / "a.txt", "a"), write(tmp_path / "in" / "b.txt", "b")
+    swapped: list[bool] = []
+
+    def swap(op):  # after the first move: the destination becomes a junction into Syami's data
+        if swapped:
+            return
+        os.rename(destination, tmp_path / "Sorted_old")
+        swapped.append(junction(destination, home))
+
+    service = TaskService(tmp_path / "db" / "syami.db", make_env(tmp_path, protected=(str(home),),
+                                                                  hooks={"after_move": swap}))
+    pending = service.preview(TaskSpec(TaskType.MOVE, explicit_selection((str(first), str(second))), str(destination),
+                                       "x"))
+    assert pending.preview.approvable
+    report = service.execute(pending)
+    assert isinstance(report, TaskReport)
+    if not swapped or not swapped[0]:
+        pytest.skip("could not create a junction here")
+    assert sorted(p.name for p in home.iterdir()) == ["syami.db"]  # nothing reached Syami's data
+    assert second.exists()  # the second file stayed where it was
+    states = [r.state for r in report.results]
+    assert states[0] is OpState.DONE and states[1] is OpState.SKIPPED
+    assert "protected" in (report.results[1].detail or "")
+
+
+def test_restoring_from_a_recycle_bin_folder_is_not_mistaken_for_a_protected_source(tmp_path):
+    """The per-operation check must not refuse undo of a delete: the bin item lives under $Recycle.Bin."""
+    from syami.application.tasks.service import TaskService
+    from syami.domain.tasks import OpState, TaskState
+    from tests.task_env import write
+
+    target = write(tmp_path / "work" / "notes.txt", "keep me")
+    env = TaskEnvironment(FakeRecycleBin(tmp_path / "$Recycle.Bin" / "S-1-5-21"))
+    service = TaskService(tmp_path / "db" / "syami.db", env)
+    report = service.execute(service.preview(TaskSpec(TaskType.RECYCLE, explicit_selection((str(target),)), None, "x")))
+    assert isinstance(report, TaskReport)
+    assert report.results[0].state is OpState.DONE and not target.exists()
+    undo = service.preview(TaskSpec(TaskType.UNDO, undo_task=report.task_id))
+    assert undo.preview.approvable
+    restored = service.execute(undo)
+    assert isinstance(restored, TaskReport)
+    assert restored.state is TaskState.DONE and target.read_text() == "keep me"

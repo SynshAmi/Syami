@@ -190,7 +190,17 @@ class Executor:
         return step
 
     def _precondition(self, op: PlannedOperation) -> _Step | None:
-        """Recheck immediately before acting (§10.1): the source unchanged, the destination free."""
+        """Recheck immediately before acting (§10.1): neither end really lies in a protected place now (a folder
+        replaced by a junction after the approval, D-114), the source unchanged, the destination free."""
+        from syami.application.tasks.planning import in_protected
+
+        # A restore's source is the item in $Recycle.Bin (validated by the Recycle Bin adapter: $I record, original
+        # path, digest), so only where it goes is checked.
+        ends = (op.destination,) if op.kind is OperationKind.RESTORE else (op.source, op.destination)
+        for path in ends:
+            if path and in_protected(path, self.env.protected):
+                return _Step(OpState.SKIPPED, "it now leads into a protected location (a folder was replaced by a "
+                                              "link since the preview); nothing done")
         if op.kind in (OperationKind.COPY, OperationKind.MOVE, OperationKind.RECYCLE, OperationKind.REMOVE_EMPTY_FOLDER):
             current = fsops.try_fingerprint(op.source)
             if current is None:
