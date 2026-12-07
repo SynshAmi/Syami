@@ -746,7 +746,8 @@ def index_directory(
         "Scan %s %s: %d new, %d moved, %d content changes, %d metadata updates, "
         "%d unchanged, %d deleted, %d kept (uncertain), %d errors, %d vector sync failures.",
         report.scan_id,
-        report.status,
+        # a scan stopped at a checkpoint (Syami closing) is not an error: it continues in the next cycle
+        "stopped part-way (continues next time)" if report.outcome == "stopped" else report.status,
         report.new,
         report.moved,
         report.content_changed,
