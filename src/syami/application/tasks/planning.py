@@ -73,11 +73,12 @@ def default_protected(home: str | None = None) -> tuple[str, ...]:
     paths = [os.environ.get(n, "") for n in names]
     if home:
         paths.append(home)
-    return tuple(os.path.normcase(os.path.abspath(p)) for p in paths if p)
+    return tuple(_key(p) for p in paths if p)
 
 
 def _key(path: str) -> str:
-    return os.path.normcase(os.path.abspath(path))
+    """Protection and collision checks compare real locations (D-112): no alias of a protected place gets through."""
+    return os.path.normcase(fsops.real_path(path))
 
 
 def inside(child: str, parent: str) -> bool:
@@ -121,6 +122,10 @@ class _Builder:
     def check_path(self, path: str, role: str) -> bool:
         if len(path) > MAX_PATH_LENGTH:
             self.issue("path_too_long", f"The {role} path is too long for Windows.", path)
+            return False
+        if ":" in os.path.splitdrive(fsops.real_path(path))[1]:  # "report.txt:hidden" names a data stream (D-112)
+            self.issue("stream", f"The {role} names a hidden data stream (a \":\" after the drive); Syami's file tasks "
+                                 "act on whole files and folders only.", path)
             return False
         if _special(path) or any(inside(path, p) for p in self.env.protected):
             self.issue("protected", f"The {role} is in a protected location (Windows, program files, the Recycle "

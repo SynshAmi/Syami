@@ -1362,7 +1362,14 @@ class SessionCoordinator:
                 for number in numbers:
                     result = target.items[number - 1]
                     current = self._current_document(result.document_id)
-                    path = current["path"] if current else (result.document.path if result.document else "")
+                    # A handle acts only on the file it named (D-112): one that left the index, or whose path now
+                    # holds another file, is refused instead of acting on whatever is there now.
+                    if current is None or self._identity(current["path"], current["file_id"]) == "changed":
+                        return Message("reference_problem", {
+                            "message": f"{target.handle}.{number} is no longer the file that was listed (it was moved, "
+                                       "deleted or replaced since). Search again to pick it.",
+                            "code": "stale_item"}, error=True)
+                    path = current["path"]
                     items.append(ItemRef(path, result.document_id, f"{target.handle}.{number}",
                                          self._workspace_of(path)))
                 selection = Selection(tuple(items), "handle", target.handle, target.kind,

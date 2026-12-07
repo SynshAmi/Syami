@@ -160,6 +160,21 @@ def same_volume(a: str, b: str) -> bool:
     return volume_serial(a) == volume_serial(b)
 
 
+def real_path(path: str) -> str:
+    """The real location of `path` (D-112): an extended-length prefix is removed, then 8.3 short names, junctions,
+    symbolic links and substituted drives are resolved (for a path that does not exist yet, its existing part is).
+    os.path.realpath alone mangles a "\\\\?\\C:\\..." path, hence the prefix handling."""
+    text = path
+    if text.startswith("\\\\?\\UNC\\"):
+        text = "\\\\" + text[8:]
+    elif text.startswith("\\\\?\\") or text.startswith("\\\\.\\"):
+        text = text[4:]
+    try:
+        return os.path.realpath(text)
+    except (OSError, ValueError):
+        return os.path.abspath(text)
+
+
 def volume_root(path: str) -> str:
     """The mount point holding `path` ("C:\\", or a folder mount point)."""
     if _kernel32 is None:

@@ -375,7 +375,8 @@ class WindowsRecycleBin:
         and a batch total that would bring the bin within the safety margin of its capacity (D-087)."""
         by_drive: dict[str, list[tuple[str, int]]] = {}
         for path, size in items:
-            by_drive.setdefault(fsops.volume_root(path), []).append((path, size))
+            # the real location (D-112): a path through a junction is checked on the volume it really lives on
+            by_drive.setdefault(fsops.volume_root(fsops.real_path(path)), []).append((path, size))
         checks = []
         for drive, drive_items in by_drive.items():
             batch = sum(size for _, size in drive_items)
@@ -419,7 +420,7 @@ class WindowsRecycleBin:
 
     def recycle(self, path: str) -> RecycleOutcome:
         """Recycle one item (one call per item) and post-check it (T10)."""
-        before = query_bin(path)
+        before = query_bin(fsops.real_path(path))  # the volume it really lives on (D-112)
         expected_size = _logical_size(path)
         _com_init()
         ole32 = ctypes.OleDLL("ole32")
@@ -461,7 +462,7 @@ class WindowsRecycleBin:
         gone = not os.path.lexists(path)
         unexpected = False
         try:
-            after = query_bin(path)
+            after = query_bin(fsops.real_path(path))
             unexpected = bool(bin_item) and bin_changed_unexpectedly(before, after, expected_size)
         except OSError:
             unexpected = True

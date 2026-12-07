@@ -7,10 +7,12 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from typing import TextIO
 
 from rich.console import Console
+from rich.segment import Segment
 from rich.theme import Theme
 
 THEME = Theme({
@@ -36,7 +38,29 @@ def ensure_utf8_output(*streams: TextIO) -> None:
             continue
 
 
+# Characters that could take over or disguise the terminal when they come from file names or document text (D-112):
+# C0/C1 controls (escape sequences, bells, carriage returns) and bidirectional overrides ("invoice‮fdp.exe" would
+# show as "invoiceexe.pdf"). They are shown as a visible replacement; the real names are untouched for every operation.
+_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]")
+
+
+def safe_text(text: str) -> str:
+    return _UNSAFE.sub("�", text)
+
+
+class SafeConsole(Console):
+    """Rich renders everything (tables, previews, details) into text segments before it adds its own styling, so
+    cleaning the segments here covers every piece of user data in one place without touching Rich's formatting."""
+
+    def render(self, renderable, options=None):  # type: ignore[override]
+        for segment in super().render(renderable, options):
+            if segment.control or not segment.text or not _UNSAFE.search(segment.text):
+                yield segment
+            else:
+                yield Segment(safe_text(segment.text), segment.style, segment.control)
+
+
 def make_console(file: TextIO | None = None, width: int | None = None, force_terminal: bool | None = None,
                  color_system: str | None = "auto") -> Console:
-    return Console(file=file, width=width, force_terminal=force_terminal, color_system=color_system,  # type: ignore[arg-type]
-                   theme=THEME, markup=False, highlight=False, emoji=False, soft_wrap=False)
+    return SafeConsole(file=file, width=width, force_terminal=force_terminal, color_system=color_system,  # type: ignore[arg-type]
+                       theme=THEME, markup=False, highlight=False, emoji=False, soft_wrap=False)
