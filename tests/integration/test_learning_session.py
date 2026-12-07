@@ -103,41 +103,98 @@ def test_a_learning_failure_never_breaks_the_turn(start, monkeypatch):
     assert session.style()["reply_length"] == "short"
 
 
-def sort_and_undo(session, folder, key):
-    preview = turn(session, f'sort "{folder}" by {key}')
-    assert isinstance(preview, TaskPreviewOutcome)
+def fresh(folder, name):
+    """A new subfolder with a document and an image, so each sort has something to sort."""
+    target = folder / name
+    target.mkdir()
+    (target / "notes.txt").write_text(name)
+    (target / "photo.jpg").write_bytes(b"\xff\xd8 x")
+    return target
+
+
+def sort_once(session, target, key):
+    preview = turn(session, f'sort "{target}" by {key}')
+    assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable
     report = turn(session, "yes")
     assert isinstance(report, TaskReportOutcome) and report.report.state is TaskState.DONE
-    found = offers(session)
+    return report
+
+
+def notices(session, code) -> list[Message]:
+    return [n for n in session.notices() if n.code == code]
+
+
+def test_sorts_become_a_suggestion_then_a_learned_default_across_sessions(start, folder):
+    session = start()
+    plain = shown(turn(session, f'sort "{fresh(folder, "p")}" by type'))
+    turn(session, "no")
+    sort_once(session, fresh(folder, "a"), "type")
+    sort_once(session, fresh(folder, "b"), "type")
+    assert not notices(session, "habit_offer")
+    session.shutdown()
+    session = start()
+    sort_once(session, fresh(folder, "c"), "type")  # 3 of the last 5: medium
+    [offer] = notices(session, "habit_offer")
+    assert offer.data["command"] == "/memory set organise_by type" and "organise_by" not in preferences.load().values
+    session.shutdown()
+    session = start()
+    sort_once(session, fresh(folder, "d"), "type")  # 4 of the last 5 over 3 sessions: high
+    [learned] = notices(session, "habit_learned")
+    text = " ".join(shown(learned).split())  # ignore line wrapping
+    assert "Personalization updated" in text and "/memory forget organise_by undoes it" in text
+    assert preferences.load().values["organise_by"].source == "inferred"
+    memory = shown(turn(session, "/memory"))
+    assert "learned from use" in memory
+    default = turn(session, f'organise "{fresh(folder, "e")}"')
+    assert isinstance(default, TaskPreviewOutcome) and "learned default" in (default.default_note or "")
+    assert default.preview.approvable and session.pending_confirmation() == "task"  # still needs the yes
+    turn(session, "no")
+    explicit = turn(session, f'organise "{fresh(folder, "f")}" by year')
+    assert isinstance(explicit, TaskPreviewOutcome) and explicit.default_note is None  # the request wins
+    turn(session, "no")
+    assert shown(turn(session, f'sort "{folder / "p"}" by type')) == plain  # previews are unchanged
+
+
+def test_a_fully_undone_sort_is_not_evidence_but_partial_and_unrelated_undos_change_nothing(start, folder):
+    session = start()
+    first = sort_once(session, fresh(folder, "a"), "type")
     turn(session, "undo")
     assert turn(session, "yes").report.state is TaskState.DONE
-    return found
+    assert preferences.load().learning.recent_sorts == ()  # undone in full: removed
+    target = fresh(folder, "b")
+    report = sort_once(session, target, "type")
+    (target / "Documents" / "notes.txt").write_text("edited after the sort")  # this one can't be undone
+    turn(session, "undo")
+    turn(session, "yes")
+    assert [s["task"] for s in preferences.load().learning.recent_sorts] == [report.report.task_id]  # partial: kept
+    (folder / "move_me.txt").write_text("x")
+    (folder / "Elsewhere").mkdir()
+    turn(session, f'move "{folder / "move_me.txt"}" to "{folder / "Elsewhere"}"')
+    turn(session, "yes")
+    turn(session, "undo")
+    turn(session, "yes")
+    assert [s["task"] for s in preferences.load().learning.recent_sorts] == [report.report.task_id]  # unrelated undo
+    assert first.report.task_id != report.report.task_id
 
 
-def test_a_sorting_habit_is_suggested_and_tasks_are_untouched(start, folder):
+def test_dismiss_reconsider_and_pause(start, folder):
     session = start()
-    before = sorted(p.name for p in folder.iterdir())
-    plain_preview = shown(turn(session, f'sort "{folder}" by type'))
-    turn(session, "no")
-    assert not sort_and_undo(session, folder, "type")
-    assert not sort_and_undo(session, folder, "year")
-    [offer] = sort_and_undo(session, folder, "type") + sort_and_undo(session, folder, "type")
-    assert offer.data["command"] == "/memory set organise_by type" and "sorted by type" in shown(offer)
-    assert sorted(p.name for p in folder.iterdir()) == before  # every sort was undone normally
-    assert shown(turn(session, f'sort "{folder}" by type')) == plain_preview  # the preview is unchanged
-    turn(session, "no")
-    assert "organise_by" not in preferences.load().values
-    assert isinstance(turn(session, f'organise "{folder}"'), TaskQuestionOutcome)  # still asked: nothing saved
-
-
-def test_an_accepted_sort_habit_becomes_the_default_and_an_explicit_key_still_wins(start, folder):
+    turn(session, "/memory pause")
+    for name in ("a", "b", "c", "d"):
+        sort_once(session, fresh(folder, name), "type")
+    assert preferences.load().learning.recent_sorts == () and "organise_by" not in preferences.load().values
+    turn(session, "/memory resume")
+    for name in ("e", "f", "g"):
+        sort_once(session, fresh(folder, name), "type")
+    assert notices(session, "habit_offer")
+    dismissed = turn(session, "/memory dismiss organise_by")
+    assert "Dismissed" in shown(dismissed) and "/memory reconsider" in shown(dismissed)
+    session.shutdown()
+    for round_ in ("h", "i"):
+        session = start()
+        sort_once(session, fresh(folder, round_), "type")
+        assert not notices(session, "habit_offer") and not notices(session, "habit_learned")
+        session.shutdown()
     session = start()
-    for key in ("type", "type", "type"):
-        sort_and_undo(session, folder, key)
-    turn(session, "/memory set organise_by type")
-    assert preferences.load().values["organise_by"].source == "confirmed"
-    default = turn(session, f'organise "{folder}"')
-    assert isinstance(default, TaskPreviewOutcome) and "saved default" in (default.default_note or "")
-    turn(session, "no")
-    explicit = turn(session, f'organise "{folder}" by year')
-    assert isinstance(explicit, TaskPreviewOutcome) and explicit.default_note is None
+    again = turn(session, "/memory reconsider organise_by")
+    assert "/memory set organise_by type" in shown(again) and "organise_by" not in preferences.load().values

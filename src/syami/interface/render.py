@@ -725,6 +725,9 @@ def render_message(console: Console, message: Message) -> None:
     elif message.code == "habit_offer":
         console.print(Text(copy.habit_offer(message.data), "brand.soft"))
         return
+    elif message.code == "habit_learned":
+        console.print(Text(copy.habit_learned(message.data), "ok"))
+        return
     else:
         template = copy.MESSAGES.get(message.code, message.code)
         try:
@@ -771,6 +774,9 @@ def render_memory(console: Console, outcome) -> None:
     if waiting:
         console.print(Text("Suggested from your habits (not saved): " + ", ".join(
             f"/memory set {key} {value}" for key, value in waiting), "muted"))
+    if memory.learning.dismissed:
+        console.print(Text("Dismissed (not suggested or learned): " + ", ".join(
+            d.replace("=", " ") for d in memory.learning.dismissed) + "  ·  /memory reconsider", "muted"))
     console.print(Text.assemble(("Learning: ", "muted"), ("paused" if memory.learning_paused else "on", "warn" if
                                 memory.learning_paused else "ok"),
                                 (" (saved preferences apply either way)" if memory.learning_paused else "", "muted")))

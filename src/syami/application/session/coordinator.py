@@ -1260,7 +1260,7 @@ class SessionCoordinator:
                     outcome = self._preview_read_as(parsed, text, command)
                     if isinstance(outcome, TaskPreviewOutcome):
                         return replace(outcome, default_note=(
-                            f"By {saved.value}: your saved default (organise_by). Say \"by type\", \"by month\" or "
+                            f"By {saved.value}: your {'learned' if saved.source == 'inferred' else 'saved'} default (organise_by). Say \"by type\", \"by month\" or "
                             "another key to choose differently, or /memory forget organise_by to be asked."))
                     return outcome
         with self._lock:
@@ -1424,20 +1424,28 @@ class SessionCoordinator:
         from syami.domain.tasks import TaskState, TaskType
 
         spec = getattr(pending, "spec", None)
-        if spec is None or spec.task_type is not TaskType.SORT or not spec.sort_by or report.state is not TaskState.DONE:
+        if spec is None:
             return
         try:
             from syami.application import preferences
 
-            self._offer(preferences.record_sort(spec.sort_by))
+            if spec.task_type is TaskType.SORT and spec.sort_by and report.state is TaskState.DONE:
+                self._offer(preferences.record_sort(spec.sort_by, report.task_id, self._session_id))
+            elif spec.task_type is TaskType.UNDO:
+                # A sort undone in full is no longer evidence of a habit (D-114); a failed or partial undo, or the
+                # undo of another task, leaves the evidence as it is.
+                target = pending.preview.plan.undo_of_task
+                original = self.tasks.journal.task(target) if target is not None else None
+                if original is not None and original.state is TaskState.UNDONE:
+                    preferences.sort_undone(target)
         except Exception as error:
-            logger.warning("Learning skipped a completed sort (%s).", type(error).__name__)
+            logger.warning("Learning skipped a completed task (%s).", type(error).__name__)
 
     def _offer(self, suggestion) -> None:
         if suggestion is not None:
-            self._notice(Message("habit_offer", {"key": suggestion.key, "value": suggestion.value,
-                                                 "reason": suggestion.reason, "count": suggestion.count,
-                                                 "command": suggestion.command}))
+            self._notice(Message("habit_learned" if suggestion.saved else "habit_offer", {
+                "key": suggestion.key, "value": suggestion.value, "reason": suggestion.reason,
+                "count": suggestion.count, "sessions": suggestion.sessions, "command": suggestion.command}))
 
     # --- preferences and /memory (M4, D-110) -------------------------------------------------------------------
 
@@ -1496,6 +1504,18 @@ class SessionCoordinator:
                 with self._lock:
                     self._confirm = ("memory_clear", None)
                 return Message("memory_clear_confirm")
+            if action == "dismiss":  # turn down what was noticed for a preference (D-114)
+                if len(args) < 2:
+                    return Message("memory_usage", error=True)
+                memory, added = preferences.dismiss(args[1])
+                note = (f"Dismissed: Syami won't suggest or learn {', '.join(a.replace('=', ' ') for a in added)} until "
+                        "you run /memory reconsider." if added else "Nothing was noticed for that preference.")
+                return MemoryOutcome(memory, session, note, self._session_personality())
+            if action == "reconsider":  # dismissed or already-shown habits become eligible again (D-114)
+                memory, found = preferences.reconsider(args[1] if len(args) > 1 else None)
+                note = ("Habits can be suggested again. " + ("Suggested now: " + "  ·  ".join(s.command for s in found)
+                        + "  (nothing is saved unless you run one)" if found else "None qualifies at the moment."))
+                return MemoryOutcome(memory, session, note, self._session_personality())
             if action in ("pause", "resume"):
                 memory = preferences.set_paused(action == "pause")
                 note = ("Learning paused: nothing new is learned; saved preferences still apply." if action == "pause"

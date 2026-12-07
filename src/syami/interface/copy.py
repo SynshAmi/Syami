@@ -56,7 +56,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/llm", "the local language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
     ("/memory", "what I remember about your preferences  ·  set <preference> <value>  ·  forget <preference>  ·  "
-                "clear  ·  pause | resume  ·  or just say \"keep replies short from now on\""),
+                "clear  ·  pause | resume  ·  dismiss | reconsider  ·  or just say \"keep replies short from now on\""),
     ("/mascot", "on · off (hide Syami; sleep and wake work too)  ·  auto · sixel · blocks · text (saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
@@ -102,7 +102,8 @@ MESSAGES = {
     "workspace_error": "{reason}",
     "chat_llm": "{text}",
     "memory_usage": ("Forms: /memory, /memory set <preference> <value>, /memory forget <preference>, /memory clear, "
-                     "/memory pause, /memory resume. Preferences: reply_length, humour, explanations, language, "
+                     "/memory pause, /memory resume, /memory dismiss <preference>, /memory reconsider [<preference>]. "
+                     "Preferences: reply_length, humour, explanations, language, "
                      "organise_by."),
     "memory_error": "{message}",
     "memory_clear_confirm": ("Clear every saved preference? Syami goes back to its defaults (learning stays as it "
@@ -209,6 +210,17 @@ def habit_offer(data: dict) -> str:
     else:
         noticed = f"You've asked for {what} {data['count']} times now, across more than one session."
     return f"{noticed} To keep it as your default: {data['command']}  (nothing is saved unless you run it)"
+
+
+def habit_learned(data: dict) -> str:
+    """D-114: a high-confidence habit, saved automatically; one notice, easy to undo."""
+    what = style_words(data["key"], data["value"])
+    if data.get("reason") == "sorts":
+        evidence = f"{data['count']} of your last 5 sorts, over {data['sessions']} sessions"
+    else:
+        evidence = f"{data['count']} times over {data['sessions']} sessions"
+    return (f"Personalization updated: {what} is now your default (learned from {evidence}). "
+            f"/memory forget {data['key']} undoes it; /memory pause stops learning.")
 
 
 def preference_ack(saved: tuple, session_only: tuple, style: dict) -> list[str]:
