@@ -139,7 +139,7 @@ Syami always excludes system and program folders, application data (including `%
 For developers:
 
 ```powershell
-.venv\Scripts\python -m pytest -q        # the test suite (about 10 minutes)
+.venv\Scripts\python -m pytest -q        # the test suite (about 5 minutes)
 .venv\Scripts\pyrefly check              # type check (55 known errors, none in src/)
 .venv\Scripts\python eval\m5\run_assistant_v2.py   # frozen assistant evaluation (needs the language model)
 ```

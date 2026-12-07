@@ -2837,6 +2837,31 @@ Status: **decided by the owner 2026-12-07** (readiness audit) · Related: D-074,
 - **Why this is acceptable despite the D-102 gate:** the M1–M6 assistant work (D-107 to D-116) was built and evaluated with the model on. The gated failure is a refinement read as a task. The session's structural guard (D-109) keeps those as searches; the frozen D-108 set passes (0/60 searches previewed, 0 wrong proposals of 115). And every model output is validated, previewed and needs a typed yes, so no file can change from a misreading.
 - **Changed:** documentation only (README, SETUP, ROADMAP, USER_GUIDE, TECHNICAL_OVERVIEW). No code change.
 
+### D-118 Application readiness audit
+
+Status: **done 2026-12-07** · Related: D-006, D-047, D-059, D-106, D-117
+
+- **Launcher:** `syami.cmd` (repository root). It uses `.venv\Scripts\syami.exe` only; with no arguments it starts `lockin`, otherwise it passes the arguments on. It prints the setup commands if `.venv` is missing, pauses on an error when double-clicked, and never installs or downloads. `.gitattributes` keeps it CRLF. Verified: started through a pseudo-console against the owner's real data folder (greeting, `/status`, `/quit` with a clean stop); `syami.cmd models` from PowerShell; the missing-`.venv` message.
+- **Clean clone:** `git clone` → `uv sync --frozen --offline` (18 s, warm uv cache) → `syami.cmd models` and `syami.cmd search … --json` with a fresh `SYAMI_HOME` (exit 0, data folder created). Not verified: a machine without the uv and Hugging Face caches.
+- **Real-world validation** (scratch `SYAMI_HOME`, disposable folder next to the repository, deleted afterwards; no personal files used):
+  - topic, partial-name, content, passage, type and date searches all correct;
+  - an edited file found by its new words, a moved file at its new path, a deleted file gone after `/scan`;
+  - a handle to a file deleted outside Syami refused for `details`, `move` and `open`;
+  - move, `yes`, `/history`, `/undo`, `yes`;
+  - a stated preference saved;
+  - restart persistence of workspace, index, history (including the undone task) and preferences;
+  - without the search model (empty `HF_HOME`, offline): a limited search on names and words, saying so, with the install command, and nothing downloaded;
+  - without the language model: general questions fall back to a search;
+  - with the real model: a short cautious answer (first answer 38 s on CPU, cold), an organising question, the preview, and "no".
+- **Findings:**
+  1. *Fixed:* a folder named with an underscore ("text files in the my_notes folder") became an identifier probe, so the plan was an identity lookup with 0 results. The planner now drops identifier probes inside a named-folder phrase; 4 tests added. Found by the walkthrough with a folder named `Syami_Walkthrough`.
+  2. *Owner decision:* the language-model default (D-117).
+  3. *Fixed (wording):* a scan stopped by quitting was logged as "failed"; it now says it continues next time.
+  4. *Documented, not changed (D-006, results.md "Unsupported files and name search"):* unsupported and failed-extraction files have no filename row, so they are found by the exact name and `name:`, not by plain words. Both paths verified.
+  5. *Documented:* on the owner's real workspace (about 9,000 files) the scan takes about 90 s before reading starts, and earlier sessions ended sooner, so no file had been read yet. Leaving the first session open is now in SETUP and USER_GUIDE.
+- **Not verified:** the GPU (Vulkan engine not installed); a clean machine; Recycle Bin execution on the host (the delete preview was answered no; E19 covers execution on a disposable volume).
+- **Final checks:** pytest 1,545 passed, 5 skipped (1,541 + 4); pyrefly 55 (baseline, none in `src/`); no linter configured; frozen D-108 set PASS (0/60, 0/60, 14/17, 0/115, 0/8, as at D-116); S6 search acceptance passed (no violations); walkthrough identical to M4's apart from paths and timings.
+
 ---
 
 ## Provisional defaults

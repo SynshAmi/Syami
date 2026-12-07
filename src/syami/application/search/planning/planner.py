@@ -631,6 +631,10 @@ class _Planning:
                     self.warnings.append(f"negated folder '{match.group(0)}' kept as text (D-008)")
                     continue
                 self.add(Field.FOLDER, normalise(name).lower(), Interpretation.EXPLICIT, match.start(), match.end(), rule)
+                # "in the my_notes folder": the underscore name is the folder's, not a file identifier to look up
+                # (identifier probes do not take their span, so without this the plan became an identity lookup)
+                self.identity = [p for p in self.identity if not (p.kind is IdentityKind.IDENTIFIER
+                                 and match.start() <= p.span.start and p.span.end <= match.end())]
         for match in _KNOWN_FOLDER.finditer(self.text):
             name = match.group(2)
             if not self.free(match.start(), match.end()) or (name.lower() == "documents" and not name[0].isupper()):

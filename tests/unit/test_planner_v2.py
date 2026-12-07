@@ -535,3 +535,21 @@ def test_v1_req10_java_interview_example(v1):  # quotes are hard and all must ma
 
 def test_plan_query_function():
     assert plan_query("raft", THURSDAY).topic.lexical_text == "raft"
+
+
+@pytest.mark.parametrize("query, folder", [
+    ("show me all text files in the Syami_Walkthrough folder", "syami_walkthrough"),
+    ("text files in the my_notes folder", "my_notes"),
+    ("pdfs in folder my_notes", "my_notes"),
+])
+def test_an_underscore_folder_name_is_the_folder_not_a_file_identifier(query, folder):
+    # readiness walkthrough 2026-12-07: the name became an identifier probe and the plan an identity lookup (0 results)
+    p = plan(query)
+    assert only(p, Field.FOLDER).value == folder
+    assert not p.identity_probes and p.mode is QueryMode.METADATA_ONLY
+
+
+def test_an_identifier_outside_the_folder_phrase_is_still_probed():
+    p = plan("kalman_notes in the Reports folder")
+    assert only(p, Field.FOLDER).value == "reports"
+    assert [probe.raw for probe in p.identity_probes] == ["kalman_notes"]
