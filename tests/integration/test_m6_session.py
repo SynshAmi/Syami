@@ -125,3 +125,20 @@ def test_previews_are_unchanged_by_m6_turns(start, folder):
         turn(session, "hey, what is a haiku?")
     turn(session, "could you be more playful with me from now on?")
     assert shown(turn(session, f'sort "{folder}" by type')) == plain
+
+
+def test_the_interpreter_prompt_fits_the_models_context():
+    """M6 made the prompt outgrow the 4096-token context (every model call failed with HTTP 400; the scripted model
+    has no limit, so only the real run showed it). The worst case here: the longest style line and a detailed reply,
+    at a conservative 3.3 characters per token, plus the largest reply budget."""
+    from syami.infrastructure.llm.llama_server import CONTEXT
+
+    style = ("replies detailed; playful humour; detailed explanations; language Hinglish; direct, frank tone; formal; "
+             "expressive; question the user's assumptions and point out flaws, politely but frankly; patient, step by step")
+    context = SessionContext("R12", "all pdf files in the Downloads folder from 2023", 140, "College", True, style,
+                             "detailed")
+    from syami.application.interpreter.interpreter import build_messages
+
+    messages = build_messages("could you put the first two into my Documents folder please, and quickly", context)
+    estimated = sum(len(m["content"]) for m in messages) / 3.3
+    assert estimated + 320 < CONTEXT, f"about {estimated:.0f} prompt tokens: the prompt no longer fits"

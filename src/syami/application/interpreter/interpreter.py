@@ -102,12 +102,18 @@ def _turn(context: str, message: str) -> str:
     return f"{context}\nMessage: {message}"
 
 
+def _compact(output: dict) -> str:
+    """An example's answer with only the fields that carry something: the schema (enforced by the runtime) supplies
+    the nulls, and spelling them out 20 times made the prompt outgrow the model's context (D-116)."""
+    return json.dumps({k: v for k, v in output.items() if v is not None and v is not False}, ensure_ascii=False)
+
+
 def build_messages(text: str, context: SessionContext) -> list[dict[str, str]]:
     system, _, examples = load_prompt()
     messages = [{"role": "system", "content": system}]
     for example in examples:
         messages.append({"role": "user", "content": _turn(example["context"], example["message"])})
-        messages.append({"role": "assistant", "content": json.dumps(example["output"], ensure_ascii=False)})
+        messages.append({"role": "assistant", "content": _compact(example["output"])})
     messages.append({"role": "user", "content": _turn(context.describe(), text)})
     return messages
 
