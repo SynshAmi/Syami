@@ -102,10 +102,16 @@ def _turn(context: str, message: str) -> str:
     return f"{context}\nMessage: {message}"
 
 
+_TASK_FIELDS = ("search_text", "task", "destination", "sort_by", "rename", "folder")
+
+
 def _compact(output: dict) -> str:
-    """An example's answer with only the fields that carry something: the schema (enforced by the runtime) supplies
-    the nulls, and spelling them out 20 times made the prompt outgrow the model's context (D-116)."""
-    return json.dumps({k: v for k, v in output.items() if v is not None and v is not False}, ensure_ascii=False)
+    """An example's answer with the fields that matter for its kind: a task example keeps all its task fields (their
+    nulls show where each part goes); other fields that are null are left out, because spelling every null out 20
+    times made the prompt outgrow the model's context (D-116). The runtime enforces the full schema."""
+    keep = _TASK_FIELDS if output.get("kind") == "task" else ()
+    return json.dumps({k: v for k, v in output.items() if k == "kind" or k in keep or (v is not None and v is not False)},
+                      ensure_ascii=False)
 
 
 def build_messages(text: str, context: SessionContext) -> list[dict[str, str]]:
