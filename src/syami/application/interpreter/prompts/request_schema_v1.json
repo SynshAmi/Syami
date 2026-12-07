@@ -1,6 +1,6 @@
 {
   "version": "request-schema-v1",
-  "about": "The structured request the language model fills (ASSISTANT_TASKS_MODELS §4; conditional on kind, the E17 'v2' shape). Deterministic code validates every field again (application/interpreter/interpreter.py). M3 (D-109): sort_by, rename (rule, text, with) and folder for organising and renaming.",
+  "about": "The structured request the language model fills (ASSISTANT_TASKS_MODELS §4; conditional on kind, the E17 'v2' shape). Deterministic code validates every field again (application/interpreter/interpreter.py). M3 (D-109): sort_by, rename (rule, text, with) and folder for organising and renaming. M6 (D-116): a preference kind (pref_key, pref_value) for style instructions.",
   "schema": {
     "anyOf": [
       {
@@ -44,6 +44,12 @@
           },
           "folder": {
             "type": "null"
+          },
+          "pref_key": {
+            "type": "null"
+          },
+          "pref_value": {
+            "type": "null"
           }
         },
         "required": [
@@ -58,6 +64,8 @@
           "sort_by",
           "rename",
           "folder",
+          "pref_key",
+          "pref_value",
           "needs_clarification"
         ],
         "additionalProperties": false
@@ -158,6 +166,12 @@
               "string",
               "null"
             ]
+          },
+          "pref_key": {
+            "type": "null"
+          },
+          "pref_value": {
+            "type": "null"
           }
         },
         "required": [
@@ -172,6 +186,8 @@
           "sort_by",
           "rename",
           "folder",
+          "pref_key",
+          "pref_value",
           "needs_clarification"
         ],
         "additionalProperties": false
@@ -218,6 +234,12 @@
           },
           "folder": {
             "type": "null"
+          },
+          "pref_key": {
+            "type": "null"
+          },
+          "pref_value": {
+            "type": "null"
           }
         },
         "required": [
@@ -232,6 +254,8 @@
           "sort_by",
           "rename",
           "folder",
+          "pref_key",
+          "pref_value",
           "needs_clarification"
         ],
         "additionalProperties": false
@@ -281,6 +305,12 @@
           },
           "folder": {
             "type": "null"
+          },
+          "pref_key": {
+            "type": "null"
+          },
+          "pref_value": {
+            "type": "null"
           }
         },
         "required": [
@@ -295,6 +325,8 @@
           "sort_by",
           "rename",
           "folder",
+          "pref_key",
+          "pref_value",
           "needs_clarification"
         ],
         "additionalProperties": false
@@ -344,6 +376,12 @@
           },
           "folder": {
             "type": "null"
+          },
+          "pref_key": {
+            "type": "null"
+          },
+          "pref_value": {
+            "type": "null"
           }
         },
         "required": [
@@ -358,6 +396,78 @@
           "sort_by",
           "rename",
           "folder",
+          "pref_key",
+          "pref_value",
+          "needs_clarification"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "preference"
+          },
+          "search_text": {
+            "type": "null"
+          },
+          "task": {
+            "type": "null"
+          },
+          "destination": {
+            "type": "null"
+          },
+          "action": {
+            "type": "null"
+          },
+          "item": {
+            "type": "null"
+          },
+          "command": {
+            "type": "null"
+          },
+          "reply": {
+            "type": "null"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          },
+          "sort_by": {
+            "type": "null"
+          },
+          "rename": {
+            "type": "null"
+          },
+          "folder": {
+            "type": "null"
+          },
+          "pref_key": {
+            "enum": [
+              "reply_length",
+              "humour",
+              "explanations",
+              "language",
+              "organise_by"
+            ]
+          },
+          "pref_value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "search_text",
+          "task",
+          "destination",
+          "action",
+          "item",
+          "command",
+          "reply",
+          "sort_by",
+          "rename",
+          "folder",
+          "pref_key",
+          "pref_value",
           "needs_clarification"
         ],
         "additionalProperties": false

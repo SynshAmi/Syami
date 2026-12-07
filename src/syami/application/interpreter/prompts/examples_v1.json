@@ -1,5 +1,5 @@
 {
-  "version": "interpreter-examples-v1 (M3, D-109: organising and renaming)",
+  "version": "interpreter-examples-v1 (M3, D-109: organising and renaming) (M6, D-116: preferences and general knowledge)",
   "about": "Few-shot examples (development data only, ASSISTANT_TASKS_MODELS §3.2). Never taken from the E18 test set.",
   "examples": [
     {
@@ -17,6 +17,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -35,6 +37,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -53,6 +57,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -71,6 +77,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -89,6 +97,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -107,6 +117,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": true
       }
     },
@@ -121,10 +133,12 @@
         "action": null,
         "item": null,
         "command": null,
-        "reply": "That's outside what I do; I stick to the files on this computer.",
+        "reply": null,
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -143,6 +157,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -161,6 +177,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -179,6 +197,8 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -197,6 +217,8 @@
         "sort_by": "month",
         "rename": null,
         "folder": "Videos",
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -215,6 +237,8 @@
         "sort_by": "size",
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -233,6 +257,8 @@
         "sort_by": "extension",
         "rename": null,
         "folder": "Music",
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -255,6 +281,8 @@
           "with": null
         },
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -277,6 +305,8 @@
           "with": "final"
         },
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     },
@@ -299,6 +329,8 @@
           "with": null
         },
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": true
       }
     },
@@ -317,6 +349,88 @@
         "sort_by": null,
         "rename": null,
         "folder": null,
+        "pref_key": null,
+        "pref_value": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "could you be a bit more concise with me from now on",
+      "output": {
+        "kind": "preference",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
+        "pref_key": "reply_length",
+        "pref_value": "short",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "can you stop with the jokes please",
+      "output": {
+        "kind": "preference",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
+        "pref_key": "humour",
+        "pref_value": "off",
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "what is the boiling point of water at sea level?",
+      "output": {
+        "kind": "out_of_scope",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": "100 degrees Celsius (212 Fahrenheit) at sea level.",
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
+        "pref_key": null,
+        "pref_value": null,
+        "needs_clarification": false
+      }
+    },
+    {
+      "context": "Latest search: none. Active workspace: My folders.",
+      "message": "write me a python function to reverse a list",
+      "output": {
+        "kind": "out_of_scope",
+        "search_text": null,
+        "task": null,
+        "destination": null,
+        "action": null,
+        "item": null,
+        "command": null,
+        "reply": null,
+        "sort_by": null,
+        "rename": null,
+        "folder": null,
+        "pref_key": null,
+        "pref_value": null,
         "needs_clarification": false
       }
     }

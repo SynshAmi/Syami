@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.8"  # v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
+PROMPT_VERSION = "interpreter-v1.9"  # v1.9: persona, short general-knowledge answers, the preference kind (M6, D-116); v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -305,11 +305,12 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
     expected = {"search": ("search_text",), "refine_search": ("search_text",),
                 "task": ("task", "destination", "search_text", "sort_by", "rename", "folder"),
                 "reference_action": ("action", "item"),
-                "command": ("command",), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",)}
+                "command": ("command",), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",),
+                "preference": ("pref_key", "pref_value")}
     if kind not in expected:
         raise InterpretationError(f"kind {kind!r} is not allowed")
     for name in ("search_text", "task", "destination", "action", "item", "command", "reply", "sort_by", "rename",
-                 "folder"):
+                 "folder", "pref_key", "pref_value"):
         if name not in expected[kind] and raw.get(name) is not None:
             raise InterpretationError(f"{name} is not allowed for {kind}")
 
@@ -367,13 +368,53 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command=command,
                                       args=READ_ONLY_COMMANDS[command]))
 
-    if kind == "out_of_scope":
-        return Interpretation(Request(RequestKind.OUT_OF_SCOPE, Source.LLM, text))
+    if kind == "out_of_scope":  # M6: a short, cautious answer may come with it (Syami adds the caution)
+        return Interpretation(Request(RequestKind.OUT_OF_SCOPE, Source.LLM, text),
+                              reply=general_answer(raw.get("reply"), text, context))
+    if kind == "preference":  # M6: a style instruction in the user's own words, checked like M4's
+        return _preference(raw, text)
     if kind == "undo":
         return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="undo_unavailable"))
     reply = raw.get("reply")
     reply = " ".join(reply.split())[:context.reply_limit] if isinstance(reply, str) and reply.strip() else None
     return Interpretation(Request(RequestKind.CHAT, Source.LLM, text), reply=reply)
+
+
+# --- M6: general knowledge and style instructions (D-116) ----------------------------------------------------------
+# The user's message decides, not the model: no answer for code, anything that changes over time, or advice that
+# needs a professional. The answer is at most two sentences; Syami adds its own caution and redirect (interface).
+_NO_GENERAL_ANSWER = re.compile(
+    r"\b(?:code|coding|program(?:ming)?|script|function|python|javascript|java|c\+\+|sql|regex|html|css|debug|compile|"
+    r"stack ?trace|today|tomorrow|yesterday|tonight|latest|news|current(?:ly)?|right now|weather|forecast|price|"
+    r"stocks?|score|election|this (?:week|month|year)|doses?|dosage|symptoms?|diagnos\w*|medicines?|medication|"
+    r"treatment|legal|lawyer|lawsuit|sue|invest\w*|tax advice|loan|crypto\w*)\b", re.I)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# A preference reading must be about how Syami talks or organises, in the user's words.
+_STYLE_TALK = re.compile(
+    r"\b(?:reply|replies|respond|responses?|answers?|talk|talking|speak|explain\w*|explanations?|jokes?|joking|"
+    r"humou?r|funny|playful|witty|serious|formal|casual|chatty|wordy|verbose|concise|brief|briefer|short|shorter|"
+    r"long|longer|detail\w*|hinglish|english|language|sort|organi[sz]e|by default)\b", re.I)
+
+
+def general_answer(reply: Any, text: str, context: SessionContext) -> str | None:
+    """The model's short general-knowledge answer, or None (then Syami only redirects)."""
+    if not isinstance(reply, str) or not reply.strip() or _NO_GENERAL_ANSWER.search(text):
+        return None
+    sentences = _SENTENCE_END.split(" ".join(reply.split()))
+    return " ".join(sentences[:2])[:context.reply_limit]
+
+
+def _preference(raw: dict, text: str) -> Interpretation:
+    from syami.application.preferences import KEYS, PreferenceError, normal_value
+
+    key = raw.get("pref_key")
+    if key not in KEYS or not isinstance(raw.get("pref_value"), str) or not _STYLE_TALK.search(text):
+        raise InterpretationError("not a style instruction")
+    try:
+        value = normal_value(key, raw["pref_value"])
+    except PreferenceError as error:
+        raise InterpretationError(str(error)) from error
+    return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="prefer_llm", args=(key, value)))
 
 
 # --- answers to a pending task question (M3, D-109) -------------------------------------------------------------

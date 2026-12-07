@@ -175,16 +175,42 @@ def chat_reply(text: str, style: dict | None = None) -> str:
         humour, "What should I find?" if length == "short" else "Hey. What are we looking for?")
 
 
-def out_of_scope(style: dict | None = None) -> str:
+_REDIRECTS = ("Anything on this computer I can find or tidy for you?", "Back to your files whenever you are.",
+              "Is there a file I can help you find?")
+_REDIRECTS_HI = ("Koi file dhoondhni ho to batao.", "Jab chaho, files pe wapas aate hain.")
+_TEASES = ("That's {n} off-topic questions in a row: I'm a file assistant moonlighting as a quiz show. What can I "
+           "find for you?", "Question {n} of the quiz! My real talent is files, though. Want me to find something?",
+           "{n} in a row! I'll keep answering what I can, but your files miss me. What shall we look for?")
+_TEASES_HI = ("Lagatar {n} sawaal files ke bina! Main asal mein file assistant hoon. Kuch dhoondhna hai?",)
+
+
+def out_of_scope(style: dict | None = None, answer: str | None = None, streak: int = 1, tease: bool = False) -> str:
+    """An off-topic turn (M6, D-116): the model's short answer, if any, with Syami's own caution (the local model can
+    be wrong), then a redirect to files; after a few in a row a light tease, unless humour is off."""
     style = style or {}
-    if style.get("language") == "Hinglish":
-        return "Yeh mere kaam se bahar hai: main is computer ki files dhoondhti aur organise karti hoon. /help dekho."
-    if style.get("reply_length") == "short":
-        return "That's outside what I do. /help shows what works."
-    if style.get("humour") == "playful":
-        return ("I wish, but my world is the files on this computer. Ask me to find or organise something; /help "
-                "shows what works.")
-    return MESSAGES["out_of_scope"]
+    hinglish = style.get("language") == "Hinglish"
+    short = style.get("reply_length") == "short"
+    humour = style.get("humour", "light")
+    if answer:
+        caution = ("(General knowledge, galat bhi ho sakta hai.)" if hinglish else "(General knowledge; may be wrong.)"
+                   if short else "(That's from my general knowledge, which can be wrong or out of date, so check "
+                                 "anything important.)")
+        opening = f"{answer} {caution}"
+    elif hinglish:
+        opening = "Yeh mere kaam se bahar hai: main is computer ki files dhoondhti aur organise karti hoon."
+    elif short:
+        opening = "That's outside what I do."
+    elif humour == "playful":
+        opening = "I wish, but my world is the files on this computer."
+    else:
+        opening = "That's outside what I can answer reliably: I find and organise the files on this computer."
+    if tease and humour != "off":
+        pool = _TEASES_HI if hinglish else _TEASES
+        closing = pool[(streak - 1) % len(pool)].format(n=streak)
+    else:
+        pool = _REDIRECTS_HI if hinglish else _REDIRECTS
+        closing = pool[(streak - 1) % len(pool)]
+    return f"{opening} {closing}"
 
 
 _STYLE_WORDS = {

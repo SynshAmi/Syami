@@ -721,7 +721,8 @@ def render_message(console: Console, message: Message) -> None:
     elif message.code == "chat":
         text = copy.chat_reply(message.data.get("text", ""), message.data.get("style"))
     elif message.code == "out_of_scope":
-        text = copy.out_of_scope(message.data.get("style"))
+        data = message.data
+        text = copy.out_of_scope(data.get("style"), data.get("answer"), data.get("streak", 1), data.get("tease", False))
     elif message.code == "habit_offer":
         console.print(Text(copy.habit_offer(message.data), "brand.soft"))
         return

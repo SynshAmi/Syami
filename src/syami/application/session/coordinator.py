@@ -357,6 +357,8 @@ class SessionCoordinator:
         self._personality: Any = None  # this session's custom personality (personality.Profile), never saved by itself
         self._personality_off = False  # "go back to your normal personality": no custom personality this session
         self._session_id = uuid.uuid4().hex[:12]  # M5: habits count distinct sessions (D-113)
+        self._off_topic = 0  # M6: off-topic turns in a row, this session only (reset by any file request)
+        self._turn_had_pending = False
         self._shown: dict[str, int] = {}  # handle -> items shown so far
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
@@ -528,6 +530,8 @@ class SessionCoordinator:
         context = self._lane.interactive() if self._lane is not None else nullcontext()
         with context:
             self.events.publish(self._activity(request))
+            with self._lock:  # M6: whether this turn began with something waiting (no tease then)
+                self._turn_had_pending = self._confirm is not None or self._task_question is not None
             try:
                 outcome = self._interpret_and_dispatch(request)
             except Exception:
@@ -539,6 +543,9 @@ class SessionCoordinator:
                 self.events.publish(Activity.OFF_TOPIC)
             else:
                 self.events.publish(Activity.SUCCESS)
+            if request.kind in _FILE_REQUESTS and not (isinstance(outcome, Message) and outcome.code == "out_of_scope"):
+                with self._lock:
+                    self._off_topic = 0  # back to files: the off-topic run is over (M6)
             self.events.publish(Activity.IDLE)
             return outcome
 
@@ -623,6 +630,8 @@ class SessionCoordinator:
             with self._lock:
                 self._confirm = None
             return Message("chat_llm", {"text": interpretation.reply})
+        if interpreted.kind is RequestKind.OUT_OF_SCOPE:
+            return self._off_topic_reply(interpreted.text, interpretation.reply)
         outcome = self._dispatch(interpreted)
         if interpretation.shown_search and isinstance(outcome, SearchOutcome):
             outcome = replace(outcome, shown_search=interpretation.shown_search)
@@ -1578,15 +1587,33 @@ class SessionCoordinator:
                 self._confirm = ("personality_save", profile)
         return PersonalityOutcome("set", profile, None, asking_to_save=action == "set_and_offer_save")
 
+    def _off_topic_reply(self, text: str, answer: str | None) -> Message:
+        """M6 (D-116): an off-topic turn. A short general-knowledge answer may come with it (Syami adds the caution
+        and the redirect); after a few in a row the redirect gets a light tease, never while a confirmation or a
+        question was waiting (this turn drops them, as any other request does)."""
+        with self._lock:
+            pending = self._turn_had_pending or self._confirm is not None or self._task_question is not None
+            self._confirm = self._task_question = None
+            self._off_topic += 1
+            streak = self._off_topic
+        return Message("out_of_scope", {"text": text, "style": self.style(), "answer": answer, "streak": streak,
+                                        "tease": streak >= OFF_TOPIC_TEASE and not pending})
+
     def _prefer(self, text: str) -> Outcome:
         """An explicit instruction about Syami's style. Saved when the user says it is permanent ("from now on"), or
         when it corrects a value already saved ("actually, ..."); otherwise it applies to this session only."""
         from syami.application import preferences
 
+        return self._apply_instructions(preferences.read_instructions(text))
+
+    def _apply_instructions(self, instructions) -> Outcome:
+        """Saved when permanent or a correction of a saved value; otherwise this session only (counted for M5)."""
+        from syami.application import preferences
+
         memory = preferences.load()
         saved, session_only = [], []
         try:
-            for instruction in preferences.read_instructions(text):
+            for instruction in instructions:
                 if instruction.persistent or (instruction.correction and instruction.key in memory.values):
                     memory, _ = preferences.remember(instruction.key, instruction.value, "stated")
                     with self._lock:
@@ -1675,6 +1702,11 @@ class SessionCoordinator:
             return self._memory(args)
         if name == "personality":
             return self._personality_request(raw)
+        if name == "prefer_llm" and len(args) == 2:  # M6: the model read a style instruction (checked values)
+            from syami.application.preferences import _CORRECTION, _PERSIST, Instruction
+
+            return self._apply_instructions([Instruction(args[0], args[1], _PERSIST.search(raw) is not None,
+                                                         _CORRECTION.match(raw) is not None)])
         if name == "prefer":
             return self._prefer(raw)
         if name == "quit":
@@ -2168,6 +2200,9 @@ def _key(path: str) -> str:
 
 
 _NOT_AN_ANSWER = object()
+OFF_TOPIC_TEASE = 3  # M6: off-topic turns in a row before the redirect teases lightly (the approved plan)
+_FILE_REQUESTS = (RequestKind.SEARCH, RequestKind.TASK, RequestKind.REFERENCE_ACTION, RequestKind.ANSWER,
+                  RequestKind.APPROVE)
 _FILLER_WORDS = re.compile(r"\b(?:maybe|perhaps|guess|think|let'?s|lets|say|call|how about|um+|hm+|uh|probably|"
                            r"i'?d|like|please|just|name them|wala|wali|karo|kar do|do it)\b", re.I)
 
