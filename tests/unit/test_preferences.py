@@ -132,3 +132,9 @@ def test_the_router_sends_instructions_to_the_preference_handler():
     assert request is not None and request.kind is RequestKind.COMMAND and request.command == "prefer"
     memory = route("/memory set humour off")
     assert memory is not None and memory.command == "memory" and memory.args == ("set", "humour", "off")
+
+
+@pytest.mark.parametrize("text", ["stop with the jokes please", "enough with the jokes", "cut the jokes", "drop the humour"])
+def test_more_ways_to_say_no_jokes(text):
+    """Found in the M6 real-model conversation: "stop with the jokes please" became a search (D-116)."""
+    assert [(i.key, i.value) for i in p.read_instructions(text)] == [("humour", "off")]

@@ -513,7 +513,8 @@ _PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("explanations", "brief", r"(?:brief|short|shorter) explanations|explain (?:things |stuff )?(?:briefly|less)|"
                               r"less explanation|(?:don't|do not) explain (?:so much|everything)"),
     ("humour", "off", r"(?:don't|do not|stop|no) (?:joke|joking|jokes|being funny)|no (?:more )?(?:jokes|humou?r)|"
-                      r"be serious|(?:don't|do not) be funny"),
+                      r"be serious|(?:don't|do not) be funny|(?:stop|enough|cut|drop|skip|quit) (?:with )?"
+                      r"(?:the |all the |your |these )?(?:jokes|joking|humou?r)"),
     ("humour", "playful", r"be (?:more )?(?:funny|playful)|more (?:jokes|humou?r)|(?:you can|feel free to) joke"),
     ("humour", "light", r"(?:a little|a bit of|light|less) (?:humou?r|jokes|joking)"),
     ("language", "Hinglish", r"(?:let's |lets )?(?:use|speak|talk|reply|answer|chat|switch to|talk to me) (?:in )?hinglish|"
