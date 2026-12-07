@@ -201,6 +201,16 @@ def style_words(key: str, value: str) -> str:
     return _STYLE_WORDS.get((key, value), f"{key} {value}")
 
 
+def habit_offer(data: dict) -> str:
+    """M5 (D-113): a habit, suggested once. Nothing is saved until the user runs the command."""
+    what = style_words(data["key"], data["value"])
+    if data.get("reason") == "sorts":
+        noticed = f"You've sorted by {data['value']} in {data['count']} of your last few sorts."
+    else:
+        noticed = f"You've asked for {what} {data['count']} times now, across more than one session."
+    return f"{noticed} To keep it as your default: {data['command']}  (nothing is saved unless you run it)"
+
+
 def preference_ack(saved: tuple, session_only: tuple, style: dict) -> list[str]:
     """The acknowledgement of a style instruction: what was saved, and what holds for this session only."""
     lines = []

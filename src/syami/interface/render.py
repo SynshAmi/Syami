@@ -722,6 +722,9 @@ def render_message(console: Console, message: Message) -> None:
         text = copy.chat_reply(message.data.get("text", ""), message.data.get("style"))
     elif message.code == "out_of_scope":
         text = copy.out_of_scope(message.data.get("style"))
+    elif message.code == "habit_offer":
+        console.print(Text(copy.habit_offer(message.data), "brand.soft"))
+        return
     else:
         template = copy.MESSAGES.get(message.code, message.code)
         try:
@@ -731,7 +734,7 @@ def render_message(console: Console, message: Message) -> None:
     console.print(Text(text, "error" if message.error else ""))
 
 
-_SOURCE_WORDS = {"stated": "you said so", "confirmed": "you confirmed it", "inferred": "learned from use"}
+_SOURCE_WORDS = {"stated": "you said so", "confirmed": "you accepted a suggestion", "inferred": "learned from use"}
 
 
 def render_memory(console: Console, outcome) -> None:
@@ -764,6 +767,10 @@ def render_memory(console: Console, outcome) -> None:
     if outcome.session:
         console.print(Text("For this session only (not saved): " +
                            ", ".join(copy.style_words(k, v) for k, v in outcome.session.items()) + ".", "muted"))
+    waiting = [o.split("=", 1) for o in memory.learning.offered if o.split("=", 1)[0] not in memory.values]
+    if waiting:
+        console.print(Text("Suggested from your habits (not saved): " + ", ".join(
+            f"/memory set {key} {value}" for key, value in waiting), "muted"))
     console.print(Text.assemble(("Learning: ", "muted"), ("paused" if memory.learning_paused else "on", "warn" if
                                 memory.learning_paused else "ok"),
                                 (" (saved preferences apply either way)" if memory.learning_paused else "", "muted")))

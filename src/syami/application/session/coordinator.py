@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import threading
+import uuid
 from typing import Any
 
 from syami.application.exclusion import policy as exclusions
@@ -355,6 +356,7 @@ class SessionCoordinator:
         self._session_style: dict[str, str] = {}  # one-time style instructions: this session only, never saved
         self._personality: Any = None  # this session's custom personality (personality.Profile), never saved by itself
         self._personality_off = False  # "go back to your normal personality": no custom personality this session
+        self._session_id = uuid.uuid4().hex[:12]  # M5: habits count distinct sessions (D-113)
         self._shown: dict[str, int] = {}  # handle -> items shown so far
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
@@ -1412,7 +1414,30 @@ class SessionCoordinator:
                     self._confirm = ("task", outcome.fresh)
             return TaskPreviewOutcome(outcome.fresh, outcome.reason)
         self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
-        return TaskReportOutcome(outcome)
+        report = TaskReportOutcome(outcome)
+        self._notice_sort_habit(pending, outcome)  # after the task, never part of it (M5)
+        return report
+
+    def _notice_sort_habit(self, pending, report) -> None:
+        """M5 (D-113): a completed sort is counted; a clear habit becomes a one-time suggestion. Learning never
+        affects the task, and a failure here never reaches the user's turn."""
+        from syami.domain.tasks import TaskState, TaskType
+
+        spec = getattr(pending, "spec", None)
+        if spec is None or spec.task_type is not TaskType.SORT or not spec.sort_by or report.state is not TaskState.DONE:
+            return
+        try:
+            from syami.application import preferences
+
+            self._offer(preferences.record_sort(spec.sort_by))
+        except Exception as error:
+            logger.warning("Learning skipped a completed sort (%s).", type(error).__name__)
+
+    def _offer(self, suggestion) -> None:
+        if suggestion is not None:
+            self._notice(Message("habit_offer", {"key": suggestion.key, "value": suggestion.value,
+                                                 "reason": suggestion.reason, "count": suggestion.count,
+                                                 "command": suggestion.command}))
 
     # --- preferences and /memory (M4, D-110) -------------------------------------------------------------------
 
@@ -1446,7 +1471,10 @@ class SessionCoordinator:
                 if len(args) < 3:
                     return Message("memory_usage", error=True)
                 key = preferences.normal_key(args[1])
-                memory, changed = preferences.remember(key, " ".join(args[2:]), "stated")
+                value = preferences.normal_value(key, " ".join(args[2:]))
+                evidence = preferences.suggested(preferences.load(), key, value)  # accepting a suggestion (M5)
+                memory, changed = preferences.remember(key, value, "stated" if evidence is None else "confirmed",
+                                                       evidence=evidence)
                 with self._lock:
                     self._session_style.pop(key, None)
                     session = dict(self._session_style)
@@ -1548,6 +1576,10 @@ class SessionCoordinator:
                     with self._lock:
                         self._session_style[instruction.key] = instruction.value
                     session_only.append(instruction)
+                    try:  # M5: a one-time instruction is counted; a clear habit becomes a suggestion (D-113)
+                        self._offer(preferences.record_instruction(instruction.key, instruction.value, self._session_id))
+                    except Exception as error:
+                        logger.warning("Learning skipped an instruction (%s).", type(error).__name__)
         except preferences.PreferenceError as error:
             return Message("memory_error", {"message": str(error)}, error=True)
         return PreferenceOutcome(tuple(saved), tuple(session_only), self.style())

@@ -64,10 +64,21 @@ class Preference:
 
 
 @dataclass(frozen=True)
+class Learning:
+    """M5 (D-113): evidence of habits, as counts only (never message text). `signals`: "key=value" -> the number of
+    one-time instructions and the distinct sessions they came from; `recent_sorts`: the keys of the last completed
+    sorts; `offered`: the suggestions already shown (each is shown once)."""
+    signals: dict[str, dict] = field(default_factory=dict)
+    recent_sorts: tuple[str, ...] = ()
+    offered: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Memory:
     values: dict[str, Preference] = field(default_factory=dict)
     learning_paused: bool = False
     personality: Any = None  # a saved custom personality (personality.Profile), set only after a yes (D-111)
+    learning: Learning = field(default_factory=Learning)
 
 
 def settings_path() -> Path:
@@ -114,7 +125,28 @@ def load(path: Path | None = None) -> Memory:
     from syami.application.personality import Profile
 
     personality = Profile.from_stored(raw.get("personality"))  # validated like everything else (D-111)
-    return Memory(values, raw.get("learning_paused") is True, personality)
+    return Memory(values, raw.get("learning_paused") is True, personality, _load_learning(raw.get("learning")))
+
+
+def _signal_key(text: Any) -> bool:
+    if not isinstance(text, str) or "=" not in text:
+        return False
+    key, value = text.split("=", 1)
+    return key in KEYS and value in KEYS[key]
+
+
+def _load_learning(raw: Any) -> Learning:
+    """Validated like everything else: unknown keys, values or damaged counts are dropped."""
+    if not isinstance(raw, dict):
+        return Learning()
+    signals = {}
+    for name, entry in (raw.get("signals") or {}).items() if isinstance(raw.get("signals"), dict) else ():
+        if _signal_key(name) and isinstance(entry, dict) and isinstance(entry.get("count"), int) and entry["count"] > 0:
+            sessions = [s for s in entry.get("sessions", []) if isinstance(s, str)][-SESSIONS_KEPT:]
+            signals[name] = {"count": entry["count"], "sessions": sessions}
+    sorts = tuple(s for s in raw.get("recent_sorts", []) if s in KEYS["organise_by"])[-SORT_WINDOW:]         if isinstance(raw.get("recent_sorts"), list) else ()
+    offered = tuple(o for o in raw.get("offered", []) if _signal_key(o)) if isinstance(raw.get("offered"), list) else ()
+    return Learning(signals, sorts, offered)
 
 
 def _save(memory: Memory, path: Path | None = None) -> None:
@@ -125,12 +157,17 @@ def _save(memory: Memory, path: Path | None = None) -> None:
                                 for k, p in memory.values.items()}}
     if memory.personality is not None:
         section["personality"] = memory.personality.stored()
+    learning = memory.learning
+    if learning.signals or learning.recent_sorts or learning.offered:
+        section["learning"] = {"signals": learning.signals, "recent_sorts": list(learning.recent_sorts),
+                               "offered": list(learning.offered)}
     problem = update_section(path or settings_path(), SECTION, section)
     if problem is not None:
         raise PreferenceError(f"Nothing was saved: {problem}.")
 
 
-def remember(key: str, value: str, source: str = "stated", path: Path | None = None) -> tuple[Memory, bool]:
+def remember(key: str, value: str, source: str = "stated", path: Path | None = None,
+             evidence: int | None = None) -> tuple[Memory, bool]:
     """Save one preference. (the new memory, whether anything changed). An inferred value never replaces a stated
     or confirmed one."""
     key = normal_key(key)
@@ -143,7 +180,7 @@ def remember(key: str, value: str, source: str = "stated", path: Path | None = N
         return memory, False
     values = dict(memory.values)
     values[key] = Preference(key, value, source, datetime.now().isoformat(timespec="seconds"),
-                             current.evidence if current else 0)
+                             evidence if evidence is not None else (current.evidence if current else 0))
     memory = replace(memory, values=values)
     _save(memory, path)
     return memory, True
@@ -152,16 +189,17 @@ def remember(key: str, value: str, source: str = "stated", path: Path | None = N
 def forget(key: str, path: Path | None = None) -> tuple[Memory, bool]:
     key = normal_key(key)
     memory = load(path)
-    if key not in memory.values:
+    learning = _without_key(memory.learning, key)  # forgetting a preference also forgets the evidence for it (M5)
+    if key not in memory.values and learning == memory.learning:
         return memory, False
     values = {k: v for k, v in memory.values.items() if k != key}
-    memory = replace(memory, values=values)
+    memory = replace(memory, values=values, learning=learning)
     _save(memory, path)
     return memory, True
 
 
 def clear(path: Path | None = None) -> Memory:
-    memory = Memory({}, load(path).learning_paused)  # the saved personality goes too
+    memory = Memory({}, load(path).learning_paused)  # the saved personality and all learning evidence go too
     _save(memory, path)
     return memory
 
@@ -170,6 +208,91 @@ def set_paused(paused: bool, path: Path | None = None) -> Memory:
     memory = replace(load(path), learning_paused=paused)
     _save(memory, path)
     return memory
+
+
+# --- M5: noticing habits and suggesting them (D-113) --------------------------------------------------------------
+# Thresholds from the approved plan (D-107): a communication habit is the same one-time instruction at least
+# INSTRUCTION_THRESHOLD times across at least INSTRUCTION_SESSIONS sessions; an organising habit is the same sort key
+# in at least SORT_THRESHOLD of the last SORT_WINDOW completed sorts. A habit is only ever SUGGESTED, once, as the
+# /memory set command; nothing is saved until the user runs it. No suggestion when the key already has a saved value
+# (a saved value is never overwritten or contradicted), and nothing is recorded while learning is paused.
+INSTRUCTION_THRESHOLD = 5
+INSTRUCTION_SESSIONS = 2
+SORT_THRESHOLD = 3
+SORT_WINDOW = 5
+SESSIONS_KEPT = 10
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    key: str
+    value: str
+    reason: str  # "instructions" | "sorts"
+    count: int
+
+    @property
+    def command(self) -> str:
+        return f"/memory set {self.key} {self.value}"
+
+
+def _without_key(learning: Learning, key: str) -> Learning:
+    keep = {name: entry for name, entry in learning.signals.items() if not name.startswith(key + "=")}
+    return Learning(keep, () if key == "organise_by" else learning.recent_sorts,
+                    tuple(o for o in learning.offered if not o.startswith(key + "=")))
+
+
+def _suggest(memory: Memory, learning: Learning, key: str, value: str, reason: str, count: int) -> Suggestion | None:
+    name = f"{key}={value}"
+    if key in memory.values or name in learning.offered:
+        return None
+    return Suggestion(key, value, reason, count)
+
+
+def record_instruction(key: str, value: str, session: str, path: Path | None = None) -> Suggestion | None:
+    """A one-time style instruction was given (it applied to this session only). Counted; a suggestion when the
+    habit is clear. Nothing is saved as a preference here."""
+    memory = load(path)
+    if memory.learning_paused or key not in KEYS or value not in KEYS[key]:
+        return None
+    name = f"{key}={value}"
+    signals = dict(memory.learning.signals)
+    entry = dict(signals.get(name, {"count": 0, "sessions": []}))
+    entry["count"] = entry["count"] + 1
+    sessions = [s for s in entry["sessions"] if s != session] + [session]
+    entry["sessions"] = sessions[-SESSIONS_KEPT:]
+    signals[name] = entry
+    learning = replace(memory.learning, signals=signals)
+    suggestion = None
+    if entry["count"] >= INSTRUCTION_THRESHOLD and len(set(entry["sessions"])) >= INSTRUCTION_SESSIONS:
+        suggestion = _suggest(memory, learning, key, value, "instructions", entry["count"])
+    if suggestion is not None:
+        learning = replace(learning, offered=learning.offered + (name,))
+    _save(replace(memory, learning=learning), path)
+    return suggestion
+
+
+def record_sort(key: str, path: Path | None = None) -> Suggestion | None:
+    """A sort completed with this key. A suggestion when the same key is a clear habit."""
+    memory = load(path)
+    if memory.learning_paused or key not in KEYS["organise_by"]:
+        return None
+    recent = (memory.learning.recent_sorts + (key,))[-SORT_WINDOW:]
+    learning = replace(memory.learning, recent_sorts=recent)
+    count = recent.count(key)
+    suggestion = _suggest(memory, learning, "organise_by", key, "sorts", count) if count >= SORT_THRESHOLD else None
+    if suggestion is not None:
+        learning = replace(learning, offered=learning.offered + (f"organise_by={key}",))
+    _save(replace(memory, learning=learning), path)
+    return suggestion
+
+
+def suggested(memory: Memory, key: str, value: str) -> int | None:
+    """The evidence behind a suggestion the user is now accepting (/memory set): None if it was not suggested."""
+    if f"{key}={value}" not in memory.learning.offered:
+        return None
+    if key == "organise_by":
+        return memory.learning.recent_sorts.count(value)
+    return int(memory.learning.signals.get(f"{key}={value}", {}).get("count", 0))
 
 
 def save_personality(profile: Any, path: Path | None = None) -> Memory:
