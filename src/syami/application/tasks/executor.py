@@ -253,6 +253,11 @@ class Executor:
         self._cp("after_move", op)
         return self._finish(op_id, OpState.STARTED, op, op.destination)
 
+    def _now_protected(self, path: str | None) -> bool:
+        from syami.application.tasks.planning import in_protected
+
+        return bool(path) and in_protected(path or "", self.env.protected)
+
     def _copy_or_cross_move(self, op_id: int, op: PlannedOperation) -> _Step:
         assert op.source and op.destination
         partial = op.destination + PARTIAL_SUFFIX
@@ -264,6 +269,10 @@ class Executor:
         self.journal.set_state(op_id, OpState.STARTED, expected=OpState.PLANNED, source_digest=digest,
                                temp_path=partial, started_at=time.time())
         self._cp("after_started", op)
+        if self._now_protected(op.destination):  # hashing can take minutes: checked again right before writing
+            detail = "the destination now leads into a protected location; nothing was copied"
+            self.journal.set_state(op_id, OpState.SKIPPED, expected=OpState.STARTED, detail=detail)
+            return _Step(OpState.SKIPPED, detail)
         try:
             fsops.copy_to_partial(op.source, partial, hook=lambda: self._cp("mid_copy", op))
         except OSError as error:
@@ -288,6 +297,11 @@ class Executor:
             return _Step(OpState.FAILED, detail)
         self.journal.set_state(op_id, OpState.VERIFIED, expected=OpState.COPIED)
         self._cp("after_verified", op)
+        if self._now_protected(op.destination):  # and again right before publishing
+            fsops.remove_partial(partial)
+            detail = "the destination now leads into a protected location; the copy was removed"
+            self.journal.set_state(op_id, OpState.SKIPPED, expected=OpState.VERIFIED, detail=detail)
+            return _Step(OpState.SKIPPED, detail)
         try:
             fsops.move_no_replace(partial, op.destination)
         except OSError as error:

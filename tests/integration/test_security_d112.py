@@ -179,3 +179,34 @@ def test_restoring_from_a_recycle_bin_folder_is_not_mistaken_for_a_protected_sou
     restored = service.execute(undo)
     assert isinstance(restored, TaskReport)
     assert restored.state is TaskState.DONE and target.read_text() == "keep me"
+
+
+@pytest.mark.parametrize("moment", ["after_started", "after_verified"])
+def test_a_copy_destination_swapped_while_hashing_or_before_publishing_is_refused(tmp_path, moment):
+    """Copies hash the source (minutes for big files) before writing: the check is repeated right before the
+    temporary copy is written and right before it is published (D-115)."""
+    from syami.application.tasks.service import TaskService
+    from syami.domain.tasks import OpState
+    from tests.task_env import make_env, write
+
+    home = tmp_path / "SyamiData"
+    home.mkdir()
+    destination = tmp_path / "Backup"
+    destination.mkdir()
+    source = write(tmp_path / "in" / "big.txt", "data")
+    swapped: list[bool] = []
+
+    def swap(op):
+        if not swapped:
+            os.rename(destination, tmp_path / "Backup_old")
+            swapped.append(junction(destination, home))
+
+    service = TaskService(tmp_path / "db" / "syami.db", make_env(tmp_path, protected=(str(home),), hooks={moment: swap}))
+    pending = service.preview(TaskSpec(TaskType.COPY, explicit_selection((str(source),)), str(destination), "x"))
+    report = service.execute(pending)
+    assert isinstance(report, TaskReport)
+    if not swapped or not swapped[0]:
+        pytest.skip("could not create a junction here")
+    assert sorted(p.name for p in home.iterdir()) == []  # nothing reached Syami's data, not even a temporary copy
+    assert report.results[0].state is OpState.SKIPPED and "protected" in (report.results[0].detail or "")
+    assert source.read_text() == "data"
