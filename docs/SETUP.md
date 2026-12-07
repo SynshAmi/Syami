@@ -111,6 +111,8 @@ The llama.cpp binaries are not code-signed; a managed PC may block them, and Sya
 
 Then, in a session: `/llm on`, `/llm status`, `/llm off`. If the model is missing or fails, Syami says so and searches your words instead.
 
+With the model on, Syami also takes a quick general question ("what is a haiku?") with a one- or two-sentence answer from the model's own knowledge, always marked as possibly wrong, then turns back to your files. It does not answer coding requests, anything that changes over time (news, weather, prices) or medical, legal or financial questions. After several off-topic questions in a row it nudges you back to your files, lightly (plainly if you set `humour off`). You can also tell it how to talk in your own words ("could you be a bit more concise with me"): that holds for the session, or is saved if you say "from now on".
+
 ## Demo (about five minutes)
 
 Use a throwaway folder with a few documents and images, outside `%TEMP%` and `%LOCALAPPDATA%` (those are always excluded).
