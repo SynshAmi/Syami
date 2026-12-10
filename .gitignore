@@ -37,3 +37,8 @@ eval/data/generated/
 
 # Mascot reference artwork: private until usage rights are confirmed (D-094). Never commit.
 /Syami-Mascot.*
+
+# Release builds (tools/build_release.py)
+/dist/
+# Setup log (setup.cmd)
+setup.log

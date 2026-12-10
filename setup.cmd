@@ -1,0 +1,33 @@
+@echo off
+rem Syami one-step setup (Windows). Double-click it, or run it from this folder:
+rem   setup.cmd            set up or repair (needs the network once: packages and the search model)
+rem   setup.cmd --check    verify only: changes nothing, uses no network
+rem   setup.cmd --remove-command   take this folder's syami command off your user PATH
+rem It finds 64-bit Python 3.12 and runs tools\setup_syami.py, which checks the computer, installs the pinned
+rem environment into .venv with uv, downloads and verifies the search model, offers the `syami` command for any
+rem terminal (adds this folder's bin to your user PATH, only after a yes), and explains any failure.
+rem It never touches Syami's data folder (%LOCALAPPDATA%\Syami). Details: docs\SETUP.md; log: setup.log.
+setlocal
+set "ROOT=%~dp0"
+set "PY="
+where py >nul 2>nul
+if not errorlevel 1 (
+    py -3.12 -c "import struct,sys; sys.exit(0 if struct.calcsize('P')==8 else 1)" >nul 2>nul
+    if not errorlevel 1 set "PY=py -3.12"
+)
+if not defined PY (
+    python -c "import struct,sys; sys.exit(0 if sys.version_info[:2]==(3,12) and struct.calcsize('P')==8 else 1)" >nul 2>nul
+    if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+    echo Syami needs Python 3.12 ^(64-bit^), and it was not found.
+    echo.
+    echo Install it from https://www.python.org/downloads/windows/ : pick the latest 3.12 release,
+    echo "Windows installer (64-bit)", and tick "Add python.exe to PATH". Then run setup.cmd again.
+    if "%~1"=="" pause
+    exit /b 1
+)
+%PY% "%ROOT%tools\setup_syami.py" %*
+set "CODE=%ERRORLEVEL%"
+if "%~1"=="" pause
+exit /b %CODE%

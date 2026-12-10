@@ -1,0 +1,108 @@
+"""The `syami` command for any terminal (setup.cmd step 5, bin\\syami.cmd)."""
+from __future__ import annotations
+
+import importlib.util
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import uuid
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows command and registry")
+
+
+def _setup_module():
+    spec = importlib.util.spec_from_file_location("setup_syami", ROOT / "tools" / "setup_syami.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+setup_syami = _setup_module()
+
+
+def _install(folder: Path, with_environment: bool) -> Path:
+    """A minimal Syami folder: the launcher, the bin shim, setup's marker file and (optionally) the environment."""
+    (folder / "bin").mkdir(parents=True)
+    (folder / "tools").mkdir()
+    shutil.copyfile(ROOT / "syami.cmd", folder / "syami.cmd")
+    shutil.copyfile(ROOT / "bin" / "syami.cmd", folder / "bin" / "syami.cmd")
+    (folder / "tools" / "setup_syami.py").write_text("", encoding="utf-8")
+    if with_environment:
+        scripts = folder / ".venv" / "Scripts"
+        scripts.mkdir(parents=True)
+        shutil.copyfile(ROOT / ".venv" / "Scripts" / "syami.exe", scripts / "syami.exe")
+    return folder / "bin"
+
+
+def test_adding_keeps_every_other_entry_and_is_idempotent(tmp_path):
+    folder = tmp_path / "bin"
+    path = r"%LOCALAPPDATA%\tool\bin;C:\Python312\Scripts\;C:\other"
+    added = setup_syami.with_command(path, folder)
+    assert added.split(";") == [r"%LOCALAPPDATA%\tool\bin", "C:\\Python312\\Scripts\\", r"C:\other", str(folder)]
+    assert setup_syami.with_command(added, folder) == added
+    assert setup_syami.without_command(added, folder) == path
+
+
+def test_another_syami_folder_is_replaced_so_the_command_means_one_syami(tmp_path):
+    old = _install(tmp_path / "old copy", with_environment=False)
+    new = tmp_path / "new" / "bin"
+    path = f"C:\\a;{old};C:\\b"
+    assert setup_syami.with_command(path, new).split(";") == ["C:\\a", "C:\\b", str(new)]
+
+
+def test_an_unrelated_bin_folder_is_kept(tmp_path):
+    other = tmp_path / "tool" / "bin"
+    other.mkdir(parents=True)
+    (other / "syami.cmd").write_text("", encoding="utf-8")  # not a Syami folder: no tools\setup_syami.py
+    assert str(other) in setup_syami.with_command(str(other), tmp_path / "x" / "bin").split(";")
+
+
+def test_the_registry_value_and_its_type_round_trip():
+    import winreg
+
+    key = rf"Software\SyamiSetupTest\{uuid.uuid4().hex}"
+    try:
+        setup_syami.write_user_path(r"%USERPROFILE%\a;C:\b", winreg.REG_EXPAND_SZ, key)
+        assert setup_syami.read_user_path(key) == (r"%USERPROFILE%\a;C:\b", winreg.REG_EXPAND_SZ)
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\SyamiSetupTest")
+        except OSError:
+            pass  # another run's key is still there
+
+
+def _run_from_elsewhere(bin_folder: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV",)}
+    env["PATH"] = f"{bin_folder};{os.environ['SystemRoot']}\\System32"
+    env["SYAMI_HOME"] = str(cwd / "data")  # never the real data folder
+    return subprocess.run(["cmd", "/d", "/c", "syami", *args], cwd=cwd, env=env, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=120)
+
+
+@pytest.mark.skipif(not (ROOT / ".venv" / "Scripts" / "syami.exe").exists(), reason="needs the set-up environment")
+def test_the_command_works_from_any_folder_in_a_path_with_spaces_and_parentheses(tmp_path):
+    bin_folder = _install(tmp_path / "My Apps (x86)" / "syami 1.0", with_environment=True)
+    elsewhere = tmp_path / "somewhere else"
+    elsewhere.mkdir()
+    result = _run_from_elsewhere(bin_folder, elsewhere, "--help")
+    assert result.returncode == 0, result.stderr
+    assert "lockin" in result.stdout
+    # Arguments pass through unchanged; a session needs a real terminal and says so instead of starting.
+    result = _run_from_elsewhere(bin_folder, elsewhere, "lockin")
+    assert result.returncode != 0
+    assert "interactive terminal" in (result.stdout + result.stderr)
+
+
+def test_the_command_before_setup_points_to_setup_cmd(tmp_path):
+    bin_folder = _install(tmp_path / "unzipped (copy)", with_environment=False)
+    result = _run_from_elsewhere(bin_folder, tmp_path, "lockin")
+    assert result.returncode == 1
+    assert "not set up" in result.stdout and "setup.cmd" in result.stdout
+    assert str(tmp_path / "unzipped (copy)") in result.stdout

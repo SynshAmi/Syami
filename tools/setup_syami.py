@@ -1,0 +1,309 @@
+"""One-step setup of Syami on Windows (run through setup.cmd). Standard library only.
+
+    setup.cmd                    set up or repair: check, install the pinned environment, get the search model,
+                                 verify, and offer the `syami` command for every terminal
+    setup.cmd --check            verify only: changes nothing, uses no network
+    setup.cmd --remove-command   take this folder's `syami` command off your user PATH (nothing else changes)
+
+What it changes, and nothing else:
+- this folder's `.venv` (created, or completed: `uv sync --frozen --no-dev --inexact` installs exactly the
+  pinned runtime packages and never removes extra packages, so a developer's test tools stay);
+- uv's and Hugging Face's own download caches (the search model, about 90 MB, Apache-2.0);
+- after a yes: your user PATH (HKCU\\Environment), which gets this folder's `bin` (holding only `syami.cmd`), so
+  `syami lockin` works in any new terminal. Another Syami folder's `bin` already there is replaced, so the
+  command always means one Syami.
+It never touches Syami's data folder (%LOCALAPPDATA%\\Syami: index, history, settings) and never installs anything
+outside the folder without asking (uv itself, if missing, only after a yes).
+Every step is printed and also written to setup.log in this folder.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+from pathlib import Path
+import platform
+import shutil
+import struct
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+VENV = ROOT / ".venv"
+VENV_PYTHON = VENV / "Scripts" / "python.exe"
+SYAMI_EXE = VENV / "Scripts" / "syami.exe"
+LOG = ROOT / "setup.log"
+BIN = ROOT / "bin"  # holds only syami.cmd: the folder put on the user PATH
+ENVIRONMENT_KEY = "Environment"  # under HKEY_CURRENT_USER: the user's own environment variables
+MIN_FREE_GB = 3.0  # environment about 1.3 GB, search model 90 MB, room for uv's unpacking
+REQUIRED = (3, 12)
+
+
+class SetupError(Exception):
+    """A step failed: the message says what happened and what to do."""
+
+
+def say(text: str = "") -> None:
+    print(text, flush=True)
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(text + "\n")
+
+
+def run(command: list[str], what: str, env: dict | None = None) -> None:
+    """Run a step. Its full output goes to setup.log only; if it fails, the end of it is shown as well."""
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(f"  > {' '.join(command)}\n")
+    result = subprocess.run(command, cwd=ROOT, env=env if env is not None else clean_env(), capture_output=True,
+                            text=True, encoding="utf-8", errors="replace")
+    output = (result.stdout or "") + (result.stderr or "")
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(output)
+    if result.returncode != 0:
+        tail = "\n".join(line for line in output.strip().splitlines()[-12:])
+        if tail:
+            print("  What it said:\n    " + tail.replace("\n", "\n    "), flush=True)
+        raise SetupError(f"{what} didn't work. A network problem is the usual cause: check the connection and run "
+                         f"setup.cmd again (it continues where it stopped). More help: \"Troubleshooting\" in "
+                         f"docs\\SETUP.md.")
+
+
+def check_platform() -> None:
+    if sys.platform != "win32":
+        raise SetupError("Syami runs on Windows 10 or 11 only.")
+    if struct.calcsize("P") * 8 != 64:
+        raise SetupError("This Python is 32-bit. Install 64-bit Python 3.12 from python.org and run setup.cmd again.")
+    if sys.version_info[:2] != REQUIRED:
+        raise SetupError(f"This is Python {platform.python_version()}; Syami needs Python 3.12 (64-bit). Install it "
+                         f"from python.org (\"Windows installer (64-bit)\"), then run setup.cmd again.")
+    say(f"  Windows {platform.release()}, Python {platform.python_version()} 64-bit: ok")
+
+
+def check_space() -> None:
+    free = shutil.disk_usage(ROOT).free / 2**30
+    if free < MIN_FREE_GB:
+        raise SetupError(f"Only {free:.1f} GB is free on this drive; setup needs about {MIN_FREE_GB:.0f} GB. Free up "
+                         f"space and run setup.cmd again.")
+    say(f"  {free:.0f} GB free on this drive: ok")
+
+
+def find_uv(may_install: bool) -> list[str]:
+    found = shutil.which("uv")
+    if found:
+        return [found]
+    probe = subprocess.run([sys.executable, "-m", "uv", "--version"], capture_output=True, text=True)
+    if probe.returncode == 0:
+        return [sys.executable, "-m", "uv"]
+    if not may_install:
+        raise SetupError("uv (the package installer Syami uses) is not installed. Run setup.cmd without --check to "
+                         "install it, or see docs\\SETUP.md.")
+    say("  uv, a small installer tool Syami uses to set itself up, is not installed.")
+    say(f"  It can be installed for your user with: \"{sys.executable}\" -m pip install --user uv")
+    try:
+        answer = input("  Install uv now? Type yes to install, anything else to stop: ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer != "yes":
+        raise SetupError("uv is needed. Install it (command above, or https://docs.astral.sh/uv/), then run "
+                         "setup.cmd again.")
+    run([sys.executable, "-m", "pip", "install", "--user", "uv"], "Installing uv")
+    return [sys.executable, "-m", "uv"]
+
+
+def uv_version(uv: list[str]) -> str:
+    result = subprocess.run(uv + ["--version"], capture_output=True, text=True)
+    return result.stdout.strip() or "unknown"
+
+
+def model_installed(env: dict) -> bool:
+    result = subprocess.run([str(VENV_PYTHON), "-m", "syami.infrastructure.embedding", "--check"], cwd=ROOT,
+                            env=env, capture_output=True, text=True)
+    return result.returncode == 0
+
+
+def clean_env() -> dict:
+    """The environment for uv and the model download: another activated virtual environment is ignored (uv would
+    warn about it), and Hugging Face's Windows symlink warning is silenced (its cache works without them)."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+    return env
+
+
+def offline_env() -> dict:
+    env = clean_env()
+    env["HF_HUB_OFFLINE"] = "1"  # checks never use the network
+    env["TRANSFORMERS_OFFLINE"] = "1"
+    return env
+
+
+def _same_folder(entry: str, folder: Path) -> bool:
+    expanded = os.path.expandvars(entry.strip().strip('"')).rstrip("\\/")
+    return bool(expanded) and os.path.normcase(os.path.abspath(expanded)) == os.path.normcase(str(folder))
+
+
+def _is_syami_bin(entry: str) -> bool:
+    """A PATH entry that is some Syami folder's `bin` (this one or another copy)."""
+    folder = Path(os.path.expandvars(entry.strip().strip('"')))
+    return (folder.name.lower() == "bin" and (folder / "syami.cmd").is_file()
+            and (folder.parent / "tools" / "setup_syami.py").is_file())
+
+
+def with_command(path_value: str, folder: Path) -> str:
+    """The PATH value with `folder` added at the end and any other Syami `bin` removed; other entries unchanged."""
+    entries = [e for e in path_value.split(";") if e.strip()]
+    kept = [e for e in entries if not _same_folder(e, folder) and not _is_syami_bin(e)]
+    return ";".join(kept + [str(folder)])
+
+
+def without_command(path_value: str, folder: Path) -> str:
+    """The PATH value with `folder` removed; other entries unchanged."""
+    return ";".join(e for e in path_value.split(";") if e.strip() and not _same_folder(e, folder))
+
+
+def read_user_path(key: str = ENVIRONMENT_KEY) -> tuple[str, int]:
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            value, kind = winreg.QueryValueEx(handle, "Path")
+            return str(value), kind
+    except FileNotFoundError:
+        return "", winreg.REG_EXPAND_SZ
+
+
+def write_user_path(value: str, kind: int, key: str = ENVIRONMENT_KEY) -> None:
+    """Write the user PATH, keeping its registry type (normally REG_EXPAND_SZ, so %VARIABLES% keep working), and
+    tell Windows it changed, so terminals opened from now on see it."""
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
+        winreg.SetValueEx(handle, "Path", 0, kind, value)
+    if key == ENVIRONMENT_KEY:
+        result = ctypes.c_size_t()
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000,
+                                                 ctypes.byref(result))  # HWND_BROADCAST, WM_SETTINGCHANGE
+
+
+def command_registered(key: str = ENVIRONMENT_KEY) -> bool:
+    value, _ = read_user_path(key)
+    return any(_same_folder(e, BIN) for e in value.split(";"))
+
+
+def offer_command() -> None:
+    """Step 5: make `syami` work in any terminal, after a yes."""
+    say("5. The syami command for any terminal")
+    if command_registered():
+        say("  already set up: in a new terminal, type  syami lockin")
+        return
+    say(f"  This adds {BIN} to your user PATH, so you can type  syami lockin  in any new terminal.")
+    say("  It changes nothing else; setup.cmd --remove-command takes it off again.")
+    try:
+        answer = input("  Add it? Type yes to add, anything else to skip: ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer != "yes":
+        say("  skipped: start Syami with syami.cmd in this folder (run setup.cmd again to add it later)")
+        return
+    value, kind = read_user_path()
+    write_user_path(with_command(value, BIN), kind)
+    say("  added: open a NEW terminal and type  syami lockin")
+
+
+def remove_command() -> int:
+    value, kind = read_user_path()
+    if not any(_same_folder(e, BIN) for e in value.split(";")):
+        say("The syami command of this folder is not on your user PATH; nothing changed.")
+        return 0
+    write_user_path(without_command(value, BIN), kind)
+    say(f"Removed {BIN} from your user PATH. Terminals opened from now on no longer know `syami`.")
+    return 0
+
+
+def setup(check_only: bool) -> None:
+    say("1. Checking this computer")
+    check_platform()
+    if not check_only:
+        check_space()
+    uv = find_uv(may_install=not check_only)
+    say("  installer tool (uv): ok")
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(f"  {uv_version(uv)}\n")
+
+    say("2. Syami's components")
+    if check_only:
+        if not VENV_PYTHON.exists() or not SYAMI_EXE.exists():
+            raise SetupError("Syami's components are not installed yet. Run setup.cmd (without --check).")
+        run(uv + ["sync", "--frozen", "--no-dev", "--inexact", "--check",
+                  "--no-install-project"],
+            "Checking Syami's components")
+        say("  installed and complete: ok")
+    else:
+        existing = VENV_PYTHON.exists()
+        say("  checking and completing them" if existing else
+            "  installing them (about 1.3 GB; this takes a few minutes the first time)")
+        # An existing environment keeps its own interpreter; a new one is made from this Python 3.12.
+        run(uv + ["sync", "--frozen", "--no-dev", "--inexact"] + ([] if existing else ["--python", sys.executable]),
+            "Installing Syami's components")
+
+    say("3. Search by meaning (about 90 MB, downloaded once)")
+    if model_installed(offline_env()):
+        say("  ready: ok")
+    elif check_only:
+        raise SetupError("Search by meaning is not set up yet. Run setup.cmd (without --check) with a network "
+                         "connection.")
+    else:
+        say("  downloading it (from huggingface.co, where the model is published)")
+        run([str(VENV_PYTHON), "-m", "syami.infrastructure.embedding", "--download"], "Downloading search by meaning")
+        if not model_installed(offline_env()):
+            raise SetupError("Search by meaning was downloaded but doesn't start. Run setup.cmd again; if it "
+                             "happens again, see \"Troubleshooting\" in docs\\SETUP.md.")
+        say("  ready: ok")
+
+    say("4. Syami itself")
+    result = subprocess.run([str(SYAMI_EXE), "--help"], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        with open(LOG, "a", encoding="utf-8") as log:
+            log.write((result.stderr or result.stdout) + "\n")
+        raise SetupError("Syami was installed but doesn't start. Run setup.cmd again; if it happens again, send "
+                         "setup.log with your report.")
+    say("  Syami starts: ok")
+
+    if check_only:
+        say("5. The syami command for any terminal")
+        say("  set up: ok" if command_registered() else
+            "  not set up (optional): run setup.cmd to add it, or start Syami with syami.cmd in this folder")
+    else:
+        offer_command()
+
+
+def main(argv: list[str]) -> int:
+    check_only = "--check" in argv
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(f"\n=== setup {' '.join(argv)}\n")
+    if "--remove-command" in argv:
+        return remove_command()
+    say("Syami setup" + (" (check only: nothing is changed, no network)" if check_only else ""))
+    say(f"Folder: {ROOT}")
+    say("Your Syami data (%LOCALAPPDATA%\\Syami) is not touched by setup.")
+    say()
+    try:
+        setup(check_only)
+    except SetupError as error:
+        say()
+        say(f"Setup stopped: {error}")
+        say(f"Details: {LOG}")
+        return 1
+    except KeyboardInterrupt:
+        say()
+        say("Setup was interrupted. Run setup.cmd again: it continues from where it stopped.")
+        return 1
+    say()
+    if check_only:
+        say("Everything is in place.")
+    else:
+        say("Setup complete. Start Syami: type  syami lockin  in a new terminal (if you added the command), or "
+            "double-click syami.cmd in this folder.")
+        say("Optional extras (visual search, the language model): docs\\SETUP.md, section 4.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

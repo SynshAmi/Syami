@@ -1,0 +1,126 @@
+"""Build Syami's release ZIP from a git commit, reproducibly. Standard library and git only.
+
+    .venv\\Scripts\\python tools\\build_release.py              the release of HEAD (committed files only)
+    .venv\\Scripts\\python tools\\build_release.py --ref v1.0   another commit or tag
+    .venv\\Scripts\\python tools\\build_release.py --worktree   a TEST build of the working tree (uncommitted
+                                                               changes included; named "-worktree", not a release)
+
+Output: dist\\syami-<version>-<commit>.zip and a .sha256 file next to it.
+
+Reproducible: the files come from `git archive` (so .gitattributes line endings apply: .cmd files are CRLF), are
+written in sorted order with the commit's timestamp and fixed permissions, so the same commit always gives the
+same bytes. The ZIP holds one folder, syami-<version>\\, with only what a user needs (INCLUDE below): the
+program, its pinned lock file, the launchers (setup.cmd, syami.cmd, bin\\syami.cmd) and the user documentation
+(README, SETUP, USER_GUIDE). No models (each is fetched by its own command), no tests, evaluation data or
+development notes.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import time
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+
+# Paths (files, or folders ending in "/") shipped to users.
+INCLUDE = (
+    "src/syami/",
+    "tools/setup_syami.py",
+    "setup.cmd",
+    "syami.cmd",
+    "bin/syami.cmd",
+    "pyproject.toml",
+    "uv.lock",
+    "README.md",
+    "docs/SETUP.md",
+    "docs/USER_GUIDE.md",
+)  # Developer documents (DEVELOPMENT, ARCHITECTURE, ...) stay in the repository; the shipped ones link only here.
+NEVER = ("__pycache__/", ".pyc")
+
+
+def included(path: str) -> bool:
+    if any(part in path for part in NEVER):
+        return False
+    return any(path == item or (item.endswith("/") and path.startswith(item)) for item in INCLUDE)
+
+
+def git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout
+
+
+def committed_files(ref: str) -> dict[str, bytes]:
+    """The included files at `ref`, as `git archive` writes them (line-ending attributes applied)."""
+    archive = git("archive", "--format=tar", ref)
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        for member in tar.getmembers():
+            if member.isfile() and included(member.name):
+                files[member.name] = tar.extractfile(member).read()  # type: ignore[union-attr]
+    return files
+
+
+def worktree_files() -> dict[str, bytes]:
+    """The included files of the working tree: tracked plus untracked, not ignored."""
+    names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").decode("utf-8").split("\0")
+    files = {name: (ROOT / name).read_bytes() for name in sorted(set(names))
+             if name and included(name) and (ROOT / name).is_file()}
+    for name in files:  # as .gitattributes asks (git archive applies it for commits): batch files are CRLF
+        if name.endswith((".cmd", ".bat")):
+            files[name] = files[name].replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    return files
+
+
+def build(ref: str, worktree: bool) -> Path:
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    commit = git("rev-parse", "--short=10", ref).decode().strip()
+    stamp = int(git("show", "-s", "--format=%ct", ref).decode().strip())
+    files = worktree_files() if worktree else committed_files(ref)
+    missing = [item for item in INCLUDE if not any(included(name) and (name == item or name.startswith(item))
+                                                   for name in files)]
+    if missing:
+        raise SystemExit(f"These release files are missing at {ref}: {', '.join(missing)} (are they committed?)")
+    name = f"syami-{version}-{commit}" + ("-worktree" if worktree else "")
+    top = f"syami-{version}/"
+    files[top + "RELEASE.txt"] = (f"Syami {version}\nCommit: {git('rev-parse', ref).decode().strip()}\n"
+                                  f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
+                                  "Set up: double-click setup.cmd. Start: double-click syami.cmd. "
+                                  "Details: docs\\SETUP.md\n").encode("utf-8")
+    DIST.mkdir(exist_ok=True)
+    target = DIST / f"{name}.zip"
+    date_time = time.gmtime(max(stamp, 315532800))[:6]  # ZIP dates start in 1980
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in sorted(files):
+            info = zipfile.ZipInfo(path if path.startswith(top) else top + path, date_time)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            info.create_system = 0
+            archive.writestr(info, files[path])
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    (DIST / f"{name}.zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
+    print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(files)} files)")
+    print(f"sha256 {digest}")
+    return target
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="build_release.py")
+    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--worktree", action="store_true", help="test build of the working tree (not a release)")
+    args = parser.parse_args(argv)
+    if not args.worktree and git("status", "--porcelain", "--untracked-files=no", "--", *INCLUDE).strip() \
+            and args.ref == "HEAD":
+        print("Note: some release files have uncommitted changes; the ZIP contains the committed versions.")
+    build(args.ref, args.worktree)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
