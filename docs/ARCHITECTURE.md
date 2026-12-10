@@ -24,7 +24,10 @@
 | [EVALUATION.md](EVALUATION.md) | What is evaluated and how | Yes |
 | [results.md](results.md) | Decisions, provisional values, experiments, results, open questions | Authoritative for decisions |
 | [FORMAT_AUDIT.md](FORMAT_AUDIT.md) | Format matrix and limits | Reference for QUERY_ARCHITECTURE §10 |
-| [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami | Reference |
+| [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami (shipped in the release ZIP with the README) | Reference |
+| [DEVELOPMENT.md](DEVELOPMENT.md), [CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md) | Development environment, checks, releases; the test before a build is shared | Reference |
+| [GUIDE_OWN_LAPTOP.md](GUIDE_OWN_LAPTOP.md), [GUIDE_SHARING.md](GUIDE_SHARING.md) | The owner's guides: daily use, giving Syami to friends | No |
+| [indexing/](indexing/README.md) | S0–S8 indexing and storage research, plans, stage reports and measurements | No (evidence; decisions are in results.md) |
 | [spikes/](spikes/), [archive/](archive/) | Spike evidence; superseded records | No |
 
 Each rule lives in one place. Other documents link to it instead of restating it (D-070).
@@ -64,7 +67,7 @@ flowchart TD
 
 | Component | Modules | Responsibility |
 |---|---|---|
-| Entry points | `interface/cli.py` (`syami lockin`, `syami search … --json`, `syami models …`); `syami.cmd` (launcher) | Start a session or a one-shot command |
+| Entry points | `interface/cli.py` (`syami lockin`, `syami search … --json`, `syami models …`); `syami.cmd` (launcher), `bin\syami.cmd` (the command on the user PATH, added by `setup.cmd`) | Start a session or a one-shot command |
 | REPL and rendering | `interface/repl.py`, `render.py`, `render_tasks.py`, `console.py` (`SafeConsole`), `copy.py` (all fixed wording), `onboarding.py`, `folder_picker.py`, `mascot/` | Input line, output, first-run flow; control and bidi characters stripped from all output |
 | Session | `application/session/coordinator.py` (`SessionCoordinator`), `router.py`, `references.py`, `lane.py`, `events.py` | Lifecycle, turns, result sets (last 20, memory only), pending questions and approvals; background lane |
 | Interpreter (optional) | `application/interpreter/interpreter.py`, `prompts/` | Free-form text → schema-constrained JSON → deterministic validation → `Request` |
@@ -94,7 +97,7 @@ flowchart TD
 | SQLite `syami.db` | data folder | Documents and lifecycle, scopes, workspaces, exclusions, index registry, image vectors, the task journal and history (30 days) | **Authoritative** (D-016); migrations run at start-up |
 | LanceDB `lancedb/` | data folder | `chunks` (text, vector, full-text index) and `documents` (filename rows) | Derived; admitted against SQLite on every search; repaired by reconciliation; rebuildable |
 | Model store `models/` | data folder | Imported models and engines, `manifest.json` | Verified against the catalog's SHA-256 values |
-| `settings.json` | data folder | `llm`, `preferences` (including a saved personality and the learning counts), mascot | Written only through `settings_file.update_section`; an unreadable file is never overwritten |
+| `settings.json` | data folder | `llm`, `preferences` (including a saved personality and the learning counts), mascot, `storage` (the free-space reserve) | Written only through `settings_file.update_section`; an unreadable file is never overwritten |
 | `logs/syami.log` | data folder | Counts, states, error types; no contents, queries, conversations or full private paths (D-023) | — |
 | `tasks.lock` | data folder | OS file lock: one task-running session | — |
 | Session memory | process | Result sets, pending question, pending preview, session personality and instructions | Discarded at session end (D-064) |
@@ -122,7 +125,7 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`. It is always exclude
 ```text
 scan scope → scanner (no links, once per folder, no cloud reads) → exclusion policy
   → SQLite row per file (identity, metadata) → moves by identity → confirmed deletions
-  → content-indexed types hashed and queued
+  → content-indexed types queued (no contents read; processing hashes them)
   → scheduler → isolated extraction → chunker (≤ 256 tokens) → embedder (reuse unchanged texts)
   → LanceDB rows written (new before old retired) → SQLite records live versions
   → reconciliation repairs any difference → image encoding (CLIP) for images
@@ -184,6 +187,7 @@ Request → TaskSpec → selection (document ids re-read from SQLite; identity c
 | Untrusted file parsing | Child process, time limit, size and decompression limits | `documents/isolation.py`, `limits.py` |
 | Output to the terminal | Control and bidi characters sanitised | `interface/console.py` |
 | Settings | Unreadable `settings.json` never overwritten | `runtime/settings_file.py` |
+| Free space (Group 0) | Every write that grows Syami's storage checks the reserve first (default 10 GB); below it, indexing pauses with a visible reason and nothing new becomes live; writes never compact | `runtime/disk_space.py`, `vector/lancedb_store.py`, `documents/worker.py`, `documents/upkeep.py` |
 
 ---
 

@@ -2862,6 +2862,42 @@ Status: **done 2026-12-07** · Related: D-006, D-047, D-059, D-106, D-117
 - **Not verified:** the GPU (Vulkan engine not installed); a clean machine; Recycle Bin execution on the host (the delete preview was answered no; E19 covers execution on a disposable volume).
 - **Final checks:** pytest 1,545 passed, 5 skipped (1,541 + 4); pyrefly 55 (baseline, none in `src/`); no linter configured; frozen D-108 set PASS (0/60, 0/60, 14/17, 0/115, 0/8, as at D-116); S6 search acceptance passed (no violations); walkthrough identical to M4's apart from paths and timings.
 
+### D-119 Indexing and storage work S0–S8
+
+Status: **done 2026-12-10** · Related: D-118 · Record: [indexing/README.md](indexing/README.md)
+
+- **What:** the plan in `docs/indexing/SYAMI_INDEXING_PLAN_REVIEW.md` (S0–S8): a free-space reserve and
+  storage accounting, added after the first large-tree benchmark filled the disk (Group 0); one index owner per data folder,
+  schema upgrades under the owner's lock with a backup copy, attempt guards, start-up recovery, batched publication
+  behind a flag (Group 1); metadata-first discovery, durable resumable traversal, absence holds, fair scheduling
+  across workspaces with the active one first; measured tuning at 1M rows (schema 14 indexes, claim and `/status`
+  rewrites, paged re-queueing, pausing between documents).
+- **Evidence:** the stage reports and measurements in `docs/indexing/` ([S8_RESULTS.md](indexing/S8_RESULTS.md) for
+  the final budgets, limits and what was not measured); real-process kill tests in `tests/integration/`.
+- **Database:** schema 10 → 14; an older build refuses the upgraded database; the backup copy and the way back are
+  in SETUP §7a.
+
+### D-120 V1 release preparation: the `syami` command and the release contents
+
+Status: **done 2026-12-10** · Related: D-059, D-118, D-119
+
+- **The command:** typing `syami lockin` in any terminal needs a command on the PATH; `syami.cmd` in the project
+  folder is not. `setup.cmd` now offers (after `yes`) to add the folder's `bin` (holding only `bin\syami.cmd`,
+  which calls the launcher) to the **user** PATH in `HKCU\Environment`, keeping the value's type and announcing the
+  change to Windows. Not the project folder itself (it would also expose `setup.cmd`) and not `.venv\Scripts`
+  (python, pip). Another Syami folder's `bin` is replaced, so the command means one copy. `setup.cmd
+  --remove-command` undoes it; `--check` reports it. Tests: `tests/unit/test_setup_command.py` (PATH editing, the
+  registry round trip on a scratch key, and the command run from another folder, in a path with spaces and
+  parentheses, with a scratch `SYAMI_HOME`).
+- **Release ZIP:** only what users need: the program, `pyproject.toml`, `uv.lock`, `setup.cmd`, `syami.cmd`,
+  `bin\syami.cmd`, `tools\setup_syami.py`, README, SETUP, USER_GUIDE and `RELEASE.txt`. Developer documents stay in
+  the repository; the shipped ones link only to each other (and README to the repository for developers).
+- **Documents:** SETUP gained updating, the way back after a database upgrade, and the command; DEVELOPMENT holds
+  the developer setup and release steps; the owner's guides are `GUIDE_OWN_LAPTOP.md` and `GUIDE_SHARING.md`; the
+  two research notes moved from the repository root to `docs/indexing/`.
+- **Not verified:** the clean-install test on a fresh Windows account (CLEAN_INSTALL_TEST.md), and the command after
+  a real PATH change on the owner's account (to be done by running `setup.cmd`).
+
 ---
 
 ## Provisional defaults

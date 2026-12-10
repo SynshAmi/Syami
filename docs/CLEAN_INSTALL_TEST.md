@@ -1,0 +1,44 @@
+# Clean-install test
+
+Run this before handing a build to anyone. It checks that a person with only the ZIP and this guide can install,
+use, restart and remove Syami. Record the result in the table at the end. A build is "clean-install tested" only
+when every step passed on a machine that never had Syami, uv or its caches.
+
+## Machine
+
+Use one of:
+- a new Windows user account on a normal PC (Settings → Accounts → Other users → Add account). A local account is
+  enough;
+- a Windows 10/11 virtual machine (for example Hyper-V "Quick Create", or the free Windows development VM).
+
+The account must have **no** `.venv`, no uv (`where uv` finds nothing), no `%USERPROFILE%\.cache\huggingface`,
+and no `%LOCALAPPDATA%\Syami`. Note the Windows version, RAM, CPU and free disk space. 8 GB of RAM is the minimum
+to test.
+
+## Steps
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | Copy the release ZIP and its `.sha256` to the machine. In PowerShell: `Get-FileHash <zip>` | The hash equals the one in the `.sha256` file |
+| 2 | Unzip to a folder with a space in its path, for example `Documents\My Apps\syami` | One folder, `syami-<version>`, containing `setup.cmd`, `syami.cmd`, `bin`, `src`, `docs`, `RELEASE.txt` |
+| 3 | Double-click `syami.cmd` **before** setup | "Syami is not set up in this folder yet … Double-click setup.cmd", then it waits for a key |
+| 4 | If Python 3.12 is not installed: double-click `setup.cmd` | "Syami needs Python 3.12 (64-bit), and it was not found", with the download link |
+| 5 | Install Python 3.12 64-bit from python.org (tick "Add python.exe to PATH") | |
+| 6 | Double-click `setup.cmd` | Step 1 ok. If uv is missing it asks to install it: type `yes`. Step 2 installs about 66 packages; step 3 downloads the search model; step 4 ok; step 5 asks to add the `syami` command: type `yes`; "Setup complete". Time it |
+| 7 | Run `.\setup.cmd --check` in PowerShell, then once more with the network off | Step 5 "set up: ok"; "Everything is in place." both times; exit code 0 |
+| 8 | Run `setup.cmd` again | It finishes quickly, changes nothing important, "Setup complete" |
+| 9 | Open a **new** terminal in another folder (`cd $HOME`) and type `syami lockin` | The greeting and "What should I index?". Choose **2. Specific folders** and pick a small test folder (copy a few documents, PDFs and pictures into it first) |
+| 10 | Wait, then `/status` | The files are found, then read ("readable"); the search model is "ready" |
+| 11 | Search for something by meaning, not by its exact words | The right file is among the first results |
+| 12 | Run a small task: `move <a file> to <another test folder>`, type `yes`, then `/undo` | Preview, done, undone |
+| 13 | `/quit`, then double-click `syami.cmd` in the Syami folder | "Welcome back"; the index is still there; searching works at once |
+| 14 | Close the window with the X during indexing (add a bigger folder first), then start again | It continues; `/status` shows no error |
+| 15 | Uninstall per SETUP §9: `.\setup.cmd --remove-command`, then delete `%LOCALAPPDATA%\Syami` and the folder | A new terminal no longer knows `syami`; nothing of Syami remains apart from uv's and Hugging Face's caches (§9 item 4) |
+
+Note anything confusing in the wording, as well as failures: the test also checks the instructions.
+
+## Record
+
+| Date | Build (zip name, sha256) | Machine (Windows, RAM, CPU) | Steps passed | Setup time | Problems |
+|---|---|---|---|---|---|
+| | | | | | |

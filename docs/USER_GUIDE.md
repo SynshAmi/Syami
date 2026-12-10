@@ -14,27 +14,27 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 
 ## 1. First-time setup
 
-1. Start Syami: double-click `syami.cmd` in the Syami folder, or run `.\syami.cmd` in PowerShell from that folder.
-2. Syami asks **"What should I index?"**:
+1. Start Syami: open a terminal (Windows Terminal or PowerShell) and type `syami lockin`. Without the command set up ([SETUP.md](SETUP.md), section 2), double-click `syami.cmd` in the Syami folder instead.
+2. Syami asks **"Which files should I get ready for searching?"**:
    - *My user files*: everything in your user folder (system and app folders are always left out);
    - *Specific folders*: choose them in a Windows folder window, one at a time;
    - *Common locations*: Documents, Downloads, Desktop, Pictures and so on;
    - or not now (add folders later with `/folders add <path>`).
 3. Name the workspace (for example "My user files") and confirm.
-4. Indexing starts in the background. You can search straight away; results grow as indexing proceeds.
+4. Syami prepares your files for search in the background. You can search straight away; results grow as it goes.
 
-**Leave the first session open for a while.** Syami first lists every file, then reads their contents. For a whole user folder the listing alone can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "0 waiting to be read" means it's done. Closing earlier is safe: the next start carries on.
+**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
 
 ## 2. Starting and closing
 
 | To | Do |
 |---|---|
-| Start | `syami.cmd` (double-click), or `.\syami.cmd` in PowerShell |
+| Start | `syami lockin` in any terminal, or double-click `syami.cmd` in the Syami folder |
 | Leave | `/quit`, or Ctrl+C twice on an empty line |
 | Clear the screen | `/clear` |
 | See what's going on | `/status` |
 
-Leaving stops background indexing at a safe point ("Stopping background indexing at a safe point..."). The greeting appears at once; the search model loads in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
+Leaving finishes what Syami is doing in the background first, so it can continue next time. The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
 
 Only one Syami window can change files at a time. A second window can search, but tells you to use the first for file tasks.
 
@@ -50,29 +50,35 @@ A **workspace** is a named set of folders. Searches look in the active workspace
 /workspaces rename Uni thesis     rename the active one
 /workspaces remove Thesis         remove it (asks first; your files are not touched)
 /folders                          the active workspace's folders
-/folders add D:\Projects\Thesis   add a folder (indexed in the background)
+/folders add D:\Projects\Thesis   add a folder (prepared for search in the background)
 /folders remove 2                 remove a folder from the workspace
 /search all kalman notes          search every workspace once
 ```
 
-A file in two workspaces is indexed once.
+A file in two workspaces is prepared once.
 
-## 4. Indexing
+## 4. Keeping your files ready for search
 
-Indexing is automatic. Syami scans when a session starts, when you add a folder, every 30 minutes while it runs, and when you type `/scan`.
+This is automatic. Syami looks for new, changed, moved and deleted files when a session starts, when you add a folder, every 30 minutes while it runs, and when you type `/scan`, and reads them in the background.
 
 | Command | Effect |
 |---|---|
-| `/scan` | scan the folders now (new, changed, moved and deleted files are picked up) |
-| `/pause`, `/resume` | pause or resume background indexing |
-| `/status` | folders, file counts, what is readable, the queue, and model states |
+| `/scan` | look for new and changed files now |
+| `/pause`, `/resume` | pause or resume preparing files in the background |
+| `/status` | what Syami is doing: folders, progress, what is searchable, and the space it uses |
 
 What `/status` means:
 
-- **readable**: contents were read and are searchable by meaning and words;
-- **name and details only**: the file is known by name, type, size and dates, but has no readable text (an empty file, an image with no text, a damaged document);
-- **unsupported type**: a format Syami doesn't read (found by name with `name:`);
-- **failed**: reading failed; Syami retries later.
+- **Searchable**: how each file can be found:
+  - *by their contents*: read, so they're found by what they say and what they're about;
+  - *by name and details only*: no readable text (an empty file, a picture with no text, a damaged or password-protected document);
+  - *a type Syami can't read*: found by name with `name:`;
+  - *not prepared yet*: still to be read.
+- **Progress**: files still to prepare, and files that couldn't be read yet (Syami tries again later; meanwhile they're found by name). A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
+- **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
+- **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
+- **Free space**: free space on the drive, and the reserve Syami always leaves free (10 GB unless you change it).
+- **Paused**: Syami stopped preparing files because that would leave less than the reserve free. Search keeps working on what is already prepared, and nothing is lost: free up space, then type `/scan`.
 
 Syami reads 144 file extensions: PDF, Word, PowerPoint, Excel and their OpenDocument equivalents, text and Markdown, about 60 programming languages, configuration files, HTML, RTF, e-mail (`.eml`), EPUB, notebooks and more. Text in images and scanned PDFs is read with Windows' OCR. Files that exist only in OneDrive's cloud are listed by name and date, never downloaded.
 
@@ -236,14 +242,14 @@ Preferences and personality change only how Syami talks, and the default sort. P
 
 | Problem | What to do |
 |---|---|
-| A search finds nothing yet | Indexing may still be running: `/status`. Leave the session open until nothing is waiting. |
-| "Limited search: … vector channels skipped" | The search model isn't installed; search uses names and words only. See SETUP §2. |
+| A search finds nothing yet | Syami may still be preparing your files: `/status`. Leave the session open until it says "all files are ready". |
+| "Limited search: Search by meaning isn't available right now" | Search by meaning isn't set up: run `setup.cmd` again. Searching by names, words and dates still works. |
 | A file you know exists isn't found | Unreadable or unsupported files are found by name: `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. |
 | "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
 | "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
 | A delete is refused | The preview says why (drive type, bin off, too small or too full). |
 | The language model answer is slow or missing | `/llm status`. It loads on first use; if it is missing, Syami just searches your words. |
-| Photos aren't found by what they show | Install the visual model (SETUP §4.1) and give background encoding a minute. |
-| An error | The message names it; details are in `%LOCALAPPDATA%\Syami\logs\syami.log`. |
+| Photos aren't found by what they show | Install the visual model (SETUP §4.1) and give Syami a few minutes to look at your pictures. |
+| An error | The message says what happened; details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (include it when you report a problem). |
 
 More in [SETUP.md §8](SETUP.md#8-troubleshooting).

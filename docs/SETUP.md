@@ -10,7 +10,7 @@ For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 |---|---|
 | Windows 10 or 11, 64-bit | Syami is Windows-only (Windows APIs for the Recycle Bin, file identity, OCR, opening files). |
 | Python 3.12, 64-bit | Check with `py -3.12 --version`. Install from [python.org](https://www.python.org/downloads/windows/) if missing. |
-| [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. Install with `py -3.12 -m pip install uv`, or see uv's own instructions. |
+| [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. If it is missing, `setup.cmd` offers to install it for your user (`pip install --user uv`) and does so only after you type `yes`. |
 | Disk | About 1.3 GB for the environment (mostly PyTorch, CPU build) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
 | Memory | 8 GB of RAM is enough without the language model. With it, about 3 GB more must be free. |
 | Network | Once, for installation and model downloads. Afterwards everything works offline. |
@@ -20,27 +20,43 @@ No GPU is needed. Everything runs on the CPU (see section 4.3 for the optional G
 
 ## 2. Install (mandatory)
 
-Get the repository folder (`git clone`, or unpack an archive). Then, in PowerShell from that folder:
+Unzip the release (or `git clone` the repository), then **double-click `setup.cmd`** in that folder, or run
+`.\setup.cmd` from PowerShell there. It:
 
-```powershell
-uv sync --frozen
-.venv\Scripts\python -m syami.infrastructure.embedding --download
-```
+1. checks for Windows, 64-bit Python 3.12, about 3 GB of free space and uv;
+2. installs the pinned environment into the folder's `.venv` (`uv sync --frozen --no-dev --inexact`);
+3. downloads the search model (what makes search by meaning work, 90 MB) if it is missing, and checks that it
+   loads without the network;
+4. checks that Syami starts;
+5. offers **the `syami` command for any terminal**: type `yes` and it adds the folder's `bin` subfolder (which
+   holds only a small `syami.cmd`) to your user PATH. Nothing else is registered. If another Syami folder's
+   command was on the PATH, it is replaced, so `syami` always means one copy.
 
-1. **`uv sync --frozen`** creates `.venv` and installs exactly the versions in `uv.lock` (`pyproject.toml` pins every package, D-038). It takes about 1–2 minutes with a warm uv cache and longer on a first download. If uv picks another Python, add `--python 3.12`.
-   - It installs the `syami` command into the environment (`.venv\Scripts\syami.exe`).
-   - The dev group (pytest, pyrefly, the `xlwt` test-fixture writer) is installed by default; `uv sync --frozen --no-dev` installs the runtime only.
-2. **The search model** (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) is downloaded into the local Hugging Face cache. Without it Syami still works: search uses names, words and dates only, and says so.
+Choose where the folder lives **before** running setup (for example `Documents\Apps\syami`): the command points
+at that folder, so moving it later means running `setup.cmd` again in the new place.
+
+It prints a short line per step and keeps the full details (the installer's own output) in `setup.log` in the
+folder. If something is missing it stops with a plain explanation, plus the end of the installer's output when
+that helps. Running it again is safe: it completes or repairs the environment and skips what is already
+there. It never touches Syami's data folder and never removes packages (`--inexact`). `setup.cmd --check` verifies
+everything without changing anything or using the network. `setup.cmd --remove-command` takes the command off
+your PATH again.
+
+The search model (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) goes into the Hugging Face cache. Without it Syami
+still works: search uses names, words and dates only, and says so.
 
 ## 3. Start
 
 | How | Command |
 |---|---|
-| Double-click | `syami.cmd` in the repository folder |
-| From PowerShell, in the repository folder | `.\syami.cmd` (a session), or `.\syami.cmd models`, `.\syami.cmd search kalman notes --json` |
-| Directly | `.venv\Scripts\syami lockin` |
+| From any terminal (after step 5 of setup; open a **new** terminal first) | `syami lockin` (a session). Also `syami` on its own, `syami models`, `syami search kalman notes --json` |
+| Double-click | `syami.cmd` in the Syami folder |
+| From PowerShell, in the Syami folder | `.\syami.cmd`, `.\syami.cmd models` |
 
-`syami.cmd` uses this folder's `.venv` only. If `.venv` is missing it prints the setup commands and stops. It never installs or downloads anything. If a session ends with an error, it pauses and points to the log.
+All three run the same program from the Syami folder's own `.venv`; the folder you start it from does not matter
+and nothing is written there. If `.venv` is missing, the command says to run `setup.cmd` and names the folder. It
+never installs or downloads anything. If a session started by double-click ends with an error, the window stays
+open and points to the log.
 
 **First start:** Syami asks what to index: your user folder, folders you pick in a Windows folder window, common locations (Documents, Downloads, Desktop, Pictures…), or "not now" (add folders later with `/folders add <path>`). Indexing runs in the background; `/status` shows progress.
 
@@ -98,6 +114,7 @@ There is no configuration file to edit before the first start. Syami's choices a
 | Language model on or off, device, idle time | `/llm on`, `/llm off` | `settings.json` → `llm` |
 | Preferences and saved personality | `/memory`, or "from now on, …" | `settings.json` → `preferences` |
 | Mascot | `/mascot` | `settings.json` |
+| Free space Syami always leaves on its drive (default 10 GB, from 1 to 10,000) | edit `settings.json` while Syami is closed: `"storage": {"min_free_gb": 20}` | `settings.json` → `storage` |
 
 Environment variables:
 
@@ -129,33 +146,50 @@ Syami always excludes system and program folders, application data (including `%
 
 | Check | Command | Expected |
 |---|---|---|
-| Launcher and environment | `.\syami.cmd models` | the model table; exit code 0 |
-| Search model, offline | `.venv\Scripts\python -m syami.infrastructure.embedding --check` | the model loads without network |
-| A session | `.\syami.cmd`, then `/status`, then `/quit` | the greeting; folders, index, queue and models; a clean stop |
-| A search from scripts | `.venv\Scripts\syami search <words> --json` | JSON with `"schema": "syami.search/1"` |
-| Installed models | `.venv\Scripts\syami models verify` | every installed model matches its hash |
+| Everything setup installed (no network, no changes) | `.\setup.cmd --check` in the Syami folder | "Everything is in place."; exit code 0 |
+| The command, from another folder | in a new terminal: `cd $HOME`, then `syami models` | the model table; exit code 0 |
+| A session | `syami lockin`, then `/status`, then `/quit` | the greeting; folders, index, queue and models; a clean stop |
+| A search from scripts | `syami search <words> --json` | JSON with `"schema": "syami.search/1"` |
+| Installed models | `syami models verify` | every installed model matches its hash |
 | Language model (if installed) | in a session: `/llm test` | a real request answered |
 
-For developers:
+Without the command on your PATH, use `.\syami.cmd` in the Syami folder instead of `syami`.
 
-```powershell
-.venv\Scripts\python -m pytest -q        # the test suite (about 5 minutes)
-.venv\Scripts\pyrefly check              # type check (55 known errors, none in src/)
-.venv\Scripts\python eval\m5\run_assistant_v2.py   # frozen assistant evaluation (needs the language model)
-```
+## 7a. Updating
 
-The evaluation scripts write only to `eval\local\` (git-ignored).
+1. Unzip the new version to a **new** folder, double-click its `setup.cmd`, and type `yes` at step 5: the `syami`
+   command now points to the new folder.
+2. Start it once with `syami lockin`. If the new version needs a newer database layout, it first keeps a full copy
+   of your index database in the data folder (`syami.db.pre<NN>.bak`, the size of `syami.db`), then upgrades.
+   `/status` shows that copy as "Backup".
+3. When it works, delete the old folder. Your data (`%LOCALAPPDATA%\Syami`) is shared by both and stays.
+
+**Going back to the older version after a database upgrade.** An older Syami refuses a database a newer one has
+upgraded ("Database schema version … is newer than this Syami"). To go back: close every Syami window. In
+`%LOCALAPPDATA%\Syami`, rename `syami.db`, `syami.db-wal` and `syami.db-shm` (the last two only if present) to
+`syami.db.new`, `syami.db.new-wal` and `syami.db.new-shm`, so the newer log files stay with their own database.
+Then rename the backup (`syami.db.pre<NN>.bak`, the newest one) to `syami.db`, and run the old folder's
+`setup.cmd` again so the `syami` command points back to it. Changes made after the upgrade are not in the
+restored copy, so the older version finds and reads those files again. The newer `-wal` and `-shm` files must
+never stay next to the restored copy. Once you no longer need the backup, you can delete it.
 
 ## 8. Troubleshooting
 
 | Symptom | What to do |
 |---|---|
-| `syami.cmd` says `.venv` is missing | Run the two commands in section 2 from the repository folder. |
+| `syami` is not recognised as a command | Open a **new** terminal (a terminal that was already open keeps the old PATH). If it still isn't found, run `setup.cmd` again and type `yes` at step 5; `.\setup.cmd --check` says whether the command is set up. Until then, use `syami.cmd` in the Syami folder. |
+| `syami` starts a different copy of Syami | Run `setup.cmd` in the folder you want: it points the command there and removes the other copy's entry. |
+| `syami` says Syami is not set up | Double-click `setup.cmd` in the folder it names. |
+| `setup.cmd` says Python 3.12 was not found | Install Python 3.12 (64-bit) from python.org ("Windows installer (64-bit)", tick "Add python.exe to PATH"), then run `setup.cmd` again. Other versions (3.13, 3.14) are not used. |
+| `setup.cmd` stopped at "Installing Syami's components" | Usually the network or a proxy. Check the connection and run `setup.cmd` again (it continues). `setup.log` has the installer's full message. |
+| `setup.cmd` stopped at "Search by meaning" | The download needs the network once (huggingface.co). Run `setup.cmd` again when online. Without it Syami still runs, with name, word and date search only. |
+| `setup.cmd` says there is not enough space | It needs about 3 GB on the drive of the Syami folder. |
 | `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. |
 | `uv sync` picks another Python | `uv sync --frozen --python 3.12`. |
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
-| `/status` says the search model is not installed; search says "Limited search" | Run `.venv\Scripts\python -m syami.infrastructure.embedding --download` once (needs the network). |
+| `/status` says "Search by meaning: not set up"; searches say "Limited search" | Run `setup.cmd` again (needs the network once). |
 | `/status` shows files "not read yet" after many sessions | The first indexing needs the session left open until the scan finishes and reading starts (section 3). |
+| `/status` says indexing is **paused** for free space | Syami stops writing before free space on its drive falls below the reserve (10 GB by default). Search still works. Free up space on that drive, then type `/scan`. An invalid `storage` setting is ignored, and `/status` says so. |
 | A folder is not indexed ("always excluded for safety") | `/exclusions why <path>` names the rule. System, program and application-data folders cannot be indexed. |
 | A file you know exists isn't found by words | Files Syami cannot read (unsupported type, damaged file) are found by their name only with `name:<part of name>` or the exact file name; `/status` counts them. |
 | `photos of …` says visual search is unavailable | Install the visual model (4.1); images are encoded in the background, so give it a minute. |
@@ -169,14 +203,20 @@ The evaluation scripts write only to `eval\local\` (git-ignored).
 
 ## 9. Uninstall and clean up
 
-Nothing is registered with Windows: no service, no scheduled task, no registry entries, no installer. To remove Syami completely, close every session, then delete:
+The only thing registered with Windows is the optional `syami` command (one entry in your user PATH); there is
+no service, scheduled task or installer. To remove Syami completely, close every session, then:
 
-1. **Syami's data** (index, history, settings, Syami's model copies): `%LOCALAPPDATA%\Syami`. Your own files are not touched. Undo information is lost with it.
-2. **The program:** the repository folder (including `.venv`).
-3. **Optional, shared with other tools:** the downloaded models in the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`) and the unzipped llama.cpp folder. Delete these only if no other program uses them.
+1. **The command:** run `.\setup.cmd --remove-command` in the Syami folder (skip it if you never added it).
+2. **Syami's data** (index, history, settings, Syami's model copies): delete `%LOCALAPPDATA%\Syami`. Your own files are not touched. Undo information is lost with it.
+3. **The program:** delete the Syami folder (including `.venv`).
+4. **Optional, shared with other tools:** the downloaded models in the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`), the unzipped llama.cpp folder, and uv (`py -3.12 -m pip uninstall uv`, if setup installed it). Remove these only if no other program uses them.
 
 To start fresh while keeping the program, delete only `%LOCALAPPDATA%\Syami`; the next start asks what to index again. Files in the Recycle Bin from Syami's deletes stay there until you empty the bin.
 
-## 10. Distribution notes
+## 10. About this package
 
-Syami is distributed as source with a pinned environment: clone or unpack, `uv sync --frozen`, then the model commands. A standalone executable is not provided: PyTorch, LanceDB's native library, the llama.cpp server and the models make a frozen build large and fragile, and the scope decision D-059 deferred it. Models are never bundled; each is fetched by its own command from its publisher and verified (MiniLM Apache-2.0, CLIP MIT, Qwen3.5 Apache-2.0, llama.cpp MIT). Updating means `git pull` (or a new archive), then `uv sync --frozen`; the database migrates itself on the next start.
+Syami is shared as a ZIP of its source with a pinned environment: `setup.cmd` installs exactly the versions in
+`uv.lock` into the folder. There is no standalone executable: PyTorch, LanceDB's native library, the llama.cpp
+server and the models make a frozen build large and fragile. Models are never bundled; each is fetched by its own
+command from its publisher and checked against a pinned hash (MiniLM Apache-2.0, CLIP MIT, Qwen3.5 Apache-2.0,
+llama.cpp MIT). `RELEASE.txt` in the folder names the exact version and commit; quote it when reporting a problem.

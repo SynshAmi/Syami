@@ -36,88 +36,59 @@ Task 1 · done
 › /undo
 ```
 
-## Capabilities
+## What it can do
 
-- **Hybrid search** over the folders you choose: keywords, meaning and file details, with every result labelled with why it matched (name, content, OCR text, details) and the matching passage. Vague requests get a clarifying question.
-- **Content extraction** for 144 file extensions: PDF, Word, PowerPoint, Excel, OpenDocument, text and Markdown, source code, configuration, HTML, RTF, e-mail, EPUB, notebooks.
+- **Search** over the folders you choose, by words, by what files are about, and by file details, with every result labelled with why it matched (name, content, OCR text, details) and the matching passage. Vague requests get a clarifying question.
+- **Reads 144 kinds of file**: PDF, Word, PowerPoint, Excel, OpenDocument, text and Markdown, source code, configuration, HTML, RTF, e-mail, EPUB, notebooks.
 - **OCR** of screenshots, photos of documents and scanned PDFs with Windows' built-in OCR. Nothing to install.
 - **Visual search** (optional model): `photos of a beach`, `similar to 3`.
-- **File tasks:** create folder, copy, move, rename, delete (always to the Recycle Bin), move across drives (copy, verify, recycle the original). Preview, explicit `yes`, journal, crash recovery, `/undo`, `/history`.
+- **File tasks:** create folder, copy, move, rename, delete (always to the Recycle Bin), move across drives (copy, verify, recycle the original). Every change is previewed, needs your `yes`, is recorded, finishes safely after a crash, and can be undone (`/undo`, `/history`).
 - **Organising:** sort by type, extension, year, month or size; batch rename; exact duplicates; guided clean-up.
-- **Workspaces:** named sets of folders, indexed in the background while you work.
-- **Optional local language model** (Qwen3.5 4B via llama.cpp): free-form and Hinglish requests, style preferences and custom personalities, short general-knowledge answers. Everything it proposes goes through the same checks and preview.
-
-## Architecture at a glance
-
-```text
-interface (terminal REPL, --json)  →  session (deterministic router, optional LLM interpreter)
-   →  search (planner → hybrid retrieval → SQLite admission → RRF ranking → evidence)
-   →  file tasks (preview → yes → journaled execution → recovery → undo)
-background lane: scan → extract (isolated process) → chunk → embed → LanceDB; reconcile; encode images
-SQLite = the authority  ·  LanceDB = derived, rebuildable  ·  models verified by SHA-256
-```
-
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TECHNICAL_OVERVIEW.md](docs/TECHNICAL_OVERVIEW.md).
-
-## Technology
-
-Python 3.12 with uv (pinned `uv.lock`) · SQLite · LanceDB (vectors and full-text) · sentence-transformers with all-MiniLM-L6-v2 and CLIP ViT-B/32 (LAION-2B weights) · Windows.Media.Ocr · llama.cpp `llama-server` with Qwen3.5 4B Q4_K_M · Rich and prompt_toolkit · pytest and pyrefly.
+- **Workspaces:** named sets of folders, kept ready for search in the background while you work.
+- **Optional language model**, running on your computer: requests in everyday English or Hinglish, style preferences and custom personalities, short general-knowledge answers. Everything it proposes goes through the same checks and preview.
 
 ## Platform and requirements
 
-- Windows 10 or 11, 64-bit; Python 3.12; [uv](https://docs.astral.sh/uv/).
+- Windows 10 or 11, 64-bit; Python 3.12 (64-bit). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
 - About 2 GB of disk for the environment and search model; 0.6 GB more for visual search, 2.6 GB more for the language model.
 - 8 GB of RAM without the language model; about 3 GB more free with it. CPU only is fine; no GPU required.
 - A network connection once, for installation and model downloads.
 
 ## Get started
 
-In PowerShell, from the repository folder:
+1. Unzip the release into the folder where Syami should live (or clone the repository).
+2. Double-click **`setup.cmd`**. It checks the computer, installs the pinned environment into the folder's
+   `.venv`, and downloads and checks the search model (a few minutes; it needs the network this once). At the
+   end it offers the `syami` command for every terminal: type `yes`. It never touches your Syami data.
+3. Open a **new** terminal anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
 
-```powershell
-uv sync --frozen
-.venv\Scripts\python -m syami.infrastructure.embedding --download
-.\syami.cmd
-```
-
-Or double-click `syami.cmd`. The first start asks which folders to index, then indexes them in the background. Type what you remember about a file; `/help` lists everything; `/quit` leaves.
+The first start asks which folders to index, then indexes them in the background. Type what you remember about a file; `/help` lists everything; `/quit` leaves.
 
 - Installation, optional models, data locations, troubleshooting, uninstalling: **[docs/SETUP.md](docs/SETUP.md)**
 - Using Syami, step by step: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
 
-## Safety model
+## Keeping your files safe
 
 - Never deletes permanently and never overwrites. A name collision stops the task.
-- Deleting and cross-drive moves work only on **NTFS fixed drives**. Syami refuses when the Recycle Bin is off, too small for the item, or would be left with less than max(5 % of its capacity, 50 MB), because Windows would then silently purge older items (validated in experiment E19, D-106). It never empties the bin.
+- Deleting and moves to another drive work only on built-in drives (NTFS), always through the Recycle Bin. Syami refuses when the Recycle Bin is off, too small for the item, or nearly full (less than 5 % of its size, or 50 MB, would be left), because Windows would then quietly remove older items from it. It never empties the bin.
 - If anything changes between the preview and your `yes`, the approval is void and a fresh preview is shown.
-- Every step is journaled before it happens; interrupted tasks are resolved at the next start; undo works for 30 days while nothing has taken an item's place.
+- Every step is recorded before it happens, so a task cut short (a crash, a power cut) is finished or undone safely at the next start. Undo works for 30 days, as long as nothing else has taken an item's place.
 
 ## Current limitations
 
-- Windows only; terminal interface only; no installer or standalone executable (source plus `uv sync --frozen`).
-- Search quality is measured on a synthetic development set, not on a held-out test split or real users' files.
+- Windows only; terminal interface only; no installer: Syami is a folder you set up with `setup.cmd`.
+- Search quality has been measured on test collections, not yet on many people's real files.
 - Files Syami can't read (unsupported or damaged) are found by name with `name:` or the exact name, not by topic words.
 - The first indexing of a large folder needs the session left open for a while.
-- The language model is on by default above 8 GB of RAM (D-117). It can misread a request (its gate, D-102, failed on refinements read as tasks; guards keep those as searches, and nothing changes without `yes`). On CPU it takes a few seconds per request, and 20–40 s for the first.
+- The optional language model is on by default on computers with more than 8 GB of memory. It can misread a request, but nothing changes without your `yes`. Answers take a few seconds, and 20–40 s the first time.
 - Visual matches are ranked, not a verified list. OCR can misread, and scanned PDFs are read for their first 50 pages.
-- Recycle Bin safety was validated on one NTFS volume with the default bin size. The GPU (Vulkan) engine is unverified.
+- Deleting to the Recycle Bin has been tested on one kind of drive setup (NTFS with the default bin size).
 
-## Documentation
+## Help
 
 | Read | For |
 |---|---|
-| [docs/SETUP.md](docs/SETUP.md) | Installation, models, configuration, data, troubleshooting, uninstall |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Using Syami |
-| [docs/TECHNICAL_OVERVIEW.md](docs/TECHNICAL_OVERVIEW.md) | How it works and why, for demos and discussions |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flows, persistence and safety-critical paths; a map of every document |
-| [docs/PRODUCT.md](docs/PRODUCT.md), [docs/ROADMAP.md](docs/ROADMAP.md) | Scope; what is built and what is open |
-| [docs/results.md](docs/results.md) | Every decision and experiment result |
-| [docs/QUERY_ARCHITECTURE.md](docs/QUERY_ARCHITECTURE.md), [docs/ASSISTANT_TASKS_MODELS.md](docs/ASSISTANT_TASKS_MODELS.md) | The search contract; the assistant, file-task and model contract |
-| [docs/EVALUATION.md](docs/EVALUATION.md), [docs/PRINCIPLES.md](docs/PRINCIPLES.md), [docs/CODING_RULES.md](docs/CODING_RULES.md) | Evaluation; principles; rules for contributors |
+| [docs/SETUP.md](docs/SETUP.md) | Installing, optional extras, where data lives, troubleshooting, removing Syami |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Using Syami, step by step |
 
-## Development checks
-
-```powershell
-.venv\Scripts\python -m pytest -q     # the test suite
-.venv\Scripts\pyrefly check           # type check (55 known errors, none in src/)
-```
+Developers and the curious: [docs/DEVELOPMENT.md](https://github.com/SynshAmi/Syami/blob/master/docs/DEVELOPMENT.md) in the source repository (how Syami is built, tests, releases, sharing it).
