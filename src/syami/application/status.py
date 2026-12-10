@@ -114,6 +114,57 @@ def index_status(db_path=None) -> IndexStatus:
                        coverage["waiting"] / rate if rate else None)
 
 
+# --- one workspace, for the session's start-up lines (D-121) ---------------------------------------------------------
+
+@dataclass(frozen=True)
+class WorkspaceProgress:
+    """One workspace's files and how far Syami has got with them: its folders as `/folders` shows them, each of its
+    live files counted once (COVERAGE_KEYS, the same categories as `/status`), and the measured time left."""
+    folders: tuple[Folder, ...]
+    files: int
+    coverage: dict[str, int]
+    remaining_seconds: float | None = None
+
+    @property
+    def stage(self) -> str:
+        """`no_folders` (the workspace has none yet), `not_started` (no folder looked at yet), `first_look` (a folder's
+        first look through has not reached its end), `looking` (a look resumed after a break is unfinished), `reading`
+        (files wait to be read) or `ready`. Never `ready` while a folder's first look is unfinished: until then nothing
+        says how much there is."""
+        if not self.folders:
+            return "no_folders"
+        if all(folder.last_scan_at is None for folder in self.folders):
+            return "not_started"
+        if any(folder.last_full_check_at is None for folder in self.folders):
+            return "first_look"
+        if any(folder.folders_to_list for folder in self.folders):
+            return "looking"
+        if self.coverage.get("waiting"):
+            return "reading"
+        return "ready"
+
+
+def workspace_progress(db_path, workspace) -> WorkspaceProgress:
+    """Read-only, like `index_status`, but only the workspace's files (its roots minus its own exclusions)."""
+    from syami.application.workspaces import root_folders, workspace_predicate
+
+    init_db(db_path)
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        coverage = dict.fromkeys(COVERAGE_KEYS, 0)
+        for row in connection.execute(
+                "SELECT processing_status AS status, content_state AS state, COUNT(*) AS n FROM documents "
+                f"WHERE deleted_at IS NULL AND ({predicate.sql}) GROUP BY processing_status, content_state",
+                predicate.params):
+            coverage[_category(row["status"], row["state"])] += row["n"]
+        rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
+    finally:
+        connection.close()
+    return WorkspaceProgress(tuple(root_folders(db_path, workspace)), sum(coverage.values()), coverage,
+                             coverage["waiting"] / rate if rate else None)
+
+
 # --- storage (Group 0) ---------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)

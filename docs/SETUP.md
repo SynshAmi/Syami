@@ -58,7 +58,9 @@ and nothing is written there. If `.venv` is missing, the command says to run `se
 never installs or downloads anything. If a session started by double-click ends with an error, the window stays
 open and points to the log.
 
-**First start:** Syami asks what to index: your user folder, folders you pick in a Windows folder window, common locations (Documents, Downloads, Desktop, Pictures…), or "not now" (add folders later with `/folders add <path>`). Indexing runs in the background; `/status` shows progress.
+**First start:** Syami asks what to index: folders you pick in a Windows folder window (where the choice starts), common locations (Documents, Downloads, Desktop, Pictures…), your whole user folder, or "not now" (add folders later with `/folders add <path>`). Nothing is read until you confirm the summary; for the whole user folder the confirmation starts on No. Indexing runs in the background; `/status` shows progress. Later starts name the restored workspace, its folders and what Syami is doing.
+
+**A new copy of Syami uses your existing data:** every copy on this computer shares `%LOCALAPPDATA%\Syami`, so a fresh install restores your workspace instead of asking again. To try a first start without touching it, set `SYAMI_HOME` to an empty folder in that terminal first (section 5).
 
 **First indexing takes a while:** each background cycle first scans the folders (a whole user folder with about 10,000 files took about 90 s on the reference laptop), then reads their contents. Leave the session open until `/status` shows nothing waiting. Quitting earlier is safe: the next start continues.
 

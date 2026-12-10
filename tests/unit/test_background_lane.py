@@ -165,6 +165,23 @@ def test_a_failing_subscriber_never_breaks_publishing():
     assert [e.activity for e in seen] == [Activity.SEARCHING]
 
 
+def test_yielding_to_a_turn_is_not_reported_as_idle():
+    """The lane waiting for a user's turn is still mid-cycle: indexing stays shown through the turn (D-121)."""
+    bus = ActivityBus()
+    seen = []
+    bus.subscribe(lambda e: seen.append(e.activity))
+    cycle = StepCycle(steps=6, step_seconds=0.05)
+    lane = make(cycle, events=bus)
+    lane.start()
+    assert wait_for(lambda: len(cycle.done) >= 1 and seen and seen[-1] is Activity.INDEXING)
+    with lane.interactive():
+        assert wait_for(lambda: lane.snapshot().state is LaneState.WAITING)
+        time.sleep(0.1)
+        assert seen[-1] is Activity.INDEXING
+    assert wait_for(lambda: lane.snapshot().cycles == 1)
+    lane.stop(2)
+
+
 def test_pausing_mid_cycle_reports_idle_and_resuming_reports_indexing_again():
     """Presentation follows the truth: a lane paused by the user is not shown as indexing (D-089)."""
     bus = ActivityBus()

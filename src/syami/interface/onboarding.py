@@ -1,8 +1,12 @@
 """Onboarding and the interactive workspace menus (D-094).
 
-- **First run** (no workspace yet): choose what to index (my user files, specific folders through the
-  Windows folder window, or common locations), name it, see exactly what is included and left out,
-  and confirm. Nothing is read before the confirmation.
+- **First run** (no workspace yet): choose what to index (specific folders through the Windows folder
+  window, common locations, or the whole user folder), name it, see exactly what is included and left
+  out, and confirm. Nothing is read before the confirmation.
+- **No broad default** (D-121): Enter alone never chooses the whole user folder. The first question
+  starts on specific folders, the folder window opens in Documents, common locations have no numbers
+  filled in, an empty choice asks again, and a choice that covers the whole user folder (or a whole
+  drive) is flagged and its confirmation starts on "No".
 - **`/workspaces`** with no arguments: an arrow-key menu to switch, inspect, add folders, remove or
   create. Every action goes through the same commands as typing them (`/workspaces use <name>`, ...).
 - **`/folders add`** with no path opens the folder window; **`/exclusions add`** asks whether a new
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+import os
 
 from rich.console import Console
 from rich.text import Text
@@ -43,7 +48,25 @@ def terminal_prompts() -> Prompts:
     def ask(message: str, default: str = "") -> str:
         return prompt(message + " ", default=default)
 
-    return Prompts(choose, ask, pick_folder)
+    return Prompts(choose, ask, lambda: pick_folder(initial=picker_start()))
+
+
+def picker_start() -> str | None:
+    """Where the folder window opens: Documents, not the user folder (Enter in the window chooses the folder it
+    shows, D-121). None: the window's own default."""
+    return next((location.path for location in common_locations() if location.label == "Documents"), None)
+
+
+def _whole(root: str) -> str | None:
+    """What a chosen folder covers entirely, if that is the whole user folder or a whole drive (D-121)."""
+    from syami.application.folders import folder_key
+    from syami.application.workspaces import inside
+
+    key = folder_key(root)
+    if os.path.splitdrive(key)[1] in ("", "\\", "/"):
+        return "a whole drive"
+    profile = user_folder()
+    return "your whole user folder" if profile is not None and inside(folder_key(profile), key) else None
 
 
 ALWAYS_OUT = ("Windows and installed programs, app data (including temporary files and browser caches), the "
@@ -96,8 +119,7 @@ def _choose_common(console: Console, prompts: Prompts) -> list[str]:
         return []
     for number, location in enumerate(locations, 1):
         console.print(Text.assemble((f"  {number}  ", "muted"), (location.label, "bold"), (f"  {location.path}", "muted")))
-    default = " ".join(str(n) for n in range(1, min(3, len(locations)) + 1))
-    answer = prompts.ask("Which ones? Numbers separated by spaces:", default)
+    answer = prompts.ask("Which ones? Numbers separated by spaces:", "")  # none filled in (D-121)
     picked = []
     for word in answer.replace(",", " ").split():
         if word.isdigit() and 1 <= int(word) <= len(locations):
@@ -126,29 +148,33 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
     """Choose folders, name the workspace, confirm, create. True if one was created."""
     profile = user_folder() or "your user folder"
     try:
-        kind = prompts.choose(
-            "Which files should I get ready for searching?" if first_run else "What should the new workspace cover?",
-            [("user", f"My user files: everything in {profile} (system and app folders always left out)"),
-             ("folders", "Specific folders: choose them in a Windows folder window"),
-             ("common", "Common locations: Documents, Downloads, Desktop, Pictures…"),
-             ("later", "Not now" if first_run else "Cancel")],
-            "user" if first_run else "folders")
-        if kind == "later":
-            if first_run:
-                _say(console, "Okay. Start any time with /workspaces new <name>, or /folders add <path>.", "muted")
-            return False
-        roots = (_choose_user_files(console, prompts) if kind == "user" else
-                 _choose_folders(console, coordinator, prompts) if kind == "folders" else _choose_common(console, prompts))
-        checked = []
-        for root in roots:
-            shown, problem = coordinator.check_folder(root)
-            if problem:
-                _say(console, f"{root}: {problem}", "error")
-            elif shown not in checked:
-                checked.append(shown)
-        if not checked:
-            _say(console, "No folders chosen, so nothing changed.", "muted")
-            return False
+        while True:  # until folders are chosen, or "Not now"
+            kind = prompts.choose(
+                "Which files should I get ready for searching?" if first_run else "What should the new workspace cover?",
+                [("folders", "Specific folders: choose them in a Windows folder window"),
+                 ("common", "Common locations: Documents, Downloads, Desktop, Pictures…"),
+                 ("user", f"My whole user folder: everything in {profile} (the largest choice; system and app "
+                          "folders always left out)"),
+                 ("later", "Not now" if first_run else "Cancel")],
+                "folders")  # never the whole user folder by default (D-121)
+            if kind == "later":
+                if first_run:
+                    _say(console, "Okay. Start any time with /workspaces new <name>, or /folders add <path>.", "muted")
+                return False
+            roots = (_choose_user_files(console, prompts) if kind == "user" else
+                     _choose_folders(console, coordinator, prompts) if kind == "folders" else
+                     _choose_common(console, prompts))
+            checked = []
+            for root in roots:
+                shown, problem = coordinator.check_folder(root)
+                if problem:
+                    _say(console, f"{root}: {problem}", "error")
+                elif shown not in checked:
+                    checked.append(shown)
+            if checked:
+                break
+            _say(console, "No folders chosen yet. Choose again, or "
+                          f"{'Not now' if first_run else 'Cancel'} to leave without changing anything.", "muted")
         default_name = {"user": "My user files", "common": "My folders"}.get(kind, "My folders")
         taken = {s.workspace.name.casefold() for s in coordinator.workspace_summaries()}
         if default_name.casefold() in taken:
@@ -165,8 +191,14 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
         console.print(Text.assemble(("Always left out: ", "brand.soft"), (ALWAYS_OUT + ".", "")))
         console.print(Text.assemble(("Left out by default: ", "brand.soft"), (DEFAULT_OUT + ".", "")))
         _say(console, CLOUD_NOTE, "muted")
+        broad = next((whole for whole in map(_whole, checked) if whole), None)
+        if broad:
+            _say(console, f"This includes {broad}: usually many thousands of files, so the first preparation takes a "
+                          "long time (you can search meanwhile, and closing Syami is safe).", "warn")
+        _say(console, "Nothing is read until you choose Yes.", "muted")
         go = prompts.choose("Start preparing these files for search?", [("yes", "Yes, start"),
-                                                                         ("no", "No, change nothing")], "yes")
+                                                                         ("no", "No, change nothing")],
+                            "no" if broad else "yes")  # a whole user folder or drive is chosen deliberately
         if go != "yes":
             _say(console, "Okay, nothing changed.", "muted")
             return False

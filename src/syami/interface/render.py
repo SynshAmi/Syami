@@ -552,6 +552,68 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
     console.print(table)
 
 
+START_FOLDERS_SHOWN = 5
+
+
+def render_workspace_start(console: Console, start) -> None:
+    """The session's start-up lines about the active workspace (D-121; coordinator.WorkspaceStart): restored or new,
+    its folders, its files by category (each once, as at this moment) and what Syami is doing with them. "Ready" only
+    when every folder's look through has finished and nothing waits to be read."""
+    if start is None:
+        return
+    workspace, progress = start.workspace, start.progress
+    if start.restored:
+        console.print(Text.assemble(("Restored workspace ", ""), (workspace.name, "brand.soft"),
+                                    (f" (set up {_datetime(workspace.created_at)[:10]}; /workspaces switches or changes "
+                                     "it)", "muted")))
+    else:
+        console.print(Text.assemble(("Workspace ", ""), (workspace.name, "brand.soft")))
+    folders = [folder.path for folder in progress.folders]
+    for path in folders[:START_FOLDERS_SHOWN]:
+        console.print(Text("  " + path))
+    if len(folders) > START_FOLDERS_SHOWN:
+        console.print(Text(f"  … and {len(folders) - START_FOLDERS_SHOWN} more (/folders lists them)", "muted"))
+    coverage = progress.coverage
+    if progress.files:
+        parts = [f"{coverage['content']:,} searchable by their contents"] if coverage.get("content") else []
+        by_name = coverage.get("details", 0) + coverage.get("unsupported", 0) + coverage.get("other", 0)
+        if by_name:
+            parts.append(f"{by_name:,} by name and details only")
+        if coverage.get("waiting"):
+            parts.append(f"{coverage['waiting']:,} waiting to be read")
+        if coverage.get("failed"):
+            parts.append(f"{coverage['failed']:,} couldn't be read yet (tried again later)")
+        console.print(Text(f"  {progress.files:,} file{'s' if progress.files != 1 else ''} found: " + " · ".join(parts),
+                           "muted"))
+    console.print(Text("  " + _start_activity(start), "ok" if progress.stage == "ready" else "muted"))
+    if any(folder.last_scan_outcome == "unreadable" for folder in progress.folders):
+        console.print(Text("  Some paths couldn't be read at the last check; their files are kept as they were.",
+                           "muted"))
+
+
+def _start_activity(start) -> str:
+    progress = start.progress
+    folders = "these folders" if len(progress.folders) != 1 else "this folder"
+    live = " /status shows live progress."
+    if progress.stage == "no_folders":
+        return "This workspace has no folders yet: /folders add <path> adds one."
+    if start.indexing_elsewhere:
+        return "Another Syami window is preparing these files; this one searches what is done so far."
+    if progress.stage == "not_started":
+        return f"Syami hasn't looked through {folders} yet; it starts now, in the background.{live}"
+    if progress.stage == "first_look":
+        found = f" ({progress.files:,} files found so far)" if progress.files else ""
+        return (f"The first look through {folders} isn't finished{found}; it continues now, in the background. Files "
+                f"can be found by name as soon as they are listed.{live}")
+    if progress.stage == "looking":
+        return f"Finishing a look through {folders} that was interrupted; more files may turn up.{live}"
+    if progress.stage == "reading":
+        estimate = remaining_words(progress.remaining_seconds)
+        return (f"Reading the waiting files in the background" + (f" ({estimate})" if estimate else "")
+                + f"; they're found by name meanwhile.{live}")
+    return "All files were ready at the last check; Syami looks for changes in the background."
+
+
 def incomplete_words(waiting: int, looking: bool) -> str:
     """Why an empty search is not the last word (S7): what is still being prepared or found."""
     parts = []

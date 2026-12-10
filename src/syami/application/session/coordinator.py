@@ -250,6 +250,16 @@ class WorkspaceSummary:
 
 
 @dataclass(frozen=True)
+class WorkspaceStart:
+    """The active workspace when a session starts (D-121): restored from an earlier session or just created, its
+    folders, files and stage (application.status.WorkspaceProgress), and whether another Syami window indexes."""
+    workspace: Any  # application.workspaces.Workspace
+    restored: bool
+    progress: Any  # application.status.WorkspaceProgress
+    indexing_elsewhere: bool = False
+
+
+@dataclass(frozen=True)
 class WorkspacesOutcome:
     workspaces: tuple[WorkspaceSummary, ...]
     changed: str | None = None  # created | switched | renamed | removed
@@ -1914,11 +1924,23 @@ class SessionCoordinator:
         return next((s for s in self._summaries() if s.active), None)
 
     def pending_work(self) -> int | None:
-        """Files waiting to be read (0: nothing pending). None: a folder has never been scanned yet."""
+        """Files waiting to be read (0: nothing pending). None: a folder's first look through has not reached its end
+        yet (or a look resumed after a break is unfinished), so nobody knows yet how many files there are (D-121: a
+        scan that had started but found nothing yet used to count as "nothing pending")."""
         status = index_status(self.db_path)
-        if any(folder.last_scan_at is None for folder in status.folders):
+        if any(folder.last_full_check_at is None or folder.folders_to_list for folder in status.folders):
             return None
         return status.queued
+
+    def workspace_start(self, restored: bool) -> WorkspaceStart | None:
+        """What the session's start-up lines say about the active workspace (D-121), or None without one."""
+        from syami.application.status import workspace_progress
+
+        summary = self.active_summary()
+        if summary is None:
+            return None
+        return WorkspaceStart(summary.workspace, restored, workspace_progress(self.db_path, summary.workspace),
+                              self.observing)
 
     @property
     def indexing(self) -> bool:

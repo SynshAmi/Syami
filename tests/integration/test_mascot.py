@@ -213,12 +213,16 @@ def test_the_small_dragon_sits_above_the_input_with_the_latest_summary(tmp_path)
     fragments = mascot.region_fragments()
     lines = "".join(text for _, text in fragments).split("\n")
     assert len(lines) == 5 and lines[-1] == ""  # four rows of the small head, then the input line
-    assert "Syami · ready" in lines[1] and "/help" in lines[2]  # beside the head's middle rows
+    assert "Syami · listening" in lines[1] and "/help" in lines[2]  # beside the head's middle rows
     mascot.on_event(ActivityEvent(Activity.INDEXING, background=True))
     mascot.after(SimpleNamespace())
-    assert "indexing in the background" in "".join(t for _, t in mascot.region_fragments())
-    mascot._size = lambda: (30, 40)  # narrow: the words alone
-    assert "".join(t for _, t in mascot.region_fragments()) == "Syami · ready\n"
+    text = "".join(t for _, t in mascot.region_fragments())
+    assert "Syami · listening" in text and "indexing in the background" in text  # both, independently
+    mascot._size = lambda: (30, 40)  # narrow: the words alone, the indexing note kept (D-121)
+    assert "".join(t for _, t in mascot.region_fragments()) == "Syami · listening · indexing in the background\n"
+    mascot.on_event(ActivityEvent(Activity.IDLE, background=True))  # the lane finished or was paused
+    assert "".join(t for _, t in mascot.region_fragments()) == "Syami · listening\n"
+    assert "ready" not in "".join(t for _, t in mascot.region_fragments(label=None))
 
 
 def test_the_input_line_area_is_erased_and_the_input_echoed(tmp_path):
@@ -251,7 +255,7 @@ def test_summaries_describe_the_latest_response():
     assert summarize(search(1, everywhere=True)) == "found 1 file in every workspace"
     assert summarize(search(0)) == "nothing found in College"
     assert summarize(Message("x", error=True)) == "that didn't work; see above"
-    assert summarize(Message("help")) == "ready"
+    assert summarize(Message("help")) == "listening"  # available for a request; says nothing about indexing
 
 
 def test_mascot_commands_hide_restore_and_choose_the_style(tmp_path):

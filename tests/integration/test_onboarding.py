@@ -21,6 +21,7 @@ class Script:
     def __init__(self, choices=(), texts=(), picks=()):
         self.choices, self.texts, self.picks = list(choices), list(texts), list(picks)
         self.asked: list[str] = []
+        self.shown: list[tuple[str, list[str], str | None]] = []  # (message, option values, default): what Enter picks
 
     def _next(self, queue, message) -> Any:
         self.asked.append(message)
@@ -29,11 +30,17 @@ class Script:
             raise answer
         return answer
 
+    def _choose(self, message, options, default=None):
+        self.shown.append((message, [value for value, _ in options], default))
+        return self._next(self.choices, message)
+
+    def _ask(self, message, default=""):
+        self.shown.append((message, [], default))
+        answer = self._next(self.texts, message)
+        return default if answer is None else answer
+
     def prompts(self) -> Prompts:
-        return Prompts(choose=lambda message, options, default=None: self._next(self.choices, message),
-                       ask=lambda message, default="": (lambda a: default if a is None else a)(
-                           self._next(self.texts, message)),
-                       pick=lambda: self._next(self.picks, "pick"))
+        return Prompts(choose=self._choose, ask=self._ask, pick=lambda: self._next(self.picks, "pick"))
 
 
 @pytest.fixture
@@ -122,6 +129,57 @@ def test_nothing_is_created_without_a_yes(session, home, out, script):
     assert ws.list_workspaces(session.db_path) == []
 
 
+def test_the_first_question_does_not_preselect_the_whole_user_folder(session, home, out):
+    console, _ = out
+    script = Script(choices=["later"])
+    assert not create_flow(console, session, script.prompts(), first_run=True)
+    message, values, default = script.shown[0]
+    assert message == "Which files should I get ready for searching?"
+    assert default == "folders" and values[0] == "folders"  # Enter opens the folder window: an explicit choice
+    assert values.index("user") > values.index("common")  # the broadest choice is offered, never first
+
+
+def test_common_locations_have_nothing_preselected_and_an_empty_answer_asks_again(session, home, out):
+    console, buffer = out
+    script = Script(choices=["common", "later"], texts=[""])  # Enter at the numbers: nothing chosen
+    assert not create_flow(console, session, script.prompts(), first_run=True)
+    numbers = next(s for s in script.shown if s[0].startswith("Which ones?"))
+    assert numbers[2] == ""  # no numbers filled in
+    assert [s[0] for s in script.shown].count("Which files should I get ready for searching?") == 2  # asked again
+    assert "No folders chosen" in buffer.getvalue()
+    assert ws.list_workspaces(session.db_path) == []
+
+
+def test_the_whole_user_folder_warns_and_defaults_to_no(session, home, out):
+    console, buffer = out
+    script = Script(choices=["user", "no"], texts=[None])
+    assert not create_flow(console, session, script.prompts(), first_run=True)
+    confirm = script.shown[-1]
+    assert confirm[0] == "Start preparing these files for search?" and confirm[2] == "no"
+    text = buffer.getvalue()
+    assert "whole user folder" in text and "Nothing is read until you choose Yes" in text
+    assert ws.list_workspaces(session.db_path) == []
+
+
+def test_a_folder_picked_in_the_window_that_is_the_user_folder_also_defaults_to_no(session, home, out):
+    console, _ = out
+    script = Script(choices=["folders", "done", "no"], texts=["Everything"], picks=[str(home)])
+    assert not create_flow(console, session, script.prompts(), first_run=True)
+    assert script.shown[-1][2] == "no"
+
+
+def test_specific_folders_confirm_with_yes_preselected(session, home, out):
+    console, buffer = out
+    script = Script(choices=["folders", "done", "yes"], texts=["College"], picks=[str(home / "College")])
+    assert create_flow(console, session, script.prompts(), first_run=True)
+    assert script.shown[-1][2] == "yes"
+    assert "whole user folder" not in buffer.getvalue()
+
+
+def test_the_folder_window_opens_in_documents(home):
+    assert onboarding.picker_start() == str(home / "Documents")
+
+
 def run_with(session, console):
     from syami.interface.render import render
 
@@ -190,5 +248,5 @@ def test_the_repl_onboards_a_first_session_then_names_the_workspace(tmp_path, ho
         assert run_repl(console, coordinator, session=session, prompts=script.prompts()) == 0
     output = buffer.getvalue()
     assert "Welcome to Syami" in output and "Always left out" in output
-    assert "Workspace: College" in output
+    assert "Workspace College" in output and "Restored" not in output  # just created, not restored (D-121)
     assert "No folders yet" not in output  # onboarding replaced the hint

@@ -2899,6 +2899,64 @@ Status: **done 2026-12-10** · Related: D-059, D-118, D-119
 - **Not verified:** the clean-install test on a fresh Windows account (CLEAN_INSTALL_TEST.md), and the command after
   a real PATH change on the owner's account (to be done by running `setup.cmd`).
 
+### D-121 Start-up and onboarding: no broad default, a restored workspace said so, an honest stage
+
+Status: **built 2026-12-10, reviewed by the owner 2026-12-11; not yet committed** · Related: D-094, D-097, D-118,
+D-119 (S7 coverage), D-120
+
+- **Found (startup audit, 2026-12-10, owner's real data folder read only):** a new release folder reused the data
+  folder (`%LOCALAPPDATA%\Syami`, shared by every copy). Its workspace "My user files" (root `<USER_HOME>`) had
+  been created by first-run onboarding on 2026-12-05, whose defaults were the whole user folder, its suggested name
+  and "Yes, start": three presses of Enter. The returning start showed one line ("Workspace: My user files · about
+  9,000 files · preparing files for search (about 5,000 to go)") with no folder, no sign that it was restored, and a
+  count taken once at start; `/folders` minutes later showed about 63,000: exactly the start-up count plus the files
+  that session's first scan commit had found (the start-up line was a stale snapshot, not a different count).
+  `pending_work()` treated a folder as looked at once any scan had *started*, so right after a workspace was
+  created the line could say "Ready" with 0 files (reproduced: 0 pending, 0 files, scan running).
+- **Onboarding (D-094's options unchanged, their order and defaults changed):**
+  - the first question starts on *Specific folders*; *My whole user folder* is third and labelled the largest
+    choice; *Not now* stays;
+  - the folder window opens in Documents, not the user folder (Enter in the window chooses the folder shown);
+  - *Common locations* has no numbers filled in; an empty answer, or folders that are all refused, ask the first
+    question again instead of leaving onboarding;
+  - the summary says "Nothing is read until you choose Yes"; when a chosen folder is the whole user folder (or
+    contains it) or a whole drive, it says so and the confirmation starts on **No**. Other choices start on Yes.
+- **Start-up lines** (`interface/render.py` `render_workspace_start`, from `coordinator.workspace_start`):
+  "Restored workspace <name> (set up <date>; /workspaces switches or changes it)" for a workspace kept from an
+  earlier session, "Workspace <name>" for one just created; up to five folder roots ("… and N more"); the
+  workspace's files by `/status`'s categories, each file once (searchable by contents, by name and details only,
+  waiting to be read, couldn't be read yet); and one line for the stage:
+  - `not_started`: no folder looked at yet;
+  - `first_look`: a folder's first look has not reached its end (files found so far);
+  - `looking`: a look resumed after a break is unfinished;
+  - `reading`: files wait (with S7's measured estimate when there is one);
+  - `ready`: only when every folder's look reached its end and nothing waits;
+  - `no_folders`: a workspace created without folders (`/workspaces new <name>`) says so and how to add one (found
+    in the diff review: it would otherwise have counted as ready);
+  - another window indexing is said instead.
+  Non-ready lines point to `/status` for live progress: the lines are a snapshot at start.
+- **Counts:** the start-up counts are the active workspace's (`status.workspace_progress`: its roots minus its own
+  exclusions), the same categories as `/status`; for one root they equal the `/folders` count.
+- **`pending_work()`:** None until every folder's look has reached its end (`last_full_check_at`) and none is
+  part-way (`folders_to_list`). The eval harnesses that wait on it (`e2e_baseline`, `freshness_churn`) wait for
+  the same end state as before.
+- **Unchanged:** nothing is scanned before the confirmation (the lane starts with the session but has no folder
+  until the workspace exists; verified with the real lane), only chosen folders are indexed, workspaces persist,
+  every existing capability and command.
+- **Tests:** `tests/integration/test_startup_status.py` (new: the "Ready" defect, test-first; workspace-scoped
+  counts; no scan before the confirmation and only the chosen folder after, with the real lane; restored and new
+  start-up lines; many folders) and `tests/integration/test_onboarding.py` (no broad default; no preselected
+  numbers and asking again; the whole-folder warning and "No" default, also for the user folder picked in the
+  window; Yes preselected for specific folders; the window starts in Documents).
+- **Owner's review (2026-12-11):**
+  - confirmation defaults kept as built: Yes after specific folders the user picked, No for the whole user folder
+    or a drive;
+  - the mascot's idle word becomes "listening" (it was "ready", which could be read as indexing being complete).
+    "Indexing in the background" stays a separate note: the second line beside the small dragon, and now also after
+    the summary when only one line is drawn (a narrow window, the text style, no art), where it used to be dropped.
+    The lane's yield to a turn is not reported as idle (only a pause is), so the note stays through turns.
+    Tests: `tests/integration/test_mascot.py`, `tests/unit/test_background_lane.py` (yielding is not idle).
+
 ---
 
 ## Provisional defaults

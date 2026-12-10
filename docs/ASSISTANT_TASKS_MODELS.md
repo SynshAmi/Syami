@@ -599,6 +599,7 @@ Ollama is an experimental comparison only, not a production dependency.
 - **The mascot (Syami)** is a presentation component *(redesign, D-094)*. At start-up there is one larger, simplified dragon, true to the owner's reference: cute, smart and slightly quirky, with minimal but distinguishable expressions. During conversation there is one small mascot tied to the current response. There is no permanent footer or toolbar, no roaming, and no click or touch behaviour.
 - **Expressions follow genuine activity events** published by the session (starting, idle, searching, interpreting, indexing, file operation, success, error, off-topic). The mascot never calls a service, never changes a decision, and never delays work. Hiding it changes no behaviour.
 - **Layout:** one updateable region; no repeated mascot graphics in the scrollback. It must not interfere with typing, resizing or results.
+- **Status words** *(D-121)*: beside the small dragon, a summary of the latest response, or "listening" when Syami waits for a request (never "ready", which could be read as indexing being complete). Background indexing is shown on its own ("indexing in the background"), also when only one line is drawn.
 - **Controls:** `/mascot sleep` hides it and `/mascot wake` restores it (persistent).
 - **Fallbacks:** a simpler rendering where colour or block characters are limited; no mascot for non-interactive output or `--json`.
 - **Artwork:** hand-authored sprites in a replaceable format, based on the owner's reference. They are not published until ownership and licensing are confirmed.
@@ -607,7 +608,8 @@ Ollama is an experimental comparison only, not a production dependency.
 
 ### 17.2 Workspaces, search scope and exclusions *(D-094)*
 
-- **Onboarding:** on a first session with no index, Syami offers the entire laptop (the user's own files with safe defaults, never Windows or the whole system drive), specific folders (a native folder picker), or common locations. It shows the locations and exclusions, and indexes only after confirmation.
+- **Onboarding:** on a first session with no index, Syami offers the entire laptop (the user's own files with safe defaults, never Windows or the whole system drive), specific folders (a native folder picker), or common locations. It shows the locations and exclusions, and indexes only after confirmation. No default leads to the whole user folder: the choice starts on specific folders, and a whole user folder or drive is flagged with its confirmation starting on No (D-121).
+- **Start-up** *(D-121)*: a returning session names the restored workspace, its folders, its files by `/status`'s categories and its stage (no folders yet, not looked at yet, first look unfinished, an interrupted look being finished, reading, ready); "ready" only when the workspace has folders, every folder's look has finished and nothing waits.
 - **Workspaces:**
   - Named, persistent indexes, each with one or more folder roots (recursive).
   - A folder may belong to several workspaces. Indexed data is shared, never duplicated.

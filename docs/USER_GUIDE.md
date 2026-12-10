@@ -16,12 +16,16 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 
 1. Start Syami: open a terminal (Windows Terminal or PowerShell) and type `syami lockin`. Without the command set up ([SETUP.md](SETUP.md), section 2), double-click `syami.cmd` in the Syami folder instead.
 2. Syami asks **"Which files should I get ready for searching?"**:
-   - *My user files*: everything in your user folder (system and app folders are always left out);
-   - *Specific folders*: choose them in a Windows folder window, one at a time;
-   - *Common locations*: Documents, Downloads, Desktop, Pictures and so on;
+   - *Specific folders* (where the choice starts): choose them in a Windows folder window, one at a time; it opens in Documents;
+   - *Common locations*: Documents, Downloads, Desktop, Pictures and so on; type the numbers you want (none are filled in);
+   - *My whole user folder*: everything in your user folder (system and app folders are always left out); the largest choice;
    - or not now (add folders later with `/folders add <path>`).
-3. Name the workspace (for example "My user files") and confirm.
+
+   If nothing ends up chosen, Syami asks again.
+3. Name the workspace (for example "College") and check the summary: the folders, and what is always or by default left out. Nothing is read until you choose **Yes, start**. For your whole user folder (or a whole drive) Syami says so and the choice starts on *No*, so you choose Yes deliberately.
 4. Syami prepares your files for search in the background. You can search straight away; results grow as it goes.
+
+**Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check" (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
 **Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
 

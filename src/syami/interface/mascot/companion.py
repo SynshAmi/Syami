@@ -50,6 +50,9 @@ def supports_blocks(console: Console) -> bool:
     return (console.encoding or "").lower().replace("-", "").startswith("utf")
 
 
+LISTENING = "listening"  # waiting for the next request; says nothing about indexing, shown on its own (D-121)
+
+
 def summarize(outcome: Any) -> str:
     """One line about the latest response, for beside the small dragon."""
     from syami.application.session.coordinator import (
@@ -72,7 +75,7 @@ def summarize(outcome: Any) -> str:
         return "language model checked"
     if isinstance(outcome, Message) and outcome.error:
         return "that didn't work; see above"
-    return "ready"
+    return LISTENING
 
 
 class Companion:
@@ -85,7 +88,7 @@ class Companion:
         self._probe = capabilities
         self._caps: Capabilities | None = None
         self._failed = False
-        self._summary = "ready"
+        self._summary = LISTENING
         self._indexing = False
         self._erasing = False  # the input line's area is erased on Enter: echo the input
 
@@ -262,15 +265,18 @@ class Companion:
     def _text_lines(self, label: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
         first = [(f"bold {BRAND}", "Syami"), (MUTED, " · "), (SOFT, label)]
         hint = "indexing in the background · /status" if self._indexing else (
-            "/help for commands" if label == "ready" else "")
+            "/help for commands" if label == LISTENING else "")
         return first, [(MUTED, hint)]
 
     def region_fragments(self, label: str | None = None) -> list[tuple[str, str]]:
-        """The lines above the input: the small dragon beside "Syami · <summary>" (or the text alone)."""
+        """The lines above the input: the small dragon beside "Syami · <summary>" (or the text alone). Background
+        indexing is said on its own, never folded into the summary: as the second line beside the dragon, or after
+        the summary when only one line is drawn (D-121)."""
         width, rows = self._size()
         first, second = self._text_lines(label or self._summary)
         if self.mini_style() != "blocks" or width < MIN_WIDTH or rows < MIN_ROWS or self._art is None:
-            return first + [("", "\n")]
+            indexing = [(MUTED, " · indexing in the background")] if self._indexing else []
+            return first + indexing + [("", "\n")]
         mini = half_blocks(self._art["mini"])
         middle = len(mini) // 2 - 1
         fragments: list[tuple[str, str]] = []

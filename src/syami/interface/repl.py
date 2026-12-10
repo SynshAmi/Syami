@@ -11,8 +11,9 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
 - **History** is kept in memory for the session only: requests are not written to disk (D-064).
 - **Workspaces** (D-094): with `prompts` (the real terminal), a first session without a workspace starts
   with onboarding, and `/workspaces`, `/folders add` (no path) and `/exclusions add` offer arrow-key
-  choices and the Windows folder window (`interface/onboarding.py`). The start-up line names the active
-  workspace. Without `prompts` (tests, scripts) the typed commands work as usual.
+  choices and the Windows folder window (`interface/onboarding.py`). The start-up lines (D-121) say whether the
+  active workspace was restored, name its folders, count its files and say what Syami is doing with them. Without
+  `prompts` (tests, scripts) the typed commands work as usual.
 - **The mascot** (`interface/mascot`) is presentation only: the start-up dragon, the small dragon with a
   summary just above the input line (erased on Enter, the input echoed, so nothing reaches the
   scrollback), and `/mascot` answered by it.
@@ -34,7 +35,7 @@ from syami.application.session.coordinator import ModelState, Quit, SessionCoord
 from syami.domain.request import Request, RequestKind
 from syami.interface.mascot import Companion
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
-from syami.interface.render import render, render_message
+from syami.interface.render import render, render_message, render_workspace_start
 from syami.interface.win_input import make_input
 
 logger = logging.getLogger(__name__)
@@ -161,19 +162,6 @@ def _start(coordinator: SessionCoordinator, companion: Companion, animate: bool)
     companion.banner(animate=animate, greeting=copy.greeting(first_time, datetime.now().hour, coordinator.style()))
 
 
-def _workspace_line(console: Console, coordinator: SessionCoordinator) -> None:
-    """"Workspace: College · 1,204 files · Ready", or "· indexing …" while files still wait."""
-    summary = coordinator.active_summary()
-    if summary is None:
-        return
-    pending = coordinator.pending_work()
-    status = (f"preparing files for search ({pending:,} to go)" if pending else
-              "preparing files for search" if pending is None else "Ready")
-    console.print(Text.assemble(("Workspace: ", "muted"), (summary.workspace.name, "brand.soft"),
-                                (f" · {summary.documents:,} files · ", "muted"),
-                                (status, "ok" if status == "Ready" else "muted")))
-
-
 _EXCLUSION_SCOPE_FLAGS = ("-w", "--workspace", "--here")
 
 
@@ -226,10 +214,11 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             companion.after(outcome)
         return outcome
 
-    if prompts is not None and not coordinator.workspace_summaries():
+    restored = bool(coordinator.workspace_summaries())  # a workspace kept from an earlier session (D-121)
+    if prompts is not None and not restored:
         coordinator.notices()  # "no folders yet": onboarding answers it
         create_flow(console, coordinator, prompts, first_run=True)
-    _workspace_line(console, coordinator)
+    render_workspace_start(console, coordinator.workspace_start(restored))
     interrupted = False
     try:
         while True:
