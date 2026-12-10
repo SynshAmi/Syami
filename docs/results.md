@@ -2521,6 +2521,7 @@ Status: built; owner-approved direction (2026-12-05) · Supersedes D-093's prese
   - The limitation: it sits under the response, not beside its first line, because finished scrollback cannot be rewritten reliably.
 - **Removed:** the bottom toolbar, the full and compact modes, animations, dozing, and `/sleep` and `/wake` (now `/mascot on|off|sleep|wake|auto|sixel|blocks|text`).
 - **Art:** `interface/mascot/art.txt` (plain text). The reference is private and git-ignored; the derived art is local only.
+  **2026-12-10 (owner):** the rights are confirmed; the derived art in `interface/mascot/` may be published (pushed and shipped in the release ZIP). The reference image itself stays git-ignored.
 - **Evidence:** Windows Terminal 1.25 captures for a returning user, a first visit, a 24-row window, half blocks, and a resize to about 58 columns and back with the dragon on screen (no clipping or bands).
 - **Tests:** `tests/integration/test_mascot.py` (27).
 
