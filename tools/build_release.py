@@ -91,7 +91,8 @@ def build(ref: str, worktree: bool) -> Path:
     top = f"syami-{version}/"
     files[top + "RELEASE.txt"] = (f"Syami {version}\nCommit: {git('rev-parse', ref).decode().strip()}\n"
                                   f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
-                                  "Set up: double-click setup.cmd. Start: double-click syami.cmd. "
+                                  "Set up: double-click setup.cmd (type yes to add the syami command). "
+                                  "Start: type syami lockin in a new terminal, or double-click syami.cmd. "
                                   "Details: docs\\SETUP.md\n").encode("utf-8")
     DIST.mkdir(exist_ok=True)
     target = DIST / f"{name}.zip"
