@@ -344,7 +344,8 @@ def adopt_unowned_folders(db_path=None) -> Workspace | None:
     return workspace
 
 
-def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True) -> ScopeChanges:
+def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True,
+                     defer_vectors: bool = False) -> ScopeChanges:
     """Make the scanned folders the minimal cover of every workspace root.
 
     With `remove=False` (the background lane's self-healing pass) it only adds and merges folders:
@@ -354,6 +355,10 @@ def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True) 
     Files under a folder that stays covered are never re-indexed: their rows move to the covering
     folder. Rows that no root covers any more are removed like a removed folder's (D-039): tombstone,
     delete vectors, delete the row; a failed vector deletion leaves the tombstone for the reconciler.
+
+    With `defer_vectors` (a session that does not own the index, G1.1) nothing is written to LanceDB: removed
+    rows stay as tombstones, which search already hides, and the owner's reconciler deletes their vectors and
+    then the rows.
     """
     init_db(db_path)
     connection = get_connection(db_path)
@@ -400,7 +405,8 @@ def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True) 
                                (now, scope_id))
             removed_scopes += 1
         connection.commit()
-        documents_removed, pending = _delete_tombstoned(connection, [scope_id for _, scope_id in doomed], vector_store)
+        documents_removed, pending = _delete_tombstoned(connection, [scope_id for _, scope_id in doomed], vector_store,
+                                                        defer_vectors)
     finally:
         connection.close()
     from syami.application.folders import purge_removed_folders
@@ -419,11 +425,15 @@ def _move_rows_under(connection, from_scope: int, key: str, to_scope: int) -> No
                        "WHERE scope_id = ? AND substr(path, 1, ?) = ?", (to_scope, from_scope, len(prefix), prefix))
 
 
-def _delete_tombstoned(connection, scope_ids: Sequence[int], vector_store: Any | None) -> tuple[int, int]:
+def _delete_tombstoned(connection, scope_ids: Sequence[int], vector_store: Any | None,
+                       defer_vectors: bool = False) -> tuple[int, int]:
     removed = pending = 0
     for scope_id in scope_ids:
         ids = [row["id"] for row in connection.execute(
             "SELECT id FROM documents WHERE scope_id = ? AND deleted_at IS NOT NULL ORDER BY id", (scope_id,))]
+        if defer_vectors:
+            pending += len(ids)
+            continue
         for document_id in ids:
             if vector_store is not None:
                 try:
@@ -442,7 +452,7 @@ def _delete_tombstoned(connection, scope_ids: Sequence[int], vector_store: Any |
 def root_folders(db_path, workspace: Workspace | None) -> list:
     """The workspace's folders as `/folders` shows them (application.folders.Folder): files indexed under
     each, and the last scan of the scanned folder that covers it."""
-    from syami.application.folders import Folder
+    from syami.application.folders import SCOPE_PROGRESS_COLUMNS, Folder, progress_fields
 
     if workspace is None:
         return []
@@ -450,12 +460,7 @@ def root_folders(db_path, workspace: Workspace | None) -> list:
     try:
         scopes = connection.execute(
             """
-            SELECT s.id, s.path,
-                   (SELECT MAX(started_at) FROM scan_sessions x WHERE x.scope_id = s.id) AS last_scan_at,
-                   (SELECT status FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
-                       AS last_scan_status,
-                   (SELECT outcome FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
-                       AS last_scan_outcome
+            SELECT s.id, s.path, """ + SCOPE_PROGRESS_COLUMNS + """
             FROM scan_scopes s WHERE s.enabled = 1
             """).fetchall()
         folders = []
@@ -468,7 +473,8 @@ def root_folders(db_path, workspace: Workspace | None) -> list:
             folders.append(Folder(scope["id"] if scope else number, root.path, root.key, True, documents,
                                   scope["last_scan_at"] if scope else None,
                                   scope["last_scan_status"] if scope else None,
-                                  scope["last_scan_outcome"] if scope else None))
+                                  scope["last_scan_outcome"] if scope else None,
+                                  **(progress_fields(scope) if scope else {})))
         return folders
     finally:
         connection.close()

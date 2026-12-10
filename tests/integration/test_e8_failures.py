@@ -101,7 +101,7 @@ def env(tmp_path):
     (root / "notes.txt").write_text("kalman filters estimate hidden state\nalphaword appears here", encoding="utf-8")
     (root / "other.txt").write_text("raft consensus elects a leader\nbetaword appears here", encoding="utf-8")
     db = tmp_path / "syami.db"
-    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
     embedder = FakeEmbedder()
     service = DocumentProcessingService(chunker=DocumentChunker(count_tokens=embedder.count_tokens),
                                         embedder=embedder, vector_store=store, db_path=db)  # type: ignore[arg-type]
@@ -111,8 +111,29 @@ def env(tmp_path):
     return environment
 
 
-def fail(monkeypatch, store, method, crash_after=False, times=1):
-    """Make store.<method> fail: raise before acting, or act and then crash (crash_after)."""
+# The batched publisher (G1.5) writes through the batch operations: the same step, injected there.
+BATCHED_STEP = {"write_document": "append_rows", "retire": "retire_others"}
+
+
+def _end_holds(db_path):
+    """S4: what a post-absence round and the minimum time make of every absence hold."""
+    import time
+
+    from syami.application import absence
+
+    connection = get_connection(db_path)
+    try:
+        absence.finalize_due(connection, now=time.time() + absence.HOLD_MIN_SECONDS + 1)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def fail(monkeypatch, store, method, crash_after=False, times=1, worker=None):
+    """Make store.<method> fail: raise before acting, or act and then crash (crash_after). With a batched
+    `worker`, the batched publisher's equivalent step fails instead."""
+    if worker is not None and getattr(worker, "publisher_mode", "single") == "batched":
+        method = BATCHED_STEP.get(method, method)
     original = getattr(store, method)
     state = {"left": times}
 
@@ -159,7 +180,7 @@ def edit(env, name, text):
 def test_changed_content_survives_a_failure_at_each_write_step(env, monkeypatch, method, crash_after):
     edit(env, "notes.txt", "kalman filters estimate hidden state\ngammaword replaces the old line")
     env.scan()
-    fail(monkeypatch, env.store, method, crash_after=crash_after)
+    fail(monkeypatch, env.store, method, crash_after=crash_after, worker=env.worker)
     try:
         env.process()
     except SimulatedCrash:
@@ -176,7 +197,7 @@ def test_changed_content_survives_a_failure_at_each_write_step(env, monkeypatch,
 def test_new_file_written_but_not_recorded_is_invisible_then_recovered(env, monkeypatch):
     (env.root / "new.txt").write_text("deltaword in a brand new file", encoding="utf-8")
     env.scan()
-    fail(monkeypatch, env.store, "write_document", crash_after=True)
+    fail(monkeypatch, env.store, "write_document", crash_after=True, worker=env.worker)
     with pytest.raises(SimulatedCrash):
         env.worker.run(batch_size=10)
     assert env.store.search_chunks_lexical("deltaword")  # rows exist in LanceDB...
@@ -192,15 +213,19 @@ def test_sqlite_commit_failure_after_writing_leaves_the_previous_version_live(en
     real_connect = get_connection
 
     class FailingCommit:
+        """The commit that would record a new live version fails (single: the document's own; batched (G1.5):
+        the batch's admission)."""
         def __init__(self, connection):
-            self._connection, self._last = connection, ""
+            self._connection, self._publishing = connection, False
 
         def execute(self, sql, *args):
-            self._last = sql
+            if sql.lstrip().upper().startswith("UPDATE") and "indexed_chunk_version" in sql:
+                self._publishing = True
             return self._connection.execute(sql, *args)
 
         def commit(self):
-            if "indexed_chunk_version" in self._last:
+            if self._publishing:
+                self._publishing = False
                 raise sqlite3.OperationalError("injected: disk I/O error")
             return self._connection.commit()
 
@@ -208,6 +233,8 @@ def test_sqlite_commit_failure_after_writing_leaves_the_previous_version_live(en
             return getattr(self._connection, name)
 
     monkeypatch.setattr("syami.application.documents.processing.get_connection",
+                        lambda *a, **k: FailingCommit(real_connect(*a, **k)))
+    monkeypatch.setattr("syami.application.documents.publisher.get_connection",
                         lambda *a, **k: FailingCommit(real_connect(*a, **k)))
     env.process()
     assert_no_stale_or_invalid_results(env, ["alphaword", "epsilonword", "kalman"])
@@ -272,6 +299,10 @@ def test_failed_vector_delete_never_returns_a_deleted_file(env, monkeypatch):
     assert env.admitted("betaword") == []  # but never admitted
     monkeypatch.undo()
     env.cycle()
+    assert find_inconsistencies(env.db, env.store) == []
+    assert env.admitted("betaword") == []  # held in case it moved (S4): kept, never admitted
+    _end_holds(env.db)  # the post-absence round (the cycle's scan) is done; past the minimum time
+    env.reconcile()
     assert find_inconsistencies(env.db, env.store) == []
     assert env.store.search_chunks_lexical("betaword") == []
 

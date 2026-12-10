@@ -88,19 +88,31 @@ def _directory_identity(path: str) -> tuple[int, int] | None:
     return (info.st_dev, info.st_ino) if info.st_ino else None
 
 
-def scan_directory(
-    root_path: str,
-    should_exclude: Callable[[str, bool], bool] | None = None,
-    on_error: Callable[[str, OSError, bool], None] | None = None,
-    on_skip: Callable[[str, str], None] | None = None,
-) -> Iterator[FileMetadata]:
-    """Yield metadata for every non-excluded file under root_path, recursively (rules above)."""
+def directory_identity(path: str) -> tuple[int, int] | None:
+    """(volume, file index) of a folder, or None: the loop guard's key (also kept by durable traversal, S6)."""
+    return _directory_identity(path)
+
+
+def check_root(root_path: str) -> str:
+    """The root as spelled on disk; raises if it is missing or not a folder."""
     root = true_case_root(root_path)
     if not os.path.exists(root):
         raise FileNotFoundError(f"Directory does not exist: {root}")
     if not os.path.isdir(root):
         raise NotADirectoryError(f"Not a directory: {root}")
+    return root
 
+
+def list_directory(
+    current: str,
+    folders: list[str],
+    should_exclude: Callable[[str, bool], bool] | None = None,
+    on_error: Callable[[str, OSError, bool], None] | None = None,
+    on_skip: Callable[[str, str], None] | None = None,
+) -> Iterator[FileMetadata]:
+    """One folder's files (rules above), not recursive. Its child folders to visit (not links, not excluded) are
+    appended to `folders` once the listing has been read. A folder that cannot be listed is reported through
+    `on_error(current, error, True)` and yields nothing."""
     exclude = should_exclude or (lambda path, is_directory: False)
 
     def error(path: str, problem: OSError, is_directory: bool) -> None:
@@ -111,6 +123,59 @@ def scan_directory(
         if on_skip is not None:
             on_skip(kind, path)
 
+    try:
+        with os.scandir(current) as listing:
+            entries = list(listing)  # closed at once: no handle is held while the caller pauses
+    except OSError as problem:
+        error(current, problem, True)
+        return
+
+    for entry in entries:
+        path = entry.path
+        if is_link(entry):
+            skip("link", path)
+            continue
+        try:
+            is_directory = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            is_directory = False
+        if is_directory:
+            if not exclude(path, True):
+                folders.append(path)
+            continue
+        if exclude(path, False):
+            continue
+        try:
+            listed = entry.stat(follow_symlinks=False)  # from the directory listing: opens nothing
+        except OSError as problem:
+            error(path, problem, False)
+            continue
+        name = entry.name
+        if attributes_cloud_only(getattr(listed, "st_file_attributes", 0)):
+            yield FileMetadata(path=path, filename=name, extension=PurePath(name).suffix.lower(),
+                               size=listed.st_size, created_at=creation_time(listed),
+                               modified_at=listed.st_mtime, indexed_at=time.time(), file_id=None,
+                               cloud_only=True)
+            continue
+        try:
+            info = os.stat(path)  # a local file: the full record, with its file identity
+        except OSError as problem:
+            error(path, problem, False)
+            continue
+        yield FileMetadata(path=path, filename=name, extension=PurePath(name).suffix.lower(),
+                           size=info.st_size, created_at=creation_time(info), modified_at=info.st_mtime,
+                           indexed_at=time.time(), file_id=file_identity(info))
+
+
+def scan_directory(
+    root_path: str,
+    should_exclude: Callable[[str, bool], bool] | None = None,
+    on_error: Callable[[str, OSError, bool], None] | None = None,
+    on_skip: Callable[[str, str], None] | None = None,
+) -> Iterator[FileMetadata]:
+    """Yield metadata for every non-excluded file under root_path, recursively (rules above), in one pass held in
+    memory. The scanner proper (application/indexing.py) walks the same folders through a durable frontier."""
+    root = check_root(root_path)
     visited: set[tuple[int, int]] = set()
     stack = [root]
     while stack:
@@ -118,50 +183,10 @@ def scan_directory(
         identity = _directory_identity(current)
         if identity is not None:
             if identity in visited:
-                skip("loop", current)
+                if on_skip is not None:
+                    on_skip("loop", current)
                 continue
             visited.add(identity)
-        try:
-            with os.scandir(current) as listing:
-                entries = list(listing)  # closed at once: no handle is held while the caller pauses
-        except OSError as problem:
-            error(current, problem, True)
-            continue
-
         folders: list[str] = []
-        for entry in entries:
-            path = entry.path
-            if is_link(entry):
-                skip("link", path)
-                continue
-            try:
-                is_directory = entry.is_dir(follow_symlinks=False)
-            except OSError:
-                is_directory = False
-            if is_directory:
-                if not exclude(path, True):
-                    folders.append(path)
-                continue
-            if exclude(path, False):
-                continue
-            try:
-                listed = entry.stat(follow_symlinks=False)  # from the directory listing: opens nothing
-            except OSError as problem:
-                error(path, problem, False)
-                continue
-            name = entry.name
-            if attributes_cloud_only(getattr(listed, "st_file_attributes", 0)):
-                yield FileMetadata(path=path, filename=name, extension=PurePath(name).suffix.lower(),
-                                   size=listed.st_size, created_at=creation_time(listed),
-                                   modified_at=listed.st_mtime, indexed_at=time.time(), file_id=None,
-                                   cloud_only=True)
-                continue
-            try:
-                info = os.stat(path)  # a local file: the full record, with its file identity
-            except OSError as problem:
-                error(path, problem, False)
-                continue
-            yield FileMetadata(path=path, filename=name, extension=PurePath(name).suffix.lower(),
-                               size=info.st_size, created_at=creation_time(info), modified_at=info.st_mtime,
-                               indexed_at=time.time(), file_id=file_identity(info))
+        yield from list_directory(current, folders, should_exclude, on_error, on_skip)
         stack.extend(reversed(folders))

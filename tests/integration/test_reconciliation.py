@@ -53,7 +53,7 @@ def _row(db, document_id):
 def test_reconcile_repairs_all_differences(tmp_path):
     db = tmp_path / "s.db"
     init_db(db)
-    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
 
     _insert(db, 1, "c:\\d1.txt", **_write(store, 1))
     _insert(db, 2, "c:\\tombstone.txt", deleted_at=time.time(), **_write(store, 2))
@@ -120,7 +120,7 @@ class CountingEmbedder:
 def _repair_setup(tmp_path, filename, **sqlite_values):
     db = tmp_path / "s.db"
     init_db(db)
-    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
     live = _write(store, 7)  # stored as "d7.txt": extension .txt, modified_at 1.0
     _insert(db, 7, f"c:\\notes\\{filename}", filename=filename, vector_sync_pending=1, **live, **sqlite_values)
     return db, store
@@ -177,7 +177,7 @@ def test_consistency_checker_finds_each_kind_and_reconcile_clears_them(tmp_path)
 
     db = tmp_path / "s.db"
     init_db(db)
-    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
     live = _write(store, 1)
     _insert(db, 1, "c:\d1.txt", **live)
     store.write_document(1, None, [chunk_record(1, 0, "leftover from a crash", _vector())])  # not live

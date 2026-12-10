@@ -55,3 +55,8 @@ def default_sqlite_path() -> Path:
 
 def default_lancedb_path() -> Path:
     return resolve_paths().lancedb_path
+
+
+def data_root_for(db_path=None) -> Path:
+    """The data folder of a SQLite file: where its index folders, settings.json and models live."""
+    return Path(db_path if db_path is not None else default_sqlite_path()).resolve().parent

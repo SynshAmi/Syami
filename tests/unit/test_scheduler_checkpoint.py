@@ -14,7 +14,7 @@ class FakeWorker:
         self.batches = []
         return {"claimed": claimed, "completed": claimed, "unsupported": 0, "failed": 0}
 
-    def run_once(self, batch_size=10):
+    def run_once(self, batch_size=10, will_yield=None):
         claimed = self.batches.pop(0) if self.batches else 0
         return {"claimed": claimed, "completed": claimed, "unsupported": 0, "failed": 0}
 

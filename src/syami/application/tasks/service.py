@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-import os
 from pathlib import Path
 
 from syami.application.tasks.executor import Executor
@@ -25,6 +24,7 @@ from syami.application.tasks.journal import DuplicateExecution, Journal
 from syami.application.tasks.planning import TaskEnvironment, build_preview, default_protected
 from syami.application.tasks.recovery import recover
 from syami.application.tasks.undo import build_undo_preview
+from syami.infrastructure.runtime.owner_lock import FileLock
 from syami.domain.tasks import HistoryEntry, Preview, RecoveryReport, TaskReport, TaskSpec, TaskType
 
 logger = logging.getLogger(__name__)
@@ -48,45 +48,9 @@ class TaskLockHeld(RuntimeError):
     """Another Syami session is running file tasks."""
 
 
-class _SessionLock:
-    def __init__(self, path: Path):
-        self.path = path
-        self._handle = None
-
-    def acquire(self) -> bool:
-        if self._handle is not None:
-            return True
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(self.path, "a+b")
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:  # pragma: no cover
-                import fcntl
-
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            handle.close()
-            return False
-        self._handle = handle
-        return True
-
-    def release(self) -> None:
-        if self._handle is None:
-            return
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                self._handle.seek(0)
-                msvcrt.locking(self._handle.fileno(), msvcrt.LK_UNLCK, 1)
-        except OSError:
-            pass
-        self._handle.close()
-        self._handle = None
+# The session lock is the shared byte-range file lock (owner_lock.FileLock). Lock order (G1.1): the index lock
+# (index.lock) is taken before this one, never after; both are only tried, never waited for.
+_SessionLock = FileLock
 
 
 def default_environment(db_path: Path, workspace_roots: tuple[str, ...] = ()) -> TaskEnvironment:

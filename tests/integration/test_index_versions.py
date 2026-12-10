@@ -132,6 +132,14 @@ def test_registry_adopts_the_existing_folder_as_the_active_index(env):
     assert (record.state, record.directory.name, record.is_current) == ("active", "lancedb", True)
 
 
+def test_queueing_after_a_pipeline_change_works_page_by_page(env, monkeypatch):
+    """S8: queue_outdated commits one page of ids at a time; every page is covered, whatever the page size."""
+    monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, "text", 3)
+    monkeypatch.setattr(processing, "QUEUE_PAGE", 1)
+    assert queue_outdated(env.db) == 2
+    assert {d["processing_status"] for d in env.documents().values() if d["extension"] == ".txt"} == {"pending"}
+
+
 def test_pipeline_change_reprocesses_in_place_and_stays_searchable(env, monkeypatch):
     before = env.documents()["notes.txt"]
     monkeypatch.setitem(processing.EXTRACTOR_VERSIONS, "text", 3)
@@ -168,15 +176,18 @@ def test_crash_during_reprocess_leaves_exactly_one_live_version(env, monkeypatch
     store = active(env.db)
     service = env.service()
     service._vector_store = store
-    original = store.write_document
+    worker = DocumentProcessingWorker(processing_service=service, db_path=env.db)
+    # The write step of either publisher (G1.5): one document's write, or a batch's chunk append.
+    step = "append_rows" if worker.publisher_mode == "batched" else "write_document"
+    original = getattr(store, step)
 
     def crash_after_write(*args, **kwargs):
         original(*args, **kwargs)
         raise SimulatedCrash()
 
-    monkeypatch.setattr(store, "write_document", crash_after_write)
+    monkeypatch.setattr(store, step, crash_after_write)
     with pytest.raises(SimulatedCrash):
-        DocumentProcessingWorker(processing_service=service, db_path=env.db).run(batch_size=10)
+        worker.run(batch_size=10)
     assert len(store.search_chunks_lexical("alphaword")) == 2  # both versions are stored...
     assert len(env.admitted("alphaword")) == 1  # ...exactly one is valid
 
@@ -330,9 +341,9 @@ def test_a_decision_covers_only_the_files_it_names(env, new_model, monkeypatch):
     service = env.service(new_model)
     _make_unavailable(service, monkeypatch, "notes.txt")
     seen = maintain_indexes(env.db, service)["content_loss"]  # the owner looks: one file
-    _make_unavailable(service, monkeypatch, "notes.txt", "other.txt")
-    os.utime(env.root / "other.txt", (1_700_000_000, 1_700_000_000))
-    env.scan()  # other.txt's metadata changed (its content stays searchable), so it is rebuilt: unavailable
+    _make_unavailable(service, monkeypatch, "notes.txt", "renamed.txt")
+    os.rename(env.root / "other.txt", env.root / "renamed.txt")
+    env.scan()  # other.txt was renamed (its content stays searchable), so it is rebuilt: unavailable
     build_step(env.db, service)
     with pytest.raises(SwitchRefused) as refused:
         switch_to_build(env.db, accept_content_loss=seen)

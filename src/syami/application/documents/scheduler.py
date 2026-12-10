@@ -1,21 +1,48 @@
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
+from syami.application.documents.upkeep import upkeep_for
 from syami.application.documents.worker import DocumentProcessingWorker
 from syami.infrastructure.database.db import get_connection, init_db
+from syami.infrastructure.runtime.disk_space import (
+    PUBLISH_PEAK_BYTES,
+    SCAN_PEAK_BYTES,
+    StorageGuard,
+    guard_for_database,
+)
 
 
 logger = logging.getLogger(__name__)
 
 
+def _sum_counts(total: dict[str, Any] | None, batch: dict[str, Any]) -> dict[str, Any]:
+    """Processing counts of the cycle's slices, added up (a refusal for space is kept as it is)."""
+    if total is None:
+        return dict(batch)
+    for key, value in batch.items():
+        if isinstance(value, int) and isinstance(total.get(key, 0), int):
+            total[key] = total.get(key, 0) + value
+        else:
+            total[key] = value
+    return total
+
+
 class DocumentProcessingScheduler:
     """Runs the indexing cycle on a background thread (IMPLEMENTATION_PLAN S2.9).
 
-    One cycle: scan every enabled scope, process pending documents, then
-    reconcile LanceDB with SQLite. A failure in one step is logged and does
-    not stop the others.
+    One cycle: sweep every enabled scope, process pending documents, then
+    reconcile LanceDB with SQLite (interleaved in the session's lane, S6: see
+    `run_cycle`). A failure in one step is logged and does not stop the others.
+
+    Free space (Group 0): before each folder scan, each scan commit and each processing batch, the data
+    folder's StorageGuard is asked whether the step may write. A refusal ends the cycle there
+    (`result["stopped"] = "storage"`, `result["storage"]` = the refusal): committed work stays, nothing is
+    retried until the next cycle (the lane's interval, or `/scan`), which checks free space again. The index
+    stores check every write themselves as well, so a step that does not pass through here (the reconciler,
+    a rebuild) is still refused before it writes.
     """
 
     def __init__(
@@ -29,8 +56,15 @@ class DocumentProcessingScheduler:
         reconcile_function: Callable[..., Any] | None = None,
         embedder: Any | None = None,
         index_maintenance: Callable[..., dict[str, Any]] | None = None,
+        space_guard: StorageGuard | None = None,
+        process_slice_seconds: float = 20.0,
+        scan_slice_seconds: float = 20.0,
     ):
         self._db_path = db_path
+        self._space_guard = space_guard
+        # The lane's fair loop (S6): processing and folder sweeping take turns in slices of at most this long.
+        self._process_slice_seconds = process_slice_seconds
+        self._scan_slice_seconds = scan_slice_seconds
 
         # One embedding model serves processing and the reconciler's filename re-embedding.
         # It loads lazily, on first use.
@@ -136,6 +170,25 @@ class DocumentProcessingScheduler:
         finally:
             connection.close()
 
+    def _workspace_first(self, paths: list[str]) -> list[str]:
+        """The folders holding the active workspace's roots first (S7), the rest after them in order. Only the
+        first turn changes: suspended sweeps then take turns as usual, so the others still advance each cycle."""
+        from syami.application import workspaces as ws
+
+        try:
+            active = ws.active_workspace(self._db_path)
+        except Exception:  # no workspace tables yet (tools on an old database): keep the order
+            return paths
+        if active is None:
+            return paths
+        keys = [root.key for root in active.roots]
+        focus = [path for path in paths if any(ws.inside(key, path) or ws.inside(path, key) for key in keys)]
+        return focus + [path for path in paths if path not in focus]
+
+    @property
+    def space_guard(self) -> StorageGuard:
+        return self._space_guard if self._space_guard is not None else guard_for_database(self._db_path)
+
     def _store(self) -> Any:
         if self._fixed_store is not None:
             return self._fixed_store
@@ -143,31 +196,93 @@ class DocumentProcessingScheduler:
 
         return active_store(self._db_path)
 
-    def run_cycle(self, checkpoint: Callable[[str], bool] | None = None) -> dict[str, Any]:
-        """Scan, maintain the index, process, reconcile.
+    def run_cycle(self, checkpoint: Callable[[str], bool] | None = None,
+                  will_yield: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """One indexing cycle: sweep every enabled folder, maintain the index, process, reconcile.
 
         While a separate index is being built (D-050), normal processing pauses: scans still record
         changes, and the build picks them up before it can be switched to.
 
         With `checkpoint` (the session's background lane, M2), `checkpoint(stage)` is called before
-        each step (`scan` before each folder, `maintain`, `process`, `reconcile`) and between
-        processing batches.
-        It may block (pause, or yield to an interactive turn); returning False stops the cycle
-        there, leaving every completed step in place (`result["stopped"]`).
+        each step (`scan` before each sweep slice, `maintain`, `process`, `reconcile`) and between
+        processing batches and scan commits. It may block (pause, or yield to an interactive turn); returning False
+        stops the cycle there, leaving every completed step in place (`result["stopped"]`).
 
-        Without `checkpoint` the worker drains the queue in one call, as before.
+        The lane's cycle is a bounded, fair loop (S6, replacing the pending-first bridge): before each slice of
+        folder sweeping, documents waiting to be read get a processing slice (at most `process_slice_seconds`), so
+        a long sweep never holds back what is already found, and the sweep gets its slice (at most
+        `scan_slice_seconds`) however much is waiting, so discovery always advances. A sweep that does not finish
+        in its slice is suspended and resumed in the next one (indexing.py: durable traversal); folders take turns.
+        A sweep that resumed one an earlier session or cycle left unfinished is followed by a fresh one in the same
+        cycle: the folders its earlier runs listed are revalidated. Then the queue is drained, batch by batch.
+
+        Without `checkpoint` (tools, the scheduler's own thread) each folder is swept in one call and the worker
+        drains the queue in one call, as before.
+
+        `will_yield` (the lane's): true while the lane has been asked to yield (a user turn, a pause, an exclusive
+        section, a stop). The batched publisher (G1.5) flushes then, so nothing prepared waits through a turn.
         """
         result: dict[str, Any] = {"scans": 0, "scan_failures": 0, "processing": None, "index": {"state": "current"}}
 
         def proceed(stage: str) -> bool:
-            if checkpoint is None or checkpoint(stage):
+            if checkpoint is not None and not checkpoint(stage):
+                result["stopped"] = stage
+                return False
+            # Steps that grow storage start only with enough free space (checked fresh, after any wait).
+            estimate = {"scan": SCAN_PEAK_BYTES, "process": PUBLISH_PEAK_BYTES}.get(stage)
+            if estimate is not None:
+                verdict = self.space_guard.check("scan" if stage == "scan" else "publish", estimate)
+                if not verdict.ok:
+                    result["stopped"], result["storage"] = "storage", verdict
+                    return False
+            return True
+
+        maintained = [False]
+
+        def maintain() -> bool:
+            """Index maintenance, once per cycle, before the first processing. False when the cycle stopped."""
+            if maintained[0]:
                 return True
-            result["stopped"] = stage
-            return False
+            if not proceed("maintain"):
+                return False
+            maintained[0] = True
+            self._repair_fulltext(self._store())
+            if self._index_maintenance is not None:
+                try:
+                    result["index"] = self._index_maintenance(db_path=self._db_path)
+                except Exception as error:  # unknown index state: do not process into it this cycle
+                    result["index"] = {"state": "error", "error": type(error).__name__}
+                    logger.warning("Index maintenance failed (%s); processing waits for the next cycle.",
+                                   type(error).__name__)
+            if self._index_ready(result):
+                from syami.application.documents.processing import queue_outdated
+
+                result["reprocess_queued"] = queue_outdated(self._db_path)
+            return True
+
+        def process(deadline: float | None) -> bool:
+            """A processing step (a slice with `deadline`). False when the cycle stopped."""
+            if not proceed("process"):
+                return False
+            batch = self._process(proceed if checkpoint is not None else None, will_yield, deadline=deadline)
+            result["processing"] = _sum_counts(result["processing"], batch)
+            if "storage" in batch:
+                result["stopped"], result["storage"] = "storage", batch["storage"]
+            return "stopped" not in result
 
         store = self._store()
-
-        for path in self._enabled_scope_paths():
+        interleaved = checkpoint is not None and self._scan_takes_checkpoint
+        queue = self._workspace_first(self._enabled_scope_paths())
+        revalidate: set[str] = set()  # resumed sweeps: one fresh sweep follows in this cycle
+        first_run: set[str] = set()
+        while queue:
+            path = queue.pop(0)
+            if interleaved and self._claimable_work():
+                if not maintain():
+                    return result
+                if self._index_ready(result):
+                    if not process(time.monotonic() + self._process_slice_seconds):
+                        return result
             if not proceed("scan"):
                 return result
             # Re-check after the checkpoint: a folder removed while the cycle waited there (the lane's
@@ -175,12 +290,24 @@ class DocumentProcessingScheduler:
             if path not in self._enabled_scope_paths():
                 continue
             try:
-                if self._scan_takes_checkpoint and checkpoint is not None:
-                    report = self._scan(path, db_path=self._db_path, vector_store=store, checkpoint=proceed)
+                if interleaved:
+                    report = self._scan(path, db_path=self._db_path, vector_store=store, checkpoint=proceed,
+                                        deadline=time.monotonic() + self._scan_slice_seconds)
                     if "stopped" in result:
                         return result  # the lane stopped the cycle inside this scan
-                    if getattr(report, "outcome", None) == "stopped":
+                    outcome = getattr(report, "outcome", None)
+                    if path not in first_run:
+                        first_run.add(path)
+                        if getattr(report, "resumed", False):
+                            revalidate.add(path)
+                    if outcome == "suspended":
+                        queue.append(path)  # its slice is over: the other folders take their turn first
+                        continue
+                    if outcome == "stopped":
                         continue  # the folder was removed while the scan waited
+                    if path in revalidate:
+                        revalidate.discard(path)
+                        queue.append(path)  # a fresh sweep over the folders listed before the interruption
                 else:
                     self._scan(path, db_path=self._db_path, vector_store=store)
                 result["scans"] += 1
@@ -190,24 +317,10 @@ class DocumentProcessingScheduler:
                 result["scan_failures"] += 1
                 logger.warning("A scope scan failed (%s); continuing.", type(error).__name__)
 
-        if not proceed("maintain"):
+        if not maintain():
             return result
-        if self._index_maintenance is not None:
-            try:
-                result["index"] = self._index_maintenance(db_path=self._db_path)
-            except Exception as error:  # unknown index state: do not process into it this cycle
-                result["index"] = {"state": "error", "error": type(error).__name__}
-                logger.warning("Index maintenance failed (%s); processing waits for the next cycle.",
-                               type(error).__name__)
-
-        if result["index"]["state"] in ("current", "switched"):
-            from syami.application.documents.processing import queue_outdated
-
-            result["reprocess_queued"] = queue_outdated(self._db_path)
-            if not proceed("process"):
-                return result
-            result["processing"] = self._process(proceed if checkpoint is not None else None)
-            if "stopped" in result:
+        if self._index_ready(result):
+            if not process(None):
                 return result
 
         if not proceed("reconcile"):
@@ -221,19 +334,107 @@ class DocumentProcessingScheduler:
 
         return result
 
-    def _process(self, proceed: Callable[[str], bool] | None) -> dict[str, Any]:
-        """The worker drains the queue (`run`). With `proceed`, it goes one batch at a time
-        (`run_once`), asking `proceed` before each further batch."""
+    @staticmethod
+    def _index_ready(result: dict[str, Any]) -> bool:
+        return result["index"].get("state") in ("current", "switched")
+
+    def _claimable_work(self) -> bool:
+        """Documents the worker would claim now: pending, or failed with a retry due."""
+        try:
+            connection = get_connection(self._db_path)
+            try:
+                return connection.execute(
+                    "SELECT 1 FROM documents WHERE deleted_at IS NULL AND (processing_status = 'pending' OR "
+                    "(processing_status = 'failed' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?)) LIMIT 1",
+                    (time.time(),)).fetchone() is not None
+            finally:
+                connection.close()
+        except Exception as error:  # never let this check stop the cycle
+            logger.warning("Could not check pending work (%s).", type(error).__name__)
+            return False
+
+    def _repair_fulltext(self, store: Any) -> None:
+        """Create a missing full-text index of the active store (G1.2: readers only report it). Every cycle opens
+        the tables on a writable store, which creates it; a reader's request is then cleared. A failure is
+        logged and retried next cycle: word-match searches stay degraded meanwhile, nothing else waits."""
+        if store is None or getattr(store, "read_only", True) or not callable(getattr(store, "repair_fts", None)):
+            return
+        try:
+            store.repair_fts()
+        except Exception as error:
+            logger.warning("Full-text index repair failed (%s); it is retried next cycle.", type(error).__name__)
+            return
+        if self._fixed_store is None:
+            from syami.application.index_registry import take_fts_repair_request
+
+            try:
+                take_fts_repair_request(self._db_path)
+            except Exception:
+                pass
+
+    def _process(self, proceed: Callable[[str], bool] | None,
+                 will_yield: Callable[[], bool] | None = None, deadline: float | None = None) -> dict[str, Any]:
+        """The worker drains the queue (`run`). With `proceed` (the session's lane), it goes one batch at a
+        time (`run_once`), asking `proceed` before each further batch.
+
+        After each batch (after the drain, without `proceed`), the active store gets its interim upkeep
+        (upkeep.py): compaction and a full-text update once enough documents were published since the last
+        one. A batch refused for free space ends processing for this cycle (`storage` in the result).
+
+        With the batched publisher (G1.5), the worker's buffer outlives each `run_once`; it is flushed when the lane
+        will yield (before the checkpoint), when processing ends for this cycle, and when the cycle stops."""
+        store = self._store()
         if proceed is None:
-            return self._worker.run(batch_size=self._batch_size)
-        total = {"claimed": 0, "completed": 0, "unsupported": 0, "failed": 0}
-        while True:
-            batch = self._worker.run_once(batch_size=self._batch_size)
-            if not batch.get("claimed"):
-                return total
-            for key in total:
+            drained = self._worker.run(batch_size=self._batch_size)
+            if drained.get("completed") and store is not None:
+                upkeep_for(store).published(store, drained["completed"])
+            return drained
+        total: dict[str, Any] = {"claimed": 0, "completed": 0, "unsupported": 0, "failed": 0}
+        batched = getattr(self._worker, "publisher", None) is not None
+
+        def add(batch: dict[str, Any]) -> None:
+            for key in ("claimed", "completed", "unsupported", "failed"):
                 total[key] += batch.get(key, 0)
+            for key in ("rejected", "flushes"):
+                if batch.get(key):
+                    total[key] = total.get(key, 0) + batch[key]
+            if batch.get("completed") and store is not None:
+                upkeep_for(store).published(store, batch["completed"])
+            if "storage" in batch:
+                total["storage"] = batch["storage"]
+
+        def flush(reason: str) -> dict[str, Any]:
+            flushed = self._worker.flush(reason) if batched else {}
+            if flushed:
+                add(flushed)
+            return flushed
+
+        while True:
+            if batched:
+                batch = self._worker.run_once(batch_size=self._batch_size, will_yield=will_yield, keep_buffer=True)
+            else:  # the single publisher stops between documents when the lane must yield (S8)
+                batch = (self._worker.run_once(batch_size=self._batch_size, will_yield=will_yield)
+                         if will_yield is not None else self._worker.run_once(batch_size=self._batch_size))
+            add(batch)
+            if "storage" in batch:
+                flush("storage")
+                return total
+            if not batch.get("claimed"):
+                final = flush("cycle_end")
+                # A failed batch went back to pending to be retried one at a time: go round again.
+                if not (final.get("released") and "storage" not in final
+                        and getattr(self._worker.publisher, "isolating", False)):
+                    return total
+                if not proceed("process"):
+                    return total
+                continue
+            if will_yield is not None and will_yield():
+                flush("yield")
+            if deadline is not None and time.monotonic() >= deadline:
+                flush("budget")
+                return total
             if not proceed("process"):
+                flush("stop")
                 return total
 
     def trigger_now(self) -> dict[str, Any]:

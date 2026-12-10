@@ -8,7 +8,8 @@ import unicodedata
 
 from syami.domain.search import normalize_filename_key
 
-from syami.infrastructure.database.migrations import migrate
+from syami.infrastructure.database.migrations import BACKUP_BEFORE_VERSION, LATEST_SCHEMA_VERSION, migrate
+from syami.infrastructure.runtime.owner_lock import MigrationBackupRefused, ownership_for
 from syami.infrastructure.runtime.paths import default_sqlite_path
 
 
@@ -31,14 +32,80 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path | str | None = None) -> None:
-    """Create or upgrade the schema (migrations.py) and enable WAL journaling."""
+    """Create or upgrade the schema (migrations.py) and enable WAL journaling.
+
+    When the schema is current this only reads `user_version`: no write, no lock, so readers, observers and
+    one-shot commands never change the database here (G1.1). A newer schema is refused as before. An older (or
+    new, empty) database is migrated only under the data folder's index lock (owner_lock): by the process that
+    owns the index, or by a process that can take the lock for the migration; otherwise SchemaUpgradeBlocked is
+    raised and nothing changes.
+
+    Before an existing database is migrated past BACKUP_BEFORE_VERSION, a copy is kept next to it
+    (`backup_path`, SQLite's online backup). It needs that much free space above the reserve; otherwise
+    MigrationBackupRefused is raised and nothing changes (the upgrade waits for space).
+    """
+    db_path = Path(db_path) if db_path is not None else default_sqlite_path()
     connection = get_connection(db_path)
     try:
-        # WAL lets readers proceed while one writer commits; it persists in the file.
-        connection.execute("PRAGMA journal_mode = WAL")
-        migrate(connection)
+        current = connection.execute("PRAGMA user_version").fetchone()[0]
+        if current == LATEST_SCHEMA_VERSION:
+            return
+        if current > LATEST_SCHEMA_VERSION:
+            migrate(connection)  # raises: newer than this Syami, nothing is modified
     finally:
         connection.close()
+    with ownership_for(db_path).migration_guard():
+        connection = get_connection(db_path)
+        try:
+            # WAL lets readers proceed while one writer commits; it persists in the file.
+            connection.execute("PRAGMA journal_mode = WAL")
+            current = connection.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < current < BACKUP_BEFORE_VERSION <= LATEST_SCHEMA_VERSION:
+                _backup_before_migration(connection, db_path)
+            migrate(connection)
+        finally:
+            connection.close()
+
+
+def sqlite_runtime() -> tuple[str, bool]:
+    """The SQLite library this Python uses, and whether its version is in a range affected by the rare WAL-reset
+    corruption bug fixed in SQLite 3.51.3 (< 3.44.6, 3.45.0-3.50.6, 3.51.0-3.51.2; G1.7)."""
+    version = sqlite3.sqlite_version
+    try:
+        parts = tuple(int(x) for x in version.split(".")[:3])
+    except ValueError:
+        return version, False
+    affected = parts < (3, 44, 6) or (3, 45, 0) <= parts <= (3, 50, 6) or (3, 51, 0) <= parts <= (3, 51, 2)
+    return version, affected
+
+
+def backup_path(db_path: Path | str, version: int = BACKUP_BEFORE_VERSION) -> Path:
+    """Where the copy taken before migrating to `version` is kept (`syami.db.pre11.bak`)."""
+    db_path = Path(db_path)
+    return db_path.with_name(f"{db_path.name}.pre{version}.bak")
+
+
+def _backup_before_migration(connection: sqlite3.Connection, db_path: Path) -> None:
+    """Copy the database before the upgrade. An existing copy (an earlier interrupted upgrade) is kept: it is the
+    pre-upgrade state, since the database is not changed until the copy is complete. Written to a temporary
+    name and renamed, so a copy cut short by a kill is never taken for a complete one."""
+    target = backup_path(db_path)
+    if target.exists():
+        return
+    from syami.infrastructure.runtime.disk_space import guard_for_database
+
+    size = sum(p.stat().st_size for p in (db_path, Path(f"{db_path}-wal")) if p.exists())
+    verdict = guard_for_database(db_path).check("backup", size)
+    if not verdict.ok:
+        raise MigrationBackupRefused(db_path, verdict.describe())
+    partial = target.with_name(target.name + ".partial")
+    partial.unlink(missing_ok=True)  # a copy cut short by a kill: start again
+    copy = sqlite3.connect(partial)
+    try:
+        connection.backup(copy)
+    finally:
+        copy.close()
+    os.replace(partial, target)
 
 
 def _by_key(connection: sqlite3.Connection, column: str, value: str, limit: int | None) -> list[sqlite3.Row]:

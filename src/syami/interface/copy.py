@@ -48,28 +48,32 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/search all <words>", "search every workspace (a plain search looks in the active one)"),
     ("/workspaces", "list workspaces  ·  /workspaces use|new|info|remove <name>  ·  /workspaces rename <new name>"),
     ("/folders", "the active workspace's folders  ·  /folders add <path>  ·  /folders remove <n|path>"),
-    ("/exclusions", "list rules  ·  add [-w] <path|*.ext> (-w: this workspace only)  ·  remove user:<n>  ·  "
-                    "on|off <rule>  ·  why <path>"),
-    ("/scan", "scan the folders now (indexing runs in the background)"),
-    ("/pause, /resume", "pause or resume background indexing"),
-    ("/status", "folders, index, queue and models"),
-    ("/models", "models Syami can use  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
-    ("/llm", "the local language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
+    ("/scan", "look for new and changed files now"),
+    ("/status", "what Syami is doing: folders, progress, storage"),
     ("/memory", "what I remember about your preferences  ·  set <preference> <value>  ·  forget <preference>  ·  "
                 "clear  ·  pause | resume  ·  dismiss | reconsider  ·  or just say \"keep replies short from now on\""),
     ("/mascot", "on · off (hide Syami; sleep and wake work too)  ·  auto · sixel · blocks · text (saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
 )
+# Optional set-up and fine-tuning: shown apart in /help, so everyday use never needs them.
+HELP_ADVANCED_INTRO = "Advanced (optional set-up and fine-tuning; not needed day to day):"
+HELP_ADVANCED: tuple[tuple[str, str], ...] = (
+    ("/exclusions", "what Syami leaves out  ·  add [-w] <path|*.ext> (-w: this workspace only)  ·  remove user:<n>  ·  "
+                    "on|off <rule>  ·  why <path>"),
+    ("/pause, /resume", "pause or resume preparing files in the background"),
+    ("/models", "optional models  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
+    ("/llm", "the optional language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
+)
 
 _TASK_NAMES = {"delete": "delete", "find duplicates": "find duplicates", "clean up": "clean up"}
 
 MESSAGES = {
-    "no_folders": "No folders yet. Add one with /folders add <path>, and I'll index it in the background.",
-    "embedding_missing": ("The embedding model isn't installed, so search runs on names, words and dates only "
-                          "(no meaning-based matching). Install it with: "
-                          ".venv\\Scripts\\python -m syami.infrastructure.embedding --download"),
-    "embedding_failed": "The embedding model failed to load; search runs without meaning-based matching. See the log.",
+    "no_folders": "No folders yet. Add one with /folders add <path>, and I'll prepare it for search in the background.",
+    "embedding_missing": ("Search by meaning isn't set up, so I search by names, words and dates only. To add it, "
+                          "run setup.cmd in Syami's folder (it needs the network once)."),
+    "embedding_failed": ("Search by meaning couldn't start, so I search by names, words and dates only. Details "
+                         "are in Syami's log."),
     "cancelled": "Okay, dropped it.",
     "nothing_to_answer": "There's no open question to answer.",
     "answer_count": "Give one number per question ({expected}), e.g. 1 2.",
@@ -79,18 +83,21 @@ MESSAGES = {
     "item_range": "{handle} has {count} results; pick a number from 1 to {count}.",
     "broader_unavailable": "{handle} has nothing to relax: every result already meets only what you asked.",
     "no_more": "That's all of {handle} ({count} results).",
-    "scan_started": "Scanning your folders in the background. /status shows progress.",
-    "background_paused": "Background indexing paused. /resume continues it.",
-    "background_resumed": "Background indexing resumed.",
-    "background_off": "Background indexing isn't running in this mode.",
+    "scan_started": "Looking for new and changed files in the background. /status shows progress.",
+    "background_paused": "Paused preparing files for search. /resume continues.",
+    "background_resumed": "Preparing files for search again.",
+    "background_off": "Syami doesn't prepare files in the background in this mode.",
+    "indexing_elsewhere": "Another Syami window is keeping your files up to date, so this one leaves that to it. Searching works here as usual, and changes you make here are picked up by that window. Close it and this window takes over within half a minute.",
+    "indexing_taken_over": "The other Syami window has closed: this window now keeps your files up to date.",
+    "list_rescan_elsewhere": "Couldn't check your folders for changes before listing: another Syami window does that, so no complete list was made here. Use /list in that window, or close it and try again in half a minute.",
     "unknown_command": "I don't know /{command}. /help lists what I can do.",
     "folder_error": "{reason}",
     "exclusion_error": "{reason}",
     "usage": "That's not quite the form for /{command}. /help shows it.",
     "vision_missing": "Visual search needs the image model, which isn't installed. Install it once with: /models import clip-vit-b-32-laion2b (it stays on this computer).",
-    "vision_partial": "Visual search so far covers {done} of {total} images; the rest are encoded in the background.",
+    "vision_partial": "Visual search so far covers {done} of {total} pictures; the rest are being prepared in the background.",
     "vision_not_image": "{reference} isn't an image, so there is nothing to compare it with visually.",
-    "vision_not_encoded": "{reference} hasn't been read as an image yet (or it couldn't be decoded). Try again after the next background cycle.",
+    "vision_not_encoded": "Syami hasn't looked at {reference} as a picture yet (or couldn't open it). Try again in a few minutes.",
     "not_supported": "I can't handle that kind of request yet.",
     "model_error": "{reason}",
     "model_cancelled": "Stopped. Nothing was installed or changed.",
@@ -118,12 +125,12 @@ MESSAGES = {
     "reference_one": "That refers to {count} results; this works on one at a time. Pick one number.",
     "filter_unknown_type": "I don't know a file type called \"{what}\". Try pdf, word, slides, spreadsheets, images, or an extension.",
     "list_not_complete": "Not a complete list: \"{text}\" {reason}. /list takes file details only, e.g. /list pdf files in Downloads modified:<2024. For anything else, search and pick results by number.",
-    "list_rescan_failed": "Couldn't refresh the index before listing ({reason}), so no complete list was made. Try again, or /scan.",
+    "list_rescan_failed": "Couldn't check your folders for changes before listing ({reason}), so no complete list was made. Try again, or /scan.",
     "undo_not_possible": "{reason}",
     "tasks_locked": "Another Syami window is running file tasks, so this one won't. Use that window, or close it first.",
     "task_already_ran": "That approval was already used. Nothing ran twice.",
-    "recovery_failed": "Syami couldn't check for interrupted file tasks (see the log). Nothing was changed; it checks again next start.",
-    "exclusion_why_none": "Nothing leaves out {path}: it is indexed if it is inside one of your workspaces.",
+    "recovery_failed": "Syami couldn't check for interrupted file tasks (details in Syami's log). Nothing was changed; it checks again next start.",
+    "exclusion_why_none": "Nothing leaves out {path}: Syami includes it if it is inside one of your workspaces.",
 }
 
 

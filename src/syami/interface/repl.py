@@ -61,10 +61,10 @@ def _spinner_text(coordinator: SessionCoordinator, request: Request) -> str:
         from syami.application.llm.runtime import LLMState
 
         loaded = coordinator.llm.status().state is LLMState.READY
-        return "Thinking..." if loaded else "Thinking (starting the language model, a few seconds)..."
+        return "Thinking..." if loaded else "Thinking (getting ready, a few seconds)..."
     if request.kind in (RequestKind.SEARCH, RequestKind.ANSWER) or request.command == "broader":
         if coordinator.embedding_state is ModelState.LOADING:
-            return "Searching (loading the search model, first time this session)..."
+            return "Searching (getting ready: the first search takes a few seconds longer)..."
         return "Searching..."
     if request.command == "llm" and request.args[:1] == ("test",):
         return "Starting the language model (a few seconds; longer the first time on a GPU)..."
@@ -129,7 +129,7 @@ def execute(console: Console, coordinator: SessionCoordinator, request: Request,
 
         lane = coordinator.lane
         waiting = lane is not None and lane.busy
-        text = "Waiting for background indexing to reach a safe point..." if waiting else "Working..."
+        text = "Finishing what Syami is doing in the background first..." if waiting else "Working..."
         worker = threading.Thread(target=run, name="SyamiCommand", daemon=True)
         worker.start()
         with _status(console, companion, text):
@@ -167,8 +167,8 @@ def _workspace_line(console: Console, coordinator: SessionCoordinator) -> None:
     if summary is None:
         return
     pending = coordinator.pending_work()
-    status = (f"indexing in the background ({pending:,} waiting)" if pending else
-              "indexing in the background" if pending is None else "Ready")
+    status = (f"preparing files for search ({pending:,} to go)" if pending else
+              "preparing files for search" if pending is None else "Ready")
     console.print(Text.assemble(("Workspace: ", "muted"), (summary.workspace.name, "brand.soft"),
                                 (f" · {summary.documents:,} files · ", "muted"),
                                 (status, "ok" if status == "Ready" else "muted")))
@@ -218,7 +218,8 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             outcome = execute(console, coordinator, request, companion)
         except Exception as error:
             logger.exception("A request failed (%s).", type(error).__name__)
-            console.print(Text(f"Something went wrong ({type(error).__name__}). Details are in Syami's log.", "error"))
+            console.print(Text("Something went wrong with that request. Details are in Syami's log "
+                               "(the logs folder of Syami's data folder).", "error"))
             return None
         if outcome is not None:
             render(console, outcome)
@@ -260,6 +261,7 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
         unsubscribe()
         lane = coordinator.lane
         if lane is not None and lane.busy:
-            console.print(Text("Stopping background indexing at a safe point...", "muted"))
+            console.print(Text("Finishing what Syami is doing in the background, so it can continue next time...",
+                               "muted"))
         coordinator.shutdown(timeout=10.0)
     return 0

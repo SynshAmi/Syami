@@ -67,7 +67,7 @@ def setup(tmp_path):
     _write(late / f"late_{MARKER_LATE}.txt", f"Dummy late content {MARKER_LATE}.")
 
     db_path = tmp_path / "syami.db"
-    store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
     log = ProcessingLog()
     service = DocumentProcessingService(
         chunker=RecordingChunker(DocumentChunker(count_tokens=FakeEmbedder().count_tokens), log),

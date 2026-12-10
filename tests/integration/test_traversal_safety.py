@@ -191,7 +191,7 @@ def test_a_cloud_only_file_is_indexed_once_it_is_local(root, db, cloud_file):
     index_directory(str(root), db_path=db)
 
     row = documents(db)["cloud.pdf"]
-    assert row["content_hash"] == calculate_file_hash(str(cloud_file))
+    assert row["content_hash"] is None  # hashed by processing (S5), now that it is local
     assert row["processing_status"] == "pending"
 
 

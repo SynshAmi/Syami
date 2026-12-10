@@ -42,10 +42,13 @@ class TestIndexingIdentityIntegration(unittest.TestCase):
             self.assertEqual(doc["processing_status"], ExtractionStatus.PENDING.value)
             doc_id = doc["id"]
 
-            # Mark document as completed (simulating document worker processing)
+            # Mark document as completed (simulating document worker processing, which records the hash, S5)
+            from syami.infrastructure.filesystem.hasher import calculate_file_hash
+
+            digest = calculate_file_hash(doc["path"])
             conn.execute(
-                "UPDATE documents SET processing_status = ? WHERE id = ?",
-                (ExtractionStatus.COMPLETED.value, doc_id),
+                "UPDATE documents SET processing_status = ?, content_hash = ?, indexed_content_hash = ? WHERE id = ?",
+                (ExtractionStatus.COMPLETED.value, digest, digest, doc_id),
             )
             conn.commit()
 

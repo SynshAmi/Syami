@@ -1,15 +1,20 @@
 """What `/status` reports (M2): folders, index contents, the processing queue and failures.
 
-Read-only: it counts rows in SQLite and never touches files, LanceDB or the network. The session adds
-what only it knows (the background lane, the models) when it renders the report.
+`index_status` is read-only: it counts rows in SQLite and never touches files, LanceDB or the network.
+`storage_status` (Group 0) is read-only too: it walks the data folder (cached for a minute), measures free
+space, and reads the active index's own size from LanceDB without writing. The session adds what only it
+knows (the background lane, the models) when it renders the report.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import time
+from typing import Any
 
 from syami.application.folders import Folder, list_folders
 from syami.domain.document import ContentState, ExtractionStatus
 from syami.infrastructure.database.db import get_connection, init_db
+from syami.infrastructure.runtime.storage_accounting import Usage
 
 
 @dataclass(frozen=True)
@@ -22,28 +27,202 @@ class IndexStatus:
     awaiting_cleanup: int = 0  # tombstones the reconciler still has to finish
     index_model: str | None = None  # the active vector index's embedding model
     index_building: bool = False  # a separate index is being built (D-050)
+    held: int = 0  # files gone since a scan, hidden, their search data kept in case they moved (S4)
+    # S7: every live file in exactly one of COVERAGE_KEYS (they add up to `files`), and the measured time the
+    # waiting files need at the recent pace (None until there is enough recent work to measure).
+    coverage: dict[str, int] = field(default_factory=dict)
+    remaining_seconds: float | None = None
+
+
+# Non-overlapping, in this precedence: waiting to be read (pending or being read), could not be read yet,
+# searchable by contents, by name and details only (no readable text), a type Syami cannot read, and anything else
+# (searchable by name for now).
+COVERAGE_KEYS = ("waiting", "failed", "content", "details", "unsupported", "other")
+
+
+
+def _category(status: str | None, state: str | None) -> str:
+    """The one coverage category of a live file (COVERAGE_KEYS, in that precedence)."""
+    if status in (ExtractionStatus.PENDING.value, ExtractionStatus.PROCESSING.value):
+        return "waiting"
+    if status == ExtractionStatus.FAILED.value:
+        return "failed"
+    if state == ContentState.CONTENT_INDEXED.value:
+        return "content"
+    if state == ContentState.METADATA_ONLY.value:
+        return "details"
+    if ExtractionStatus.UNSUPPORTED.value in (state, status):
+        return "unsupported"
+    return "other"
+
+# The pace estimate (S7) is measured, never assumed: from the times the most recent files finished processing
+# (up to RATE_SAMPLES in the last RATE_WINDOW seconds, at least RATE_MIN_SAMPLES). A pause between two of them
+# counts as at most IDLE_GAP seconds of work, so time the lane spent idle or paused does not slow the pace down.
+RATE_SAMPLES = 50
+RATE_MIN_SAMPLES = 20
+RATE_WINDOW = 24 * 3600.0
+IDLE_GAP = 120.0
+
+
+def processing_rate(connection, now: float) -> float | None:
+    """Files per second at the recent pace, or None when too little recent work was measured."""
+    times = [row[0] for row in connection.execute(
+        "SELECT processed_at FROM documents WHERE processed_at > ? "
+        # `+`: read the newest from the processed_at index, never the status index (S8)
+        "AND +processing_status IN ('completed', 'unsupported', 'failed') ORDER BY processed_at DESC LIMIT ?",
+        (now - RATE_WINDOW, RATE_SAMPLES))]
+    if len(times) < RATE_MIN_SAMPLES:
+        return None
+    times.reverse()
+    busy = sum(min(later - earlier, IDLE_GAP) for earlier, later in zip(times, times[1:]))
+    if busy < 10.0:  # one batch published at once: no pace can be read from it
+        return None
+    return (len(times) - 1) / busy
 
 
 def index_status(db_path=None) -> IndexStatus:
     init_db(db_path)
     connection = get_connection(db_path)
     try:
-        live = "deleted_at IS NULL"
-        files = connection.execute(f"SELECT COUNT(*) FROM documents WHERE {live}").fetchone()[0]
+        # Every count from one pass over the table (S8: six passes took 4 s at 1M rows).
+        files = queued = failed = removed = 0
         content = {state.value: 0 for state in ContentState}
         content["not_processed"] = 0
+        coverage = dict.fromkeys(COVERAGE_KEYS, 0)
         for row in connection.execute(
-                f"SELECT content_state, COUNT(*) AS n FROM documents WHERE {live} GROUP BY content_state"):
-            content[row["content_state"] or "not_processed"] = row["n"]
-        queued = connection.execute(
-            f"SELECT COUNT(*) FROM documents WHERE {live} AND processing_status IN (?, ?)",
-            (ExtractionStatus.PENDING.value, ExtractionStatus.PROCESSING.value)).fetchone()[0]
-        failed = connection.execute(f"SELECT COUNT(*) FROM documents WHERE {live} AND processing_status = ?",
-                                    (ExtractionStatus.FAILED.value,)).fetchone()[0]
-        cleanup = connection.execute("SELECT COUNT(*) FROM documents WHERE deleted_at IS NOT NULL").fetchone()[0]
+                "SELECT processing_status AS status, content_state AS state, deleted_at IS NULL AS live, "
+                "COUNT(*) AS n FROM documents GROUP BY processing_status, content_state, deleted_at IS NULL"):
+            if not row["live"]:
+                removed += row["n"]
+                continue
+            files += row["n"]
+            content[row["state"] or "not_processed"] = content.get(row["state"] or "not_processed", 0) + row["n"]
+            coverage[_category(row["status"], row["state"])] += row["n"]
+        queued, failed = coverage["waiting"], coverage["failed"]
+        held = connection.execute("SELECT COUNT(*) FROM absence_holds").fetchone()[0]
+        held_removed = connection.execute(
+            "SELECT COUNT(*) FROM absence_holds h JOIN documents d ON d.id = h.document_id "
+            "WHERE d.deleted_at IS NOT NULL").fetchone()[0]
+        cleanup = removed - held_removed  # tombstones the reconciler still has to finish (held rows are kept)
+        rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
         active = connection.execute("SELECT model_id FROM vector_indexes WHERE state = 'active'").fetchone()
         building = connection.execute("SELECT 1 FROM vector_indexes WHERE state = 'building'").fetchone() is not None
     finally:
         connection.close()
     return IndexStatus(tuple(list_folders(db_path)), files, content, queued, failed, cleanup,
-                       active["model_id"] if active else None, building)
+                       active["model_id"] if active else None, building, held, coverage,
+                       coverage["waiting"] / rate if rate else None)
+
+
+# --- storage (Group 0) ---------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class IndexFolderUsage:
+    name: str
+    state: str  # active | building | previous | abandoned | discarded | unregistered
+    data: Usage
+    fulltext: Usage
+    metadata: Usage
+    live_bytes: int | None = None  # active index only: LanceDB's own size of the latest version (logical)
+
+    @property
+    def total(self) -> Usage:
+        return self.data.plus(self.fulltext).plus(self.metadata)
+
+    @property
+    def older_versions_estimate(self) -> int | None:
+        """Table data held only by older versions (data files minus the latest version's size): an estimate."""
+        if self.live_bytes is None:
+            return None
+        return max(0, self.data.bytes - self.live_bytes)
+
+
+@dataclass(frozen=True)
+class StorageStatus:
+    """What `/status` shows about space: measured file sizes by category, free space, the reserve, and
+    whether anything is paused for space (and why)."""
+    report: Any  # storage_accounting.StorageReport
+    indexes: tuple[IndexFolderUsage, ...]
+    free_bytes: int | None  # measured now
+    total_bytes: int | None
+    reserve_bytes: int
+    reserve_problem: str | None  # an invalid setting was ignored (the default reserve applies)
+    blocked: tuple[Any, ...]  # disk_space.SpaceVerdict, one per paused operation
+    measured_seconds_ago: float
+    backup: tuple[str, int] | None = None  # the copy taken before the schema-11 upgrade (G1.3): (name, bytes)
+    sqlite: tuple[str, bool] | None = None  # (SQLite version, in the affected range) (G1.7)
+
+
+def storage_status(db_path=None, refresh: bool = False) -> StorageStatus:
+    """Read-only. The folder walk is cached (storage_accounting); free space is measured now."""
+    from syami.infrastructure.runtime.disk_space import guard_for_database
+    from syami.infrastructure.runtime.paths import data_root_for
+    from syami.infrastructure.runtime.storage_accounting import accounting_for
+
+    root = data_root_for(db_path)
+    report = accounting_for(root).report(refresh=refresh)
+    guard = guard_for_database(db_path)
+    settings = guard.settings()
+    free, total = guard.free_space()
+    states = _index_states(db_path)
+    indexes = []
+    for name, parts in sorted(report.indexes.items()):
+        state = states.get(name.lower(), "unregistered")
+        live = _live_bytes(root / name, report.measured_at) if state == "active" else None
+        indexes.append(IndexFolderUsage(name, state, parts["index_data"], parts["index_fulltext"],
+                                        parts["index_metadata"], live))
+    blocked = tuple(sorted(guard.blocked().values(), key=lambda verdict: verdict.operation))
+    return StorageStatus(report, tuple(indexes), free, total, settings.min_free_bytes, settings.problem, blocked,
+                         max(0.0, time.time() - report.measured_at), _backup(db_path), _sqlite())
+
+
+def _sqlite() -> tuple[str, bool]:
+    from syami.infrastructure.database.db import sqlite_runtime
+
+    return sqlite_runtime()
+
+
+def _backup(db_path) -> tuple[str, int] | None:
+    """The newest copy taken before a database update (`syami.db.pre<version>.bak`), if any is still there."""
+    from pathlib import Path
+
+    from syami.infrastructure.runtime.paths import default_sqlite_path
+
+    db = Path(db_path if db_path is not None else default_sqlite_path())
+    try:
+        copies = sorted(db.parent.glob(db.name + ".pre*.bak"), key=lambda p: p.stat().st_mtime)
+        return (copies[-1].name, copies[-1].stat().st_size) if copies else None
+    except OSError:  # none (a new data folder, or the owner deleted it)
+        return None
+
+
+def _index_states(db_path) -> dict[str, str]:
+    try:
+        connection = get_connection(db_path)
+        try:
+            return {row["directory"].lower(): row["state"]
+                    for row in connection.execute("SELECT directory, state FROM vector_indexes ORDER BY id")}
+        finally:
+            connection.close()
+    except Exception:  # no registry yet (a fresh data folder): every folder is unregistered
+        return {}
+
+
+_LIVE_CACHE: dict[str, tuple[float, int | None]] = {}
+
+
+def _live_bytes(folder, measured_at: float) -> int | None:
+    """The active index's live bytes, read once per accounting walk (opens LanceDB read-only)."""
+    key = str(folder).lower()
+    cached = _LIVE_CACHE.get(key)
+    if cached is not None and cached[0] == measured_at:
+        return cached[1]
+    try:
+        from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+
+        sizes = LanceDBVectorStore(db_path=folder, read_only=True).live_bytes()
+        value = None if any(v is None for v in sizes.values()) else sum(v or 0 for v in sizes.values())
+    except Exception:
+        value = None
+    _LIVE_CACHE[key] = (measured_at, value)
+    return value

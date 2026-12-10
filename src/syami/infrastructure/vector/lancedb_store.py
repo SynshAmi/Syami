@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Sequence
+import os
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -13,9 +14,19 @@ import pyarrow as pa
 
 from syami.domain.phrases import contains_phrase, fold
 
+from syami.infrastructure.runtime.disk_space import (
+    PUBLISH_PEAK_BYTES,
+    SMALL_WRITE_PEAK_BYTES,
+    StorageGuard,
+    guard_for,
+    is_disk_full,
+)
+from syami.infrastructure.runtime import test_barrier
 from syami.infrastructure.runtime.paths import default_lancedb_path
 from syami.infrastructure.vector.errors import (
     ChannelUnavailable,
+    FullTextMissing,
+    StoragePressure,
     VectorSchemaMismatch,
     VectorStoreError,
     VectorStoreUnavailable,
@@ -31,7 +42,27 @@ from syami.infrastructure.vector.schema import (
 
 logger = logging.getLogger(__name__)
 
+# Debugging aid (G1.1 acceptance): with SYAMI_DEBUG_COMMIT_LOG set to a file path, every LanceDB commit this
+# process makes is appended to it as "<pid> <operation> <table>", so a multi-process run can show which process
+# wrote. Off (one check of a module constant) unless the variable is set at import.
+_COMMIT_LOG = os.environ.get("SYAMI_DEBUG_COMMIT_LOG") or None
+
+
+def _note_commit(operation: str, table: Any) -> None:
+    if _COMMIT_LOG is None:
+        return
+    try:
+        with open(_COMMIT_LOG, "a", encoding="utf-8") as log:
+            log.write(f"{os.getpid()} {operation} {table}\n")
+    except OSError:
+        pass
+
 _VECTOR_COLUMNS = {"vector", "filename_vector"}
+
+# Estimated temporary space of a compaction and full-text update, relative to the table's live bytes
+# (`table.stats()`): the rewrite can copy the whole table (+1x) and the full-text index is about 0.2x of the
+# data (measured, S0_STORAGE_INVESTIGATION.md); 1.1 is the margin of the S0 proposal. An estimate.
+MAINTENANCE_PEAK_FACTOR = 1.1 * 1.25
 
 
 @dataclass(frozen=True)
@@ -58,6 +89,17 @@ class LanceDBVectorStore:
     - Replacing a document writes the new rows before the old ones are retired, so a failure
       in between leaves the old or both versions, never neither (S4 task 2).
     - Every filtered search prefilters; filters are built only from whitelisted conditions.
+    - Writes never compact or re-index (Group 0): compaction and full-text updates run only in
+      `maintain`/`optimize`, called at batch boundaries and by the reconciler. Rows written since the last
+      full-text update are still searched (D-048).
+    - A read-only store (`read_only=True`: every search, and status; G1.2) never writes: no folder, table or
+      full-text index is created, and a write raises VectorStoreError. A table whose full-text index is
+      missing is still searched by vector; its word-match searches raise FullTextMissing (the channel
+      reports degraded) and `on_fts_missing(table)` asks the indexing owner to create the index.
+    - Every write that grows storage asks the data folder's StorageGuard first and raises StoragePressure,
+      before writing anything, when it could take free space below the reserve. A write that fails because
+      the disk filled raises StoragePressure too. Deletes are not checked: they are small and they are how
+      deleted files leave the index.
     """
 
     def __init__(
@@ -65,8 +107,10 @@ class LanceDBVectorStore:
         db_path: Path | str | None = None,
         chunks_table_name: str = "chunks",
         documents_table_name: str = "documents",
-        auto_optimize_threshold: int = 50,
         model_id: str | None = None,
+        space_guard: StorageGuard | None = None,
+        read_only: bool = False,
+        on_fts_missing: Callable[[str], None] | None = None,
     ):
         # None means the configured data root (D-022).
         self._db_path = Path(db_path) if db_path is not None else default_lancedb_path()
@@ -75,9 +119,14 @@ class LanceDBVectorStore:
         self.model_id = model_id
         self._chunks_table_name = chunks_table_name
         self._documents_table_name = documents_table_name
-        self._auto_optimize_threshold = auto_optimize_threshold
+        # Index folders live in the data folder (next to the SQLite file): its guard covers them.
+        self._space_guard = space_guard if space_guard is not None else guard_for(self._db_path.parent)
         self._db: Any | None = None
         self._verified: set[str] = set()
+        self.read_only = read_only
+        self._on_fts_missing = on_fts_missing
+        self._fts_missing: set[str] = set()  # read-only only: tables searched without their full-text index
+        self.index_id: int | None = None  # the registry id, when opened from the registry (G1.3)
         self._layout = {
             chunks_table_name: (CHUNKS_SCHEMA, "text"),
             documents_table_name: (FILENAMES_SCHEMA, "filename_text"),
@@ -85,13 +134,20 @@ class LanceDBVectorStore:
 
     # --- tables -----------------------------------------------------------------------------
 
+    def _require_writable(self, operation: str) -> None:
+        if self.read_only:
+            raise VectorStoreError(f"'{operation}' refused: this index store is read-only")
+
     def _get_db(self) -> Any:
         if self._db is None:
-            self._db_path.mkdir(parents=True, exist_ok=True)
+            if not self.read_only:
+                self._db_path.mkdir(parents=True, exist_ok=True)
             self._db = lancedb.connect(str(self._db_path))
         return self._db
 
     def _table_exists(self, table_name: str) -> bool:
+        if self.read_only and not self._db_path.is_dir():
+            return False  # nothing indexed yet; a reader never creates the folder
         db = self._get_db()
         page_token = None
         try:
@@ -132,7 +188,15 @@ class LanceDBVectorStore:
                 f"LanceDB table '{table_name}' has an older layout; rebuild the index to use it"
             )
         fts = self._fts_details(table, fts_column)
-        if fts is None:
+        if fts is None and self.read_only:
+            # Interrupted or dropped: only the owner creates it (G1.2). Word matches on this table degrade.
+            self._fts_missing.add(table_name)
+            if self._on_fts_missing is not None:
+                try:
+                    self._on_fts_missing(table_name)
+                except Exception as error:  # a request that cannot be recorded is retried by the next search
+                    logger.warning("Could not request a full-text repair (%s).", type(error).__name__)
+        elif fts is None:
             # The table exists but its index creation was interrupted: create it now.
             self._create_fts(table, fts_column)
         elif any(fts.get(key) != value for key, value in FTS_CONFIG.items()):
@@ -148,10 +212,21 @@ class LanceDBVectorStore:
                 return dict(getattr(index, "index_details", None) or {})
         return None
 
-    @classmethod
-    def _create_fts(cls, table: Any, column: str) -> None:
+    def _require_space(self, operation: str, estimate_bytes: int) -> None:
+        verdict = self._space_guard.check(operation, estimate_bytes)
+        if not verdict.ok:
+            raise StoragePressure(verdict)
+
+    def _raise_if_disk_full(self, operation: str, error: BaseException) -> None:
+        if is_disk_full(error):
+            raise StoragePressure(self._space_guard.record_disk_full(operation, error)) from error
+
+    def _create_fts(self, table: Any, column: str) -> None:
+        self._require_writable("index_setup")
+        self._require_space("index_setup", SMALL_WRITE_PEAK_BYTES)
         try:
             table.create_index(column, config=FTS(**FTS_CONFIG), replace=False)
+            _note_commit('fts_create', table.name)
         except Exception as error:
             # Search and background processing open a new index at the same moment (a first search
             # while the first folder is indexed): the other one's CreateIndex wins and this commit is
@@ -162,15 +237,18 @@ class LanceDBVectorStore:
                     checkout_latest()
                 except Exception:
                     pass
-            if cls._fts_details(table, column) is not None:
+            if self._fts_details(table, column) is not None:
                 return
+            self._raise_if_disk_full("index_setup", error)
             raise VectorStoreUnavailable(
                 f"Could not create the full-text index ({type(error).__name__}: {error})") from error
 
     def _create_table(self, table_name: str) -> Any:
+        self._require_writable("create_table")
         schema, fts_column = self._layout[table_name]
         # mode="create" raises instead of replacing a table that appeared meanwhile (D-020).
         table = self._get_db().create_table(table_name, schema=schema, mode="create")
+        _note_commit('create_table', table_name)
         self._create_fts(table, fts_column)
         self._verified.add(table_name)
         return table
@@ -181,23 +259,12 @@ class LanceDBVectorStore:
         except VectorStoreUnavailable as error:
             raise ChannelUnavailable(str(error)) from error
 
-    def _maybe_auto_optimize(self, table: Any) -> None:
-        if self._auto_optimize_threshold <= 0:
-            return
-        # Rows written after the last re-index are still searched (D-048), so re-indexing is
-        # batched. A failure is logged and left for a later optimisation.
-        try:
-            for index in table.list_indices():
-                if str(getattr(index, "index_type", "")).upper() != "FTS":
-                    continue
-                if getattr(index, "num_unindexed_rows", 0) >= self._auto_optimize_threshold:
-                    table.optimize()
-                    return
-        except (OSError, RuntimeError, ValueError) as error:
-            logger.warning(
-                "Automatic index optimisation failed (%s); it will be retried on a later write.",
-                type(error).__name__,
-            )
+    def repair_fts(self) -> list[str]:
+        """Owner only: create any missing full-text index (opening a table on a writable store does). Returns
+        the tables checked; raises like a write if the index cannot be created."""
+        self._require_writable("index_setup")
+        self._verified.clear()
+        return [name for name in self._layout if self._get_table(name) is not None]
 
     # --- writes -------------------------------------------------------------------------------
 
@@ -211,29 +278,39 @@ class LanceDBVectorStore:
                 raise ValueError(f"columns not in the '{table_name}' schema: {sorted(extra)}")
         return pa.Table.from_pylist([{**record, "row_version": version} for record in records], schema=schema)
 
-    def _add(self, table_name: str, document_id: int, records: list[dict[str, Any]], version: int) -> None:
+    def _add(self, table_name: str, document_id: int, records: list[dict[str, Any]], version: int,
+             operation: str = "publish") -> None:
         """Add rows under `version`. Nothing is removed: older versions stay until retired."""
         if not records:
             return
+        self._require_writable(operation)
         document_id = int(document_id)
         if any(int(record["document_id"]) != document_id for record in records):
             raise ValueError("every record must belong to the document being written")
-        rows = self._rows(table_name, records, version)
+        self._append(table_name, self._rows(table_name, records, version), operation)
+
+    def _append(self, table_name: str, rows: pa.Table, operation: str, note: str = "add") -> None:
+        """One LanceDB commit adding `rows` (any number of documents)."""
+        # Checked before anything is written, so a refusal leaves no rows behind. The estimate is generous:
+        # the rows, their full-text postings and a manifest that grows with the table's history.
+        self._require_space(operation, max(PUBLISH_PEAK_BYTES, 4 * rows.nbytes))
         table = self._get_table(table_name)
         try:
             if table is None:
                 table = self._create_table(table_name)
             table.add(rows)
+            _note_commit(note, table_name)
         except VectorStoreError:
             raise
         except Exception as error:
+            self._raise_if_disk_full(operation, error)
             raise VectorStoreUnavailable(
                 f"Could not write '{table_name}' ({type(error).__name__}: {error})"
             ) from error
-        self._maybe_auto_optimize(table)
 
     def _retire(self, table_name: str, document_id: int, keep_version: int | None) -> None:
         """Delete a document's rows except those of `keep_version` (None keeps nothing)."""
+        self._require_writable("retire")
         table = self._get_table(table_name)
         if table is None:
             return
@@ -242,6 +319,7 @@ class LanceDBVectorStore:
             condition += f" AND row_version <> {int(keep_version)}"
         try:
             table.delete(condition)
+            _note_commit('retire', table_name)
         except Exception as error:
             raise VectorStoreUnavailable(
                 f"Could not retire rows in '{table_name}' ({type(error).__name__}: {error})"
@@ -259,8 +337,11 @@ class LanceDBVectorStore:
         as the live one and only then calls retire(); search admits only the live version, so
         a crash at any point leaves exactly one valid version (S4 M3a).
         """
+        self._require_writable("publish")
         version = time.time_ns()
         self._add(self._chunks_table_name, document_id, chunk_records, version)
+        if chunk_records:
+            test_barrier.barrier(test_barrier.CHUNKS_APPENDED)
         self._add(self._documents_table_name, document_id,
                   [document_record] if document_record is not None else [], version)
         return version
@@ -268,13 +349,89 @@ class LanceDBVectorStore:
     def write_filename(self, document_id: int, record: dict[str, Any]) -> int:
         """Add a new version of a document's filename row (text and vector together)."""
         version = time.time_ns()
-        self._add(self._documents_table_name, document_id, [record], version)
+        self._add(self._documents_table_name, document_id, [record], version, operation="repair")
         return version
 
     def retire(self, document_id: int, chunk_version: int | None, filename_version: int | None) -> None:
         """Remove every row of the document except the given live versions."""
         self._retire(self._chunks_table_name, document_id, chunk_version)
         self._retire(self._documents_table_name, document_id, filename_version)
+
+    def retire_version(self, document_id: int, version: int) -> None:
+        """Remove exactly one version of a document's rows (a rejected attempt's, G1.3). Never touches another
+        version, so it cannot remove a newer attempt's live rows."""
+        self.retire_versions(document_id, [version], [version])
+
+    def retire_versions(self, document_id: int, chunk_versions, filename_versions) -> None:
+        """Remove exactly the listed versions of a document's chunk and filename rows (G1.3: the reconciler
+        removes the leftovers it observed, never "every version but the live one")."""
+        self._require_writable("retire")
+        for table_name, versions in ((self._chunks_table_name, chunk_versions),
+                                     (self._documents_table_name, filename_versions)):
+            versions = sorted({int(v) for v in versions if v is not None})
+            if not versions:
+                continue
+            table = self._get_table(table_name)
+            if table is None:
+                continue
+            try:
+                table.delete(f"document_id = {int(document_id)} AND row_version IN ({', '.join(map(str, versions))})")
+                _note_commit('retire_versions', table_name)
+            except Exception as error:
+                raise VectorStoreUnavailable(
+                    f"Could not remove rows in '{table_name}' ({type(error).__name__}: {error})"
+                ) from error
+
+    # --- batched publication (G1.5, application/documents/publisher.py) -------------------------------------------
+
+    def _table_named(self, table: str) -> str:
+        """"chunks" or "filenames": the two tables a publication writes."""
+        return {"chunks": self._chunks_table_name, "filenames": self._documents_table_name}[table]
+
+    def arrow_rows(self, table: str, records: list[dict[str, Any]]) -> pa.Table:
+        """Validate and convert one document's records to Arrow, before any version is known (row_version 0;
+        append_rows sets the batch's). Refuses unknown columns as a write would."""
+        return self._rows(self._table_named(table), records, 0)
+
+    def append_rows(self, table: str, rows: pa.Table, version: int) -> None:
+        """Add the rows of several documents under one version, in one commit. Nothing is removed: each
+        document's earlier versions stay until retired, so search keeps admitting only SQLite's live versions."""
+        self._require_writable("publish")
+        if rows.num_rows == 0:
+            return
+        position = rows.schema.get_field_index("row_version")
+        rows = rows.set_column(position, rows.schema.field(position),
+                               pa.array([int(version)] * rows.num_rows, type=rows.schema.field(position).type))
+        self._append(self._table_named(table), rows, "publish", note="append_batch")
+
+    def _delete_where(self, table: str, condition: str, note: str) -> None:
+        self._require_writable("retire")
+        opened = self._get_table(self._table_named(table))
+        if opened is None:
+            return
+        try:
+            opened.delete(condition)
+            _note_commit(note, opened.name)
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not remove rows in '{opened.name}' ({type(error).__name__}: {error})"
+            ) from error
+
+    def retire_others(self, table: str, document_ids, keep_version: int) -> None:
+        """One commit: remove every row of these documents except version `keep_version` (the batch just admitted
+        for them; a document that wrote no row in this table keeps none). Only for documents whose live version
+        SQLite now records as `keep_version`."""
+        ids = sorted({int(i) for i in document_ids})
+        if ids:
+            self._delete_where(table, f"document_id IN ({', '.join(map(str, ids))}) "
+                                      f"AND row_version <> {int(keep_version)}", "retire_batch")
+
+    def delete_versions(self, table: str, document_ids, version: int) -> None:
+        """One commit: remove exactly version `version` of these documents' rows (a batch's rejected items)."""
+        ids = sorted({int(i) for i in document_ids})
+        if ids:
+            self._delete_where(table, f"document_id IN ({', '.join(map(str, ids))}) "
+                                      f"AND row_version = {int(version)}", "delete_batch_version")
 
     def replace_document(
         self,
@@ -290,11 +447,13 @@ class LanceDBVectorStore:
         return version
 
     def _delete(self, table_name: str, document_id: int) -> None:
+        self._require_writable("delete")
         table = self._get_table(table_name)
         if table is None:
             return
         try:
             table.delete(f"document_id = {int(document_id)}")
+            _note_commit('delete_document', table.name)
         except Exception as error:
             raise VectorStoreUnavailable(
                 f"Could not delete from '{table_name}' ({type(error).__name__}: {error})"
@@ -364,6 +523,7 @@ class LanceDBVectorStore:
         unknown = set(metadata_updates) - PROJECTION_COLUMNS
         if unknown:
             raise ValueError(f"not a projection column: {sorted(unknown)}")
+        self._require_writable("repair")
         for table_name in (self._documents_table_name, self._chunks_table_name):
             table = self._get_table(table_name)
             if table is None:
@@ -371,9 +531,12 @@ class LanceDBVectorStore:
             values = {k: v for k, v in metadata_updates.items() if k in set(table.schema.names)}
             if not values:
                 continue
+            self._require_space("repair", SMALL_WRITE_PEAK_BYTES)
             try:
                 table.update(where=f"document_id = {int(document_id)}", values=values)
+                _note_commit('update_metadata', table.name)
             except Exception as error:
+                self._raise_if_disk_full("repair", error)
                 raise VectorStoreUnavailable(
                     f"Could not update '{table_name}' ({type(error).__name__}: {error})"
                 ) from error
@@ -402,16 +565,47 @@ class LanceDBVectorStore:
     def maintain(self, retention: timedelta) -> None:
         """Compact, bring full-text indexes up to date, and remove table snapshots older than
         `retention` (D-016's version-retention floor; P-011)."""
+        self._require_writable("maintenance")
         for name in (self._documents_table_name, self._chunks_table_name):
             table = self._get_table(name)
             if table is None:
                 continue
+            self._require_space("maintenance", self._maintenance_estimate(table))
+            test_barrier.barrier(test_barrier.BEFORE_OPTIMIZE)
             try:
                 table.optimize(cleanup_older_than=retention)
+                _note_commit('maintain', name)
             except Exception as error:
+                self._raise_if_disk_full("maintenance", error)
                 raise VectorStoreUnavailable(
                     f"Could not maintain '{name}' ({type(error).__name__}: {error})"
                 ) from error
+
+    @staticmethod
+    def _maintenance_estimate(table: Any) -> int:
+        """Estimated temporary space of optimising `table` (MAINTENANCE_PEAK_FACTOR x its live bytes)."""
+        try:
+            live = int((table.stats() or {}).get("total_bytes") or 0)
+        except Exception:  # unknown size: fall back to the small-write estimate rather than refusing
+            live = 0
+        return max(SMALL_WRITE_PEAK_BYTES, int(MAINTENANCE_PEAK_FACTOR * live))
+
+    def live_bytes(self) -> dict[str, int | None]:
+        """Each table's live (latest-version) data bytes as LanceDB reports them (`stats()['total_bytes']`, a
+        logical size, not files on disk); None when a table cannot be read. Read-only."""
+        sizes: dict[str, int | None] = {}
+        if not self._db_path.is_dir():  # never create the folder just to measure it
+            return {self._chunks_table_name: 0, self._documents_table_name: 0}
+        for name in (self._chunks_table_name, self._documents_table_name):
+            try:
+                if not self._table_exists(name):
+                    sizes[name] = 0
+                    continue
+                table = self._get_db().open_table(name)
+                sizes[name] = int((table.stats() or {}).get("total_bytes") or 0)
+            except Exception:
+                sizes[name] = None
+        return sizes
 
     def list_document_ids(self) -> set[int]:
         """Document ids present in either table (used by the reconciler)."""
@@ -440,6 +634,9 @@ class LanceDBVectorStore:
         table = self._get_table_for_search(table_name)
         if table is None:
             return []
+        if search_args.get("query_type") == "fts" and table_name in self._fts_missing:
+            raise FullTextMissing(f"The full-text index of '{table_name}' is missing; the indexing owner "
+                                  "will create it")
         schema, _ = self._layout[table_name]
         try:
             builder = table.search(query, **search_args)
@@ -514,8 +711,11 @@ class LanceDBVectorStore:
 
     def optimize(self, table_name: str | None = None) -> None:
         """Compact files and bring the full-text indexes up to date."""
+        self._require_writable("maintenance")
         names = [table_name] if table_name is not None else [self._documents_table_name, self._chunks_table_name]
         for name in names:
             table = self._get_table(name)
             if table is not None:
+                self._require_space("maintenance", self._maintenance_estimate(table))
                 table.optimize()
+                _note_commit('optimize', table.name)

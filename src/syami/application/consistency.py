@@ -29,6 +29,12 @@ def find_inconsistencies(db_path, vector_store: Any) -> list[Inconsistency]:
     finally:
         connection.close()
 
+    connection = get_connection(db_path)
+    try:  # documents held after an absence keep their rows on purpose (S4, absence.py)
+        held = {row[0] for row in connection.execute("SELECT document_id FROM absence_holds")}
+    finally:
+        connection.close()
+
     found: list[Inconsistency] = []
     for document_id in sorted(set(summary) - set(documents)):
         found.append(Inconsistency("orphan", document_id, "rows for a document SQLite does not know"))
@@ -36,7 +42,7 @@ def find_inconsistencies(db_path, vector_store: Any) -> list[Inconsistency]:
     for document_id, document in sorted(documents.items()):
         stored = summary.get(document_id, {"chunks": {}, "filenames": {}})
         if document["deleted_at"] is not None:
-            if stored["chunks"] or stored["filenames"]:
+            if (stored["chunks"] or stored["filenames"]) and document_id not in held:
                 found.append(Inconsistency("tombstone_with_rows", document_id))
             continue
         if document["vector_sync_pending"]:

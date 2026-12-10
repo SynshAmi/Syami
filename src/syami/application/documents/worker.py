@@ -1,95 +1,230 @@
+import inspect
 import logging
 import time
+from typing import Any
 
 from syami.application.documents.lifecycle import LEASE_SECONDS, MAX_ATTEMPTS
-from syami.application.documents.processing import DocumentProcessingService
+from syami.application.documents.processing import AttemptRejected, Claim, DocumentProcessingService, ReadyDocument
 from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.runtime import test_barrier
+from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
+from syami.infrastructure.vector.errors import StoragePressure
 
 
 logger = logging.getLogger(__name__)
 
+# Claimable (S2.6): pending; abandoned by a crashed worker (lease expired); or failed with a retry due and attempts
+# remaining. The leading terms match the claimable-rows indexes' condition (migration 14), so SQLite can use them.
+_CLAIMABLE = ("deleted_at IS NULL AND processing_status IN ('pending', 'processing', 'failed') AND ("
+              "processing_status = 'pending' "
+              "OR (processing_status = 'processing' AND processing_started_at < :lease_cutoff) "
+              "OR (processing_status = 'failed' AND attempt_count < :max_attempts AND next_attempt_at IS NOT NULL "
+              "AND next_attempt_at <= :now))")
+_CLAIMABLE_POSITIONAL = (_CLAIMABLE.replace(":lease_cutoff", "?").replace(":max_attempts", "?").replace(":now", "?"))
+
+
+def _active_ranges(connection) -> list[tuple[str, str]]:
+    """The active workspace's folders as path ranges for the claim indexes: from the folder followed by a
+    backslash up to (not including) the folder followed by ']', the character after the backslash."""
+    ranges = []
+    for row in connection.execute(
+            "SELECT r.path FROM workspace_roots r JOIN meta m ON m.key = 'active_workspace' "
+            "AND r.workspace_id = CAST(m.value AS INTEGER)"):
+        folder = row["path"].rstrip("\\")
+        ranges.append((folder + "\\", folder + "]"))
+    return ranges
+
+
+# The oldest claimable rows a claim looks through first for the active workspace's files (S8).
+CLAIM_WINDOW = 2000
+
+
+def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> set[int]:
+    """The ids of the `batch_size` oldest claimable files in the active workspace. First among the CLAIM_WINDOW
+    oldest claimable rows (exact when they hold enough: no older workspace file can lie outside them); otherwise
+    from each folder's range of the path index, sorted by id. Both read only the covering indexes."""
+    within = " OR ".join("(path >= ? AND path < ?)" for _ in ranges)
+    bounds = [bound for pair in ranges for bound in pair]
+    window = [row["id"] for row in connection.execute(
+        f"SELECT id FROM (SELECT id, path FROM documents INDEXED BY idx_documents_claim_id "
+        f"WHERE {_CLAIMABLE_POSITIONAL} ORDER BY id LIMIT ?) WHERE {within} ORDER BY id LIMIT ?",
+        (parameters["lease_cutoff"], parameters["max_attempts"], parameters["now"], CLAIM_WINDOW, *bounds,
+         batch_size))]
+    if len(window) == batch_size:
+        return set(window)
+    inside: set[int] = set()
+    for low, high in ranges:
+        inside.update(row["id"] for row in connection.execute(
+            f"SELECT id FROM documents INDEXED BY idx_documents_claim_path WHERE {_CLAIMABLE} "
+            "AND path >= :low AND path < :high ORDER BY id LIMIT :batch_size",
+            {**parameters, "low": low, "high": high}))
+    return set(sorted(inside)[:batch_size])
+
+
+# Fair claims (S7): the active workspace's files go first, but every BACKGROUND_TURN-th claim takes the other files
+# first (oldest first), so a workspace that keeps changing cannot hold the rest back indefinitely.
+BACKGROUND_TURN = 4
+
 
 class DocumentProcessingWorker:
+    """Claims pending documents and processes them.
+
+    Free space (Group 0): nothing is claimed while the data folder's guard refuses publication, and each
+    document is checked again before its (expensive) extraction. When space runs out mid-batch, the document
+    being processed and the rest of the batch go back to pending unchanged: no attempt is used, nothing new is
+    live, and the earlier version of each stays searchable. The result then carries `storage` (the refusal).
+
+    Attempts (G1.3): each claim increments the document's `claim_seq`; the claim (sequence and content hash) is
+    carried to the processing service, which records a result only while the document still holds it. An attempt
+    superseded meanwhile (a scan, a removal, a newer claim) is counted as `rejected`, not as a failure.
+
+    Publisher (G1.5): `single` (the default) publishes each document as it is processed. `batched`
+    (`indexing.publisher`, publisher.py) hands prepared documents to a Publisher that outlives `run_once` and
+    publishes them in batches; a document counts as completed when its batch admits it. Callers flush it when
+    they stop (`flush`; `run` does at its end). With `will_yield` (the lane's), the worker flushes and gives back
+    the claims it has not prepared yet as soon as the lane is asked to yield, so a user turn waits for at most
+    one document's preparation and one flush.
+
+    Claim order (D-094, S7): the active workspace's files first, oldest first; every BACKGROUND_TURN-th claim
+    takes the files outside it first (a guaranteed share for the others; the workspace's own fill any room left).
+    """
 
     def __init__(
         self,
         processing_service: DocumentProcessingService | None = None,
         db_path=None,
+        space_guard: StorageGuard | None = None,
+        publisher: str | None = None,
+        bounds: Any = None,
     ):
         # None means the configured data root (D-022).
         self._db_path = db_path
         self._processing_service = (
             processing_service or DocumentProcessingService(db_path=db_path)
         )
+        self._space_guard = space_guard
+        self._claims: dict[int, Claim] = {}
+        self._claim_turns = 0
+        try:  # replacement services (tests, tools) may take only the document id
+            self._passes_claim = "claim" in inspect.signature(self._processing_service.process_document).parameters
+        except (TypeError, ValueError):
+            self._passes_claim = False
+        from syami.application.documents.publisher import Publisher, publisher_mode
+
+        mode = publisher if publisher is not None else publisher_mode(db_path)
+        # Batching needs the two-stage service (replacement services publish themselves, one at a time).
+        batched = (mode == "batched" and self._passes_claim
+                   and callable(getattr(self._processing_service, "prepare_claim", None)))
+        self.publisher_mode = "batched" if batched else "single"
+        self._publisher = (Publisher(db_path, "active", bounds=bounds, space_guard=space_guard,
+                                     record_failure=self._processing_service.record_failure) if batched else None)
+
+    @property
+    def publisher(self):
+        """The batched Publisher, or None with the single publisher."""
+        return self._publisher
+
+    def flush(self, reason: str = "requested") -> dict[str, Any]:
+        """Publish whatever the batched publisher holds (nothing to do with `single`). Returns the counts."""
+        stats: dict[str, Any] = {"claimed": 0, "completed": 0, "unsupported": 0, "failed": 0}
+        if self._publisher is not None:
+            _merge_flush(stats, self._publisher.flush(reason))
+        return stats
+
+    @property
+    def space_guard(self) -> StorageGuard:
+        return self._space_guard if self._space_guard is not None else guard_for_database(self._db_path)
+
+    def release_claimed(self, document_ids: list[int]) -> int:
+        """Put claimed documents back to pending without using an attempt (nothing was written for them)."""
+        if not document_ids:
+            return 0
+        connection = get_connection(self._db_path)
+        try:
+            released = 0
+            for document_id in document_ids:
+                claim = self._claims.pop(document_id, None)
+                # Only this worker's own claim is released: a newer claim or a scan's state is left alone (G1.3).
+                seq = None if claim is None else claim.claim_seq
+                released += connection.execute(
+                    "UPDATE documents SET processing_status = ?, processing_started_at = NULL "
+                    "WHERE id = ? AND processing_status = ? AND (? IS NULL OR claim_seq = ?)",
+                    (ExtractionStatus.PENDING.value, document_id, ExtractionStatus.PROCESSING.value, seq, seq)).rowcount
+            connection.commit()
+            return released
+        finally:
+            connection.close()
 
     def claim_pending_documents(
         self,
         batch_size: int = 10,
     ) -> list[int]:
+        """Claim up to `batch_size` documents and return their ids; their claims are kept for processing."""
+        return [claim.document_id for claim in self.claim_documents(batch_size)]
 
+    def claim_documents(self, batch_size: int = 10) -> list[Claim]:
         if batch_size <= 0:
             return []
+        if not self.space_guard.check("publish", PUBLISH_PEAK_BYTES).ok:
+            return []  # nothing claimed: the guard recorded why (shown by /status)
 
         connection = get_connection(self._db_path)
         now = time.time()
+        self._claim_turns += 1
+        background_turn = self._claim_turns % BACKGROUND_TURN == 0
+        parameters = {"lease_cutoff": now - LEASE_SECONDS, "max_attempts": MAX_ATTEMPTS, "now": now,
+                      "batch_size": batch_size}
 
         try:
-            # Claimable: pending; abandoned by a crashed worker (lease expired);
-            # or failed with a retry due and attempts remaining (S2.6).
-            cursor = connection.execute(
-                """
-                WITH candidate_docs AS (
-                    SELECT id
-                    FROM documents
-                    WHERE deleted_at IS NULL
-                      AND (
-                          processing_status = :pending
-                          OR (processing_status = :processing
-                              AND processing_started_at < :lease_cutoff)
-                          OR (processing_status = :failed
-                              AND attempt_count < :max_attempts
-                              AND next_attempt_at IS NOT NULL
-                              AND next_attempt_at <= :now)
-                      )
-                    -- The active workspace's files first (D-094), then the rest in order.
-                    ORDER BY CASE WHEN EXISTS (
-                        SELECT 1 FROM workspace_roots r
-                        JOIN meta m ON m.key = 'active_workspace' AND r.workspace_id = CAST(m.value AS INTEGER)
-                        WHERE substr(documents.path, 1, length(rtrim(r.path, '\\')) + 1) = rtrim(r.path, '\\') || '\\'
-                    ) THEN 0 ELSE 1 END, id ASC
-                    LIMIT :batch_size
-                )
-                UPDATE documents
-                SET
-                    processing_status = :processing,
-                    processing_started_at = :now
-                WHERE id IN (SELECT id FROM candidate_docs)
-                RETURNING id
-                """,
-                {
-                    "pending": ExtractionStatus.PENDING.value,
-                    "processing": ExtractionStatus.PROCESSING.value,
-                    "failed": ExtractionStatus.FAILED.value,
-                    "lease_cutoff": now - LEASE_SECONDS,
-                    "max_attempts": MAX_ATTEMPTS,
-                    "now": now,
-                    "batch_size": batch_size,
-                },
-            )
-
-            rows = cursor.fetchall()
+            # One write transaction: the choice and the claim are atomic against other claimers (other processes).
+            connection.execute("BEGIN IMMEDIATE")
+            ranges = _active_ranges(connection)
+            # The active workspace's files (D-094), and the rest, each oldest first, from the claimable-rows
+            # indexes (S8): a claim reads a few index entries, not the whole table.
+            inside = _inside_claimable(connection, ranges, parameters, batch_size) if ranges else set()
+            elsewhere = " AND ".join("NOT (path >= ? AND path < ?)" for _ in ranges) or "1"
+            outside = [row["id"] for row in connection.execute(
+                f"SELECT id FROM documents INDEXED BY idx_documents_claim_id WHERE {_CLAIMABLE_POSITIONAL} "
+                f"AND {elsewhere} ORDER BY id LIMIT ?",
+                (now - LEASE_SECONDS, MAX_ATTEMPTS, now, *[bound for pair in ranges for bound in pair], batch_size))]
+            # The workspace first; the other way round on a background turn (S7).
+            first, second = (outside, sorted(inside)) if background_turn else (sorted(inside), outside)
+            chosen = (first + second)[:batch_size]
+            rows = []
+            if chosen:
+                marks = ", ".join("?" * len(chosen))
+                rows = connection.execute(
+                    f"UPDATE documents SET processing_status = 'processing', processing_started_at = ?, "
+                    f"claim_seq = claim_seq + 1 WHERE id IN ({marks}) RETURNING id, claim_seq, content_hash",
+                    (now, *chosen)).fetchall()
+                order = {document_id: position for position, document_id in enumerate(chosen)}
+                rows.sort(key=lambda row: order[row["id"]])
             connection.commit()
-
-            return [row["id"] for row in rows]
 
         finally:
             connection.close()
 
+        claims = [Claim(row["id"], row["claim_seq"], row["content_hash"]) for row in rows]
+        for claim in claims:
+            self._claims[claim.document_id] = claim
+        if rows:
+            test_barrier.barrier(test_barrier.CLAIMED)
+        return claims
+
     def process_claimed_documents(
         self,
         document_ids: list[int],
+        will_yield=None,
+        keep_buffer: bool = False,
     ) -> dict[str, int]:
+        """Process claimed documents. With the batched publisher, `keep_buffer=True` leaves prepared documents in
+        the publisher; by default they are published before this returns."""
+        if self._publisher is not None:
+            stats = self._process_batched(document_ids, will_yield)
+            if not keep_buffer:
+                _add_counts(stats, self.flush("processed"))
+            return stats
 
         stats = {
             "claimed": len(document_ids),
@@ -98,16 +233,33 @@ class DocumentProcessingWorker:
             "failed": 0,
         }
 
-        for document_id in document_ids:
+        for position, document_id in enumerate(document_ids):
+            verdict = self.space_guard.check("publish", PUBLISH_PEAK_BYTES)
+            if not verdict.ok:
+                stats["released"] = self.release_claimed(document_ids[position:])
+                stats["storage"] = verdict
+                return stats
+            claim = self._claims.pop(document_id, None)
             try:
-                result = self._processing_service.process_document(
-                    document_id=document_id
-                )
+                if self._passes_claim and claim is not None:
+                    result = self._processing_service.process_document(document_id=document_id, claim=claim)
+                else:
+                    result = self._processing_service.process_document(document_id=document_id)
 
                 if result is None:
                     stats["unsupported"] += 1
                 else:
                     stats["completed"] += 1
+
+            except AttemptRejected:
+                # Superseded (G1.3): the newer state stands; nothing to count as a failure.
+                stats["rejected"] = stats.get("rejected", 0) + 1
+
+            except StoragePressure as error:
+                # The write was refused (or the disk filled): the service put this document back to pending.
+                stats["released"] = self.release_claimed(document_ids[position + 1:])
+                stats["storage"] = error.verdict
+                return stats
 
             except Exception as error:
                 # One document's failure must not stop the batch. The service has
@@ -119,24 +271,114 @@ class DocumentProcessingWorker:
                     type(error).__name__,
                 )
 
+            if will_yield is not None and position + 1 < len(document_ids) and will_yield():
+                # A pause or a user turn waits for at most this document (S8: the whole batch made pauses take
+                # up to 4 s): the rest of the batch goes back to the queue unchanged, as the batched path does.
+                stats["released"] = self.release_claimed(document_ids[position + 1:])
+                return stats
+
+        return stats
+
+    def _process_batched(self, document_ids: list[int], will_yield) -> dict[str, Any]:
+        """Prepare each claimed document and hand it to the publisher (G1.5). Failures, rejections and outcomes
+        without new rows are recorded per document, as with `single`; publication outcomes come from flushes."""
+        publisher = self._publisher
+        assert publisher is not None
+        stats: dict[str, Any] = {"claimed": len(document_ids), "completed": 0, "unsupported": 0, "failed": 0}
+
+        def give_back(rest: list[int]) -> None:
+            stats["released"] = stats.get("released", 0) + self.release_claimed(rest)
+
+        for position, document_id in enumerate(document_ids):
+            verdict = self.space_guard.check("publish", PUBLISH_PEAK_BYTES)
+            if not verdict.ok:
+                give_back(document_ids[position:])
+                _merge_flush(stats, publisher.flush("storage"))  # refused too: its claims go back as well
+                stats["storage"] = verdict
+                return stats
+            claim = self._claims.pop(document_id, None)
+            try:
+                if claim is None:  # not claimed through this worker: published on its own, as before
+                    result = self._processing_service.process_document(document_id=document_id)
+                else:
+                    result = self._processing_service.prepare_claim(document_id, claim)
+                if result is None:
+                    stats["unsupported"] += 1
+                elif isinstance(result, ReadyDocument):
+                    for report in publisher.add_ready(result):
+                        _merge_flush(stats, report)
+                else:
+                    stats["completed"] += 1
+            except AttemptRejected:
+                stats["rejected"] = stats.get("rejected", 0) + 1
+            except StoragePressure as error:
+                give_back(document_ids[position + 1:])
+                _merge_flush(stats, publisher.flush("storage"))
+                stats["storage"] = error.verdict
+                return stats
+            except Exception as error:
+                stats["failed"] += 1
+                logger.warning("Processing failed for document %s (%s).", document_id, type(error).__name__)
+            _merge_flush(stats, publisher.flush_if_due())
+            if "storage" in stats:  # a flush was refused for space: its claims went back; so do the rest
+                give_back(document_ids[position + 1:])
+                return stats
+            if will_yield is not None and position + 1 < len(document_ids) and will_yield():
+                _merge_flush(stats, publisher.flush("yield"))
+                give_back(document_ids[position + 1:])
+                return stats
         return stats
 
     def run_once(
         self,
         batch_size: int = 10,
+        will_yield=None,
+        keep_buffer: bool = False,
     ) -> dict[str, int]:
+        """Claim one batch and process it. With the batched publisher, `keep_buffer=True` (the scheduler's loop,
+        `run`) leaves prepared documents in the publisher for the next batch; by default everything this call
+        claimed is published before it returns, as with `single`."""
+        if self._publisher is not None and not keep_buffer:
+            stats = self.run_once(batch_size, will_yield, keep_buffer=True)
+            _add_counts(stats, self.flush("run_once"))
+            return stats
 
+        if self._publisher is not None:
+            # A claim never waits in the buffer longer than one batch (G1.5): claim only what fits.
+            batch_size = max(1, min(batch_size, self._publisher.bounds.documents - self._publisher.buffered))
         claimed_ids = self.claim_pending_documents(batch_size=batch_size)
 
         if not claimed_ids:
-            return {
+            empty = {
                 "claimed": 0,
                 "completed": 0,
                 "unsupported": 0,
                 "failed": 0,
             }
+            refused = self.space_guard.blocked().get("publish")
+            if refused is not None:
+                empty["storage"] = refused
+            return empty
 
-        return self.process_claimed_documents(claimed_ids)
+        return self.process_claimed_documents(claimed_ids, will_yield, keep_buffer=keep_buffer)
+
+    def _drain(self, total_stats: dict[str, Any], batch_size: int) -> bool:
+        """Claim and process batches until none is left. True if it stopped for free space."""
+        while True:
+            batch_stats = self.run_once(batch_size=batch_size, keep_buffer=True)
+
+            total_stats["claimed"] += batch_stats["claimed"]
+            total_stats["completed"] += batch_stats["completed"]
+            total_stats["unsupported"] += batch_stats["unsupported"]
+            total_stats["failed"] += batch_stats["failed"]
+            if batch_stats.get("rejected"):
+                total_stats["rejected"] = total_stats.get("rejected", 0) + batch_stats["rejected"]
+
+            if "storage" in batch_stats:  # paused for free space, possibly part-way through a batch
+                total_stats["storage"] = batch_stats["storage"]
+                return True
+            if batch_stats["claimed"] == 0:
+                return False
 
     def run(
         self,
@@ -151,14 +393,37 @@ class DocumentProcessingWorker:
         }
 
         while True:
-            batch_stats = self.run_once(batch_size=batch_size)
-
-            if batch_stats["claimed"] == 0:
+            stopped = self._drain(total_stats, batch_size)
+            if self._publisher is None:
                 break
-
-            total_stats["claimed"] += batch_stats["claimed"]
-            total_stats["completed"] += batch_stats["completed"]
-            total_stats["unsupported"] += batch_stats["unsupported"]
-            total_stats["failed"] += batch_stats["failed"]
-
+            final = self.flush("drained")
+            _add_counts(total_stats, final)
+            # A failed batch went back to pending to be retried one at a time: go round again.
+            if stopped or "storage" in final or not (final.get("released") and self._publisher.isolating):
+                break
         return total_stats
+
+
+def _add_counts(stats: dict[str, Any], more: dict[str, Any]) -> None:
+    for key in ("completed", "failed"):
+        stats[key] = stats.get(key, 0) + more.get(key, 0)
+    for key in ("rejected", "released", "flushes"):
+        if more.get(key):
+            stats[key] = stats.get(key, 0) + more[key]
+    if "storage" in more:
+        stats["storage"] = more["storage"]
+
+
+def _merge_flush(stats: dict[str, Any], report) -> None:
+    """Add a publisher FlushReport's outcomes to a worker's counts."""
+    if report is None:
+        return
+    stats["completed"] += len(report.admitted)
+    stats["failed"] += len(report.failed)
+    if report.rejected:
+        stats["rejected"] = stats.get("rejected", 0) + len(report.rejected)
+    if report.released:
+        stats["released"] = stats.get("released", 0) + len(report.released)
+    if report.storage is not None:
+        stats["storage"] = report.storage
+    stats["flushes"] = stats.get("flushes", 0) + 1

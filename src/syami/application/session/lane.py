@@ -152,6 +152,12 @@ class BackgroundLane:
                 self._exclusive -= 1
                 self._cond.notify_all()
 
+    def will_yield(self) -> bool:
+        """True when the cycle's next checkpoint would wait or stop: an interactive turn, a pause, an exclusive
+        section or a stop is pending (G1.5: the batched publisher flushes before yielding)."""
+        with self._cond:
+            return bool(self._stop or self._paused or self._interactive or self._exclusive)
+
     def snapshot(self) -> LaneSnapshot:
         with self._cond:
             return LaneSnapshot(self._state, self._paused, self._cycles, self._last_cycle_at,

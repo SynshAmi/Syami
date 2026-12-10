@@ -18,6 +18,7 @@ import time
 from typing import Any
 
 from syami.application.documents.lifecycle import MAX_ATTEMPTS, retry_delay_seconds, uses_no_attempt
+from syami.application.documents.upkeep import upkeep_for
 from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService, ReuseSource
 from syami.application.index_registry import (
     CURRENT_SPEC,
@@ -31,8 +32,10 @@ from syami.application.index_registry import (
 from syami.domain.document import CONTENT_INDEXED_EXTENSIONS, ContentState, ExtractionStatus
 from syami.domain.phrases import fold
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.runtime import test_barrier
+from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, guard_for_database
 from syami.infrastructure.runtime.paths import LANCEDB_DIRNAME
-from syami.infrastructure.vector.errors import VectorStoreError
+from syami.infrastructure.vector.errors import StoragePressure, VectorStoreError
 from syami.infrastructure.vector.filters import Condition
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 
@@ -146,14 +149,29 @@ def _refresh_items(db_path, build: IndexRecord | None, store: LanceDBVectorStore
             store.delete_document(document_id)
 
 
-def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50) -> dict[str, int]:
-    """Build every due file of the building index (in batches) into its own folder."""
+def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50) -> dict[str, Any]:
+    """Build every due file of the building index (in batches) into its own folder.
+
+    Free space (Group 0): each file is checked before it is built; a refusal (or a write refused by the store)
+    stops the step with the file still pending (`stats["storage"]` = the refusal). The new index gets the same
+    interim upkeep as the active one (upkeep.py), after each batch.
+
+    With the batched publisher (`indexing.publisher`, G1.5), each due batch is prepared file by file and
+    published together into the new index (`building` mode): an item is admitted only while the build is still
+    `building` and its document still has the signature it was built from; a rejected item stays due."""
     build = index_in_state(db_path, "building")
-    stats = {"done": 0, "failed": 0, "unavailable": 0}
+    stats: dict[str, Any] = {"done": 0, "failed": 0, "unavailable": 0}
     if build is None:
         return stats
-    store = open_store(build, auto_optimize_threshold=50)
+    store = open_store(build)
     _refresh_items(db_path, build, store)
+    from syami.application.documents.publisher import Publisher, publisher_mode
+
+    publisher = None
+    if publisher_mode(db_path) == "batched":
+        publisher = Publisher(db_path, "building", first_result=False,
+                              build_failure=lambda document_id, error: _record_build_failure_for(
+                                  db_path, build, document_id, error))
     while True:
         connection = get_connection(db_path)
         try:
@@ -168,12 +186,116 @@ def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50
         if not due:
             return stats
         progressed = False
+        built = 0
+        guard = guard_for_database(db_path)
+        if publisher is not None:
+            return_now, built, progressed = _build_batch(db_path, build, store, service, due, publisher, guard, stats)
+            upkeep_for(store).published(store, built)
+            if return_now or not progressed:
+                return stats
+            continue
         for document_id in due:
-            outcome = _build_one(db_path, build, store, service, document_id)
+            verdict = guard.check("publish", PUBLISH_PEAK_BYTES)
+            if verdict.ok:
+                outcome = _build_one(db_path, build, store, service, document_id)
+            else:
+                outcome = "storage"
+            if outcome == "storage":
+                upkeep_for(store).published(store, built)
+                stats["storage"] = guard.blocked().get("publish", verdict)
+                return stats
             stats[outcome] += 1
+            built += outcome == "done"
             progressed = progressed or outcome != "unavailable"
+        upkeep_for(store).published(store, built)
         if not progressed:  # only unavailable files remain: try again next cycle
             return stats
+
+
+def _build_batch(db_path, build: IndexRecord, store: LanceDBVectorStore, service: DocumentProcessingService,
+                 due: list[int], publisher, guard, stats: dict[str, Any]) -> tuple[bool, int, bool]:
+    """Batched build of one due batch (G1.5): prepare each file, publish them together, flush at the batch's end
+    (an unflushed item is still due, so it must not wait into the next query). Returns (stop the step now,
+    documents built, progress made)."""
+    built, progressed = 0, False
+
+    def take(report) -> bool:
+        nonlocal built, progressed
+        if report is None:
+            return False
+        stats["done"] += len(report.admitted)
+        stats["failed"] += len(report.failed)
+        if report.rejected:
+            stats["rejected"] = stats.get("rejected", 0) + len(report.rejected)
+        built += len(report.admitted)
+        progressed = progressed or bool(report.admitted or report.failed)
+        if report.storage is not None:
+            stats["storage"] = report.storage
+            return True
+        return False
+
+    for document_id in due:
+        verdict = guard.check("publish", PUBLISH_PEAK_BYTES)
+        if not verdict.ok:
+            take(publisher.flush("storage"))
+            stats["storage"] = guard.blocked().get("publish", verdict)
+            return True, built, progressed
+        outcome = _prepare_build(db_path, build, store, service, document_id)
+        if outcome == "storage":
+            take(publisher.flush("storage"))
+            stats["storage"] = guard.blocked().get("publish", verdict)
+            return True, built, progressed
+        if isinstance(outcome, str):
+            stats[outcome] += 1
+            progressed = progressed or outcome != "unavailable"
+            continue
+        document, prepared = outcome
+        for report in publisher.add_build(document, prepared, store, build.id):
+            if take(report):
+                return True, built, progressed
+        if take(publisher.flush_if_due()):
+            return True, built, progressed
+    if take(publisher.flush("batch_end")):
+        return True, built, progressed
+    return False, built, progressed
+
+
+def _prepare_build(db_path, build: IndexRecord, store: LanceDBVectorStore, service: DocumentProcessingService,
+                   document_id: int):
+    """Prepare one file for the new index, writing nothing: (document, prepared), or an outcome name
+    ("storage", "failed", "unavailable") recorded as `_build_one` records it."""
+    connection = get_connection(db_path)
+    try:
+        document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
+                                      (document_id,)).fetchone()
+        earlier = connection.execute("SELECT chunk_version, filename_version FROM rebuild_items "
+                                     "WHERE index_id = ? AND document_id = ?", (build.id, document_id)).fetchone()
+        try:
+            if document is None or earlier is None:
+                raise ValueError(f"Document not found: {document_id}")
+            prepared = service.prepare(document, ReuseSource(store, earlier["chunk_version"],
+                                                             earlier["filename_version"]))
+        except StoragePressure:
+            return "storage"
+        except Exception as error:
+            if not uses_no_attempt(error):
+                return _record_build_failure(connection, build, document_id, error)
+            connection.execute("UPDATE rebuild_items SET status = 'unavailable', error = ? "
+                               "WHERE index_id = ? AND document_id = ?",
+                               (f"{type(error).__name__}: {error}", build.id, document_id))
+            connection.commit()
+            return "unavailable"
+        return dict(document), prepared
+    finally:
+        connection.close()
+
+
+def _record_build_failure_for(db_path, build: IndexRecord, document_id: int, error: Exception) -> None:
+    connection = get_connection(db_path)
+    try:
+        _record_build_failure(connection, build, document_id, error)
+    finally:
+        connection.close()
 
 
 def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: DocumentProcessingService,
@@ -190,6 +312,8 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
             prepared = service.prepare(document, ReuseSource(store, earlier["chunk_version"],
                                                              earlier["filename_version"]))
             version = store.write_document(document_id, prepared.document_record, prepared.chunk_records)
+        except StoragePressure:
+            return "storage"  # nothing recorded: the file stays due and is built after a fresh space check
         except Exception as error:
             if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)
@@ -205,7 +329,10 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
                    signature = ?, built_content_hash = ?, chunk_version = ?, filename_version = ?,
                    content_state = ?, content_state_reason = ?, pipeline = ?
                WHERE index_id = ? AND document_id = ?""",
-            (_signature(document), document["content_hash"], chunk_version, version, prepared.content_state,
+            # The hash the rows were built from: the scan's, or the build's own for a change the scan recorded
+            # without reading the file (S5). The signature keeps the document's (possibly NULL) hash.
+            (_signature(document), prepared.content_hash or document["content_hash"], chunk_version, version,
+             prepared.content_state,
              prepared.content_state_reason, prepared.pipeline, build.id, document_id))
         connection.commit()
     finally:
@@ -236,7 +363,7 @@ def validate_build(db_path=None) -> ValidationReport:
     build = index_in_state(db_path, "building")
     if build is None:
         return ValidationReport(False, ["no index is being built"])
-    store = open_store(build, auto_optimize_threshold=0)
+    store = open_store(build)
     _refresh_items(db_path, build, store)
     report = ValidationReport(ready=False)
     connection = get_connection(db_path)
@@ -319,6 +446,10 @@ def switch_to_build(db_path=None, accept_content_loss: Collection[int] = ()) -> 
     validation fails, or when any file would lose content search that is not in that list (for
     example one that became unavailable after the owner looked). The old active index becomes
     `previous` and is kept.
+
+    A built file that changed after validation (a scan recorded new content, a rename, a removal) refuses the
+    whole switch (G1.3): the transaction is rolled back, SwitchRefused is raised, and the next build step
+    rebuilds that file before the switch is tried again. Nothing stale becomes live.
     """
     if isinstance(accept_content_loss, (bool, int)):
         raise TypeError("accept_content_loss names the accepted files: a collection of document ids")
@@ -331,21 +462,39 @@ def switch_to_build(db_path=None, accept_content_loss: Collection[int] = ()) -> 
         raise SwitchRefused(report)
     build = index_in_state(db_path, "building")
     assert build is not None
+    test_barrier.barrier(test_barrier.BEFORE_SWITCH)
     now = time.time()
     connection = get_connection(db_path)
     try:
-        connection.execute("BEGIN")
+        connection.execute("BEGIN IMMEDIATE")  # the write lock first: nothing changes between check and switch
+        changed = []
+        for item in connection.execute("SELECT document_id, signature FROM rebuild_items "
+                                       "WHERE index_id = ? AND status = 'done'", (build.id,)).fetchall():
+            current = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ? "
+                                         "AND deleted_at IS NULL", (item["document_id"],)).fetchone()
+            if current is None or _signature(current) != item["signature"]:
+                changed.append(item["document_id"])
+        if changed:
+            connection.execute("ROLLBACK")
+            report.ready = False
+            report.waiting.extend(changed)
+            report.problems.append(f"{len(changed)} file(s) changed after validation; they are rebuilt first")
+            raise SwitchRefused(report)
         connection.execute("UPDATE vector_indexes SET state = 'previous', retired_at = ? WHERE state = 'active'", (now,))
         connection.execute("UPDATE vector_indexes SET state = 'active', activated_at = ? WHERE id = ?", (now, build.id))
         for item in connection.execute("SELECT * FROM rebuild_items WHERE index_id = ?", (build.id,)).fetchall():
             if item["status"] == "done":
                 connection.execute(
+                    # A document whose change was recorded without reading it (S5) takes the hash its rows were
+                    # built from: the signature check above proved nothing about it changed since.
                     """UPDATE documents SET processing_status = ?, processing_error = NULL, attempt_count = 0,
-                           next_attempt_at = NULL, indexed_content_hash = ?, content_state = ?,
+                           next_attempt_at = NULL, content_hash = COALESCE(content_hash, ?),
+                           indexed_content_hash = ?, content_state = ?,
                            content_state_reason = ?, indexed_chunk_version = ?, indexed_filename_version = ?,
                            indexed_pipeline = ?, vector_sync_pending = 0
                        WHERE id = ?""",
-                    (ExtractionStatus.COMPLETED.value, item["built_content_hash"], item["content_state"],
+                    (ExtractionStatus.COMPLETED.value, item["built_content_hash"], item["built_content_hash"],
+                     item["content_state"],
                      item["content_state_reason"], item["chunk_version"], item["filename_version"], item["pipeline"],
                      item["document_id"]))
             else:
@@ -366,6 +515,8 @@ def switch_to_build(db_path=None, accept_content_loss: Collection[int] = ()) -> 
         if report.content_loss:
             logger.warning("Switched to index %s; the owner accepted that %d file(s) lose content search until "
                            "they are processed again.", build.id, len(report.content_loss))
+    except SwitchRefused:
+        raise
     except BaseException:
         connection.execute("ROLLBACK")
         raise
@@ -406,8 +557,11 @@ def maintain_indexes(db_path, service: DocumentProcessingService) -> dict[str, A
     built = build_step(db_path, service)
     report = validate_build(db_path)
     if report.ready and not report.content_loss:
-        switch_to_build(db_path)
-        return {"state": "switched", "built": built}
+        try:
+            switch_to_build(db_path)
+            return {"state": "switched", "built": built}
+        except SwitchRefused as refused:  # a file changed meanwhile (G1.3): rebuilt next step, then switched
+            report = refused.report
     state = "awaiting_decision" if report.ready else "building"
     return {"state": state, "built": built, "waiting": len(report.waiting), "unavailable": len(report.unavailable),
             "content_loss": report.content_loss, "loss_reasons": report.loss_reasons,

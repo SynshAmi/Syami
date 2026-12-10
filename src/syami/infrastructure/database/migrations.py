@@ -427,6 +427,108 @@ def _migration_10_image_vectors(connection: sqlite3.Connection) -> None:
     """)
 
 
+def _migration_11_attempt_guards(connection: sqlite3.Connection) -> None:
+    """Group 1 (G1.3): `claim_seq` numbers each processing attempt of a document; a publication or failure is
+    recorded only by the attempt that holds the latest claim. The publication tables are for the batched
+    publisher (G1.5) and stay empty until then; they are created now so that Group 1 needs one schema bump.
+    No table rebuild: the column is added without a CHECK."""
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(documents)")}
+    if "claim_seq" not in columns:
+        connection.execute("ALTER TABLE documents ADD COLUMN claim_seq INTEGER NOT NULL DEFAULT 0")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS publication_batches (
+            id INTEGER PRIMARY KEY,
+            index_id INTEGER NOT NULL REFERENCES vector_indexes(id),
+            mode TEXT NOT NULL CHECK (mode IN ('active', 'building')),
+            batch_version INTEGER NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('open', 'committed')),
+            created_at REAL NOT NULL
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS publication_items (
+            batch_id INTEGER REFERENCES publication_batches(id) ON DELETE CASCADE,
+            document_id INTEGER NOT NULL,
+            claim_seq INTEGER NOT NULL,
+            expected_hash TEXT,
+            pipeline TEXT,
+            wrote_chunks INTEGER NOT NULL,
+            wrote_filename INTEGER NOT NULL,
+            chunk_rows INTEGER NOT NULL,
+            outcome TEXT CHECK (outcome IS NULL OR outcome IN ('admitted', 'rejected')),
+            PRIMARY KEY (batch_id, document_id)
+        )
+    """)
+
+
+def _migration_12_absence_holds(connection: sqlite3.Connection) -> None:
+    """S4: reversible absence. A file confirmed gone after a complete scan is hidden at once (its document gets
+    `deleted_at`, as before), but its row and search data are kept under an absence hold for a while, so a move
+    into another folder, or the file coming back, reuses them instead of reading the file again. Holds are
+    finalised (the ordinary tombstone clean-up) only after every scanned folder on that volume was checked again
+    after the absence, and a minimum time. Deleting the document deletes its hold."""
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS absence_holds (
+            document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+            file_id TEXT,
+            volume TEXT NOT NULL,
+            path TEXT NOT NULL,
+            scope_id INTEGER,
+            content_hash TEXT,
+            absent_at REAL NOT NULL,
+            scan_id INTEGER
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_absence_holds_file_id ON absence_holds(file_id)")
+
+
+def _migration_13_scan_frontier(connection: sqlite3.Connection) -> None:
+    """S6: durable traversal. A folder scan (a sweep: one scan session, possibly over several runs) keeps its
+    folders to visit here: `pending` until listed, `listed` once every file of the listing was recorded (committed
+    with them), `error` when the folder could not be listed. Files that could not be read are kept as `file_error`
+    rows: an error covers the rows beneath it until the sweep ends, across restarts. A stopped sweep resumes from
+    its pending folders; the rows go when the sweep ends."""
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS scan_frontier (
+            id INTEGER PRIMARY KEY,
+            scan_id INTEGER NOT NULL REFERENCES scan_sessions(id) ON DELETE CASCADE,
+            path TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('pending', 'listed', 'error', 'file_error')),
+            identity TEXT,
+            UNIQUE (scan_id, path)
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_scan_frontier_state ON scan_frontier(scan_id, state)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_scan_frontier_identity ON scan_frontier(scan_id, identity)")
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(scan_sessions)")}
+    if "runs" not in columns:  # how many runs a sweep took (1 when it was never interrupted)
+        connection.execute("ALTER TABLE scan_sessions ADD COLUMN runs INTEGER NOT NULL DEFAULT 1")
+
+
+# The rows a worker may claim (worker.claim_documents): the partial indexes below cover only these, so a claim reads
+# a few index entries instead of sorting the whole table (S8: 1.3 s per claim at 1M waiting rows before).
+CLAIMABLE_INDEX_WHERE = "deleted_at IS NULL AND processing_status IN ('pending', 'processing', 'failed')"
+
+
+_CLAIM_COLUMNS = "processing_status, processing_started_at, attempt_count, next_attempt_at"
+
+
+def _migration_14_claim_and_status_indexes(connection: sqlite3.Connection) -> None:
+    """S8, measured at 1M rows (docs/indexing/S8_RESULTS.md). Claims read two partial, covering indexes over the
+    claimable rows only (in id order, and by workspace folder), never the table. /status counts from narrow indexes
+    (state by status, live files per folder), and the measured processing pace reads the newest `processed_at`
+    values from an index."""
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_id ON documents(id, path, {_CLAIM_COLUMNS}) "
+                       f"WHERE {CLAIMABLE_INDEX_WHERE}")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_path ON documents(path, id, {_CLAIM_COLUMNS}) "
+                       f"WHERE {CLAIMABLE_INDEX_WHERE}")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_state ON documents(processing_status, content_state, "
+                       "deleted_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_scope_live ON documents(scope_id, deleted_at)")
+    connection.execute("DROP INDEX IF EXISTS idx_documents_scope_id")  # its leading column: the new one serves it
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_processed_at ON documents(processed_at)")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
@@ -438,9 +540,17 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (8, _migration_8_workspaces),
     (9, _migration_9_task_journal),
     (10, _migration_10_image_vectors),
+    (11, _migration_11_attempt_guards),
+    (12, _migration_12_absence_holds),
+    (13, _migration_13_scan_frontier),
+    (14, _migration_14_claim_and_status_indexes),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+# Before migrating an existing database, the owner keeps a copy of it (G1.3, D-4): an older Syami refuses a
+# migrated database, and this copy is how to go back. It is named after the version it precedes.
+BACKUP_BEFORE_VERSION = LATEST_SCHEMA_VERSION
 
 
 def migrate(connection: sqlite3.Connection) -> int:

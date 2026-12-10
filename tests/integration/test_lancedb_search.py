@@ -23,7 +23,7 @@ PYTHON = ["NumPy arrays and Pandas data frames make tabular data manipulation ea
 
 @pytest.fixture
 def store(tmp_path):
-    return LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    return LanceDBVectorStore(db_path=tmp_path / "lancedb")
 
 
 @pytest.fixture

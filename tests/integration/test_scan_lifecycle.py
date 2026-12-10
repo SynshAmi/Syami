@@ -56,17 +56,22 @@ def last_scan(db_path):
 
 
 def mark_completed(db_path):
+    """Simulate processing: it hashes the file (the scan does not, S5) and records it as indexed."""
     connection = get_connection(db_path)
     try:
-        connection.execute(
-            """
-            UPDATE documents
-            SET processing_status = 'completed',
-                content_state = 'content_indexed',
-                indexed_content_hash = content_hash
-            WHERE processing_status = 'pending'
-            """
-        )
+        for row in connection.execute("SELECT id, path FROM documents WHERE processing_status = 'pending'").fetchall():
+            digest = indexing.calculate_file_hash(row["path"])
+            connection.execute(
+                """
+                UPDATE documents
+                SET processing_status = 'completed',
+                    content_state = 'content_indexed',
+                    content_hash = ?,
+                    indexed_content_hash = ?
+                WHERE id = ?
+                """,
+                (digest, digest, row["id"]),
+            )
         connection.commit()
     finally:
         connection.close()
@@ -242,13 +247,32 @@ def test_file_reappearing_at_a_tombstoned_path_is_revived(tree):
     mark_completed(db)
     (root / "back.txt").unlink()
     index_directory(str(root), db_path=db, vector_store=RecordingStore(fail_deletes=True))
+    assert rows(db)["back.txt"]["deleted_at"] is not None  # hidden, held (S4)
 
     (root / "back.txt").write_text("first", encoding="utf-8")
     index_directory(str(root), db_path=db, vector_store=RecordingStore())
 
     revived = rows(db)["back.txt"]
     assert revived["deleted_at"] is None
-    assert revived["processing_status"] == "pending"
+    # Back, with its search data kept (S4). Processing checks the bytes (S5) and reuses that data when they are
+    # the same (tests/integration/test_absence.py).
+    assert revived["processing_status"] == "pending" and revived["content_hash"] is None
+    assert revived["indexed_content_hash"] is not None
+
+
+def test_file_reappearing_with_other_bytes_is_read_again(tree):
+    root, db = tree
+    (root / "back.txt").write_text("first", encoding="utf-8")
+    index_directory(str(root), db_path=db)
+    mark_completed(db)
+    (root / "back.txt").unlink()
+    index_directory(str(root), db_path=db, vector_store=RecordingStore())
+
+    (root / "back.txt").write_text("second, different", encoding="utf-8")
+    index_directory(str(root), db_path=db, vector_store=RecordingStore())
+
+    revived = rows(db)["back.txt"]
+    assert revived["deleted_at"] is None and revived["processing_status"] == "pending"
 
 
 def test_failed_vector_metadata_update_is_flagged_for_reconciliation(tree):
@@ -280,7 +304,7 @@ def test_content_change_marks_old_content_stale(tree):
     assert row["processing_status"] == "pending"
     assert row["content_state"] == ContentState.STALE_CONTENT.value
     assert row["indexed_content_hash"] == indexed_hash
-    assert row["content_hash"] != indexed_hash
+    assert row["content_hash"] is None  # a change to check: processing hashes it (S5)
 
 
 def test_unsupported_files_get_metadata_rows_without_hashing(tree, monkeypatch):
@@ -298,7 +322,7 @@ def test_unsupported_files_get_metadata_rows_without_hashing(tree, monkeypatch):
     index_directory(str(root), db_path=db)
 
     result = rows(db)
-    assert hashed == ["notes.md"]
+    assert hashed == []  # metadata-first (S5): processing hashes notes.md
     assert result["clip.mp4"]["processing_status"] == ExtractionStatus.UNSUPPORTED.value
     assert result["clip.mp4"]["content_state"] == ContentState.UNSUPPORTED.value
     assert result["clip.mp4"]["content_hash"] is None
@@ -323,8 +347,9 @@ def test_scan_reports_counts(tree):
     assert report.new == 1 and report.errors == 0
 
 
-def test_metadata_change_without_content_change_flags_the_copied_columns(tree):
-    """A touched file keeps its content, but its copied modified time in LanceDB is stale (D-049)."""
+def test_metadata_change_is_recorded_as_a_change_to_check(tree):
+    """A touched file is checked by processing (S5), which keeps its content when the bytes are the same and
+    flags the copied modified time in LanceDB (D-049; tests/integration/test_metadata_first.py)."""
     root, db = tree
     path = root / "doc.txt"
     path.write_text("same content", encoding="utf-8")
@@ -336,7 +361,8 @@ def test_metadata_change_without_content_change_flags_the_copied_columns(tree):
     index_directory(str(root), db_path=db)
 
     row = rows(db)["doc.txt"]
-    assert row["vector_sync_pending"] == 1 and row["processing_status"] == "completed"
+    assert row["processing_status"] == "pending" and row["content_hash"] is None
+    assert row["indexed_content_hash"] is not None
 
 
 def test_move_sync_sends_copied_metadata_and_no_paths(tree):

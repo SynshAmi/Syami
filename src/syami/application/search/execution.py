@@ -552,9 +552,9 @@ class SearchCoordinator:
         if self._store_option is not _REGISTRY:
             store = self._store_option
         else:
-            from syami.application.index_registry import active_store
+            from syami.application.index_registry import reader_store
 
-            store = active_store(self._db_path)
+            store = reader_store(self._db_path)  # searches never write LanceDB (G1.2)
         if store is None:
             outcome.degraded.append(Degradation("lancedb", "no active index (a rebuild may be in progress); only "
                                                            "filename and path lookup ran"))

@@ -39,7 +39,33 @@ class Folder:
     documents: int
     last_scan_at: float | None
     last_scan_status: str | None
-    last_scan_outcome: str | None = None  # completed | unreadable | stopped | failed (D-094)
+    last_scan_outcome: str | None = None  # completed | unreadable | stopped | failed | suspended | running (D-094)
+    # Coverage and freshness (S7), beside the file counts, never folded into them:
+    last_full_check_at: float | None = None  # when the latest sweep that reached its end started
+    folders_to_list: int = 0  # subfolders the unfinished latest sweep has still to list (0 when it ended)
+    recheck_due: bool = False  # the latest sweep was resumed after a break: what it listed before then is due again
+
+
+# The columns `Folder` takes from a scan scope `s` (S7): shared by list_folders and workspaces.root_folders.
+SCOPE_PROGRESS_COLUMNS = """
+    (SELECT MAX(started_at) FROM scan_sessions x WHERE x.scope_id = s.id) AS last_scan_at,
+    (SELECT status FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
+        AS last_scan_status,
+    (SELECT outcome FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
+        AS last_scan_outcome,
+    (SELECT MAX(started_at) FROM scan_sessions x WHERE x.scope_id = s.id AND x.status = 'completed')
+        AS last_full_check_at,
+    (SELECT COUNT(*) FROM scan_frontier f WHERE f.state = 'pending' AND f.scan_id =
+        (SELECT id FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1))
+        AS folders_to_list,
+    (SELECT x.status = 'completed' AND x.runs > 1 FROM scan_sessions x WHERE x.scope_id = s.id
+        ORDER BY started_at DESC, id DESC LIMIT 1) AS recheck_due"""
+
+
+def progress_fields(row) -> dict:
+    """Folder's coverage and freshness fields from a row selected with SCOPE_PROGRESS_COLUMNS."""
+    return {"last_full_check_at": row["last_full_check_at"], "folders_to_list": row["folders_to_list"] or 0,
+            "recheck_due": bool(row["recheck_due"])}
 
 
 @dataclass(frozen=True)
@@ -111,11 +137,7 @@ def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
             """
             SELECT s.id, s.path, s.display_path, s.enabled,
                    (SELECT COUNT(*) FROM documents d WHERE d.scope_id = s.id AND d.deleted_at IS NULL) AS documents,
-                   (SELECT MAX(started_at) FROM scan_sessions x WHERE x.scope_id = s.id) AS last_scan_at,
-                   (SELECT status FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
-                       AS last_scan_status,
-                   (SELECT outcome FROM scan_sessions x WHERE x.scope_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1)
-                       AS last_scan_outcome,
+                   """ + SCOPE_PROGRESS_COLUMNS + """,
                    (SELECT display_path FROM documents d WHERE d.scope_id = s.id AND d.display_path IS NOT NULL
                     LIMIT 1) AS file_path
             FROM scan_scopes s ORDER BY s.id
@@ -124,7 +146,7 @@ def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
         connection.close()
     folders = [Folder(r["id"], _display_path(r["path"], r["display_path"], r["file_path"]), r["path"],
                       bool(r["enabled"]), r["documents"], r["last_scan_at"], r["last_scan_status"],
-                      r["last_scan_outcome"]) for r in rows]
+                      r["last_scan_outcome"], **progress_fields(r)) for r in rows]
     return folders if include_disabled else [f for f in folders if f.enabled]
 
 

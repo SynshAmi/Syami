@@ -124,7 +124,7 @@ def test_newly_supported_type_recorded_as_unsupported_is_hashed_and_indexed(env,
     monkeypatch.setattr(indexing, "CONTENT_INDEXED_EXTENSIONS", CONTENT_INDEXED_EXTENSIONS)  # updated
     env.scan()
     row = env.documents()["tool.py"]
-    assert row["processing_status"] == "pending" and row["content_hash"]
+    assert row["processing_status"] == "pending" and row["content_hash"] is None  # hashed by processing (S5)
     env.process()
     assert env.documents()["tool.py"]["content_state"] == "content_indexed" and env.admitted("quokka_counter")
 

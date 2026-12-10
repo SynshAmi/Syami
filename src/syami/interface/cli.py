@@ -41,7 +41,8 @@ def _parser() -> argparse.ArgumentParser:
                         help="search every workspace (default: the active workspace)")
     search.add_argument("--answer", action="append", default=[], metavar="SPAN=READING",
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
-    models = commands.add_parser("models", help="list, import, verify or remove models (local import only)")
+    models = commands.add_parser("models", help="advanced: list, import, verify or remove optional models "
+                                                "(local import only)")
     models.add_argument("action", nargs="?", default="list", choices=["list", "import", "verify", "remove"])
     models.add_argument("model", nargs="?", help="a catalog id, e.g. all-minilm-l6-v2")
     models.add_argument("path", nargs="?", help="import: the file or folder to copy from (default: a copy found locally)")
@@ -128,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     ensure_utf8_output()
     _quiet_libraries()
     args = _parser().parse_args(argv)
+    from syami.infrastructure.runtime.owner_lock import SchemaUpgradeBlocked
+
     try:
         if args.command == "lockin":
             return run_lockin()
@@ -137,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
             return run_models(args)
         _parser().print_help()
         return 0
+    except SchemaUpgradeBlocked as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except (BrokenPipeError, OSError) as error:
         # The reader of a pipe went away (`syami search ... | head`). Nothing to report on a closed pipe.
         if isinstance(error, BrokenPipeError) or getattr(error, "errno", None) == 22:

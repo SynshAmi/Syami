@@ -25,8 +25,8 @@ def setup(tmp_path, monkeypatch):
     init_db(db)
     real = indexing._record_seen_file
 
-    def slow(*args, **kwargs):  # a few ms per file: the scan of one folder lasts about a second
-        time.sleep(0.004)
+    def slow(*args, **kwargs):  # a few ms per file: the scan of one folder lasts about two seconds
+        time.sleep(0.008)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(indexing, "_record_seen_file", slow)
@@ -93,7 +93,7 @@ def test_stopping_inside_a_scan_ends_the_cycle(setup):
     root, db = setup
 
     class Worker:
-        def run_once(self, batch_size=10):
+        def run_once(self, batch_size=10, will_yield=None):
             raise AssertionError("processing must not start after a stop")
 
     scheduler = DocumentProcessingScheduler(worker=cast(Any, Worker()), embedder=object(), vector_store=object(), db_path=db,

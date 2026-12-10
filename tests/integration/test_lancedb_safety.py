@@ -30,7 +30,7 @@ def _chunk_document_ids(store):
 
 @pytest.fixture
 def store(tmp_path):
-    vector_store = LanceDBVectorStore(db_path=tmp_path / "lancedb", auto_optimize_threshold=0)
+    vector_store = LanceDBVectorStore(db_path=tmp_path / "lancedb")
     for document_id in (1, 2, 3):
         _write(vector_store, document_id)
     return vector_store
@@ -78,7 +78,7 @@ def test_missing_table_is_a_healthy_empty_result(tmp_path):
 
 
 def test_first_write_creates_missing_tables(tmp_path):
-    new_store = LanceDBVectorStore(db_path=tmp_path / "new", auto_optimize_threshold=0)
+    new_store = LanceDBVectorStore(db_path=tmp_path / "new")
     _write(new_store, 1)
     assert _chunk_document_ids(new_store) == [1]
     assert new_store.search_chunks_lexical("kalman", limit=5)

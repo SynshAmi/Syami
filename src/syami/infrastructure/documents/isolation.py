@@ -18,6 +18,7 @@ from typing import Any
 
 from syami.domain.document import ProcessedDocument
 from syami.infrastructure.documents.limits import EXTRACTION_TIMEOUT_SECONDS
+from syami.infrastructure.runtime import test_barrier
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ def _serve(connection, target: str) -> None:  # runs in the child process
             return
         if request is None:
             return
+        test_barrier.barrier(test_barrier.EXTRACTING)  # inert unless a crash test set it (G1.4)
         try:
             reply = ("ok", function(*request))
         except Exception as error:

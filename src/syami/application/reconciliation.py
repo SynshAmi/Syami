@@ -14,6 +14,9 @@ Every repair is idempotent and driven by SQLite state:
 
 If the vector store cannot be reached, nothing in SQLite is changed: an
 unreachable store is uncertainty, not evidence that vectors are missing (D-020).
+
+Every SQLite change is conditional on the state the reconciler observed (G1.3): a document published, moved
+or removed after the observation is left alone, and leftovers are removed by their observed versions only.
 """
 from dataclasses import dataclass
 from datetime import timedelta
@@ -99,7 +102,15 @@ def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> R
 
 
 def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -> None:
-    rows = connection.execute("SELECT id FROM documents WHERE deleted_at IS NOT NULL").fetchall()
+    """Delete the search data of removed documents, then their rows. A document under an absence hold (S4,
+    absence.py) is skipped: it may have moved, and its data is reused when it is found. Holds whose post-absence
+    round is complete are ended first, which makes their documents ordinary tombstones."""
+    from syami.application import absence
+
+    absence.finalize_due(connection)
+    connection.commit()
+    rows = connection.execute("SELECT id FROM documents WHERE deleted_at IS NOT NULL "
+                              "AND id NOT IN (SELECT document_id FROM absence_holds)").fetchall()
     for row in rows:
         try:
             vector_store.delete_document(row["id"])
@@ -146,15 +157,21 @@ def _repair_projections(connection, vector_store: Any, embedder: Any, summary: d
                     "document_id": row["id"], "filename_text": expected["filename_text"],
                     "filename_vector": vector, **copied,
                 })
-                connection.execute(
-                    "UPDATE documents SET indexed_filename_version = ?, vector_sync_pending = 0 WHERE id = ?",
-                    (version, row["id"]),
-                )
+                recorded = connection.execute(
+                    "UPDATE documents SET indexed_filename_version = ?, vector_sync_pending = 0 "
+                    "WHERE id = ? AND indexed_filename_version IS ? AND deleted_at IS NULL",
+                    (version, row["id"], live_name),
+                ).rowcount
                 connection.commit()
+                if not recorded:  # published or removed meanwhile: drop only the row written here
+                    vector_store.retire_version(row["id"], version)
+                    continue
                 report.filenames_reembedded += 1
                 vector_store.retire(row["id"], row["indexed_chunk_version"], version)
             else:
-                connection.execute("UPDATE documents SET vector_sync_pending = 0 WHERE id = ?", (row["id"],))
+                connection.execute("UPDATE documents SET vector_sync_pending = 0 "
+                                   "WHERE id = ? AND indexed_filename_version IS ? AND deleted_at IS NULL",
+                                   (row["id"], live_name))
                 connection.commit()
         except Exception as error:  # store or model failure: keep the flag (or leftovers) for the next run
             report.errors += 1
@@ -180,12 +197,13 @@ def _retire_leftovers(vector_store: Any, summary: dict, documents: dict, report:
         if document is None or document["deleted_at"] is not None:
             continue
         live_chunks, live_name = document["indexed_chunk_version"], document["indexed_filename_version"]
-        extra = (set(stored["chunks"]) - {live_chunks}) | (set(stored["filenames"]) - {live_name})
-        if not extra:
+        extra_chunks = set(stored["chunks"]) - {live_chunks}
+        extra_names = set(stored["filenames"]) - {live_name}
+        if not (extra_chunks or extra_names):
             continue
         try:
-            vector_store.retire(document_id, live_chunks, live_name)
-            report.leftover_versions_removed += len(extra)
+            vector_store.retire_versions(document_id, extra_chunks, extra_names)
+            report.leftover_versions_removed += len(extra_chunks | extra_names)
         except VectorStoreError as error:
             report.errors += 1
             logger.warning("Could not retire old versions of %s (%s).", document_id, type(error).__name__)
@@ -203,7 +221,7 @@ def _requeue_missing(connection, summary: dict, documents: dict, report: Reconci
                         and document["indexed_filename_version"] not in stored["filenames"])
         if not (chunks_missing or name_missing):
             continue
-        connection.execute(
+        requeued = connection.execute(
             """
             UPDATE documents
             SET processing_status = ?,
@@ -213,9 +231,11 @@ def _requeue_missing(connection, summary: dict, documents: dict, report: Reconci
                 indexed_filename_version = NULL,
                 attempt_count = 0,
                 next_attempt_at = NULL
-            WHERE id = ?
+            WHERE id = ? AND processing_status = ? AND deleted_at IS NULL
+              AND indexed_chunk_version IS ? AND indexed_filename_version IS ?
             """,
-            (ExtractionStatus.PENDING.value, document_id),
-        )
-        report.requeued += 1
+            (ExtractionStatus.PENDING.value, document_id, ExtractionStatus.COMPLETED.value,
+             document["indexed_chunk_version"], document["indexed_filename_version"]),
+        ).rowcount
+        report.requeued += requeued
     connection.commit()

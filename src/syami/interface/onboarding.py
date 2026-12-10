@@ -127,7 +127,7 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
     profile = user_folder() or "your user folder"
     try:
         kind = prompts.choose(
-            "What should I index?" if first_run else "What should the new workspace cover?",
+            "Which files should I get ready for searching?" if first_run else "What should the new workspace cover?",
             [("user", f"My user files: everything in {profile} (system and app folders always left out)"),
              ("folders", "Specific folders: choose them in a Windows folder window"),
              ("common", "Common locations: Documents, Downloads, Desktop, Pictures…"),
@@ -165,7 +165,8 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
         console.print(Text.assemble(("Always left out: ", "brand.soft"), (ALWAYS_OUT + ".", "")))
         console.print(Text.assemble(("Left out by default: ", "brand.soft"), (DEFAULT_OUT + ".", "")))
         _say(console, CLOUD_NOTE, "muted")
-        go = prompts.choose("Start indexing?", [("yes", "Yes, start indexing"), ("no", "No, change nothing")], "yes")
+        go = prompts.choose("Start preparing these files for search?", [("yes", "Yes, start"),
+                                                                         ("no", "No, change nothing")], "yes")
         if go != "yes":
             _say(console, "Okay, nothing changed.", "muted")
             return False
@@ -178,7 +179,8 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
     outcome = coordinator.create_workspace(name, checked)
     render(console, outcome)
     if getattr(outcome, "changed", None) == "created":
-        _say(console, "Indexing in the background. You can search right away; results fill in as I go.", "muted")
+        _say(console, "Preparing your files for search in the background. You can search right away; results "
+                      "fill in as I go.", "muted")
         return True
     return False
 

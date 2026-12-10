@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -86,6 +87,9 @@ class SearchOutcome:
     # Nothing in the active workspace, but possible matches elsewhere: (workspace name, count) pairs. They are
     # shown only if the user says yes; workspace membership never changes.
     elsewhere: tuple[tuple[str, int], ...] = ()
+    # Nothing matched while the search's files are not all prepared or found yet (S7): (files waiting to be read
+    # there, whether folders there are still being looked through). A no-hit must not read as "it isn't there".
+    incomplete: tuple[int, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +205,8 @@ class StatusOutcome:
     embedding: ModelState
     embedding_source: str | None = None  # "store", "cache", "path" once loaded
     llm: Any = None  # application.llm.runtime.LLMStatus
+    storage: Any = None  # application.status.StorageStatus (Group 0); None if it could not be read
+    indexing_elsewhere: bool = False  # another Syami window owns the index (G1.1); this one only observes
 
 
 @dataclass(frozen=True)
@@ -336,7 +342,7 @@ class SessionCoordinator:
     def __init__(self, db_path=None, *, embedder: Any = None, store: Any = _REGISTRY, planner_factory=None,
                  lane: BackgroundLane | None = None, background: bool = True, events: ActivityBus | None = None,
                  interval_seconds: float = 1800.0, llm: Any = None, tasks: Any = None, launcher: Any = None,
-                 vision: Any = _REGISTRY):
+                 vision: Any = _REGISTRY, owner_retry_seconds: float = 30.0):
         """`background=False` (one-shot commands, tests) starts no lane and loads models on first use.
         `lane`, `embedder`, `tasks` (TaskService) and `launcher` may be injected (tests); by default they are
         built lazily."""
@@ -371,6 +377,13 @@ class SessionCoordinator:
         self._vision_option: Any = vision  # M7 image encoder: injected (tests), or the installed CLIP model
         self._vision: Any = None
         self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
+        # One indexing owner per data folder (G1.1, owner_lock): an interactive session that cannot take the
+        # index lock at start is an observer, and retries every `owner_retry_seconds`.
+        self._owner_retry = owner_retry_seconds
+        self._ownership: Any = None  # owner_lock.IndexOwnership, set by start() in a background session
+        self._stopping = threading.Event()
+        self._owner_watch: threading.Thread | None = None
+        self.recovery_report: Any = None  # application.recovery.RecoveryReport of the last owner start (G1.4)
 
     # --- lifecycle ----------------------------------------------------------------------------
 
@@ -380,10 +393,27 @@ class SessionCoordinator:
             return
         self._started = True
         self.events.publish(Activity.STARTING)
+        owner = False
+        owner_since = time.time()  # scan sessions started before this are not this process's (G1.4)
+        if self._background:
+            # The index lock comes first, before any migration (G1.1). One-shot commands never take it: they
+            # read, and init_db takes the lock only for the moment of a needed migration.
+            from syami.infrastructure.runtime.owner_lock import ownership_for
+            from syami.infrastructure.runtime.paths import default_sqlite_path
+
+            self._ownership = ownership_for(self.db_path if self.db_path is not None else default_sqlite_path())
+            owner = self._ownership.try_acquire(self)
         init_db(self.db_path)
+        from syami.infrastructure.database.db import sqlite_runtime
+
+        version, affected = sqlite_runtime()
+        logger.info("SQLite %s%s.", version, " (in the range affected by the WAL-reset bug fixed in 3.51.3)"
+                    if affected else "")
         self._clean_interrupted_imports()
         if self._background:  # an interactive session: resolve interrupted file tasks before any request (§11.3)
             self.recover_tasks()
+        if owner:  # then what a killed owner left behind, before the lane's first claim (G1.4)
+            self.recover_index(owner_since)
         ws.adopt_unowned_folders(self.db_path)
         active = ws.active_workspace(self.db_path)
         if active is None or not active.roots:
@@ -395,7 +425,14 @@ class SessionCoordinator:
             if self._lane is None:
                 self._lane = BackgroundLane(self._make_cycle, interval_seconds=self._interval,
                                             after_cycle=self._after_cycle, events=self.events)
-            self._lane.start(run_now=True)
+            if owner:
+                self._lane.start(run_now=True)
+            else:
+                logger.info("Another Syami process owns the index; this session observes (retrying every %.0f s).",
+                            self._owner_retry)
+                self._notice(Message("indexing_elsewhere"))
+            self._owner_watch = threading.Thread(target=self._watch_ownership, name="SyamiIndexOwner", daemon=True)
+            self._owner_watch.start()
         else:
             self._embedding_state = ModelState.NOT_LOADED
         self.events.publish(Activity.IDLE)
@@ -403,9 +440,12 @@ class SessionCoordinator:
     def shutdown(self, timeout: float = 10.0) -> bool:
         """Stop background work at its next safe point. True if it stopped within `timeout`."""
         self.events.publish(Activity.STOPPING)
+        self._stopping.set()
         stopped = True
         if self._lane is not None:
             stopped = self._lane.stop(timeout)
+        if self._ownership is not None and stopped:
+            self._ownership.release(self)  # only once the lane has stopped writing
         if self._llm is not None:
             self._llm.shutdown()  # the server would end with Syami anyway (its Job Object); stop it cleanly
         if self._tasks is not None:
@@ -442,6 +482,17 @@ class SessionCoordinator:
                                                  "attention": ", ".join(str(t) for t in attention),
                                                  "lines": [f"task {o.task_id}: {o.detail}" for o in report.operations]},
                              error=bool(attention)))
+
+    def recover_index(self, owner_since: float) -> None:
+        """The indexing owner's start-up recovery (G1.4, application/recovery.py): claims, scan sessions and index
+        folders a killed owner left behind. Runs before the lane's first claim; never stops Syami from starting."""
+        from syami.application.recovery import recover_index_state
+
+        try:
+            self.recovery_report = recover_index_state(self.db_path, owner_since=owner_since,
+                                                       repair_fulltext=self._store_option is _REGISTRY)
+        except Exception as error:  # the lease and the reconciler remain the fallback
+            logger.warning("Index recovery failed (%s).", type(error).__name__)
 
     def _launch(self):
         if self._launcher is None:
@@ -741,7 +792,33 @@ class SessionCoordinator:
             self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
             if external is not None and elsewhere:
                 self._confirm = ("show_external", (text, dict(answers), broader, external))
-        return SearchOutcome(result_set, refined_from, 0, self._roots(), offer_all, elsewhere=elsewhere)
+        incomplete = (self._coverage_gap(scope) if not response.results
+                      and response.state is not ResponseState.CLARIFICATION_REQUIRED else None)
+        return SearchOutcome(result_set, refined_from, 0, self._roots(), offer_all, elsewhere=elsewhere,
+                             incomplete=incomplete)
+
+    def _coverage_gap(self, scope) -> tuple[int, bool] | None:
+        """(files still waiting to be read in the search's workspace, folders there still being looked through),
+        or None when everything there is prepared and found (S7)."""
+        from syami.infrastructure.database.db import get_connection
+
+        try:
+            connection = get_connection(self.db_path)
+            try:
+                predicate = ws.workspace_predicate(connection, scope) if scope is not None else None
+                where = f" AND ({predicate.sql})" if predicate is not None else ""
+                waiting = connection.execute(
+                    "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL "
+                    f"AND processing_status IN ('pending', 'processing'){where}",
+                    predicate.params if predicate is not None else ()).fetchone()[0]
+            finally:
+                connection.close()
+            folders = ws.root_folders(self.db_path, scope) if scope is not None else list_folders(self.db_path)
+            looking = any(folder.folders_to_list for folder in folders)
+        except Exception:  # a status detail must never fail a search
+            logger.debug("Coverage for an empty search could not be read.", exc_info=True)
+            return None
+        return (waiting, looking) if waiting or looking else None
 
     # --- workspace-aware discovery (D-094; agreed 2026-12-05) ---------------------------------------------
 
@@ -818,6 +895,9 @@ class SessionCoordinator:
         overlapping scope. A failure is returned (a stale index is stated, not hidden)."""
         if scope is None:
             return None
+        if self.observing:  # never scan as an observer (G1.1): ask the owner, and say so
+            self._request_rescan()
+            return Message("list_rescan_elsewhere", error=True)
         from syami.application.indexing import index_directory
 
         covering = [folder for folder in list_folders(self.db_path)
@@ -847,9 +927,13 @@ class SessionCoordinator:
     def _encode_images(self, proceed) -> int:
         from syami.application.images import encode_pending
 
+        from syami.infrastructure.runtime.disk_space import SMALL_WRITE_PEAK_BYTES, guard_for_database
+
         encoder = self.vision()
         if encoder is None:
             return 0
+        if not guard_for_database(self.db_path).check("images", SMALL_WRITE_PEAK_BYTES).ok:
+            return 0  # paused for free space (Group 0); /status says why
         try:
             return encode_pending(self.db_path, encoder, proceed)
         except Exception as error:  # visual search is an addition: it never breaks indexing
@@ -1715,7 +1799,8 @@ class SessionCoordinator:
             return Message("clear")
         if name == "status":
             return StatusOutcome(index_status(self.db_path), self._lane.snapshot() if self._lane else None,
-                                 self._embedding_state, self.embedding_source, self._llm_status())
+                                 self._embedding_state, self.embedding_source, self._llm_status(),
+                                 self._storage_status(), indexing_elsewhere=self.observing)
         if name == "broader":
             return self._broader()
         if name == "more":
@@ -1772,12 +1857,17 @@ class SessionCoordinator:
                 return Message("no_folders")
             if self._lane is None:
                 return Message("background_off", error=True)
+            if self.observing:
+                self._request_rescan()
+                return Message("indexing_elsewhere")
             self._lane.resume()
             self._lane.trigger()
             return Message("scan_started")
         if name in ("pause", "resume"):
             if self._lane is None:
                 return Message("background_off", error=True)
+            if self.observing:
+                return Message("indexing_elsewhere")
             (self._lane.pause if name == "pause" else self._lane.resume)()
             return Message(f"background_{name}d")
         return Message("unknown_command", {"command": name}, error=True)
@@ -1808,7 +1898,8 @@ class SessionCoordinator:
                               if f.key == ws.find_root(active, target).key)
                 with self._exclusive():
                     ws.remove_root(self.db_path, active, target)
-                    changes = ws.sync_scan_scopes(self.db_path, self._active_store())
+                    store, defer = self._removal_store()
+                    changes = ws.sync_scan_scopes(self.db_path, store, defer_vectors=defer)
                 return FolderRemoved(FolderRemoval(folder, changes.documents_removed, changes.pending_vector_cleanup))
         except (FolderError, ws.WorkspaceError) as error:
             return Message("folder_error", {"reason": str(error)}, error=True)
@@ -1958,6 +2049,15 @@ class SessionCoordinator:
 
     # --- the language model (D-072, D-074) ----------------------------------------------------------
 
+    def _storage_status(self):
+        from syami.application.status import storage_status
+
+        try:
+            return storage_status(self.db_path)
+        except Exception as error:  # status must never break /status
+            logger.warning("Storage status unavailable (%s).", type(error).__name__)
+            return None
+
     def _llm_status(self):
         try:
             return self.llm.status()
@@ -2103,7 +2203,8 @@ class SessionCoordinator:
             if action == "remove_workspace":
                 with self._exclusive():
                     ws.remove_workspace(self.db_path, payload)
-                    changes = ws.sync_scan_scopes(self.db_path, self._active_store())
+                    store, defer = self._removal_store()
+                    changes = ws.sync_scan_scopes(self.db_path, store, defer_vectors=defer)
                 logger.info("Workspace removed; %d files no other workspace covers were removed from the index.",
                             changes.documents_removed)
                 return WorkspacesOutcome(self._summaries(), "removed", payload.name)
@@ -2123,12 +2224,74 @@ class SessionCoordinator:
 
     # --- background --------------------------------------------------------------------------------
 
+    @property
+    def is_index_owner(self) -> bool:
+        """True if this session owns the data folder's index (G1.1)."""
+        return self._ownership is not None and self._ownership.owned_by(self)
+
+    @property
+    def observing(self) -> bool:
+        """An interactive session while another Syami process owns the index: it searches and records changes in
+        SQLite, and leaves every LanceDB write and every scan to the owner."""
+        return self._background and self._started and not self.is_index_owner
+
+    def _watch_ownership(self) -> None:
+        """Observer: try the index lock every `owner_retry_seconds` and take over when it frees (the other
+        window closed or ended). Owner: pick up observers' rescan requests."""
+        while not self._stopping.wait(self._owner_retry):
+            try:
+                if not self.is_index_owner:
+                    owner_since = time.time()
+                    if self._ownership is not None and self._ownership.try_acquire(self):
+                        logger.info("The index lock is free; this session is now the indexing owner.")
+                        self._notice(Message("indexing_taken_over"))
+                        self.recover_index(owner_since)  # the previous owner may have been killed (G1.4)
+                        if self._lane is not None:
+                            self._lane.start(run_now=True)
+                elif self._take_rescan_request() and self._lane is not None:
+                    self._lane.trigger()
+            except Exception as error:  # the watch must outlive a transient database error
+                logger.warning("Index ownership check failed (%s).", type(error).__name__)
+
+    def _request_rescan(self) -> None:
+        """Ask the owning process for a cycle (it checks every `owner_retry_seconds`)."""
+        import time
+
+        from syami.infrastructure.database.db import get_connection
+
+        connection = get_connection(self.db_path)
+        try:
+            connection.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('rescan_requested', ?)",
+                               (str(time.time()),))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def _take_rescan_request(self) -> bool:
+        from syami.infrastructure.database.db import get_connection
+
+        connection = get_connection(self.db_path)
+        try:
+            taken = connection.execute("DELETE FROM meta WHERE key = 'rescan_requested'").rowcount
+            connection.commit()
+            return bool(taken)
+        finally:
+            connection.close()
+
     def _exclusive(self):
         return self._lane.exclusive() if self._lane is not None else nullcontext()
 
     def _rescan(self) -> None:
-        if self._lane is not None:
+        if self.observing:
+            self._request_rescan()
+        elif self._lane is not None:
             self._lane.trigger()
+
+    def _removal_store(self) -> tuple[Any, bool]:
+        """The store for removing a folder's or workspace's rows, and whether to defer the vectors to the owner."""
+        if self.observing:
+            return None, True
+        return self._active_store(), False
 
     def _active_store_if_loaded(self):
         """The vector store, for a change that can delete nothing (adding a folder): no LanceDB load."""
@@ -2146,18 +2309,24 @@ class SessionCoordinator:
 
         if self._embedder is None:
             self._embedder = _default_embedder()
+        # The cycle is the scheduler's fair loop (S6): reading what is already found and sweeping the folders
+        # take turns in short slices, and an interrupted sweep resumes where it stopped, so a short session
+        # still makes progress on both.
         kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder}
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)
 
         def cycle(checkpoint):
+            if not self.is_index_owner:  # never index without the lock (G1.1)
+                return {"observer": True}
             # Heal any workspace change interrupted before its scanned folders were updated (D-094).
             try:
                 ws.sync_scan_scopes(self.db_path, None, remove=False)
             except Exception as error:
                 logger.warning("Updating the scanned folders failed (%s); retried next cycle.", type(error).__name__)
-            result = scheduler.run_cycle(checkpoint)
+            lane = self._lane
+            result = scheduler.run_cycle(checkpoint, will_yield=getattr(lane, "will_yield", None))
             if not result.get("stopped"):
                 self._encode_images(lambda: checkpoint("images"))
             return result
@@ -2177,7 +2346,8 @@ class SessionCoordinator:
         try:
             from syami.application.index_registry import ensure_registry
 
-            ensure_registry(self.db_path)
+            if not self.observing:  # registering the index folder is the owner's (G1.1)
+                ensure_registry(self.db_path)
             self._embedder.embed_query("warm up")
             self._embedding_state = ModelState.READY
         except EmbeddingModelUnavailable:

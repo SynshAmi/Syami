@@ -367,8 +367,12 @@ def test_store_errors_other_than_failures_propagate(shared):
 
 
 def test_a_rebuild_without_an_active_index_is_labelled(shared, monkeypatch):
-    monkeypatch.setattr("syami.application.index_registry.active_store", lambda db_path=None: None)
-    response = shared.search("kalman filters")
+    # No active index (a first rebuild in progress): searches read through reader_store (G1.2), which finds none.
+    shared.sql("UPDATE vector_indexes SET state = 'building' WHERE state = 'active'")
+    try:
+        response = shared.search("kalman filters")
+    finally:
+        shared.sql("UPDATE vector_indexes SET state = 'active' WHERE state = 'building'")
     assert [d.component for d in response.degraded] == ["lancedb"]
 
 

@@ -11,6 +11,7 @@ Rules this module implements:
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 import os
 from pathlib import PureWindowsPath
 
@@ -71,10 +72,12 @@ from syami.interface.render_tasks import (
 # Width thresholds for the result table's optional columns (working default, D-077).
 WIDE, MEDIUM, NARROW = 100, 76, 56
 
+logger = logging.getLogger(__name__)
+
 _GROUP_HEADINGS = {
     ResultGroup.ALTERNATIVE: "Also relevant, but missing something you preferred",
     ResultGroup.BROADER: "Broader matches (preferences relaxed)",
-    ResultGroup.STALE_CONTENT: "Changed since indexing (content not re-read yet)",
+    ResultGroup.STALE_CONTENT: "Changed since Syami last read them (the new content isn't read yet)",
 }
 _FIELD_NAMES = {"type": "type", "extension": "type", "created": "created", "modified": "modified",
                 "folder": "folder", "size": "size", "name": "name"}
@@ -101,14 +104,14 @@ def render(console: Console, outcome) -> None:
             console.print(Text(f"It contains {len(outcome.replaced)} folder{'s' if len(outcome.replaced) != 1 else ''} "
                                "already in this workspace; they are now covered by it.", "muted"))
         if outcome.scanning:
-            console.print(Text("Indexing it in the background; /status shows progress.", "muted"))
+            console.print(Text("Preparing it for search in the background; /status shows progress.", "muted"))
     elif isinstance(outcome, FolderRemoved):
         removal = outcome.removal
         console.print(Text.assemble(("Removed ", "ok"), (removal.folder.path, ""),
-                                    (f" from the index ({removal.documents_removed} files). ", ""),
+                                    (f" from Syami ({removal.documents_removed} files). ", ""),
                                     ("Your files are untouched.", "muted")))
         if removal.pending_vector_cleanup:
-            console.print(Text(f"{removal.pending_vector_cleanup} entries finish cleaning up in the background.", "muted"))
+            console.print(Text("Syami finishes tidying up its search data in the background.", "muted"))
     elif isinstance(outcome, ExclusionsOutcome):
         render_exclusions(console, outcome)
     elif isinstance(outcome, LLMOutcome):
@@ -127,8 +130,8 @@ def render(console: Console, outcome) -> None:
     elif isinstance(outcome, RemoveWorkspacePreview):
         console.print(Text.assemble(
             ("Remove the workspace ", ""), (outcome.workspace.name, "bold"),
-            (f" ({outcome.documents} indexed files)? Your files are not touched, and files another workspace "
-             "includes stay indexed. (yes/no)", "")))
+            (f" ({outcome.documents} files)? Your files are not touched, and files another workspace "
+             "includes stay searchable. (yes/no)", "")))
     elif isinstance(outcome, ModelsOutcome):
         render_models(console, outcome.models)
     elif isinstance(outcome, ImportPreview):
@@ -139,13 +142,13 @@ def render(console: Console, outcome) -> None:
                                     "Syami's model store? Any copy it was imported from is not touched. (yes/no)", "")))
     elif isinstance(outcome, ModelImported):
         console.print(Text.assemble(("Installed ", "ok"), (outcome.entry.name, "bold"),
-                                    (": every file matches its pinned SHA-256.", "")))
+                                    (": checked, every file is exactly as published.", "")))
         if outcome.entry.capability == "embedding":
             console.print(Text("Syami uses this verified copy from the next session.", "muted"))
     elif isinstance(outcome, ModelVerified):
         if outcome.result.ok:
             console.print(Text.assemble(("Verified ", "ok"), (outcome.entry.name, "bold"),
-                                        (": every file matches its pinned SHA-256.", "")))
+                                        (": every file is exactly as published.", "")))
         else:
             console.print(Text(f"{outcome.entry.name} failed verification: {', '.join(outcome.result.problems)}. "
                                f"Import it again: /models import {outcome.entry.id} <path>", "error"))
@@ -357,6 +360,8 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             console.print(results_table(rows, width, date_basis, outcome.roots))
     else:
         console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
+        if outcome.incomplete is not None:
+            console.print(Text(incomplete_words(*outcome.incomplete), "muted"))
         if outcome.elsewhere:
             render_elsewhere(console, outcome)
         elif outcome.offer_all:
@@ -370,8 +375,13 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     if response.broader_search_available and first_page:
         relaxable = ", ".join(_label(c.field, c.value, c.span) for c in response.broader_search_available)
         console.print(Text.assemble(("/broader", "brand.soft"), (" relaxes: ", "muted"), (relaxable, "")))
+    shown: set[str] = set()
     for degradation in response.degraded:
-        console.print(Text.assemble(("Limited search: ", "warn"), (degradation.effect, "")))
+        logger.info("Limited search (%s): %s", degradation.component, degradation.effect)  # the technical detail
+        words = degradation_words(degradation.component)
+        if words not in shown:
+            shown.add(words)
+            console.print(Text.assemble(("Limited search: ", "warn"), (words, "")))
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
     if end < count:
@@ -419,10 +429,7 @@ def render_details(console: Console, outcome: DetailsOutcome) -> None:
         table.add_row("Size", Text(human_size(document.size)))
         table.add_row("Created", Text(_datetime(document.created_at)))
         table.add_row("Modified", Text(_datetime(document.modified_at)))
-        content = (document.content_state or "not processed yet").replace("_", " ")
-        if document.content_state_reason:
-            content += f" ({document.content_state_reason.replace('_', ' ')})"
-        table.add_row("Content", Text(content))
+        table.add_row("Content", Text(content_words(document.content_state, document.content_state_reason)))
     matched = [item.description for item in result.evidence] or ["-"]
     table.add_row("Matched", Text("; ".join(matched)))
     for label in result.constraints:
@@ -438,11 +445,55 @@ def render_details(console: Console, outcome: DetailsOutcome) -> None:
 
 # --- status, folders, exclusions ----------------------------------------------------------------
 
-_LANE_WORDS = {"not_started": "not started", "starting": "starting", "idle": "idle", "scanning": "scanning folders",
-               "maintaining": "checking the index", "processing": "reading files", "reconciling": "tidying the index",
-               "waiting": "waiting for you", "paused": "paused", "stopped": "stopped"}
-_MODEL_WORDS = {ModelState.NOT_LOADED: "installed check pending (loads on first search)", ModelState.LOADING: "loading",
-                ModelState.READY: "ready", ModelState.MISSING: "not installed", ModelState.FAILED: "failed to load"}
+_LANE_WORDS = {"not_started": "starting", "starting": "getting ready", "idle": "idle",
+               "scanning": "looking for new and changed files", "maintaining": "getting ready",
+               "processing": "preparing your files for search", "reconciling": "tidying up",
+               "waiting": "paused while you work", "paused": "paused (/resume continues)", "stopped": "stopped"}
+_MODEL_WORDS = {ModelState.NOT_LOADED: "available (it starts with your first search)",
+                ModelState.LOADING: "getting ready",
+                ModelState.READY: "ready",
+                ModelState.MISSING: "not set up: run setup.cmd in Syami's folder (needs the network once). "
+                                    "Search by names, words and dates works meanwhile",
+                ModelState.FAILED: "couldn't start (details in Syami's log). Search by names, words and dates "
+                                   "still works"}
+
+# What a limited search means for the results, for each part that could not run (the technical detail is logged
+# and kept in `syami search --json`).
+_DEGRADATION_WORDS = {
+    "planning": "I couldn't fully work out that request, so I searched for your words as typed.",
+    "lancedb": "Syami is updating its search data, so only file names and folders were searched this time.",
+    "embedding": "Search by meaning isn't available right now; the results match your words.",
+    "title_vector": "Search by meaning isn't available right now; the results match your words.",
+    "content_vector": "Search by meaning isn't available right now; the results match your words.",
+    "title_bm25": "Matching words in file names didn't work this time; other matches are shown.",
+    "content_bm25": "Matching words inside files didn't work this time; other matches are shown.",
+    "quote_verification": "Exact phrases couldn't be checked right now, so files are shown only once their "
+                          "phrase is confirmed. Try again in a moment.",
+}
+
+
+def degradation_words(component: str) -> str:
+    return _DEGRADATION_WORDS.get(component, "part of the search didn't work this time; the results may be "
+                                             "incomplete. Details are in Syami's log.")
+
+
+_CONTENT_WORDS = {"content_indexed": "read: found by its contents",
+                  "metadata_only": "found by name and details only",
+                  "unsupported": "a type Syami can't read: found by name and details",
+                  "stale_content": "changed since Syami last read it (it reads it again soon)"}
+_REASON_WORDS = {"extraction_failed": "it couldn't be read",
+                 "source_unavailable": "it couldn't be opened (a removed drive, or in use)",
+                 "cloud_only": "it is only in the cloud (Syami never downloads files)",
+                 "embedding_model_unavailable": "search by meaning wasn't set up when it was read"}
+
+
+def content_words(state: str | None, reason: str | None) -> str:
+    from syami.domain.document import NO_TEXT_REASONS
+
+    text = _CONTENT_WORDS.get(state or "", "not read yet")
+    if reason:
+        text += f" ({NO_TEXT_REASONS.get(reason) or _REASON_WORDS.get(reason) or reason.replace('_', ' ')})"
+    return text
 
 
 def render_status(console: Console, outcome: StatusOutcome) -> None:
@@ -451,50 +502,220 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
     table = Table(box=None, show_header=False, pad_edge=False, expand=False)
     table.add_column(style="muted", no_wrap=True)
     table.add_column(overflow="fold")
-    content = index.content
-    table.add_row("Files", Text(f"{index.files} in the index"))
-    table.add_row("Content", Text(f"{content.get('content_indexed', 0)} readable, {content.get('metadata_only', 0)} "
-                                  f"name and details only, {content.get('unsupported', 0)} unsupported type, "
-                                  f"{content.get('stale_content', 0)} changed since read, "
-                                  f"{content.get('not_processed', 0)} not read yet"))
-    table.add_row("Queue", Text(f"{index.queued} waiting to be read, {index.failed} failed"
-                                + (f", {index.awaiting_cleanup} being removed" if index.awaiting_cleanup else "")))
-    if outcome.lane is not None:
+    coverage = index.coverage
+    table.add_row("Files", Text(f"{index.files:,} found"))
+    # Each file is counted once (S7): files still to prepare and those that couldn't be read are under Progress.
+    ready = [f"{coverage.get('content', 0):,} by their contents"]
+    for key, words in (("details", "by name and details only (no readable text)"),
+                       ("unsupported", "by name and details (a type Syami can't read)"),
+                       ("other", "by name for now")):
+        if coverage.get(key, 0):
+            ready.append(f"{coverage[key]:,} {words}")
+    table.add_row("Searchable", Text("; ".join(ready)))
+    discovery = discovery_words(index.folders)
+    if index.queued or index.failed or index.awaiting_cleanup or index.held or discovery:
+        progress = []
+        if index.queued:
+            estimate = remaining_words(index.remaining_seconds)
+            progress.append(f"{index.queued:,} files still to prepare (found by name meanwhile"
+                            + (f"; {estimate}" if estimate else "") + ")")
+        progress += discovery
+        if index.failed:
+            progress.append(f"{index.failed:,} couldn't be read yet (Syami tries again later; they're found by name)")
+        if index.awaiting_cleanup:
+            progress.append(f"{index.awaiting_cleanup:,} removed files being cleared from search")
+        if index.held:
+            progress.append(f"{index.held:,} missing files kept for about a day in case they were moved "
+                            "(not shown in searches)")
+        table.add_row("Progress", Text("; ".join(progress)))
+    else:
+        table.add_row("Progress", Text("all files are ready", "ok"))
+    if outcome.indexing_elsewhere:
+        table.add_row("Activity", Text("another Syami window keeps your files up to date (this one takes over when "
+                                       "it closes)"))
+    elif outcome.lane is not None:
         lane = outcome.lane
         background = _LANE_WORDS.get(lane.state.value, lane.state.value)
         if lane.paused and lane.state.value != "paused":
             background += " (pausing)"
-        background += f"; last run {_datetime(lane.last_cycle_at)}"
+        if lane.last_cycle_at:
+            background += f"; last finished {_datetime(lane.last_cycle_at)}"
         if lane.last_error:
-            background += f"; last error: {lane.last_error}"
-        table.add_row("Background", Text(background))
-    source = {"store": "Syami's verified copy", "cache": "Hugging Face cache, not verified by Syami (/models)",
-              "path": "a given folder"}.get(outcome.embedding_source or "", "")
-    table.add_row("Search model", Text(f"{index.index_model or 'none'}: {_MODEL_WORDS[outcome.embedding]}"
-                                       + (f" ({source})" if source else "")
-                                       + ("; a new index is being built" if index.index_building else "")))
+            background += "; the last round hit a problem (details in Syami's log)"
+        table.add_row("Activity", Text(background))
+    table.add_row("Search by meaning", Text(_MODEL_WORDS[outcome.embedding]
+                                            + ("; Syami is rebuilding its search data after an update (search "
+                                               "keeps working meanwhile)" if index.index_building else "")))
     table.add_row("Language model", Text(llm_line(outcome.llm)))
+    for label, text, style in storage_lines(outcome.storage):
+        table.add_row(label, Text(text, style))
     console.print(table)
+
+
+def incomplete_words(waiting: int, looking: bool) -> str:
+    """Why an empty search is not the last word (S7): what is still being prepared or found."""
+    parts = []
+    if waiting:
+        parts.append(f"{waiting:,} file{'s' if waiting != 1 else ''} here {'are' if waiting != 1 else 'is'} still "
+                     "being read (found by name meanwhile)")
+    if looking:
+        parts.append("Syami is still looking through folders here")
+    return "Not everything is searchable yet: " + "; ".join(parts) + ". Try again later."
+
+
+def remaining_words(seconds: float | None) -> str | None:
+    """The measured time left for the waiting files (S7), rounded as loosely as an estimate deserves."""
+    if seconds is None:
+        return None
+    minutes = seconds / 60
+    if minutes < 2:
+        return "about a minute at the recent pace"
+    if minutes < 90:
+        return f"about {round(minutes / 5) * 5 or 5} minutes at the recent pace"
+    hours = minutes / 60
+    return f"about {round(hours):,} hours at the recent pace" if hours < 48 else         f"about {round(hours / 24):,} days at the recent pace"
+
+
+def discovery_words(folders) -> list[str]:
+    """Coverage and freshness (S7), beside the file counts: folders still being looked through, folders due to be
+    checked again after a break, and folders whose last check could not read everything."""
+    words = []
+    looking = [folder for folder in folders if folder.folders_to_list]
+    if looking:
+        subfolders = sum(folder.folders_to_list for folder in looking)
+        words.append(f"still looking through {len(looking):,} folder{'s' if len(looking) != 1 else ''} "
+                     f"({subfolders:,} subfolder{'s' if subfolders != 1 else ''} to go; more files may turn up)")
+    recheck = sum(1 for folder in folders if folder.recheck_due and not folder.folders_to_list)
+    if recheck:
+        words.append(f"{recheck:,} folder{'s' if recheck != 1 else ''} to check again for changes made during a "
+                     "break")
+    gaps = sum(1 for folder in folders if folder.last_scan_outcome == "unreadable")
+    if gaps:
+        words.append(f"some paths in {gaps:,} folder{'s' if gaps != 1 else ''} couldn't be read (their files are "
+                     "kept as they were)")
+    return words
+
+
+def _size(value: int | None) -> str:
+    """A size to three significant figures at most: measured values are not more precise than that to a reader."""
+    if value is None:
+        return "unknown"
+    for unit, scale in (("GB", 10**9), ("MB", 10**6), ("KB", 10**3)):
+        if value >= scale:
+            number = value / scale
+            return f"{number:.3g} {unit}" if number < 1000 else f"{number:.0f} {unit}"
+    return f"{value} bytes"
+
+
+_STATE_WORDS = {"building": "being rebuilt after an update", "previous": "from before an update (no longer used)",
+                "abandoned": "an unfinished rebuild (being removed)", "discarded": "being removed",
+                "unregistered": "left over (not used)"}
+
+
+def _drive(path: str) -> str:
+    drive = os.path.splitdrive(path)[0]
+    return drive or path
+
+
+def storage_lines(storage) -> list[tuple[str, str, str]]:
+    """The storage part of /status (Group 0): (label, text, style) rows. Measured sizes are file sizes; values
+    marked "estimate" are not measurements."""
+    if storage is None:
+        return [("Storage", "couldn't be measured (details in Syami's log)", "muted")]
+    report = storage.report
+    categories = report.categories
+    rows: list[tuple[str, str, str]] = []
+    total = report.total
+    index_total = report.index_total()
+    database = categories["database"].bytes + categories["database_journal"].bytes
+    other = categories["logs"].bytes + categories["other"].bytes
+    pending = categories["temporary"].bytes + categories["model_staging"].bytes
+    if not report.exists:
+        rows.append(("Storage", "nothing stored yet", ""))
+    else:
+        parts = [f"search data {_size(index_total.bytes)}", f"file list and history {_size(database)}"]
+        if categories["models"].bytes:
+            parts.append(f"models {_size(categories['models'].bytes)}")
+        if pending:
+            parts.append(f"temporary {_size(pending)}")
+        if other:
+            parts.append(f"logs and other {_size(other)}")
+        incomplete = " (some of it couldn't be measured)" if not report.complete else ""
+        rows.append(("Storage", f"Syami's data takes {_size(total.bytes)}{incomplete}: {', '.join(parts)}", ""))
+        for index in storage.indexes:
+            if index.state == "active":
+                older = index.older_versions_estimate
+                if older is not None and older >= 10**6:
+                    rows.append(("", f"about {_size(older)} of the search data is older data Syami clears up over "
+                                     "time", "muted"))
+            else:
+                rows.append(("", f"other search data {_STATE_WORDS.get(index.state, index.state)}: "
+                                 f"{_size(index.total.bytes)}", "muted"))
+        backup = getattr(storage, "backup", None)
+        if backup is not None:
+            rows.append(("Backup", f"{backup[0]}, {_size(backup[1])}: a copy of Syami's data from before its last "
+                                   "update, kept so you can go back to an older Syami version. You can delete it "
+                                   "if you don't need to.", "muted"))
+    volume = _drive(str(report.root))
+    if storage.free_bytes is None:
+        free = f"free space on {volume} could not be measured"
+    else:
+        free = f"{volume} {_size(storage.free_bytes)} free" + (f" of {_size(storage.total_bytes)}" if storage.total_bytes else "")
+    free += f"; Syami keeps at least {_size(storage.reserve_bytes)} free"
+    if storage.reserve_problem:
+        free += f" (a storage setting was ignored: {storage.reserve_problem})"
+    rows.append(("Free space", free, "error" if storage.blocked else ""))
+    for verdict in storage.blocked:
+        rows.append(("Paused", _pause_text(verdict, volume), "error"))
+    if storage.blocked:
+        rows.append(("", "Search still works on what is already prepared. Free up space on " + volume
+                     + ", then type /scan; Syami also checks again at its next scheduled scan.", "muted"))
+    return rows
+
+
+_PAUSED_WHAT = {"publish": "Preparing files for search", "scan": "Looking for new and changed files",
+                "maintenance": "Tidying up the search data", "repair": "Repairing the search data",
+                "index_setup": "Setting up search", "images": "Preparing pictures for visual search",
+                "backup": "Backing up your data before an update"}
+
+
+def _pause_text(verdict, volume: str) -> str:
+    what = _PAUSED_WHAT.get(verdict.operation, verdict.operation)
+    free = _size(verdict.free_bytes)
+    reserve = _size(verdict.reserve_bytes)
+    reason = verdict.reason
+    if reason == "insufficient_free_space":
+        why = f"free space on {volume} ({free}) is below the {reserve} reserve"
+    elif reason == "operation_exceeds_reserve":
+        why = (f"it needs about {_size(verdict.estimate_bytes)} (estimate), which would take free space ({free}) "
+               f"below the {reserve} reserve")
+    elif reason == "temporary_storage_unavailable":
+        why = f"the temporary folder's drive is low on space or could not be measured ({verdict.detail})"
+    elif reason == "free_space_unknown":
+        why = f"free space on {volume} could not be measured, so Syami does not write"
+    elif reason == "disk_full":
+        why = f"the disk filled during a write ({free} free now)"
+    else:
+        why = reason or "not enough free space"
+    return f"{what} is paused: {why}. Since {_datetime(verdict.checked_at)}."
 
 
 def llm_line(status) -> str:
     """One line on the language model (D-072, D-074): plain facts, no personality."""
     if status is None:
-        return "status unavailable (see the log)"
+        return "couldn't be checked (details in Syami's log)"
     state = status.state.value
-    name = status.model or "the language model"
     if state == "not_installed":
-        return ("not installed. Import the model and its engine: /models import qwen3.5-4b-q4km, then "
-                "/models import llama-cpp-b12774-cpu <folder>")
+        return ("not installed. It's optional: it helps Syami understand requests in everyday language. "
+                "To add it, see docs\\SETUP.md, section 4.2")
     if state == "off":
-        extra = " (off by default on machines with 8 GB of RAM or less)" if status.low_memory_machine else ""
-        return f"{name}: off{extra}. /llm on turns it on"
+        extra = " (off by default on computers with 8 GB of memory or less)" if status.low_memory_machine else ""
+        return f"off{extra}. /llm on turns it on"
     if state == "ready":
-        loaded = f", started in {status.load_seconds:.1f} s" if status.load_seconds else ""
-        return (f"{name}: ready on {status.device}{loaded}; unloads after {status.idle_minutes:g} minutes unused")
+        return f"ready; it frees its memory after {status.idle_minutes:g} minutes unused"
     if state == "unavailable":
-        return f"{name}: unavailable ({status.reason}). Search and commands work as usual"
-    return f"{name}: installed, loads when needed"
+        return f"can't run right now ({status.reason}). Search and commands work as usual"
+    return "installed; it starts when needed"
 
 
 def render_folders(console: Console, folders) -> None:
@@ -506,17 +727,27 @@ def render_folders(console: Console, folders) -> None:
     table.add_column("Folder", overflow="fold", min_width=10)
     table.add_column("Files", justify="right", no_wrap=True)
     if console.width >= MEDIUM:
-        table.add_column("Last scan", no_wrap=True, style="muted")
+        table.add_column("Last checked", no_wrap=True, style="muted")
     for number, folder in enumerate(folders, 1):
         row = [Text(str(number)), Text(folder.path), Text(str(folder.documents))]
         if console.width >= MEDIUM:
-            row.append(Text(_datetime(folder.last_scan_at) + _SCAN_NOTES.get(folder.last_scan_outcome or "", "")))
+            row.append(Text(_checked(folder)))
         table.add_row(*row)
     console.print(table)
 
 
 _SCAN_NOTES = {"unreadable": " (some paths unreadable)", "stopped": " (stopped; continues next scan)",
-               "failed": " (failed)"}
+               "suspended": " (checking now)", "running": " (checking now)", "failed": " (failed)"}
+
+
+def _checked(folder) -> str:
+    """When the folder was last checked to the end (S7: an unfinished check is not one), with what is under way."""
+    full = getattr(folder, "last_full_check_at", None)
+    text = _datetime(full) if full else ("not yet" if folder.last_scan_at else "never")
+    note = _SCAN_NOTES.get(folder.last_scan_outcome or "", "")
+    if getattr(folder, "recheck_due", False) and folder.last_scan_outcome in ("completed", "unreadable"):
+        note += " (checking again soon)"
+    return text + note
 
 
 def render_llm(console: Console, outcome: LLMOutcome) -> None:
@@ -637,7 +868,8 @@ _TIER_WORDS = {"mandatory": "a safety exclusion (always on)", "default": "a defa
 def render_workspaces(console: Console, outcome: WorkspacesOutcome) -> None:
     if outcome.changed == "switched":
         console.print(Text.assemble(("Switched to ", "ok"), (outcome.name or "", "bold"),
-                                    (". Searches look here; background indexing carries on.", "muted")))
+                                    (". Searches look here; Syami keeps preparing files in the background.",
+                                     "muted")))
     elif outcome.changed == "created":
         created = next((s for s in outcome.workspaces if s.workspace.name == outcome.name), None)
         empty = created is None or not created.workspace.roots
@@ -675,7 +907,7 @@ def render_workspace_info(console: Console, info: WorkspaceInfo) -> None:
     if summary.active:
         title.append("  (active)", "brand.soft")
     console.print(title)
-    console.print(Text(f"{summary.documents} indexed files" + (" · indexing in the background" if info.indexing else ""),
+    console.print(Text(f"{summary.documents} files" + (" · preparing files for search" if info.indexing else ""),
                        "muted"))
     render_folders(console, info.folders)
     if info.exclusions:
@@ -815,6 +1047,14 @@ def render_help(console: Console) -> None:
     for command, meaning in copy.HELP_COMMANDS:
         table.add_row(Text(command), Text(meaning))
     console.print(table)
+    console.print()
+    console.print(Text(copy.HELP_ADVANCED_INTRO, "muted"))
+    advanced = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    advanced.add_column(style="brand.soft", no_wrap=True)
+    advanced.add_column(overflow="fold")
+    for command, meaning in copy.HELP_ADVANCED:
+        advanced.add_row(Text(command), Text(meaning))
+    console.print(advanced)
 
 
 def render_banner(console: Console, greeting: str = copy.GREETING) -> None:
