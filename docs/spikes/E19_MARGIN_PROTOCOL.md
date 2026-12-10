@@ -56,7 +56,7 @@ Not covered, and not claimed even after a successful run: other file systems and
 
 ## 4. What the owner runs
 
-Elevation is needed only to create/attach and to detach/delete the VHDX; the experiment runs unelevated. Every window starts in the repository folder: `cd "C:\1st year learning programs\AI File Management\Syami"`.
+Elevation is needed only to create/attach and to detach/delete the VHDX; the experiment runs unelevated. Every window starts in the repository folder: `cd "<REPO_ROOT>"`.
 
 1. **Normal PowerShell:** `New-Item -ItemType Directory "$env:TEMP\syami_e19_vhd"` (must be new and empty).
 2. **Elevated PowerShell** (same Windows account):

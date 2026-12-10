@@ -20,7 +20,7 @@
 >
 > **Agreements:** immutable spans, the policy gate, tiers instead of model confidence, plan logging, degraded-plan fail-safe, deterministic-first with any model adjudicator gated by evidence (D-024), and the contract invariants in §4.
 
-Nov 28, 2026 · @Suryansh
+Nov 28, 2026 · project owner
 
 ## Summary
 
@@ -62,7 +62,7 @@ All four failures share one root cause: the planner matches keywords to constrai
 | presentation slides about system design | Text corrupted, most likely by deleting matched substrings from a mutable string | Annotate immutable spans; derive topic text last |
 | word embeddings tutorial | `word` fired a DOCX rule although it heads the noun phrase "word embeddings" | Segmentation and role assignment before constraint mapping |
 | latest research on transformers | `latest` read as file recency, though it modifies "research" | Scope test: does the temporal word modify the *file* or the *topic*? |
-| it's Suryansh's report | `'` treated as a quote delimiter | Quote detection that requires paired delimiters at word boundaries |
+| it's Alice's report | `'` treated as a quote delimiter | Quote detection that requires paired delimiters at word boundaries |
 
 ### Why time and type still matter
 
@@ -124,7 +124,7 @@ Stages 1–6 run on every query. Stage 7 is dashed because it starts disabled. W
 
 1. **Capture.** Store `raw` exactly. Derive `normalized` (Unicode NFC, smart quotes folded to ASCII, whitespace collapsed). Record `reference_time` and time zone so relative dates are reproducible in tests.
 2. **Tokenize with offsets.** Every later stage annotates `[start, end)` spans over this token list; no stage edits text. This alone removes the corrupted-topic failure.
-3. **Explicit syntax.** A double quote opens a phrase only if it is balanced. A single quote counts as a delimiter only at a word boundary *and* when balanced (`'system design'`); inside a word (`it's`, `Suryansh's`) it is part of the token. Unbalanced quotes are treated as literal characters with a warning. Operators (`ext:`, `in:`, `after:`, `before:`, `-term`) become explicit constraints.
+3. **Explicit syntax.** A double quote opens a phrase only if it is balanced. A single quote counts as a delimiter only at a word boundary *and* when balanced (`'system design'`); inside a word (`it's`, `Alice's`) it is part of the token. Unbalanced quotes are treated as literal characters with a warning. Operators (`ext:`, `in:`, `after:`, `before:`, `-term`) become explicit constraints.
 4. **Segmentation.** Group content words into candidate phrases. Use a small multiword lexicon plus *corpus evidence from the user's own index*: if the bigram "word embeddings" occurs in indexed text (an FTS5 phrase count), treat it as one topical unit. Bergsma & Wang used corpus-count features of this kind for query segmentation; using the local index as the corpus is a hypothesis to test.
 5. **Cue detection.** Find candidate constraint cues and give each a tier:
    - **Tier 1, explicit:** operator syntax; extension tokens (`pdf`, `.docx`, `pptx`); a format or app name in a file frame ("PDFs", "PowerPoint files", "Word documents"); an absolute or relative date in a file frame ("files from last week", "modified in March"); a folder that exists in SQLite, in a location frame ("in Downloads").
@@ -209,10 +209,10 @@ Use discrete evidence tiers, not floating-point confidence. Tiers are auditable 
    {"field": "modified", "op": "between", "value": ["2026-11-16", "2026-11-22"], "strength": "hard", "evidence": {"tier": 1, "rule": "relative_date_file_frame"}}]}
 ```
 
-**"it's Suryansh's 'system design' report"**: apostrophes inside words stay in tokens; the balanced single quotes form a phrase. "report" is Tier 3.
+**"it's Alice's 'system design' report"**: apostrophes inside words stay in tokens; the balanced single quotes form a phrase. "report" is Tier 3.
 
 ```json
-{"topic": {"lexical_text": "it's Suryansh's system design report", "phrases": [{"text": "system design", "source": "quote"}]},
+{"topic": {"lexical_text": "it's Alice's system design report", "phrases": [{"text": "system design", "source": "quote"}]},
  "constraints": [],
  "ambiguities": [{"text": "report", "readings": ["topic", "file_type=docx|pdf"], "chosen": "topic"}]}
 ```

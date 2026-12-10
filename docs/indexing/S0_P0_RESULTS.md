@@ -16,7 +16,7 @@ Scripts are in `eval/indexing/` ([README](../../eval/indexing/README.md)); raw J
 ## 0. Environment and status of every experiment
 
 - **Machine:**
-  - Lenovo laptop, 13th Gen Intel i5-13450HX, 16 logical CPUs, 23.7 GB RAM (5.7 GB available at the start of
+  - Laptop, 13th Gen Intel i5-13450HX, 16 logical CPUs, 23.7 GB RAM (5.7 GB available at the start of
     the first run, with other applications open);
   - SK Hynix NVMe SSD, one NTFS volume (C:);
   - Windows 11 10.0.26300, Defender real-time protection on, Balanced power plan, not elevated, Developer
@@ -332,7 +332,7 @@ per-stage rates on the user's own machine (review §2.1).
 | SQLite runtime | newer interpreter (download) / pysqlite3 wheel (dependency) / checkpoint discipline only | §7 |
 | Long paths | support `\\?\` paths in the scanner, or document the 260-character limit | §1 |
 | Documentation corrections | SETUP.md, TECHNICAL_OVERVIEW.md, ARCHITECTURE.md statements | audit §8 |
-| The owner's real index | keep, or rebuild once the new write path exists | it holds 9,178 rows and an empty LanceDB folder; no storage risk today because nothing was ever published |
+| The owner's real index | keep, or rebuild once the new write path exists | it holds about 9,000 rows and an empty LanceDB folder; no storage risk today because nothing was ever published |
 
 **Unresolved risks:** cross-volume and removable-media identity (untested); cloud-placeholder transitions
 (untested); compaction behaviour above LanceDB's target fragment size (E-1); FTS at millions of rows (E-3);

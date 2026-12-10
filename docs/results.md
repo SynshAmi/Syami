@@ -1856,7 +1856,7 @@ Status: decided · 2026-12-04 · Owner · Closes O-032 · Amends D-030 (last par
 
 | File | Path (relative to the repository) | What it is | Outcome |
 |---|---|---|---|
-| VERITAS reference copy | `CODING_RULES.md` at the **repository root** (`C:\1st year learning programs\AI File Management\Syami\CODING_RULES.md`) | The owner's copy of another project's rules; never part of Syami's documentation (D-030) | **Removed** (sent to the Recycle Bin; the bin item's original folder is the repository root, 8,132 bytes) |
+| VERITAS reference copy | `CODING_RULES.md` at the **repository root** (`<REPO_ROOT>\CODING_RULES.md`) | The owner's copy of another project's rules; never part of Syami's documentation (D-030) | **Removed** (sent to the Recycle Bin; the bin item's original folder is the repository root, 8,132 bytes) |
 | Syami's coding rules | **`docs/CODING_RULES.md`** | Syami's binding rules, adapted from VERITAS (D-030) | **Kept**: 12,078 bytes, sections §1–§9; no rule removed (every line changed since `cbef7dd` was reworded by D-070 or D-086, none dropped) |
 
 **Identified.** The repository-root `CODING_RULES.md`:

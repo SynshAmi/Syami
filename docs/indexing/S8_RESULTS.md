@@ -6,7 +6,7 @@ what the measurements require, and record what was not measured and why. Raw rep
 
 ## 0. Conditions
 
-- **Machine:** the same Lenovo laptop as S0. It has a 13th Gen i5-13450HX with 16 logical CPUs, 23.7 GB RAM
+- **Machine:** the same laptop as S0. It has a 13th Gen i5-13450HX with 16 logical CPUs, 23.7 GB RAM
   (6.8 GB available at the start), Windows 11 (10.0.26300), Python 3.12.10, SQLite 3.49.1, LanceDB 0.37.1,
   and CPU-only torch 2.13.0. Its file cache was warm. **This is not an 8 GB machine** (§5).
 - **Disk:** free space on C: was 53.9–56.4 GB, below the benchmark harness's 60 GB floor. For these runs only,

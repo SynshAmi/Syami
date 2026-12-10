@@ -28,7 +28,7 @@
         "identity_probes": [
           {
             "raw_value": "src/parser.py",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "normalized_value": "<repo_root>/src/parser.py",
             "kind": "path",
             "origin": "path_token"
           },
@@ -65,7 +65,7 @@
         "identity_probes": [
           {
             "raw_value": "src/parser.py",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "normalized_value": "<repo_root>/src/parser.py",
             "kind": "path",
             "origin": "path_token"
           },
@@ -105,7 +105,7 @@
         "identity_probes": [
           {
             "raw_value": "src/parser.py",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/src/parser.py",
+            "normalized_value": "<repo_root>/src/parser.py",
             "kind": "path",
             "origin": "llm_planner"
           }
@@ -557,7 +557,7 @@
           },
           {
             "raw_value": "Smith\\Documents\\Project",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/smith/documents/project",
+            "normalized_value": "<repo_root>/smith/documents/project",
             "kind": "path",
             "origin": "path_token"
           }
@@ -671,7 +671,7 @@
           },
           {
             "raw_value": "Projects\\Q3",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/projects/q3",
+            "normalized_value": "<repo_root>/projects/q3",
             "kind": "path",
             "origin": "path_token"
           },
@@ -1005,13 +1005,13 @@
         "identity_probes": [
           {
             "raw_value": "papers/deep",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep",
+            "normalized_value": "<repo_root>/papers/deep",
             "kind": "path",
             "origin": "path_token"
           },
           {
             "raw_value": "learning/attention",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/learning/attention",
+            "normalized_value": "<repo_root>/learning/attention",
             "kind": "path",
             "origin": "path_token"
           },
@@ -1048,13 +1048,13 @@
         "identity_probes": [
           {
             "raw_value": "papers/deep",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep",
+            "normalized_value": "<repo_root>/papers/deep",
             "kind": "path",
             "origin": "path_token"
           },
           {
             "raw_value": "learning/attention",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/learning/attention",
+            "normalized_value": "<repo_root>/learning/attention",
             "kind": "path",
             "origin": "path_token"
           },
@@ -1094,7 +1094,7 @@
         "identity_probes": [
           {
             "raw_value": "papers/deep learning/attention is all you need.pdf",
-            "normalized_value": "c:/1st year learning programs/ai file management/syami/papers/deep learning/attention is all you need.pdf",
+            "normalized_value": "<repo_root>/papers/deep learning/attention is all you need.pdf",
             "kind": "path",
             "origin": "llm_planner"
           }

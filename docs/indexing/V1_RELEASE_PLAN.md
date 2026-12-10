@@ -18,7 +18,7 @@ fixes.
 One product change came out of the reassessment because it is release-critical. **Pending work is read before
 each scan** (the session's lane, for at most 2 minutes per cycle).
 - Before this, a cycle scanned the whole user folder (about 90 s for 10k files) before reading anything.
-- On the owner's real data folder, 4,940 documents were never read, because every session ended during the scan
+- On the owner's real data folder, about 5,000 documents were never read, because every session ended during the scan
   (handoff §5.2).
 - Now every session makes reading progress from its first minutes.
 - Tools and tests are unchanged (the option is off by default; only the session turns it on).
@@ -71,7 +71,7 @@ the need):
    space is back or you change the floor. This only delays the batching decision, not V1.
 2. **Distribution format:** I recommend source plus `setup.cmd` (a two-double-click install) for V1. An
    installer or exe stays deferred.
-3. **Real-folder validation** on day 1 needs your consent to run a session on `C:\Users\LENOVO`. It only reads;
+3. **Real-folder validation** on day 1 needs your consent to run a session on `<USER_HOME>`. It only reads;
    no file tasks are run.
 4. **Outside testers** for day 4.
 5. **Commits:** the working tree holds Groups 0–1 uncommitted. They need your review and commits before the

@@ -67,7 +67,7 @@ On 2026-12-08 the first large-tree run filled the disk: its scratch LanceDB reac
 Example (repository root, PowerShell):
 
 ```text
-$base = "C:\1st year learning programs\AI File Management\Syami_S0_fixtures"
+$base = "<TESTING_DIRECTORY>\Syami_S0_fixtures"
 .venv\Scripts\python eval\indexing\e2e_baseline.py --fixture small --base "$base\e2e" --runs 3 --pause-every 6
 ```
 

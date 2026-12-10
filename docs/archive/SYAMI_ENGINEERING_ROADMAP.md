@@ -22,7 +22,7 @@
 | Status | Research and planning document. No application code, tests or existing documents were changed to produce it. |
 | Baseline | Branch `master`, commit `2e45aff`, inspected 2026-11-11 |
 | Supersedes | Nothing. `IMPLEMENTATION_PLAN.md` and `QUERY_ARCHITECTURE.md` remain in force except where a decision record in §12 proposes a change. Each such change needs approval (§18). |
-| Measurement machine | Lenovo 83DV, Intel i5-13450HX (10 cores / 16 threads), 23.7 GB RAM, NVIDIA RTX 4050 Laptop (6 GB VRAM), Windows 11, Python 3.12.10 |
+| Measurement machine | Laptop, Intel i5-13450HX (10 cores / 16 threads), 23.7 GB RAM, NVIDIA RTX 4050 Laptop (6 GB VRAM), Windows 11, Python 3.12.10 |
 
 ## How to read the evidence labels
 
