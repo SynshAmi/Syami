@@ -1,0 +1,215 @@
+{
+ "version": "request-schema-v2",
+ "about": "The structured request the language model fills (ASSISTANT_TASKS_MODELS §4), one shape per kind. v2 (D-123): each kind carries only its own fields; the fields it requires are mandatory, the optional ones are left out when the user did not give them, and no other key is allowed (v1 spelled out every field of every kind as null: about 60 of the reply's 85-110 tokens). Deterministic code validates every field again (application/interpreter/interpreter.py). A task always gives search_text (which files, in the user's words; null when no files are meant, e.g. create_folder): the grammar puts required fields before optional ones, and with search_text optional the model left the reference out of move, copy and rename requests (D-123 evaluation).",
+ "schema": {
+  "anyOf": [
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "enum": [
+       "search",
+       "refine_search"
+      ]
+     },
+     "search_text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "search_text"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "task"
+     },
+     "search_text": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "task": {
+      "enum": [
+       "create_folder",
+       "copy",
+       "move",
+       "rename",
+       "recycle",
+       "gather",
+       "sort",
+       "find_duplicates",
+       "cleanup"
+      ]
+     },
+     "destination": {
+      "type": "string"
+     },
+     "sort_by": {
+      "enum": [
+       "type",
+       "extension",
+       "year",
+       "month",
+       "size"
+      ]
+     },
+     "rename": {
+      "type": "object",
+      "properties": {
+       "rule": {
+        "enum": [
+         "number",
+         "date",
+         "prefix",
+         "suffix",
+         "replace"
+        ]
+       },
+       "text": {
+        "type": "string"
+       },
+       "with": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "rule"
+      ],
+      "additionalProperties": false
+     },
+     "folder": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "search_text",
+     "task"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "reference_action"
+     },
+     "action": {
+      "enum": [
+       "open",
+       "show",
+       "details"
+      ]
+     },
+     "item": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "kind",
+     "action",
+     "item"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "command"
+     },
+     "command": {
+      "enum": [
+       "help",
+       "status",
+       "folders",
+       "workspaces",
+       "models",
+       "llm"
+      ]
+     }
+    },
+    "required": [
+     "kind",
+     "command"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "chat"
+     },
+     "reply": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "reply"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "out_of_scope"
+     },
+     "reply": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "undo"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "additionalProperties": false
+   },
+   {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "const": "preference"
+     },
+     "pref_key": {
+      "enum": [
+       "reply_length",
+       "humour",
+       "explanations",
+       "language",
+       "organise_by"
+      ]
+     },
+     "pref_value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "pref_key",
+     "pref_value"
+    ],
+    "additionalProperties": false
+   }
+  ]
+ }
+}

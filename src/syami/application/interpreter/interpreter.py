@@ -34,7 +34,7 @@ from syami.domain.request import Request, RequestKind, Source
 logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).with_name("prompts")
-PROMPT_VERSION = "interpreter-v1.9"  # v1.9: persona, short general-knowledge answers, the preference kind (M6, D-116); v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
+PROMPT_VERSION = "interpreter-v2.0"  # v2.0: each kind gives only its own fields (request-schema-v2, D-123); v1.9: persona, short general-knowledge answers, the preference kind (M6, D-116); v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
                       "llm": ("status",)}
@@ -93,7 +93,7 @@ def load_prompt() -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
     # The capability list is the only source of facts about Syami the model may state (§3.4, D-089).
     system = "\n".join((PROMPTS / name).read_text(encoding="utf-8")
                        for name in ("interpreter_v1.md", "capabilities_v1.md"))
-    schema = json.loads((PROMPTS / "request_schema_v1.json").read_text(encoding="utf-8"))["schema"]
+    schema = json.loads((PROMPTS / "request_schema_v2.json").read_text(encoding="utf-8"))["schema"]
     examples = json.loads((PROMPTS / "examples_v1.json").read_text(encoding="utf-8"))["examples"]
     return system, schema, examples
 
@@ -102,15 +102,16 @@ def _turn(context: str, message: str) -> str:
     return f"{context}\nMessage: {message}"
 
 
-_TASK_FIELDS = ("search_text", "task", "destination", "sort_by", "rename", "folder")
-
-
 def _compact(output: dict) -> str:
-    """An example's answer with the fields that matter for its kind: a task example keeps all its task fields (their
-    nulls show where each part goes); other fields that are null are left out, because spelling every null out 20
-    times made the prompt outgrow the model's context (D-116). The runtime enforces the full schema."""
-    keep = _TASK_FIELDS if output.get("kind") == "task" else ()
-    return json.dumps({k: v for k, v in output.items() if k == "kind" or k in keep or (v is not None and v is not False)},
+    """An example's answer as the model gives it (request-schema-v2, D-123): its kind and only the fields that have a
+    value; a field the user did not give is left out."""
+    def given(value):
+        return {k: v for k, v in value.items() if v is not None} if isinstance(value, dict) else value
+
+    task = output.get("kind") == "task"  # a task always gives search_text (null when no files are meant)
+    return json.dumps({k: given(v) for k, v in output.items()
+                       if k == "kind" or (task and k == "search_text")
+                       or (k != "needs_clarification" and v is not None and v is not False)},
                       ensure_ascii=False)
 
 
@@ -158,7 +159,7 @@ _ALL_CUES = {"all", "them", "these", "those", "everything", "both", "sab", "saar
 _FIRST_CUES = {"first", "top", "pehle", "pehli", "pehla", "starting", "shuru"}
 _LAST_CUES = {"last", "aakhri", "akhri", "final", "end"}
 _REFERENCE_FILLER = {"the", "one", "ones", "item", "items", "file", "files", "result", "results", "number", "and",
-                     "of", "from", "in", "to", "through", "no", "it", "this", "that"}
+                     "aur", "of", "from", "in", "to", "through", "no", "it", "this", "that"}  # aur: Hindi "and" (D-123)
 
 
 def _reference_grounded(phrase: str, text: str) -> bool:
@@ -309,6 +310,10 @@ class Interpreter:
         return validate(raw, text, context)
 
 
+_KNOWN_FIELDS = frozenset({"kind", "search_text", "task", "destination", "action", "item", "command", "reply",
+                           "sort_by", "rename", "folder", "pref_key", "pref_value", "needs_clarification"})
+
+
 def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
     """Deterministic validation of the model's output (§4). Never trusts a field it can check."""
     if not isinstance(raw, dict):
@@ -321,6 +326,9 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
                 "preference": ("pref_key", "pref_value")}
     if kind not in expected:
         raise InterpretationError(f"kind {kind!r} is not allowed")
+    unknown = set(raw) - _KNOWN_FIELDS
+    if unknown:  # request-schema-v2 allows no other key; a known field left null (the v1 form) is still accepted
+        raise InterpretationError(f"unknown field {sorted(unknown)[0]!r}")
     for name in ("search_text", "task", "destination", "action", "item", "command", "reply", "sort_by", "rename",
                  "folder", "pref_key", "pref_value"):
         if name not in expected[kind] and raw.get(name) is not None:

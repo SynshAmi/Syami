@@ -104,6 +104,19 @@ _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplic
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)
 _ABOUT = re.compile(r"^(?:who are you|what are you|what is syami|who is syami|tell me about yourself)\b[\s?!.]*$", re.I)
+# A question about indexing progress, as a whole line (D-123): the status command, without the model. Narrow on purpose:
+# "indexing status report pdf" or "how many files about raft" stay searches.
+_STATUS_QUESTION = re.compile(
+    r"^(?:(?:hey\s+)?syami[,\s]+)?(?:"
+    r"(?:is|has)\s+(?:the\s+)?(?:indexing|syami|scanning|reading)\s+(?:finished|done|complete|completed|over|"
+    r"(?:still\s+)?(?:running|going|processing|indexing|scanning|reading))"
+    r"|(?:are|is)\s+(?:you|syami)\s+(?:still\s+)?(?:indexing|processing|scanning|reading)(?:\s+(?:my\s+)?files)?"
+    r"|(?:are|is)\s+(?:you|syami)\s+(?:done|finished)\s+(?:indexing|processing|scanning|reading)(?:\s+(?:my\s+)?files)?"
+    r"|how\s+many\s+files\s+(?:are|have\s+been|have\s+you|has\s+syami)\s+(?:indexed|processed|read|scanned)"
+    r"(?:\s+(?:so\s+far|till\s+now|until\s+now|yet))?"
+    r"|what(?:'s|\s+is)\s+(?:the\s+)?(?:indexing|index)\s+(?:status|progress)"
+    r"|(?:show\s+(?:me\s+)?)?(?:the\s+)?indexing\s+(?:status|progress)"
+    r")[\s?!.]*$", re.I)
 _HELP = re.compile(r"^(?:help|what can you do|what do you do|how do (?:i|you) use (?:this|you|syami))\b[\s?!.]*$", re.I)
 _BROADER = re.compile(r"^(?:broader|broader search|search (?:more )?broadly|widen (?:the )?search)[\s.!]*$", re.I)
 # Actions on result items (M3, §5.5): the reference after the verb must parse as a reference
@@ -159,6 +172,8 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="broader")
     if action := _reference_action(stripped):
         return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=action)
+    if _STATUS_QUESTION.match(stripped):
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="status")
     if _HELP.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
     if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped):
@@ -177,7 +192,7 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped,
-                   free_form=bool(_CUES.search(stripped)))
+                   free_form=needs_model(stripped))
 
 
 def _reference_action(text: str) -> tuple[str, ...] | None:
@@ -230,6 +245,44 @@ def task_word(text: str) -> str | None:
     if word == "create" and not re.search(r"\bfolders?\b", body, re.I):
         return None
     return ACTION_WORDS.get(word)
+
+
+# The user speaks to Syami (D-123): a chat or off-topic reading of such a line is kept, never searched instead.
+_ADDRESSED = re.compile(r"\b(?:you|your|yours|yourself|u|ur|syami|tum|tumhe|tumhara|tumhari|tumse|aap|aapka|aapki|"
+                        r"aapko|aapse)\b", re.I)
+
+
+_CORRECTION = re.compile(r"\b(?:not|no|nor|never|but|excluding|other than|apart from)\b", re.I)
+
+
+def addresses_syami(text: str) -> bool:
+    """Whether the line speaks to Syami (second person, or its name)."""
+    return bool(_ADDRESSED.search(text))
+
+
+def needs_model(text: str) -> bool:
+    """A cue word sends a search line to the model (when it is on), unless the planner already reads that cue in full
+    (D-123): a cue inside a constraint the planner took ("created earlier this week"), or "only"/"just" restricting the
+    line's own topic to a file type ("only Word documents about Kalman tuning", "kalman notes, docx only"). A line
+    with no topic of its own ("only the pdfs": a refinement of the latest search) still goes to the model, as does any
+    line with another cue."""
+    if not _CUES.search(text):
+        return False
+    from syami.application.search.planning import QueryPlanner
+    from syami.domain.query_plan import Field
+
+    plan = QueryPlanner().plan(text)
+    if plan.degraded:
+        return True
+    typed_topic = (bool(plan.topic.lexical_text.strip()) and any(c.field is Field.TYPE for c in plan.constraints)
+                   and not _CORRECTION.search(text))  # "only Word documents, not the drafts": the model reads it
+    for cue in _CUES.finditer(plan.normalised):
+        if any(span.role == "constraint" and span.start <= cue.start() and cue.end() <= span.end for span in plan.spans):
+            continue
+        if cue.group(0).strip().lower() in ("only", "just") and typed_topic:
+            continue
+        return True
+    return False
 
 
 def is_plain_search(text: str) -> bool:

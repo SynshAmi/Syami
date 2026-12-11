@@ -33,7 +33,7 @@ _RANGE = re.compile(r"\b(\d+)\s*(?:-|–|to|through|till|until)\s*(\d+)\b", re.I
 _FIRST_N = re.compile(r"\b(first|top|last)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
 _LAST_ONE = re.compile(r"\b(?:the\s+)?last\s+(?:one|result|item|file)\b", re.I)
 _NOISE = re.compile(r"\b(?:the|result|results|item|items|file|files|document|documents|one|ones|number|numbers|no|"
-                    r"and|or|plus|also|from|in|of|please|pls|#)\b|[,.;&#]", re.I)
+                    r"and|aur|or|plus|also|from|in|of|please|pls|#)\b|[,.;&#]", re.I)  # aur: Hindi "and" (D-123)
 
 
 @dataclass(frozen=True)

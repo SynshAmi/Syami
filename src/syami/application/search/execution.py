@@ -274,6 +274,17 @@ class SearchCoordinator:
         (D-122: any extension, but only an existing file's name)."""
         return self._planner.plan(raw_query, readings, indexed_filename=self._indexed_filename)
 
+    def topic_evidence(self, line: str, response: SearchResponse):
+        """Whether `response`'s results are genuinely about `line` (D-123, topic_evidence.py), with the search's own
+        embedding model."""
+        from syami.application.search.topic_evidence import topic_evidence
+
+        if self._embedder is None:
+            from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+
+            self._embedder = SentenceTransformerEmbedder()  # offline: the local cache only (D-057)
+        return topic_evidence(line, response, self._embedder)
+
     def _indexed_filename(self, text: str) -> bool:
         """A live indexed file is named exactly `text` (the identity key: case and Unicode form folded). Any file in
         the index counts; the identity probe itself applies the workspace and the query's hard constraints."""

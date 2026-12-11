@@ -684,6 +684,12 @@ class SessionCoordinator:
             # 10 mb", "the same report but older") stays what the user typed, whatever the model read.
             logger.info("A task reading of a line without task structure was not used; searched instead.")
             return self._dispatch(request)
+        if request.kind is RequestKind.SEARCH and interpreted.kind in (RequestKind.CHAT, RequestKind.OUT_OF_SCOPE) \
+                and self._search_kept(request):
+            # The search guard (D-123): a line read as a search whose topic the user's files are genuinely about stays
+            # a search, whatever the model read; only the results are shown.
+            logger.info("A chat or off-topic reading of a search line the user's files are about: searched instead.")
+            return self._dispatch(request)
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
             return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
@@ -698,6 +704,27 @@ class SessionCoordinator:
         if interpretation.shown_search and isinstance(outcome, SearchOutcome):
             outcome = replace(outcome, shown_search=interpretation.shown_search)
         return outcome
+
+    def _search_kept(self, request: Request) -> bool:
+        """The D-123 guard's evidence for a search line the model read as chat or off-topic: never for a line that
+        speaks to Syami; otherwise the line is searched (nothing is recorded in the session) and kept when the top
+        results' content is genuinely about it (search/topic_evidence.py). Any failure keeps the model's reading."""
+        from syami.application.session.router import addresses_syami
+
+        if addresses_syami(request.text):
+            return False
+        text = request.search_text or request.text
+        try:
+            searcher = self._searcher(self._scope(request.everywhere))
+            response = searcher.search(text)
+            evidence = searcher.topic_evidence(text, response)
+        except Exception as error:
+            logger.warning("The search guard could not check the files (%s); the model's reading stands.",
+                           type(error).__name__)
+            return False
+        logger.debug("Search guard evidence: topic %.3f, line %.3f.", evidence.topic_similarity,
+                     evidence.line_similarity)
+        return evidence.matches
 
     def _dispatch(self, request: Request) -> Outcome:
         kind = request.kind

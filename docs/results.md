@@ -3067,6 +3067,103 @@ G1.6), D-121 · Source: the indexing accuracy audit (2026-12-11) and the owner's
   about 10 minutes in the background, after reading finishes); pending files are found by exact name only until
   read; chunking a very large text file is itself slow (about 15 s for 1.8 MB).
 
+
+### D-123 Search routing correctness and compact structured output
+
+Status: **built and approved by the owner 2026-12-11; committed** · Related: D-102, D-108, D-109, D-122 (the LLM
+latency audit) · Owner decisions 2026-12-11: guard 1a with relevance evidence (not word overlap), router narrowing 1b
+only (not 1c), search results only when the guard keeps a search, optional task fields; review of the results:
+fix H02 now (status questions without the model), fix M09 if safely possible, task `search_text` required (null
+allowed when the files cannot be identified; a missing part is asked, never guessed)
+
+- **Found (latency audit):** with the model on, 33 of the 261 frozen dev searches carry a cue word and went to the
+  model first (6-8 s each); it read 13 as off-topic and 1 as chat, so the session showed an off-topic reply and no
+  files. No search text it wrote improved a result. Each reply was 83-107 tokens, about 60 of them the `null` fields
+  request-schema-v1 required for every kind.
+- **1a, the search guard** (`session/coordinator.py` `_search_kept`, `search/topic_evidence.py`): a line the router
+  read as a search, which the model read as chat or off-topic, is searched instead when the user's files are
+  genuinely about it. Only the results are shown.
+  - Never for a line that speaks to Syami (`router.addresses_syami`: you/your/Syami/tum/aap...): the reply stays.
+  - Evidence (investigated: word channels and fused scores cannot tell a decoy that shares common words from a real
+    match; every decoy was first in both word channels): the guard runs the search without recording it and embeds
+    the top 3 results' best passages; on the same passage, the planner topic's similarity must reach 0.45 and the
+    whole line's 0.52 (P-014, provisional). A question about something else stays far from a passage that shares its
+    words ("what is the capital of France?" vs a capital-expenditure plan: 0.53 / 0.50).
+  - Calibration index: the synthetic corpus plus decoys (12 sharing words with off-topic lines, 2 genuinely on their
+    topic). The 14 misread searches: 8 kept (the other 6 stay below the floors; 2 of them had no relevant file in the
+    top 3 anyway). 28 chat and off-topic lines, with every word decoy present: 0 kept. Same-topic documents: "explain
+    dijkstra's algorithm" and "who won the cricket world cup in 2011" now show the user's notes on exactly that.
+    Lowering the line floor to 0.50 would keep 2 more searches and the France decoy: rejected.
+  - Any failure (no model, no index) keeps the model's reading. Task readings stay with D-109's structural guard.
+- **1b, fewer model calls** (`router.needs_model`): a cue the planner already reads in full no longer sends a line to
+  the model: a cue inside a constraint the planner took ("created earlier this week"), and "only"/"just" restricting
+  the line's own topic to a file type ("only Word documents about Kalman tuning", "notes, docx only"), unless the line
+  has a negation or correction ("only Word documents, not the drafts") or another cue. Refinements without their own
+  topic ("only the pdfs") and questions about Syami keep the model. 17 of the 33 dev cue searches now skip it.
+- **Compact output (request-schema-v2):** each kind gives only its own fields; no other key is allowed.
+  - Required: search/refine_search `search_text`; task `search_text` (null when no files are meant) and `task`;
+    reference_action `action`, `item`; command `command`; chat `reply`; preference `pref_key`, `pref_value`. Optional,
+    left out when not given: task `destination`, `sort_by`, `rename` (rule required; text, with optional), `folder`;
+    out_of_scope `reply`. Undo has no field. `needs_clarification` is gone (nothing read it).
+  - `search_text` is required for tasks after the first evaluation: llama.cpp's grammar emits required fields before
+    optional ones, and with it optional the model wrote `task` and left the reference out ("chuck number 3 into
+    D:\Archive"), so move, copy and rename requests asked instead of previewing (D-108 with a style line fell to
+    13/17 organising previews, under its limit).
+  - Validation is unchanged and stricter in one way: a key outside the schema is refused; a known field left null (the
+    v1 form) is still accepted. Grounding, allowed values and every fallback are unchanged. Prompt `interpreter-v2.0`;
+    the examples show compact answers.
+- **Status questions (H02, owner's review):** a whole line asking about indexing progress is the status command,
+  without the model (`router._STATUS_QUESTION`): "is indexing finished?", "how many files are indexed?", "is Syami still
+  processing?", "what's the indexing status?" and close forms. Narrow on purpose: "indexing status report pdf", "how
+  many files about raft" and "is the thesis done" stay searches; no frozen dev search and no D-108 item changes route.
+  In the M2 gate (which sends every item to the model, not through the router) H02's model reading is unchanged; in a
+  session the line never reaches the model.
+- **"aur" between item numbers (M09, owner's review):** the reference parser accepted "and", "or" and "plus" between
+  item numbers but not the Hindi "aur", so the model's "2 aur 5" (for "2 and 5", with a Hinglish reply style), and a
+  user's own "2 aur 5", were no reference and the task asked. "aur" is now a conjunction like "and" in the parser
+  (`references._NOISE`) and in the model reference check (`interpreter._REFERENCE_FILLER`). Nothing else changes:
+  every number must still be in the user's message ("2 aur 7" for "2 and 5" is refused), any other word still makes
+  it no reference ("2 aur 5 aur sab"), and the move is a preview that needs a yes.
+- **Evaluations (real Qwen3.5 4B, CPU; before = `b7f143b`; after = with the H02 and M09 fixes):**
+
+  | Gate | Before | After |
+  |---|---|---|
+  | M2 gate (80 items) | validity 80/80; kind 76/80; tasks read as searches 0/20; searches read as tasks 2/30; FAIL (provisional) | validity 80/80; kind 76/80; 0/20; 1/30; FAIL (provisional, unchanged) |
+  | D-108 (115 items) | PASS: 0/60, 0/60, organising 14/17, 0/115, 0/8; m5 25/30 | PASS: 0/60, 0/60, organising 15/17, 0/115, 0/8; m5 26/30 |
+  | D-108 with "replies short; no humour; language Hinglish" | PASS: organising 14/17; m5 24/30 | PASS: organising 15/17; m5 26/30 |
+  | E16 dev (261) | nDCG@10 0.690 | identical (0 queries changed) |
+  | 33 cue searches, end to end through a session (calibration index) | files shown 20, off-topic 13; mean nDCG@10 0.41 | files shown 27, off-topic 6; mean nDCG@10 0.59 |
+
+  - **Changed readings, M2:** R09 "actually I meant the final draft one" task → refine_search (now right); R08 "the
+    bigger ones, over 5 MB" recycle → gather (both wrong; D-109 searches either); H02 "is indexing finished?"
+    command → out_of_scope in the model's reading, which no longer matters in a session: the router sends the line to
+    the status command first (above).
+  - **Changed outcomes, D-108:** without a style, M15 and O11 now preview (right); with the style, M02, M05, O11 now
+    preview (right); M09 "bro shift 2 and 5 to downloads only" previews as before (it asked until "aur" was read,
+    above); **M16 "last wali hata do" now offers an undo preview instead of asking** (wrong before and after: gold is a
+    recycle preview; nothing runs without a yes). Wrong proposals stay 0/115 in every run. Other changes
+    are model kinds whose outcome is the same (no task).
+  - **End to end:** 8 cue searches improved (off-topic → files, nDCG 0.65-1.0; one search 0.58 → 0.79), none got
+    worse; of 31 chat and off-topic lines only the 2 with same-topic notes changed (to those notes); one "do you upload
+    my files anywhere?" answer came from the model instead of the canned chat reply.
+- **Latency (final runs):** M2 per request p50 6.2 → 2.0 s, p95 8.3 → 3.7 s; D-108 p50 6.3 → 2.2 s, p95 7.3 → 3.5 s
+  (with the style: p50 6.5 → 2.6 s, p95 7.7 → 3.5 s). Measured before the two review fixes, which touch neither path:
+  The 8-query benchmark: warm turn median 7.6 → 2.2 s, output tokens 88 → 25; the first request after loading
+  (prompt processing) 36.8 → 28.5 s, still the cold-start cost (prompt caching is out of this milestone). End to end
+  over the 33 cue searches: model calls 33 → 16, mean turn 7.9 → 2.0 s.
+- **Tests:** `tests/integration/test_search_guard.py` (the real embedding model against deliberately matching
+  documents: 5 searches kept, 10 off-topic and chat lines declined; the session guard with a scripted model: search
+  results only, no reply, nothing recorded when declined, lines speaking to Syami untouched, failures keep the reading,
+  task readings untouched); `tests/unit/test_d123_routing_and_schema.py` (cues the planner reads, refinements and
+  questions that still reach the model, addressed lines, each kind's fields and order, compact examples, compact and v1
+  outputs accepted, unknown keys and other kinds' fields refused).
+- **Not done (outside this milestone):** prompt caching, the GPU runtime, streaming, CPU throttling; 1c (sending
+  "how to / where / why / when" lines straight to search).
+- **Checks:** full suite 2,060 passed, 6 skipped; pyrefly 206 (unchanged). Tests for the review fixes: status questions and the
+  searches that share their words, a status question in a session with no model call, "aur" in references and its
+  grounding limits.
+- **Outstanding technical debt:** pyrefly 206 errors against the documented 55 (D-122); D-123 adds none.
+
 ---
 
 ## Provisional defaults
@@ -3088,6 +3185,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 | P-011 | LanceDB table snapshots younger than 1 hour are kept; older ones are removed by the reconciler's maintenance step | not scheduled in V1 | D-016's version-retention floor (`SNAPSHOT_RETENTION` in `application/reconciliation.py`). It protects searches in progress and gives a short recovery window without unbounded disk growth |
 | P-012 | Largest file opened: PDF, Word, Excel 2007+, OpenDocument and EPUB 200 MiB, PowerPoint 500 MiB, Excel 97-2003 100 MiB, RTF, notebooks and email 50 MiB, text, code, HTML, CSV and TSV 20 MiB. At most 2,000,000 spreadsheet cells visited per file (empty cells inside rows count). XML parts and EPUB chapters parsed whole: at most 64 MiB each (D-058). Office archives: at most 10,000 members, 1 GiB unpacked, ratio 200:1 for members over 1 MiB. At most 3,000,000 extracted characters per file. 120 s per file when extraction is isolated | not scheduled in V1 | Engineering defaults in `infrastructure/documents/limits.py` (D-051). pypdf's own per-stream limits (75 MB) also apply. Revisit if real folders show useful files over a limit |
 | P-013 | Recycle Bin safety margin (D-087): refuse when the bin's current size + the batch's total on that drive + max(5 % of capacity, 50 MB) exceeds the capacity, or when one item exceeds capacity − margin | E19 margin experiment (M4) | **Decided by D-106 (2026-12-06): supported by E19 on NTFS fixed drives; recycling is refused on every other file system and drive type.** Originally the M1 proposal, used as a conservative working value; not a proven threshold (D-087). Needs the owner's approval or an E19 measurement (a disposable volume). **2026-12-05:** still provisional. The protocol was reduced (owner direction) to one NTFS volume, four margins up to P-013, two positive controls, 3 repetitions (30 calls); harness prepared ([E19_MARGIN_PROTOCOL.md](spikes/E19_MARGIN_PROTOCOL.md), `spikes/e19_margin/`); not run (needs the owner's elevated VHDX setup and teardown). **Until it is validated, recycling is off in this build** (`RECYCLING_ENABLED = False`, D-098 amendment) |
+| P-014 | Search guard floors (D-123): a search line the model read as chat or off-topic is searched instead when a top-3 result's best passage reaches topic similarity 0.45 and whole-line similarity 0.52 (MiniLM) | real-file evaluation (E12) | Calibrated on the frozen dev searches and 31 chat and off-topic lines against an index with deliberately matching documents; the highest off-topic line reached 0.53 / 0.50 |
 
 ---
 

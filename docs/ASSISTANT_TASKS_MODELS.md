@@ -127,11 +127,11 @@ Every path produces one validated request. **Working default** shape (fixed in M
 | `selection` | References only: result handle, item references, a metadata selection to resolve (§8), or explicit paths from the user's words |
 | `destination` | A path from the user's words, a known folder, or a reference; validated in §9 |
 | `source_spans` | For LLM output: the spans of the user's text each parameter came from |
-| `needs_clarification` | A question and its options, when the request cannot be completed safely |
+| `needs_clarification` | *Removed in request-schema-v2 (D-123): no code ever read it.* A question and its options, when the request cannot be completed safely |
 
 Validation rejects a request that refers to a handle or item that does not exist, names a path not grounded in the user's words or a resolved reference, or contains a parameter outside the schema. A rejected LLM request is never executed; the user is told what could not be understood, and can rephrase or use structured syntax.
 
-**Schema shape (M1 evidence, E17):** fields are conditional on `kind`; for example, `task` is null unless `kind` is `task`. The same constraint is enforced again by validation. On the 20-request probe, a schema that allowed `task` for any kind cost 3–6 task-type answers; the conditional form raised task-type accuracy to 18–19 of 20.
+**Schema shape (M1 evidence, E17; compact since D-123):** fields are conditional on `kind`; each kind gives only its own fields (request-schema-v2: the kind's required fields, its optional fields only when the user gave them, no other key). v1 spelled out every other kind's fields as `null`, about two thirds of each reply's tokens. The same constraint is enforced again by validation. On the 20-request probe, a schema that allowed `task` for any kind cost 3–6 task-type answers; the conditional form raised task-type accuracy to 18–19 of 20.
 
 ### 4.1 Clarification (D-009, D-077)
 
