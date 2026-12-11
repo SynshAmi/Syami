@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 from typing import Any
 
+from syami.application.documents import activity
 from syami.application.documents.chunker import CHUNKER_VERSION, DocumentChunker
 from syami.application.documents.lifecycle import (
     UNAVAILABLE_RETRY_SECONDS,
@@ -259,7 +260,16 @@ class DocumentProcessingService:
         Metadata-first discovery (S5): a document whose change the scan recorded without reading it has no
         content hash. Its hash is taken here (`observed`, when the caller already took it), before the read, and
         must still match after it; the rows carry it.
+
+        While it runs, `activity` names the file and its step (D-122: /status shows a long one).
         """
+        activity.begin(document["path"], document["size"])
+        try:
+            return self._prepare(document, reuse, observed)
+        finally:
+            activity.end()
+
+    def _prepare(self, document, reuse: ReuseSource | None, observed: str | None) -> PreparedDocument:
         extension = Path(document["path"]).suffix.lower()
         no_text_reason = None
         ensure_local(document["path"])  # never download a cloud-only file to read it (D-094)
@@ -267,11 +277,13 @@ class DocumentProcessingService:
         if expected is None:
             expected = observed if observed is not None else self._hash_file(document["path"])
         before = _stat_fingerprint(document["path"])
+        activity.step("extracting")
         try:
             if self._isolated_extractor is not None:
                 processed = self._isolated_extractor(document["id"], document["path"])
             else:
                 processed = extract_with(self._processors, document["id"], document["path"])
+            activity.step("chunking")
             chunks = self._chunker.chunk(processed)
         except NoIndexableText as outcome:  # locked, scanned, undecodable or over a limit: not retried
             no_text_reason, chunks = outcome.reason, []
@@ -285,6 +297,7 @@ class DocumentProcessingService:
         }
         stored_chunks, stored_name = self._reusable(reuse, document["id"])
         missing = [text for text in dict.fromkeys(c.text for c in chunks) if text not in stored_chunks]
+        activity.step("embedding", passages=len(missing))
         fresh = dict(zip(missing, self._embedder.embed_chunks(missing))) if missing else {}
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []

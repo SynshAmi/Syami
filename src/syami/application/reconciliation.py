@@ -210,9 +210,21 @@ def _retire_leftovers(vector_store: Any, summary: dict, documents: dict, report:
 
 
 def _requeue_missing(connection, summary: dict, documents: dict, report: ReconcileReport) -> None:
-    """Re-queue processed documents whose live rows are missing from the vector store."""
+    """Re-queue processed documents whose live rows are missing from the vector store. A file found by name only
+    (unsupported or unread, D-122) whose filename row is missing loses its recorded version instead: the name
+    step (names.py) writes a new row, without reading the file."""
     for document_id, document in sorted(documents.items()):
-        if document["deleted_at"] is not None or document["processing_status"] != ExtractionStatus.COMPLETED.value:
+        if document["deleted_at"] is not None:
+            continue
+        if (document["processing_status"] in (ExtractionStatus.UNSUPPORTED.value, ExtractionStatus.FAILED.value)
+                and document["indexed_chunk_version"] is None and document["indexed_filename_version"] is not None
+                and document["indexed_filename_version"] not in summary.get(document_id, {}).get("filenames", {})):
+            report.requeued += connection.execute(
+                "UPDATE documents SET indexed_filename_version = NULL WHERE id = ? AND deleted_at IS NULL "
+                "AND indexed_chunk_version IS NULL AND indexed_filename_version IS ?",
+                (document_id, document["indexed_filename_version"])).rowcount
+            continue
+        if document["processing_status"] != ExtractionStatus.COMPLETED.value:
             continue
         stored = summary.get(document_id, {"chunks": {}, "filenames": {}})
         chunks_missing = (document["content_state"] == ContentState.CONTENT_INDEXED.value

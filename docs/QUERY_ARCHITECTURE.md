@@ -280,7 +280,7 @@ Not content-indexed (name and metadata only): legacy `.doc` and `.ppt`, `.msg`, 
 
 ## 12. Identity
 
-- Identity probes come from paths, filenames with known extensions, and identifier sequences.
+- Identity probes come from paths, filenames with known extensions, identifier sequences, and (D-122) a filename with any other extension when exactly that name is indexed: the search coordinator tells the planner which `name.ext` texts are indexed files' names, so a dot alone never makes a filename.
 - A path probe requires a drive letter, a leading separator, or at least two separators, so "A/B testing" is not a path.
 - Matching uses normalised equality on indexed keys (`filename_key`, `stem_key`, `path_key`); it is never arbitrary substring search.
 - Identity priority is **query-aware**: a path query is path-oriented, a filename query filename-oriented. There is no fixed global `path > filename > stem` order.

@@ -12,7 +12,7 @@ Stages, each reading the normalised text and the spans already taken, never edit
 7. topic text: every word outside the taken spans, less closed-class words.
 Any exception gives a degraded plan: topic = normalised query, no constraints.
 """
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 import logging
@@ -69,6 +69,9 @@ _PATH_TOKEN = re.compile(
     r"(?<!\S)(?:[A-Za-z]:[\\/][^\s\"]*|\\\\[^\s\"]+|~?/[^\s\"]+|[\w.-]+(?:[\\/][\w.-]+){2,}[\\/]?"
     rf"|[\w.-]+[\\/][\w.-]+\.(?:{_EXT}))(?=$|[\s,;?!)])", re.IGNORECASE)
 _FILENAME_TOKEN = re.compile(rf"(?<![\w.\\/-])(\w[\w.-]*\.(?:{_EXT}))(?![\w.])", re.IGNORECASE)
+# Any "name.ext" word, whatever the extension: an exact filename only when a file with that name is indexed (D-122).
+_ANY_FILENAME_TOKEN = re.compile(r"(?<![\w.\\/-])(\w[\w.-]*\.\w+)(?![\w.])")
+_ANY_EXTENSION = re.compile(r"[^\s./\\]\.\w+$")  # "report (1).psd" too, as for known extensions
 _SORT = re.compile(r"\b(?:(newest|latest|most\s+recent|oldest|largest|biggest|smallest)\s+first"
                    r"|sort(?:ed)?\s+by\s+(date|size|name|created|modified)(?:\s+(asc|desc)\w*)?)\b", re.IGNORECASE)
 _SIZE_UNITS = "|".join(sorted(V.SIZE_UNITS, key=len, reverse=True))
@@ -100,17 +103,24 @@ class QueryPlanner:
     def __init__(self, reference_time: datetime | None = None):
         self._reference_time = reference_time
 
-    def plan(self, raw_query: str, readings: Mapping[int, str] | None = None) -> QueryPlan:
+    def plan(self, raw_query: str, readings: Mapping[int, str] | None = None, *,
+             indexed_filename: Callable[[str], bool] | None = None) -> QueryPlan:
         """`readings` chooses a reading for an ambiguity, keyed by its span start, e.g. {12: "modified"}
         or {0: "type=pdf"} (an answer to a clarification, §13.5). Unknown keys or readings are ignored,
-        so an answer never changes how the rest of the query is read."""
+        so an answer never changes how the rest of the query is read.
+
+        `indexed_filename(text)` (the search coordinator's, D-122): whether a file with exactly that name is
+        indexed. With it, a query that is a filename with an extension outside the vocabulary (`.psd`, `.dmg`,
+        ...), or such a `name.ext` word inside a longer query, is an exact filename too, but only when that file
+        exists: a dot alone ("version 2.5", "node.js") never makes a filename. Without it, only the vocabulary's
+        extensions are recognised (the planner touches no index)."""
         reference = self._reference_time or datetime.now().astimezone()
         if reference.tzinfo is None:
             reference = reference.astimezone()
         raw = raw_query or ""
         normalised = normalise(raw)
         try:
-            plan = _Planning(raw, normalised, reference, dict(readings or {})).run()
+            plan = _Planning(raw, normalised, reference, dict(readings or {}), indexed_filename).run()
             validate(plan)
             return plan
         except Exception as error:  # fail safe: never a constraint the planner is unsure of (§5)
@@ -165,8 +175,10 @@ class _Token:
 
 class _Planning:
 
-    def __init__(self, raw: str, text: str, reference: datetime, readings: dict[int, str] | None = None):
+    def __init__(self, raw: str, text: str, reference: datetime, readings: dict[int, str] | None = None,
+                 indexed_filename: Callable[[str], bool] | None = None):
         self.raw, self.text, self.reference = raw, text, reference
+        self.indexed_filename = indexed_filename
         self.readings = readings or {}
         self.tokens = [_Token(m.start(), m.end(), m.group(0)) for m in _WORD.finditer(text)]
         self.taken: list[RoleSpan] = []
@@ -412,6 +424,11 @@ class _Planning:
             if self.free(match.start(1), match.end(1)):
                 self._probe(IdentityKind.FILENAME, match.start(1), match.end(1))
                 self.take(match.start(1), match.end(1), "identity")
+        if self.indexed_filename is not None:  # other extensions: only an indexed file's exact name (D-122)
+            for match in _ANY_FILENAME_TOKEN.finditer(self.text):
+                if self.free(match.start(1), match.end(1)) and self._is_indexed(match.group(1)):
+                    self._probe(IdentityKind.FILENAME, match.start(1), match.end(1))
+                    self.take(match.start(1), match.end(1), "identity")
         for token in self.tokens:
             if "_" in token.text.strip("_") and self.free(token.start, token.end):
                 self._probe(IdentityKind.IDENTIFIER, token.start, token.end)  # stays in the topic too
@@ -430,10 +447,23 @@ class _Planning:
                        "only", "maybe", "probably", "last", "this", "yesterday", "today", "folder"}
         if ends_with_extension and len(words) <= 10 and not lowered & frame_words:
             return IdentityKind.FILENAME
+        # An extension outside the vocabulary: a filename only if exactly this name is indexed (D-122).
+        if (not ends_with_extension and _ANY_EXTENSION.search(last) and len(words) <= 10
+                and not lowered & frame_words and self._is_indexed(rest)):
+            return IdentityKind.FILENAME
         if len(words) == 1 and re.search(r"\w", rest) and ("_" in rest or "." in rest.strip(".")
                                                          or rest.startswith(".")):
             return IdentityKind.IDENTIFIER
         return None
+
+    def _is_indexed(self, text: str) -> bool:
+        if self.indexed_filename is None:
+            return False
+        try:
+            return bool(self.indexed_filename(text))
+        except Exception as error:  # a failed lookup never makes a filename; the query is read as before
+            logger.warning("Filename lookup failed (%s); the query is read without it.", type(error).__name__)
+            return False
 
     def _probe(self, kind: IdentityKind, start: int, end: int) -> None:
         raw = self.text[start:end]

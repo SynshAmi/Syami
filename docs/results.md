@@ -1102,7 +1102,7 @@ Status: decided (working decisions open to the owner's review) · 2026-12-02 · 
 
 **Limitations and open items.**
 - ~~**Ask rate (owner decision, E9).** 85 of 261 dev queries (33 %) returned a question: 86 ambiguous-cue questions and 4 date-field questions. Gold expects 4.~~ **Resolved by the D-009 amendment** (2026-12-02): 4 of 261 (1.5 %), matching gold. The S6 acceptance re-run after the amendment found no violations: 791 responses, 75,297 results. There are fewer responses than before because only 4 queries now have answers to re-run.
-- **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented. Since D-058 (S7b), the 52 newly content-indexed extensions have filename rows; the limitation remains for types that are still unsupported.
+- *(Fixed by D-122: they now have a filename row.)* **Unsupported files have no LanceDB filename row**, so they are found by exact name and by `name:` (a SQLite substring match), not by plain words in a topical query. §18.4 says "searchable by name". The fix is an S4 change, proposed below and not implemented. Since D-058 (S7b), the 52 newly content-indexed extensions have filename rows; the limitation remains for types that are still unsupported.
 - ~~Indexing contacts the model hub when it loads the embedding model.~~ **Resolved by D-057** (2026-12-02): model loading is offline everywhere; the download is an explicit setup command.
 
 **Review of the open items (2026-12-02, owner request; nothing below changes behaviour).**
@@ -2901,7 +2901,7 @@ Status: **done 2026-12-10** · Related: D-059, D-118, D-119
 
 ### D-121 Start-up and onboarding: no broad default, a restored workspace said so, an honest stage
 
-Status: **built 2026-12-10, reviewed by the owner 2026-12-11; not yet committed** · Related: D-094, D-097, D-118,
+Status: **built 2026-12-10, reviewed by the owner 2026-12-11; committed (`1538c75`)** · Related: D-094, D-097, D-118,
 D-119 (S7 coverage), D-120
 
 - **Found (startup audit, 2026-12-10, owner's real data folder read only):** a new release folder reused the data
@@ -2956,6 +2956,116 @@ D-119 (S7 coverage), D-120
     the summary when only one line is drawn (a narrow window, the text style, no art), where it used to be dropped.
     The lane's yield to a turn is not reported as idle (only a pause is), so the note stays through turns.
     Tests: `tests/integration/test_mascot.py`, `tests/unit/test_background_lane.py` (yielding is not idle).
+
+---
+
+### D-122 Indexing stabilization: batched publishing by default, names of unread files in search, honest status
+
+Status: **built and approved by the owner 2026-12-11; committed** · Related: D-006, D-051, D-056, D-119 (G1.5,
+G1.6), D-121 · Source: the indexing accuracy audit (2026-12-11) and the owner's approval of its fixes
+
+- **Batched publishing is the default** (`publisher.py` `DEFAULT_MODE`). `single` stays selectable
+  (`{"indexing": {"publisher": "single"}}` in settings.json, or `SYAMI_INDEXING_PUBLISHER=single`) for diagnostics;
+  an unknown or unreadable value now means `batched`. Replaces V1_RELEASE_PLAN's "stays off until measured".
+  - Measured (1,000 small text files, this laptop, real MiniLM; `single` / `batched` / no setting):
+    4.87 / 15.51 / 15.87 files per second; LanceDB 10,174 / 420 / 410 files and 72.7 / 12.3 / 12.2 MB. The default
+    is `batched`.
+  - 3,000 files stopped after about 1,080 and restarted with the default: resumed to 3,000 of 3,000 in 121 s.
+  - Every run: Syami's consistency check empty; no duplicate chunk, orphan row, row outside the live version,
+    live version without its rows, or lost document.
+  - G1.6 kill matrix, 5 rounds at each of the 5 batch boundaries: 25 of 25 passed, plus the 6 in-process cases.
+- **Names of files Syami can't read are searchable** (the D-006 follow-up proposed under "Unsupported files and name
+  search"; `documents/names.py`).
+  - Unsupported types and files whose reading failed get the same filename row read files have: the name as words
+    and an embedding of the name. No content is read, invented or claimed: their content state stays `unsupported`
+    or `metadata_only`, and they never get chunk rows. D-006 holds (a name is title evidence).
+  - A cycle step after reading (`names`, with the lane's checkpoint before each group of 128) writes the rows: one
+    append, a guarded SQLite record (still unread, same name and claim, not removed), the rejected rows deleted. A
+    crash leaves only rows that are not live.
+  - Kept in step by existing mechanisms: a rename or a metadata change now flags these files for the reconciler too
+    (`indexing.py`: a filename row, not only read content); a read that later succeeds publishes a new row and
+    retires this one; the reconciler clears a missing row's version so the step writes it again; a rebuild switch
+    clears their versions and the step writes them into the new index.
+  - Names are embedded one at a time, as in processing (cross-document batching stays deferred).
+- **Retrieval evaluations** (frozen dev split, 261 queries, real MiniLM, fresh indexes; before = `e87aea7`):
+  - E16 on the synthetic corpus: identical (0 of 261 queries changed; nDCG@10 0.690, MRR@10 0.589). The corpus has
+    no unread file, so nothing else could change.
+  - E16 with 104 unsupported "distractors" added, each with the exact name of a corpus document (worst case):
+    nDCG@10 0.7140 → 0.7109 (paired difference −0.0031, 95 % CI −0.0069 to +0.0007: within O-028's proposed rule);
+    MRR@10 −0.0105 (CI −0.0239 to +0.0017); Success@1 0.395 → 0.379 (6 queries lost the top spot); Recall@50
+    unchanged. The top results of the queries that lost rank 1 are still corpus documents: the name rows change
+    the filename channels' ranks, which reorders same-topic documents.
+  - S6 acceptance (invariants 5–10, 791 responses): passed before and after, on both corpora.
+- **Library warnings stay out of the conversation.** `configure_logging` puts Syami's log handler on the root logger
+  and routes `warnings.warn` to it, so other libraries' warnings go to `syami.log`, not to the console through
+  Python's last-resort handler. The extraction child collects its log records and sends them with each reply; the
+  parent writes them under `syami.extraction.child`. When the parent's log folder is known, anything the child
+  writes straight to stdout or stderr goes to `logs/extraction-output.log`. Verified in a real terminal
+  (`syami.cmd lockin`, a damaged and a broken PDF): nothing in the terminal, both "EOF marker not found" warnings in
+  the log. `tests/integration/test_quiet_console.py` fails on `e87aea7` and passes now.
+- **Status wording** (`status.Unread`, `render.unread_words`, `_ready_words`):
+  - failed files are split into "Syami tries again later" (a retry is scheduled) and "couldn't be read after 5 tries
+    (not tried again unless the file changes)";
+  - "found by name" only when every unread file's name is in search; otherwise "being added to name search (found
+    by exact name meanwhile)";
+  - files still waiting are "found by exact name meanwhile" (they have no filename row yet);
+  - start-up: "All files were ready at the last check" only when every file was read or is of a type Syami can't
+    read (the D-121 regression); otherwise "Every other file was ready…; N couldn't be read, and Syami tries them
+    again later" or "Finished at the last check, except N files Syami couldn't read…". `WorkspaceProgress.outcome`
+    is `complete`, `retrying` or `partial`;
+  - `/status` no longer says "all files are ready" before a new folder's first look has finished (found in the
+    end-to-end check: it did, 0.1 s after a workspace was created);
+  - singular forms ("1 missing file kept … in case it was moved", "1 removed file").
+- **Long files:** `/status`'s Activity line names a file that has taken 10 s or more, its size, the step (checking
+  it is unchanged, taking out its text, splitting it into passages, preparing N passages for search) and the time
+  so far (`documents/activity.py`). No percentage: only the step is known. End to end on a 1.8 MB text file:
+  about 15 s splitting into passages, then about 20 s embedding 1,875 passages.
+- **Tests:** `test_name_rows.py`, `test_unread_status.py`, `test_quiet_console.py` (new); `test_unsupported_names.py`
+  (the pinned limitation now pins the fix); `test_batched_publisher.py` (the default); `test_index_versions.py` (the
+  rebuild switch); `test_scheduler_checkpoint.py` (the `names` stage); `search_env.py` runs the name step as the
+  cycle does.
+- **Owner's decision (2026-12-11):** the four fixes are approved, batched publishing as the default included. The
+  filename-only trade-off (the distractor run's small MRR and Success@1 drop) is accepted, because the affected queries
+  still return relevant documents at the top and Recall@50 is unchanged, on condition that read documents keep their
+  preference over filename-only ones for content queries and exact-name and `name:` searches keep finding them.
+  Verified on the distractor index (no ranking change made):
+  - **Content queries:** across the 261 dev queries, a filename-only file reached the top 10 eleven times; each time its
+    same-named read twin ranked above it, and none was ever first.
+  - **`name:`:** found all 104 filename-only files.
+  - **Exact filename:** first for 93 of 104. The 11 misses are all `.psd`: the planner treats a query as an exact
+    filename only for extensions in its vocabulary (`planning/vocabulary.py` `KNOWN_EXTENSIONS`), which lacks
+    `.psd`, `.ai`, `.dmg`, `.sketch`, `.fig`, `.blend`, `.dwg`, `.apk`, `.db` and `.bak`. This predates D-122: on the
+    index built by `e87aea7` these files were not found by their exact name at all; now they are found through their
+    name row, around rank 20. Proposed to the owner (below).
+  - **Tests:** `test_name_rows.py` (a read file ranks above its same-named unread twin for content queries, and
+    for its name alone; exact name and `name:` find the unread twin); `test_unsupported_names.py` (exact name,
+    `name:`, plain words, no duplicates).
+- **Exact filenames with any extension (owner's approval, 2026-12-11).** A query that is an indexed file's exact
+  name is an exact-filename probe whatever its extension; exactness comes from the index, never from a dot.
+  - `QueryPlanner.plan(..., indexed_filename=...)`: the search coordinator passes a lookup (a live document with that
+    `filename_key`). With it, the whole query (or its quoted form) ending in `.<anything>`, or a `name.ext` word
+    inside a longer query, becomes a FILENAME probe only when that exact name is indexed. Without the lookup, or when
+    it fails, the plan is exactly as before. The vocabulary's extensions, file-type words, `type:` and `name:` are
+    unchanged (their plans are identical with and without the lookup).
+  - The identity tier already ranks an exact filename first and merges every route by document id, so no ranking
+    rule changed and no file is listed twice.
+  - Distractor index: the exact filename is now first for 104 of 104 filename-only files (was 93; the 11 `.psd`
+    misses included "presentation_skills_worked_examples (1).psd"). `name:` still finds 104 of 104.
+  - Tests: `tests/integration/test_exact_filename_any_extension.py` (`.psd`, `.ai`, `.dmg`, `.sketch`, `.fig`,
+    `.blend`, `.dwg`, `.apk`, `.db`, `.bak`: exact name first, case-insensitive, quoted, once; `name:`; a `name.ext`
+    word in a longer query only when indexed; dotted queries that are not filenames ("version 2.5", "node.js",
+    "e.g.", "v1.2.3") and unindexed names plan exactly as before; known extensions and type queries unchanged; a
+    read file still preferred for content queries; a failed lookup never makes a filename).
+  - Evaluations (frozen dev split, fresh indexes): E16 on the synthetic corpus identical to `e87aea7` (0 of 261
+    queries changed); E16 with the 104 distractors identical to D-122 before this lookup (0 changed; the accepted
+    trade-off above is unchanged); S6 acceptance passed on both corpora (791 and 793 responses, no violation). Full
+    suite 1,977 passed, 6 skipped; pyrefly 206 (unchanged).
+- **Outstanding technical debt:** pyrefly reports 206 errors against the documented baseline of 55 (ROADMAP,
+  D-118). D-122 adds none. The discrepancy is still to be investigated.
+- **Not done (deferred with the LLM latency work, as approved):** embedding batches across documents, CPU
+  throttling. **Remaining:** a large unread backlog is named in one pass (about 40,000 names at roughly 15 ms each,
+  about 10 minutes in the background, after reading finishes); pending files are found by exact name only until
+  read; chunking a very large text file is itself slow (about 15 s for 1.8 MB).
 
 ---
 

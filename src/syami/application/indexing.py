@@ -538,7 +538,7 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
     existing = connection.execute(
         """
         SELECT id, size, modified_at, file_id, content_hash, indexed_content_hash, deleted_at, extension,
-               processing_status
+               processing_status, indexed_filename_version
         FROM documents
         WHERE path = ?
         """,
@@ -592,7 +592,9 @@ def _record_seen_file(connection, file: FileMetadata, scope_id: int, scan_id: in
         return "unchanged"
 
     # The copied metadata in LanceDB (D-049) is now stale; the reconciler repairs flagged rows.
-    sync = {"vector_sync_pending": 1} if existing["indexed_content_hash"] is not None else {}
+    # A file found by name only (no content read, D-122) has a filename row too.
+    sync = ({"vector_sync_pending": 1} if existing["indexed_content_hash"] is not None
+            or existing["indexed_filename_version"] is not None else {})
 
     if file.cloud_only and _is_content_indexed(file.extension):
         # Changed in the cloud: its content cannot be checked without downloading it. Earlier rows go
@@ -719,13 +721,19 @@ def _reconcile_scope(
     return moved, (to_delete if keep_tombstones else [])
 
 
+def _has_filename_row(connection, document_id: int) -> bool:
+    """A live filename row in the index: every read file, and since D-122 an unsupported or unreadable one too."""
+    row = connection.execute("SELECT indexed_filename_version FROM documents WHERE id = ?", (document_id,)).fetchone()
+    return row is not None and row["indexed_filename_version"] is not None
+
+
 def _apply_move(connection, old: VanishedRow, new_file: NewFile, scope_id: int, scan_id: int
                 ) -> tuple[int, dict[str, Any]]:
     """Move a document's row to the path a file now has (an identity or hash match, or a held document)."""
     file = _metadata(new_file)
     values = _file_fields(file, new_file.path, scope_id, scan_id)
     values["deleted_at"] = None  # a held document becomes visible again (a live one already is)
-    if old.indexed_content_hash is not None:
+    if old.indexed_content_hash is not None or _has_filename_row(connection, old.id):
         values["vector_sync_pending"] = 1  # the reconciler checks the filename row (S4 M2)
     content_indexed = _reads_content(file)
     same_metadata = (old.size is not None and old.modified_at is not None

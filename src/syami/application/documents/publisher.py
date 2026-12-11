@@ -1,9 +1,12 @@
-"""Batched publication with a destination-aware journal (Group 1, G1.5). Behind a flag, off by default.
+"""Batched publication with a destination-aware journal (Group 1, G1.5). The default since the indexing
+stabilization (D-122).
 
-`indexing.publisher` in settings.json (`{"indexing": {"publisher": "batched"}}`) selects it; the default, and any
-other value, is `single`: one document published at a time (processing.py `_publish_one`, two LanceDB appends and
-two deletes per document), as before. The environment variable SYAMI_INDEXING_PUBLISHER, when set to a valid
-value, overrides the file (tests and measurements run the suite with either publisher).
+`indexing.publisher` in settings.json selects the publisher: `batched` (the default, and what any unreadable file
+or unknown value means) or `single`: one document published at a time (processing.py `_publish_one`, two LanceDB
+appends and two deletes per document), kept for diagnostics and comparison. The environment variable
+SYAMI_INDEXING_PUBLISHER, when set to a valid value, overrides the file (tests and measurements run the suite with
+either publisher). A replacement processing service without the two-stage interface (tests, tools) always
+publishes one document at a time (worker.py).
 
 The batched publisher buffers prepared documents (extracted, chunked, embedded; nothing written) and publishes
 them together. One flush:
@@ -62,13 +65,13 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_KEY = "indexing"
 MODES = ("single", "batched")
-DEFAULT_MODE = "single"
+DEFAULT_MODE = "batched"
 ENV_MODE = "SYAMI_INDEXING_PUBLISHER"
 
 
 def publisher_mode(db_path=None) -> str:
     """`single` or `batched`: the environment override, else settings.json's `indexing.publisher`, else
-    `single`. An unreadable file or an unknown value means `single`."""
+    `batched`. An unreadable file or an unknown value means the default, `batched`."""
     override = os.environ.get(ENV_MODE, "").strip().lower()
     if override in MODES:
         return override

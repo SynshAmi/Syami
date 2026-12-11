@@ -79,9 +79,10 @@ class DocumentProcessingWorker:
     carried to the processing service, which records a result only while the document still holds it. An attempt
     superseded meanwhile (a scan, a removal, a newer claim) is counted as `rejected`, not as a failure.
 
-    Publisher (G1.5): `single` (the default) publishes each document as it is processed. `batched`
-    (`indexing.publisher`, publisher.py) hands prepared documents to a Publisher that outlives `run_once` and
-    publishes them in batches; a document counts as completed when its batch admits it. Callers flush it when
+    Publisher (G1.5; default `batched` since D-122): `batched` (`indexing.publisher`, publisher.py) hands prepared
+    documents to a Publisher that outlives `run_once` and publishes them in batches; `single` (selected
+    explicitly, or with a replacement service without `prepare_claim`) publishes each document as it is processed.
+    With `batched`, a document counts as completed when its batch admits it. Callers flush it when
     they stop (`flush`; `run` does at its end). With `will_yield` (the lane's), the worker flushes and gives back
     the claims it has not prepared yet as soon as the lane is asked to yield, so a user turn waits for at most
     one document's preparation and one flush.

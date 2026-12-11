@@ -502,3 +502,23 @@ def test_reconciler_and_admission_work_on_the_new_index_after_a_switch(env, new_
 
     reconcile(db_path=env.db, embedder=FakeEmbedder(new_model))  # resolves the active index itself
     assert find_inconsistencies(env.db, store) == [] and len(env.admitted("alphaword")) == 1
+
+
+def test_a_switch_moves_name_only_rows_to_the_new_index(env, new_model):
+    # D-122: an unsupported file's filename row lives in the active index; the build leaves it out, the switch
+    # clears its version, and the name step writes it into the new index.
+    from syami.application.documents.names import publish_name_rows, waiting_name_rows
+
+    (env.root / "lecture_recording.mp4").write_bytes(b"\x00" * 32)
+    env.scan()
+    assert publish_name_rows(env.db, active(env.db), FakeEmbedder("all-MiniLM-L6-v2")) == 1
+    start_rebuild(env.db)
+    build_step(env.db, env.service(new_model))
+    switch_to_build(env.db)
+    store = active(env.db)
+    assert env.documents()["lecture_recording.mp4"]["indexed_filename_version"] is None
+    assert find_inconsistencies(env.db, store) == []
+    assert publish_name_rows(env.db, store, FakeEmbedder(new_model)) == 1 and waiting_name_rows(env.db) == 0
+    row = env.documents()["lecture_recording.mp4"]
+    assert list(store.version_summary()[row["id"]]["filenames"]) == [row["indexed_filename_version"]]
+    assert find_inconsistencies(env.db, store) == []

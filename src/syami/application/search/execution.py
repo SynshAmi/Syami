@@ -269,11 +269,28 @@ class SearchCoordinator:
         self._identity_budget = identity_budget
         self._metadata_budget = metadata_budget
 
+    def _plan(self, raw_query: str, readings: Mapping[int, str]) -> QueryPlan:
+        """The planner's reading, with the index telling it which `name.ext` texts are indexed files' exact names
+        (D-122: any extension, but only an existing file's name)."""
+        return self._planner.plan(raw_query, readings, indexed_filename=self._indexed_filename)
+
+    def _indexed_filename(self, text: str) -> bool:
+        """A live indexed file is named exactly `text` (the identity key: case and Unicode form folded). Any file in
+        the index counts; the identity probe itself applies the workspace and the query's hard constraints."""
+        key = normalize_filename_key(text)
+        if not key:
+            return False
+        connection = get_connection(self._db_path)
+        try:
+            return bool(get_documents_by_filename_key(connection, key, limit=1))
+        finally:
+            connection.close()
+
     # --- public ------------------------------------------------------------------------------------
 
     def search(self, raw_query: str, answers: Mapping[int, str] | None = None, broader: bool = False) -> SearchResponse:
         answered = dict(answers or {})
-        plan = self._planner.plan(raw_query, answered)
+        plan = self._plan(raw_query, answered)
         connection = get_connection(self._db_path)
         try:
             return replace(self._search(raw_query, plan, answered, broader, connection),
@@ -285,7 +302,7 @@ class SearchCoordinator:
         """A typed search that is a complete selection in plain words (D-100): it starts with "all"/"every"
         and its membership is defined by file details only (no topic words, no vague signal). Cheap: plans
         the query, touches no index."""
-        plan = self._planner.plan(raw_query, dict(answers or {}))
+        plan = self._plan(raw_query, dict(answers or {}))
         return (any(s.role == "quantifier" for s in plan.spans) and plan.mode is QueryMode.METADATA_ONLY
                 and bool(plan.constraints) and not any(c.vague for c in plan.constraints))
 
@@ -296,7 +313,7 @@ class SearchCoordinator:
         never exhaustive), no vague signal ("recent", "large": §8.5), no open question. Otherwise returns
         the reason it is not a complete selection."""
         answered = dict(answers or {})
-        plan = self._planner.plan(raw_query, answered)
+        plan = self._plan(raw_query, answered)
         if plan.mode is QueryMode.TOPICAL or plan.mode is QueryMode.IDENTITY:
             return ("it has topic words or a file name, so it is a ranked search (best matches first), not a "
                     "complete list")
@@ -706,7 +723,7 @@ class SearchCoordinator:
         questions = []
         for ambiguity in pending[:MAX_READINGS - 1]:
             alternative = next(r for r in ambiguity.readings if r != ambiguity.chosen)
-            reading = self._planner.plan(raw_query, {**answers, ambiguity.span.start: alternative})
+            reading = self._plan(raw_query, {**answers, ambiguity.span.start: alternative})
             if reading == plan:
                 continue
             if self._run(reading, connection).top_ids() != outcome.top_ids():

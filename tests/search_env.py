@@ -10,6 +10,7 @@ import numpy as np
 
 from syami.application.documents.chunker import DocumentChunker
 from syami.application.documents.processing import DocumentProcessingService
+from syami.application.documents.names import publish_name_rows
 from syami.application.documents.worker import DocumentProcessingWorker
 from syami.application.index_registry import active_store, ensure_registry
 from syami.application.indexing import index_directory
@@ -77,6 +78,7 @@ class SearchEnv:
         DocumentProcessingWorker(processing_service=service, db_path=self.db).run(batch_size=100)
         store = active_store(self.db)
         assert store is not None
+        publish_name_rows(self.db, store, self.embedder)  # as the indexing cycle does after processing (D-122)
         store.optimize()
         connection = get_connection(self.db)
         try:

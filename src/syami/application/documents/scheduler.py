@@ -204,7 +204,7 @@ class DocumentProcessingScheduler:
         changes, and the build picks them up before it can be switched to.
 
         With `checkpoint` (the session's background lane, M2), `checkpoint(stage)` is called before
-        each step (`scan` before each sweep slice, `maintain`, `process`, `reconcile`) and between
+        each step (`scan` before each sweep slice, `maintain`, `process`, `names`, `reconcile`) and between
         processing batches and scan commits. It may block (pause, or yield to an interactive turn); returning False
         stops the cycle there, leaving every completed step in place (`result["stopped"]`).
 
@@ -322,6 +322,8 @@ class DocumentProcessingScheduler:
         if self._index_ready(result):
             if not process(None):
                 return result
+            if not self._publish_names(proceed if checkpoint is not None else None, result):
+                return result
 
         if not proceed("reconcile"):
             return result
@@ -333,6 +335,21 @@ class DocumentProcessingScheduler:
                 logger.warning("Reconciliation failed (%s); it will run again next cycle.", type(error).__name__)
 
         return result
+
+    def _publish_names(self, proceed: Callable[[str], bool] | None, result: dict[str, Any]) -> bool:
+        """Filename rows for unsupported and unread files (D-122, names.py), after the queue is drained, in groups
+        with the lane's checkpoint before each. False when the cycle stopped."""
+        store = self._store()
+        if store is None or self._embedder is None:
+            return True
+        from syami.application.documents.names import publish_name_rows
+
+        try:
+            result["names"] = publish_name_rows(self._db_path, store, self._embedder, proceed=proceed,
+                                                published_group=lambda n: upkeep_for(store).published(store, n))
+        except Exception as error:  # never let this step stop the cycle; it runs again next cycle
+            logger.warning("Filename rows for unread files failed (%s); retried next cycle.", type(error).__name__)
+        return "stopped" not in result
 
     @staticmethod
     def _index_ready(result: dict[str, Any]) -> bool:

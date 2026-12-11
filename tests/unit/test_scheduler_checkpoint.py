@@ -36,7 +36,8 @@ def test_every_step_and_batch_passes_a_checkpoint(monkeypatch):
     scheduler, scanned, reconciled = make(FakeWorker([10, 10, 3]))
     stages = []
     result = scheduler.run_cycle(lambda stage: stages.append(stage) or True)
-    assert stages == ["scan", "scan", "maintain", "process", "process", "process", "process", "reconcile"]
+    # `names` (D-122): filename rows for unread files, asked once even when there are none
+    assert stages == ["scan", "scan", "maintain", "process", "process", "process", "process", "names", "reconcile"]
     assert scanned == ["a", "b"] and reconciled == [1]
     assert result["processing"] == {"claimed": 23, "completed": 23, "unsupported": 0, "failed": 0}
     assert "stopped" not in result

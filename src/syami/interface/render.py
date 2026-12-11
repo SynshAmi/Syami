@@ -496,6 +496,46 @@ def content_words(state: str | None, reason: str | None) -> str:
     return text
 
 
+def _count(n: int, singular: str, plural: str | None = None) -> str:
+    """"1 file", "2 files": a number with the right form of its noun."""
+    return f"{n:,} {singular if n == 1 else (plural or singular + 's')}"
+
+
+def unread_words(unread) -> list[str]:
+    """The files Syami couldn't read, by what happens next (D-122): a try is scheduled, or the retry limit is
+    reached; and the unread or unsupported files whose names are not in search yet. "Found by name" is said only
+    when every such name is in search."""
+    from syami.application.documents.lifecycle import MAX_ATTEMPTS
+
+    named = "found by name; " if not unread.names_waiting else ""
+    words = []
+    if unread.retrying:
+        words.append(f"{unread.retrying:,} couldn't be read yet ({named}Syami tries again later)")
+    if unread.gave_up:
+        words.append(f"{unread.gave_up:,} couldn't be read after {MAX_ATTEMPTS} tries ({named}not tried again "
+                     "unless the file changes)")
+    if unread.names_waiting:
+        words.append(f"{_count(unread.names_waiting, 'file')} Syami can't read "
+                     f"{'are' if unread.names_waiting != 1 else 'is'} being added to name search (found by exact "
+                     "name meanwhile)")
+    return words
+
+
+def reading_words(reading, now: float | None = None) -> str:
+    """A file that has taken a while (D-122): its name, size, the step and for how long. No percentage: only the
+    step is known."""
+    import time
+
+    seconds = max(0, int((now if now is not None else time.time()) - reading.started_at))
+    taken = f"{seconds} s" if seconds < 120 else f"{seconds // 60} min"
+    step = {"checking": "checking it is unchanged", "extracting": "taking out its text",
+            "chunking": "splitting its text into passages",
+            "embedding": (f"preparing {_count(reading.passages, 'passage')} for search" if reading.passages
+                          else "preparing it for search")}.get(reading.step, reading.step)
+    return f"a large file is taking a while: {reading.filename} ({human_size(reading.size)}), {step} ({taken} so far)"
+
+
+
 def render_status(console: Console, outcome: StatusOutcome) -> None:
     index = outcome.index
     render_folders(console, index.folders)
@@ -513,20 +553,19 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
             ready.append(f"{coverage[key]:,} {words}")
     table.add_row("Searchable", Text("; ".join(ready)))
     discovery = discovery_words(index.folders)
-    if index.queued or index.failed or index.awaiting_cleanup or index.held or discovery:
+    if index.queued or index.failed or index.awaiting_cleanup or index.held or discovery or index.unread.names_waiting:
         progress = []
         if index.queued:
             estimate = remaining_words(index.remaining_seconds)
-            progress.append(f"{index.queued:,} files still to prepare (found by name meanwhile"
+            progress.append(f"{_count(index.queued, 'file')} still to prepare (found by exact name meanwhile"
                             + (f"; {estimate}" if estimate else "") + ")")
         progress += discovery
-        if index.failed:
-            progress.append(f"{index.failed:,} couldn't be read yet (Syami tries again later; they're found by name)")
+        progress += unread_words(index.unread)
         if index.awaiting_cleanup:
-            progress.append(f"{index.awaiting_cleanup:,} removed files being cleared from search")
+            progress.append(f"{_count(index.awaiting_cleanup, 'removed file')} being cleared from search")
         if index.held:
-            progress.append(f"{index.held:,} missing files kept for about a day in case they were moved "
-                            "(not shown in searches)")
+            progress.append(f"{_count(index.held, 'missing file')} kept for about a day in case "
+                            f"{'they were' if index.held != 1 else 'it was'} moved (not shown in searches)")
         table.add_row("Progress", Text("; ".join(progress)))
     else:
         table.add_row("Progress", Text("all files are ready", "ok"))
@@ -540,6 +579,8 @@ def render_status(console: Console, outcome: StatusOutcome) -> None:
             background += " (pausing)"
         if lane.last_cycle_at:
             background += f"; last finished {_datetime(lane.last_cycle_at)}"
+        if outcome.reading is not None:
+            background += "; " + reading_words(outcome.reading)
         if lane.last_error:
             background += "; the last round hit a problem (details in Syami's log)"
         table.add_row("Activity", Text(background))
@@ -581,11 +622,13 @@ def render_workspace_start(console: Console, start) -> None:
             parts.append(f"{by_name:,} by name and details only")
         if coverage.get("waiting"):
             parts.append(f"{coverage['waiting']:,} waiting to be read")
-        if coverage.get("failed"):
-            parts.append(f"{coverage['failed']:,} couldn't be read yet (tried again later)")
-        console.print(Text(f"  {progress.files:,} file{'s' if progress.files != 1 else ''} found: " + " · ".join(parts),
-                           "muted"))
-    console.print(Text("  " + _start_activity(start), "ok" if progress.stage == "ready" else "muted"))
+        if progress.unread.retrying:
+            parts.append(f"{progress.unread.retrying:,} couldn't be read yet (tried again later)")
+        if progress.unread.gave_up:
+            parts.append(f"{progress.unread.gave_up:,} couldn't be read (not tried again unless changed)")
+        console.print(Text(f"  {_count(progress.files, 'file')} found: " + " · ".join(parts), "muted"))
+    complete = progress.stage == "ready" and progress.outcome == "complete" and not progress.unread.names_waiting
+    console.print(Text("  " + _start_activity(start), "ok" if complete else "muted"))
     if any(folder.last_scan_outcome == "unreadable" for folder in progress.folders):
         console.print(Text("  Some paths couldn't be read at the last check; their files are kept as they were.",
                            "muted"))
@@ -604,14 +647,32 @@ def _start_activity(start) -> str:
     if progress.stage == "first_look":
         found = f" ({progress.files:,} files found so far)" if progress.files else ""
         return (f"The first look through {folders} isn't finished{found}; it continues now, in the background. Files "
-                f"can be found by name as soon as they are listed.{live}")
+                f"can be found by their exact name as soon as they are listed.{live}")
     if progress.stage == "looking":
         return f"Finishing a look through {folders} that was interrupted; more files may turn up.{live}"
     if progress.stage == "reading":
         estimate = remaining_words(progress.remaining_seconds)
         return (f"Reading the waiting files in the background" + (f" ({estimate})" if estimate else "")
-                + f"; they're found by name meanwhile.{live}")
-    return "All files were ready at the last check; Syami looks for changes in the background."
+                + f"; they're found by their exact name meanwhile.{live}")
+    return _ready_words(progress)
+
+
+def _ready_words(progress) -> str:
+    """Nothing waits to be read: complete, or which files couldn't be read and what happens to them (D-122)."""
+    unread = progress.unread
+    if progress.outcome == "complete":
+        if unread.names_waiting:
+            return (f"Every file has been looked at; the names of {_count(unread.names_waiting, 'file')} Syami can't "
+                    "read are being added to search. Syami looks for changes in the background.")
+        return "All files were ready at the last check; Syami looks for changes in the background."
+    failed = progress.coverage.get("failed", 0)
+    them = "them" if failed != 1 else "it"
+    if progress.outcome == "retrying":
+        return (f"Every other file was ready at the last check; {_count(failed, 'file')} couldn't be read, and Syami "
+                f"tries {them} again later. /status has the details.")
+    named = "; found by name" if not unread.names_waiting else "; found by exact name for now"
+    return (f"Finished at the last check, except {_count(failed, 'file')} Syami couldn't read (not tried again unless "
+            f"{'they change' if failed != 1 else 'it changes'}{named}). /status has the details.")
 
 
 def incomplete_words(waiting: int, looking: bool) -> str:
@@ -619,7 +680,7 @@ def incomplete_words(waiting: int, looking: bool) -> str:
     parts = []
     if waiting:
         parts.append(f"{waiting:,} file{'s' if waiting != 1 else ''} here {'are' if waiting != 1 else 'is'} still "
-                     "being read (found by name meanwhile)")
+                     "being read (found by exact name meanwhile)")
     if looking:
         parts.append("Syami is still looking through folders here")
     return "Not everything is searchable yet: " + "; ".join(parts) + ". Try again later."
@@ -642,6 +703,12 @@ def discovery_words(folders) -> list[str]:
     """Coverage and freshness (S7), beside the file counts: folders still being looked through, folders due to be
     checked again after a break, and folders whose last check could not read everything."""
     words = []
+    # Never looked through to the end and nothing listed yet (just added, or its first look has not started): not
+    # "ready" (D-122, as D-121 for the start-up lines).
+    unseen = sum(1 for folder in folders if folder.last_full_check_at is None and not folder.folders_to_list)
+    if unseen:
+        words.append(f"the first look through {unseen:,} folder{'s' if unseen != 1 else ''} hasn't finished (files "
+                     "will turn up)")
     looking = [folder for folder in folders if folder.folders_to_list]
     if looking:
         subfolders = sum(folder.folders_to_list for folder in looking)

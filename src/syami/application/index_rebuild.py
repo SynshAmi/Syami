@@ -509,7 +509,11 @@ def switch_to_build(db_path=None, accept_content_loss: Collection[int] = ()) -> 
                        WHERE id = ?""",
                     (ExtractionStatus.PENDING.value, item["error"], ContentState.METADATA_ONLY.value, reason,
                      item["document_id"]))
-        # Files of other types have no rows in any index; nothing to carry.
+        # Files of other types have no content rows in any index. Their filename rows (found by name only, D-122)
+        # are in the old index: their version no longer names a row, and the name step writes them in this one.
+        connection.execute("UPDATE documents SET indexed_filename_version = NULL WHERE indexed_filename_version "
+                           "IS NOT NULL AND id NOT IN (SELECT document_id FROM rebuild_items WHERE index_id = ?)",
+                           (build.id,))
         connection.execute("DELETE FROM rebuild_items WHERE index_id = ?", (build.id,))
         connection.execute("COMMIT")
         if report.content_loss:

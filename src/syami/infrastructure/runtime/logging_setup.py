@@ -19,20 +19,19 @@ def configure_logging(
     level: int = logging.INFO,
     logs_dir: Path | None = None,
 ) -> Path:
-    """Configure the 'syami' logger with a size-capped rotating log file.
+    """Send Syami's log, and every other library's warnings, to a size-capped rotating log file.
 
-    Returns the log file path. Calling it again replaces the previous handler.
+    The handler sits on the root logger, so a third-party warning (a PDF parser's "EOF marker not found") is
+    written to the file instead of reaching the conversation through Python's last-resort handler, which prints
+    to stderr when no handler is configured. `warnings.warn` messages are routed to logging as well. The 'syami'
+    logger is set to `level`; other libraries keep their own level (WARNING by default), so their routine
+    messages stay out. Returns the log file path. Calling it again replaces the previous handler.
     """
     logs_dir = logs_dir or resolve_paths().logs_dir
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_path = logs_dir / LOG_FILENAME
 
-    logger = logging.getLogger("syami")
-    for handler in list(logger.handlers):
-        if getattr(handler, "_syami_handler", False):
-            logger.removeHandler(handler)
-            handler.close()
-
+    close_logging()
     handler = RotatingFileHandler(
         log_path,
         maxBytes=MAX_LOG_BYTES,
@@ -43,7 +42,26 @@ def configure_logging(
         logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     )
     handler._syami_handler = True  # type: ignore[attr-defined]
-    logger.addHandler(handler)
-    logger.setLevel(level)
+    logging.getLogger().addHandler(handler)
+    logging.getLogger("syami").setLevel(level)
+    logging.captureWarnings(True)
 
     return log_path
+
+
+def close_logging() -> None:
+    """Remove the handler configure_logging added (also one an older version put on the 'syami' logger)."""
+    for logger in (logging.getLogger(), logging.getLogger("syami")):
+        for handler in list(logger.handlers):
+            if getattr(handler, "_syami_handler", False):
+                logger.removeHandler(handler)
+                handler.close()
+    logging.captureWarnings(False)
+
+
+def log_directory() -> Path | None:
+    """The folder configure_logging writes to in this process, or None when logging is not configured."""
+    for handler in logging.getLogger().handlers:
+        if getattr(handler, "_syami_handler", False):
+            return Path(getattr(handler, "baseFilename")).parent
+    return None

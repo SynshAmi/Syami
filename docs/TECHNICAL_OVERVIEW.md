@@ -213,7 +213,7 @@ Limitations (see also README):
 
 - Windows only; terminal interface only; no installer or standalone executable.
 - Search quality is measured on a synthetic development set, not a held-out test split or real users' files (E16 test split, E12 pending).
-- Files that cannot be read (unsupported or damaged) are found by exact name or `name:`, not by words in a topical search (D-006).
+- Files that cannot be read (unsupported or damaged) are found by their name only: words of the name, `name:` or the exact name (D-122); their contents are not searched.
 - The first indexing of a large folder needs the session left open (a scan of about 10,000 files took about 90 s before reading starts).
 - The language model's gate (D-102) failed on refinements read as tasks. Guards keep those as searches, and nothing can change without a yes, but the model can still misread. CPU answers take seconds, and the first one 20–40 s.
 - Recycle Bin safety is validated on one NTFS volume with the default bin size.

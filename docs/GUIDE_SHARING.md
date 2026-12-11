@@ -79,7 +79,7 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 - Windows only, terminal only, and no installer: it is a folder set up by `setup.cmd`.
 - The first indexing of a big folder takes a while and needs the session left open; a single folder with many
   thousands of files directly inside it is slow to scan if Syami is closed and reopened often.
-- Files Syami can't read are found by name only (`name:` or the exact name).
+- Files Syami can't read are found by their name only (words of the name, `name:` or the exact name), not their contents.
 - OCR needs a Windows display language with OCR support; scanned PDFs are read for their first 50 pages.
 - Visual search and the local language model are optional extras with extra downloads (SETUP section 4); the
   language model needs a manual download of two pieces and is not needed for searching.

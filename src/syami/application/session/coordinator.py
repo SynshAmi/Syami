@@ -207,6 +207,7 @@ class StatusOutcome:
     llm: Any = None  # application.llm.runtime.LLMStatus
     storage: Any = None  # application.status.StorageStatus (Group 0); None if it could not be read
     indexing_elsewhere: bool = False  # another Syami window owns the index (G1.1); this one only observes
+    reading: Any = None  # documents.activity.Reading: a file this window's lane has been preparing for a while
 
 
 @dataclass(frozen=True)
@@ -1808,9 +1809,12 @@ class SessionCoordinator:
         if name == "clear":
             return Message("clear")
         if name == "status":
+            from syami.application.documents.activity import long_reading
+
             return StatusOutcome(index_status(self.db_path), self._lane.snapshot() if self._lane else None,
                                  self._embedding_state, self.embedding_source, self._llm_status(),
-                                 self._storage_status(), indexing_elsewhere=self.observing)
+                                 self._storage_status(), indexing_elsewhere=self.observing,
+                                 reading=long_reading() if self._lane and not self.observing else None)
         if name == "broader":
             return self._broader()
         if name == "more":

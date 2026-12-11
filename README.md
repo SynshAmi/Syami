@@ -78,7 +78,7 @@ The first start asks which folders to index, then indexes them in the background
 
 - Windows only; terminal interface only; no installer: Syami is a folder you set up with `setup.cmd`.
 - Search quality has been measured on test collections, not yet on many people's real files.
-- Files Syami can't read (unsupported or damaged) are found by name with `name:` or the exact name, not by topic words.
+- Files Syami can't read (unsupported or damaged) are found by their name (words of it, `name:` or the exact name), not by their contents.
 - The first indexing of a large folder needs the session left open for a while.
 - The optional language model is on by default on computers with more than 8 GB of memory. It can misread a request, but nothing changes without your `yes`. Answers take a few seconds, and 20–40 s the first time.
 - Visual matches are ranked, not a verified list. OCR can misread, and scanned PDFs are read for their first 50 pages.

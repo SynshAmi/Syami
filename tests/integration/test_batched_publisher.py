@@ -109,21 +109,29 @@ def _journal(env):
 
 
 # --- the flag (T1.5-f, part) ------------------------------------------------------------------------------------------
-def test_the_publisher_is_single_unless_set(env, monkeypatch):
+def test_the_publisher_is_batched_unless_single_is_set(env, monkeypatch):
+    monkeypatch.delenv(ENV_MODE, raising=False)
     settings = env.db.parent / "settings.json"
     env.db.parent.mkdir(parents=True, exist_ok=True)
-    assert publisher_mode(env.db) == "single"  # no settings file
-    settings.write_text('{"indexing": {"publisher": "batched"}}', encoding="utf-8")
-    assert publisher_mode(env.db) == "batched"
+    assert publisher_mode(env.db) == "batched"  # no settings file: the default (D-122)
+    settings.write_text('{"indexing": {"publisher": "single"}}', encoding="utf-8")
+    assert publisher_mode(env.db) == "single"  # still selectable, for diagnostics
     settings.write_text('{"indexing": {"publisher": "fast"}}', encoding="utf-8")
-    assert publisher_mode(env.db) == "single"  # an unknown value never selects batching
+    assert publisher_mode(env.db) == "batched"  # an unknown value means the default
     settings.write_text("not json", encoding="utf-8")
-    assert publisher_mode(env.db) == "single"
-    monkeypatch.setenv(ENV_MODE, "batched")
-    assert publisher_mode(env.db) == "batched"  # the override (tests, measurements)
+    assert publisher_mode(env.db) == "batched"
     monkeypatch.setenv(ENV_MODE, "single")
     settings.write_text('{"indexing": {"publisher": "batched"}}', encoding="utf-8")
-    assert publisher_mode(env.db) == "single"
+    assert publisher_mode(env.db) == "single"  # the override (tests, measurements)
+    monkeypatch.setenv(ENV_MODE, "batched")
+    settings.write_text('{"indexing": {"publisher": "single"}}', encoding="utf-8")
+    assert publisher_mode(env.db) == "batched"
+
+
+def test_a_default_worker_uses_the_batched_publisher(env, monkeypatch):
+    monkeypatch.delenv(ENV_MODE, raising=False)
+    worker = DocumentProcessingWorker(processing_service=_service(env), db_path=env.db)
+    assert worker.publisher_mode == "batched" and worker.publisher is not None
 
 
 def test_single_keeps_one_publication_per_document(env, commits):

@@ -25,7 +25,7 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 3. Name the workspace (for example "College") and check the summary: the folders, and what is always or by default left out. Nothing is read until you choose **Yes, start**. For your whole user folder (or a whole drive) Syami says so and the choice starts on *No*, so you choose Yes deliberately.
 4. Syami prepares your files for search in the background. You can search straight away; results grow as it goes.
 
-**Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check" (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
+**Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check". That line appears only when every file was read or is of a type Syami can't read; when some files couldn't be read it says how many and whether Syami tries them again (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
 **Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
 
@@ -76,9 +76,10 @@ What `/status` means:
 - **Searchable**: how each file can be found:
   - *by their contents*: read, so they're found by what they say and what they're about;
   - *by name and details only*: no readable text (an empty file, a picture with no text, a damaged or password-protected document);
-  - *a type Syami can't read*: found by name with `name:`;
+  - *a type Syami can't read*: found by its name (words of the name, `name:` or the exact name); its contents are not searched;
   - *not prepared yet*: still to be read.
-- **Progress**: files still to prepare, and files that couldn't be read yet (Syami tries again later; meanwhile they're found by name). A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
+- **Progress**: files still to prepare (found by their exact name meanwhile); files that couldn't be read yet, which Syami tries again later; files that couldn't be read after 5 tries, which are not tried again unless the file changes; and files whose names are still being added to search. Files Syami couldn't read are found by their name, never by their contents. A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
+- **Activity**: what the background work is doing. When one large file takes a while (10 seconds or more), it names the file, its size, the step (taking out its text, or preparing its passages for search) and how long it has taken so far; there is no percentage, because only the step is known.
 - **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
 - **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
 - **Free space**: free space on the drive, and the reserve Syami always leaves free (10 GB unless you change it).
@@ -248,7 +249,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 |---|---|
 | A search finds nothing yet | Syami may still be preparing your files: `/status`. Leave the session open until it says "all files are ready". |
 | "Limited search: Search by meaning isn't available right now" | Search by meaning isn't set up: run `setup.cmd` again. Searching by names, words and dates still works. |
-| A file you know exists isn't found | Unreadable or unsupported files are found by name: `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. |
+| A file you know exists isn't found | Unreadable or unsupported files are found by their name, not their contents: words of the name, `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. |
 | "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
 | "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
 | A delete is refused | The preview says why (drive type, bin off, too small or too full). |

@@ -18,6 +18,26 @@ from syami.infrastructure.runtime.storage_accounting import Usage
 
 
 @dataclass(frozen=True)
+class Unread:
+    """What happens next to the files Syami couldn't read, and whether names reach search (D-122)."""
+    retrying: int = 0       # reading failed; another try is scheduled
+    gave_up: int = 0        # reading failed MAX_ATTEMPTS times: not tried again unless the file changes
+    names_waiting: int = 0  # unsupported or unread, and the name is not in search yet: found by exact name only
+
+
+def _unread(connection, predicate_sql: str = "1", params=()) -> Unread:
+    from syami.application.documents.lifecycle import MAX_ATTEMPTS
+
+    row = connection.execute(
+        "SELECT COALESCE(SUM(processing_status = 'failed' AND attempt_count < ?), 0) AS retrying, "
+        "COALESCE(SUM(processing_status = 'failed' AND attempt_count >= ?), 0) AS gave_up, "
+        "COALESCE(SUM(indexed_filename_version IS NULL), 0) AS names_waiting "
+        f"FROM documents WHERE processing_status IN ('failed', 'unsupported') AND deleted_at IS NULL AND ({predicate_sql})",
+        (MAX_ATTEMPTS, MAX_ATTEMPTS, *params)).fetchone()
+    return Unread(int(row["retrying"]), int(row["gave_up"]), int(row["names_waiting"]))
+
+
+@dataclass(frozen=True)
 class IndexStatus:
     folders: tuple[Folder, ...]
     files: int  # live rows (every file in the folders, D-018)
@@ -32,6 +52,7 @@ class IndexStatus:
     # waiting files need at the recent pace (None until there is enough recent work to measure).
     coverage: dict[str, int] = field(default_factory=dict)
     remaining_seconds: float | None = None
+    unread: Unread = field(default_factory=Unread)
 
 
 # Non-overlapping, in this precedence: waiting to be read (pending or being read), could not be read yet,
@@ -105,13 +126,14 @@ def index_status(db_path=None) -> IndexStatus:
             "WHERE d.deleted_at IS NOT NULL").fetchone()[0]
         cleanup = removed - held_removed  # tombstones the reconciler still has to finish (held rows are kept)
         rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
+        unread = _unread(connection)
         active = connection.execute("SELECT model_id FROM vector_indexes WHERE state = 'active'").fetchone()
         building = connection.execute("SELECT 1 FROM vector_indexes WHERE state = 'building'").fetchone() is not None
     finally:
         connection.close()
     return IndexStatus(tuple(list_folders(db_path)), files, content, queued, failed, cleanup,
                        active["model_id"] if active else None, building, held, coverage,
-                       coverage["waiting"] / rate if rate else None)
+                       coverage["waiting"] / rate if rate else None, unread)
 
 
 # --- one workspace, for the session's start-up lines (D-121) ---------------------------------------------------------
@@ -124,6 +146,18 @@ class WorkspaceProgress:
     files: int
     coverage: dict[str, int]
     remaining_seconds: float | None = None
+    unread: Unread = field(default_factory=Unread)
+
+    @property
+    def outcome(self) -> str:
+        """Once nothing waits (`stage` ready): `complete` (every file read, or of a type Syami can't read), `retrying`
+        (some files couldn't be read and another try is scheduled) or `partial` (some couldn't be read and won't be
+        tried again unless they change)."""
+        if self.unread.retrying:
+            return "retrying"
+        if self.coverage.get("failed"):
+            return "partial"
+        return "complete"
 
     @property
     def stage(self) -> str:
@@ -159,10 +193,11 @@ def workspace_progress(db_path, workspace) -> WorkspaceProgress:
                 predicate.params):
             coverage[_category(row["status"], row["state"])] += row["n"]
         rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
+        unread = _unread(connection, predicate.sql, predicate.params)
     finally:
         connection.close()
     return WorkspaceProgress(tuple(root_folders(db_path, workspace)), sum(coverage.values()), coverage,
-                             coverage["waiting"] / rate if rate else None)
+                             coverage["waiting"] / rate if rate else None, unread)
 
 
 # --- storage (Group 0) ---------------------------------------------------------------------------------------

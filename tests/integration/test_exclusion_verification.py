@@ -12,7 +12,7 @@ from syami.application.documents.chunker import DocumentChunker
 from syami.application.documents.processing import DocumentProcessingService
 from syami.application.documents.worker import DocumentProcessingWorker
 from syami.application.indexing import index_directory
-from syami.infrastructure.runtime.logging_setup import configure_logging
+from syami.infrastructure.runtime.logging_setup import close_logging, configure_logging
 from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 from syami_eval.exclusion_check import (
     ProcessingLog,
@@ -82,10 +82,7 @@ def setup(tmp_path):
         "root": root, "explicit": explicit, "nested": nested, "late": late,
         "db": db_path, "store": store, "log": log, "worker": worker, "log_file": log_file,
     }
-    for handler in list(logging.getLogger("syami").handlers):
-        if getattr(handler, "_syami_handler", False):
-            logging.getLogger("syami").removeHandler(handler)
-            handler.close()
+    close_logging()
 
 
 def _index_and_process(s):

@@ -12,7 +12,10 @@ from dataclasses import dataclass
 import importlib
 import logging
 import multiprocessing
+import os
+from pathlib import Path
 import pickle
+import sys
 import threading
 from typing import Any
 
@@ -21,9 +24,14 @@ from syami.infrastructure.documents.limits import EXTRACTION_TIMEOUT_SECONDS
 from syami.infrastructure.runtime import test_barrier
 
 logger = logging.getLogger(__name__)
+child_logger = logging.getLogger("syami.extraction.child")  # the child's records, relayed by the parent
 
 DEFAULT_TARGET = "syami.infrastructure.documents.registry:extract"
 STARTUP_TIMEOUT_SECONDS = 120.0  # importing the parsers in a fresh interpreter
+MAX_FORWARDED_RECORDS = 50        # per reply: a parser that warns once per page cannot flood the log
+MAX_FORWARDED_MESSAGE = 500       # characters per record
+CHILD_OUTPUT_FILENAME = "extraction-output.log"
+MAX_CHILD_OUTPUT_BYTES = 1024 * 1024  # rotated once, at the child's start
 
 
 class ExtractionTimeout(RuntimeError):
@@ -55,10 +63,58 @@ def _portable(error: BaseException) -> BaseException:
     return RuntimeError(f"{type(error).__name__}: {error}")
 
 
-def _serve(connection, target: str) -> None:  # runs in the child process
+class _Collected(logging.Handler):
+    """The child's log records (and `warnings.warn` messages), kept to be sent to the parent with the next reply."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.records: list[tuple[int, str, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.records.append((record.levelno, record.name, record.getMessage()[:MAX_FORWARDED_MESSAGE]))
+        except Exception:  # a record that cannot be formatted is dropped, never raised into the extraction
+            pass
+
+    def take(self) -> list[tuple[int, str, str]]:
+        records, self.records = self.records[:MAX_FORWARDED_RECORDS], []
+        return records
+
+
+def _quiet_child(log_dir: str | None) -> _Collected:
+    """Keep the child's output out of the conversation: the console is shared with the parent.
+
+    Log records (a PDF parser's warnings) are collected and sent to the parent, which writes them to Syami's log.
+    When the parent's log folder is known, anything written straight to stdout or stderr (a native library, a
+    fatal-error trace) goes to `extraction-output.log` there; otherwise (tests, tools) the streams are left alone.
+    """
+    collected = _Collected()
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    root.addHandler(collected)
+    logging.captureWarnings(True)
+    if log_dir:
+        try:
+            path = Path(log_dir) / CHILD_OUTPUT_FILENAME
+            if path.exists() and path.stat().st_size > MAX_CHILD_OUTPUT_BYTES:
+                path.replace(path.with_suffix(".log.1"))
+            output = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+            for stream, fd in ((sys.stdout, 1), (sys.stderr, 2)):
+                if stream is not None:
+                    stream.flush()
+                os.dup2(output.fileno(), fd)
+            sys.stdout = sys.stderr = output
+        except OSError:
+            pass  # the streams stay as they were; log records are still collected
+    return collected
+
+
+def _serve(connection, target: str, log_dir: str | None = None) -> None:  # runs in the child process
+    collected = _quiet_child(log_dir)
     module_name, function_name = target.split(":")
     function = getattr(importlib.import_module(module_name), function_name)
-    connection.send(("ready", None))
+    connection.send(("ready", None, collected.take()))
     while True:
         try:
             request = connection.recv()
@@ -68,10 +124,16 @@ def _serve(connection, target: str) -> None:  # runs in the child process
             return
         test_barrier.barrier(test_barrier.EXTRACTING)  # inert unless a crash test set it (G1.4)
         try:
-            reply = ("ok", function(*request))
+            status, payload = "ok", function(*request)
         except Exception as error:
-            reply = ("error", _portable(error))
-        connection.send(reply)
+            status, payload = "error", _portable(error)
+        connection.send((status, payload, collected.take()))
+
+
+def _relay(records) -> None:
+    """Write the child's log records to the parent's log (Syami's file when logging is configured)."""
+    for level, name, message in records or ():
+        child_logger.log(level, "%s: %s", name, message)
 
 
 class IsolatedExtractor:
@@ -94,10 +156,11 @@ class IsolatedExtractor:
                 self._kill()
                 raise ExtractionTimeout(f"extraction took longer than {self._timeout:g} s")
             try:
-                status, payload = child.connection.recv()
+                status, payload, records = child.connection.recv()
             except (EOFError, OSError):
                 self._kill()
                 raise ExtractorCrashed("the extraction process stopped while reading the file") from None
+            _relay(records)
             child.served += 1
             if status == "error":
                 raise payload
@@ -109,15 +172,18 @@ class IsolatedExtractor:
             return child
         self._kill()
         parent_end, child_end = self._context.Pipe()
-        process = self._context.Process(target=_serve, args=(child_end, self._target), daemon=True,
-                                        name="syami-extractor")
+        from syami.infrastructure.runtime.logging_setup import log_directory
+
+        log_dir = log_directory()
+        process = self._context.Process(target=_serve, args=(child_end, self._target, str(log_dir) if log_dir else None),
+                                        daemon=True, name="syami-extractor")
         process.start()
         child_end.close()
         if not parent_end.poll(STARTUP_TIMEOUT_SECONDS):
             process.kill()
             raise ExtractorCrashed("the extraction process did not start")
         try:
-            parent_end.recv()
+            _relay(parent_end.recv()[2])
         except (EOFError, OSError):
             process.join(5)
             raise ExtractorCrashed("the extraction process failed to start") from None
