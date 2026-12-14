@@ -3164,6 +3164,39 @@ allowed when the files cannot be identified; a missing part is asked, never gues
   grounding limits.
 - **Outstanding technical debt:** pyrefly 206 errors against the documented 55 (D-122); D-123 adds none.
 
+### D-121 follow-up: the start-up status is read from one snapshot
+
+Status: **fixed 2026-12-15, approved by the owner** · Related: D-121, D-122
+
+- **Found:** `test_startup_status.py::test_nothing_is_scanned_before_the_confirmation_and_only_the_chosen_folder_after`
+  failed intermittently (2 of 4 runs; 1 of 20 in a diagnostic copy that recorded the database at failure):
+  `pending_work()` returned 0 while both files were still pending, and the stage then read `reading`, not `ready`.
+- **Cause:** `index_status` counted the files on one connection, closed it, then read the folders with `list_folders`
+  on a second connection; `workspace_progress` did the same with `root_folders`. Python's sqlite3 starts no
+  transaction for reads, so even on one connection every query is its own snapshot. A scan committing between the two
+  reads gave a finished first look with its files not yet counted. Forced at that point: `pending_work()` 0 with 2
+  files waiting, and `workspace_progress` `ready` with 0 files (the D-121 defect, briefly). The scan itself is
+  consistent: its last files and its completion commit in one transaction.
+- **History:** the split read dates from `6aca312` (D-090); it became visible in D-121 (`1538c75`), when
+  `pending_work()` and the stage started to depend on folder progress. D-122 added one query between the reads (a
+  slightly wider window); D-123 did not touch it.
+- **Effect:** the start-up lines drawn right after onboarding's "Yes" (during the new folder's first scan) and `/status`
+  could briefly say "ready" with no files; the next read corrected it. `pending_work()` is used only by tests and the
+  `e2e_baseline` and `freshness_churn` harnesses, which also wait for an idle lane. Read-only: no file, search or
+  stored-data effect.
+- **Fix:** `index_status` and `workspace_progress` open one read transaction (`BEGIN`) and read every count and the
+  folders on that connection (`folders.list_folders_in`, `workspaces.root_folders_in`; `list_folders` and
+  `root_folders` keep their signatures and behaviour). The connection is closed in `finally`, which ends the
+  transaction. Stage rules, `pending_work()`, indexing and wording are unchanged.
+- **Tests:** `test_pending_work_is_read_from_one_snapshot` and `test_workspace_progress_is_read_from_one_snapshot`
+  commit a real scan from another connection between the count and the folder read (inside `_unread`, called between
+  them by both old and new code). Before the fix both failed (0 instead of None; `ready` with 0 files); after it, the
+  read reflects one moment (None; `not_started`) and the next read sees the scan (2 waiting; `reading`).
+- **Validation:** the original test 20 of 20 runs; the diagnostic copy 50 of 50; status, folder, onboarding and
+  workspace tests 311 passed, 1 skipped; full suite 2,062 passed, 6 skipped; pyrefly 206 (unchanged).
+- **Not evaluated (follow-up):** other readers that combine `list_folders` or `root_folders` with separately read
+  counts, such as `/folders`, may show a similar brief mismatch. Not investigated and not a confirmed defect.
+
 ---
 
 ## Provisional defaults

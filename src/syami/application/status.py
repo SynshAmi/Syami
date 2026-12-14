@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import time
 from typing import Any
 
-from syami.application.folders import Folder, list_folders
+from syami.application.folders import Folder, list_folders_in
 from syami.domain.document import ContentState, ExtractionStatus
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.runtime.storage_accounting import Usage
@@ -105,6 +105,10 @@ def index_status(db_path=None) -> IndexStatus:
     init_db(db_path)
     connection = get_connection(db_path)
     try:
+        # One read transaction: every count and the folders below come from the same snapshot, so a scan that
+        # commits meanwhile is either wholly seen or not at all (a folder's finished first look with its files not
+        # yet counted read as "nothing waiting").
+        connection.execute("BEGIN")
         # Every count from one pass over the table (S8: six passes took 4 s at 1M rows).
         files = queued = failed = removed = 0
         content = {state.value: 0 for state in ContentState}
@@ -129,9 +133,10 @@ def index_status(db_path=None) -> IndexStatus:
         unread = _unread(connection)
         active = connection.execute("SELECT model_id FROM vector_indexes WHERE state = 'active'").fetchone()
         building = connection.execute("SELECT 1 FROM vector_indexes WHERE state = 'building'").fetchone() is not None
+        folders = tuple(list_folders_in(connection))
     finally:
-        connection.close()
-    return IndexStatus(tuple(list_folders(db_path)), files, content, queued, failed, cleanup,
+        connection.close()  # ends the read transaction (nothing was written)
+    return IndexStatus(folders, files, content, queued, failed, cleanup,
                        active["model_id"] if active else None, building, held, coverage,
                        coverage["waiting"] / rate if rate else None, unread)
 
@@ -180,11 +185,12 @@ class WorkspaceProgress:
 
 def workspace_progress(db_path, workspace) -> WorkspaceProgress:
     """Read-only, like `index_status`, but only the workspace's files (its roots minus its own exclusions)."""
-    from syami.application.workspaces import root_folders, workspace_predicate
+    from syami.application.workspaces import root_folders_in, workspace_predicate
 
     init_db(db_path)
     connection = get_connection(db_path)
     try:
+        connection.execute("BEGIN")  # one snapshot for the counts and the folders, as in index_status
         predicate = workspace_predicate(connection, workspace)
         coverage = dict.fromkeys(COVERAGE_KEYS, 0)
         for row in connection.execute(
@@ -194,9 +200,10 @@ def workspace_progress(db_path, workspace) -> WorkspaceProgress:
             coverage[_category(row["status"], row["state"])] += row["n"]
         rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
         unread = _unread(connection, predicate.sql, predicate.params)
+        folders = tuple(root_folders_in(connection, workspace)) if workspace is not None else ()
     finally:
-        connection.close()
-    return WorkspaceProgress(tuple(root_folders(db_path, workspace)), sum(coverage.values()), coverage,
+        connection.close()  # ends the read transaction (nothing was written)
+    return WorkspaceProgress(folders, sum(coverage.values()), coverage,
                              coverage["waiting"] / rate if rate else None, unread)
 
 

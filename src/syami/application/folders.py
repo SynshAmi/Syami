@@ -133,17 +133,23 @@ def list_folders(db_path=None, include_disabled: bool = False) -> list[Folder]:
     init_db(db_path)
     connection = get_connection(db_path)
     try:
-        rows = connection.execute(
-            """
-            SELECT s.id, s.path, s.display_path, s.enabled,
-                   (SELECT COUNT(*) FROM documents d WHERE d.scope_id = s.id AND d.deleted_at IS NULL) AS documents,
-                   """ + SCOPE_PROGRESS_COLUMNS + """,
-                   (SELECT display_path FROM documents d WHERE d.scope_id = s.id AND d.display_path IS NOT NULL
-                    LIMIT 1) AS file_path
-            FROM scan_scopes s ORDER BY s.id
-            """).fetchall()
+        return list_folders_in(connection, include_disabled)
     finally:
         connection.close()
+
+
+def list_folders_in(connection, include_disabled: bool = False) -> list[Folder]:
+    """`list_folders` on an open connection, so a caller can read the folders in the same snapshot as its other
+    counts (status.index_status)."""
+    rows = connection.execute(
+        """
+        SELECT s.id, s.path, s.display_path, s.enabled,
+               (SELECT COUNT(*) FROM documents d WHERE d.scope_id = s.id AND d.deleted_at IS NULL) AS documents,
+               """ + SCOPE_PROGRESS_COLUMNS + """,
+               (SELECT display_path FROM documents d WHERE d.scope_id = s.id AND d.display_path IS NOT NULL
+                LIMIT 1) AS file_path
+        FROM scan_scopes s ORDER BY s.id
+        """).fetchall()
     folders = [Folder(r["id"], _display_path(r["path"], r["display_path"], r["file_path"]), r["path"],
                       bool(r["enabled"]), r["documents"], r["last_scan_at"], r["last_scan_status"],
                       r["last_scan_outcome"], **progress_fields(r)) for r in rows]

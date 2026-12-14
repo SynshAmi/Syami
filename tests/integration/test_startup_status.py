@@ -71,6 +71,53 @@ def test_pending_work_is_unknown_until_the_first_look_has_finished(tmp_path):
     assert workspace_progress(session.db_path, ws.active_workspace(session.db_path)).stage == "reading"
 
 
+# --- one snapshot: a scan that commits while the status is being read ---------------------------------------------
+
+def scan_commits_while_reading(monkeypatch, folder, db_path):
+    """The background lane's first look at `folder` commits between the status's count of files and its read of
+    the folders (inside `_unread`, which both status readers call in between): the moment the race needs."""
+    from syami.application import status as status_module
+
+    original = status_module._unread
+    scanned = []
+
+    def unread_then_scan(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if not scanned:
+            scanned.append(True)
+            index_directory(str(folder), db_path, None)  # another connection commits the whole look
+        return result
+
+    monkeypatch.setattr(status_module, "_unread", unread_then_scan)
+    return scanned
+
+
+def test_pending_work_is_read_from_one_snapshot(tmp_path, monkeypatch):
+    session = quiet_session(tmp_path)
+    folder = folder_with(tmp_path / "Notes", ["a.txt", "b.txt"])
+    session.create_workspace("Notes", [str(folder)])
+    scanned = scan_commits_while_reading(monkeypatch, folder, session.db_path)
+
+    # The read began before the scan: not looked at yet. Never "nothing waiting" with the files still to read.
+    assert session.pending_work() is None
+    assert scanned
+    assert session.pending_work() == 2  # the next read sees the whole look
+
+
+def test_workspace_progress_is_read_from_one_snapshot(tmp_path, monkeypatch):
+    session = quiet_session(tmp_path)
+    folder = folder_with(tmp_path / "Notes", ["a.txt", "b.txt"])
+    session.create_workspace("Notes", [str(folder)])
+    scanned = scan_commits_while_reading(monkeypatch, folder, session.db_path)
+
+    progress = workspace_progress(session.db_path, ws.active_workspace(session.db_path))
+    assert scanned
+    assert (progress.stage, progress.files) == ("not_started", 0)  # never "ready" with no files
+    assert progress.folders[0].documents == 0
+    progress = workspace_progress(session.db_path, ws.active_workspace(session.db_path))
+    assert (progress.stage, progress.files, progress.folders[0].documents) == ("reading", 2, 2)
+
+
 # --- counts: the active workspace's, each file once ---------------------------------------------------------------
 
 def test_workspace_progress_counts_only_the_workspace_and_each_file_once(tmp_path):

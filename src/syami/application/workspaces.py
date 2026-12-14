@@ -452,29 +452,35 @@ def _delete_tombstoned(connection, scope_ids: Sequence[int], vector_store: Any |
 def root_folders(db_path, workspace: Workspace | None) -> list:
     """The workspace's folders as `/folders` shows them (application.folders.Folder): files indexed under
     each, and the last scan of the scanned folder that covers it."""
-    from syami.application.folders import SCOPE_PROGRESS_COLUMNS, Folder, progress_fields
-
     if workspace is None:
         return []
     connection = get_connection(db_path)
     try:
-        scopes = connection.execute(
-            """
-            SELECT s.id, s.path, """ + SCOPE_PROGRESS_COLUMNS + """
-            FROM scan_scopes s WHERE s.enabled = 1
-            """).fetchall()
-        folders = []
-        for number, root in enumerate(workspace.roots, 1):
-            prefix = _prefix(root.key)
-            documents = connection.execute(
-                "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND substr(path, 1, ?) = ?",
-                (len(prefix), prefix)).fetchone()[0]
-            scope = next((s for s in scopes if inside(root.key, s["path"])), None)
-            folders.append(Folder(scope["id"] if scope else number, root.path, root.key, True, documents,
-                                  scope["last_scan_at"] if scope else None,
-                                  scope["last_scan_status"] if scope else None,
-                                  scope["last_scan_outcome"] if scope else None,
-                                  **(progress_fields(scope) if scope else {})))
-        return folders
+        return root_folders_in(connection, workspace)
     finally:
         connection.close()
+
+
+def root_folders_in(connection, workspace: Workspace) -> list:
+    """`root_folders` on an open connection, so a caller can read the folders in the same snapshot as its other
+    counts (status.workspace_progress)."""
+    from syami.application.folders import SCOPE_PROGRESS_COLUMNS, Folder, progress_fields
+
+    scopes = connection.execute(
+        """
+        SELECT s.id, s.path, """ + SCOPE_PROGRESS_COLUMNS + """
+        FROM scan_scopes s WHERE s.enabled = 1
+        """).fetchall()
+    folders = []
+    for number, root in enumerate(workspace.roots, 1):
+        prefix = _prefix(root.key)
+        documents = connection.execute(
+            "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND substr(path, 1, ?) = ?",
+            (len(prefix), prefix)).fetchone()[0]
+        scope = next((s for s in scopes if inside(root.key, s["path"])), None)
+        folders.append(Folder(scope["id"] if scope else number, root.path, root.key, True, documents,
+                              scope["last_scan_at"] if scope else None,
+                              scope["last_scan_status"] if scope else None,
+                              scope["last_scan_outcome"] if scope else None,
+                              **(progress_fields(scope) if scope else {})))
+    return folders
