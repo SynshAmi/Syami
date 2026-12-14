@@ -77,28 +77,37 @@ def _category(status: str | None, state: str | None) -> str:
     return "other"
 
 # The pace estimate (S7) is measured, never assumed: from the times the most recent files finished processing
-# (up to RATE_SAMPLES in the last RATE_WINDOW seconds, at least RATE_MIN_SAMPLES). A pause between two of them
+# (at least RATE_SAMPLES in the last RATE_WINDOW seconds, at least RATE_MIN_SAMPLES). A pause between two of them
 # counts as at most IDLE_GAP seconds of work, so time the lane spent idle or paused does not slow the pace down.
+# When the latest RATE_SAMPLES files span less than RATE_MIN_BUSY seconds of work (fast files, published in batches:
+# D-124), older ones are added, up to RATE_MAX_SAMPLES, until they do.
 RATE_SAMPLES = 50
+RATE_MAX_SAMPLES = 2000
 RATE_MIN_SAMPLES = 20
+RATE_MIN_BUSY = 10.0
 RATE_WINDOW = 24 * 3600.0
 IDLE_GAP = 120.0
 
 
 def processing_rate(connection, now: float) -> float | None:
     """Files per second at the recent pace, or None when too little recent work was measured."""
-    times = [row[0] for row in connection.execute(
+    rows = connection.execute(  # newest first, read only as far as needed
         "SELECT processed_at FROM documents WHERE processed_at > ? "
         # `+`: read the newest from the processed_at index, never the status index (S8)
         "AND +processing_status IN ('completed', 'unsupported', 'failed') ORDER BY processed_at DESC LIMIT ?",
-        (now - RATE_WINDOW, RATE_SAMPLES))]
-    if len(times) < RATE_MIN_SAMPLES:
+        (now - RATE_WINDOW, RATE_MAX_SAMPLES))
+    first = rows.fetchone()
+    if first is None:
         return None
-    times.reverse()
-    busy = sum(min(later - earlier, IDLE_GAP) for earlier, later in zip(times, times[1:]))
-    if busy < 10.0:  # one batch published at once: no pace can be read from it
+    later, count, busy = first[0], 1, 0.0
+    for (earlier,) in rows:
+        if count >= RATE_SAMPLES and busy >= RATE_MIN_BUSY:
+            break
+        busy += min(later - earlier, IDLE_GAP)
+        later, count = earlier, count + 1
+    if count < RATE_MIN_SAMPLES or busy < RATE_MIN_BUSY:  # e.g. one batch published at once: no pace in it
         return None
-    return (len(times) - 1) / busy
+    return (count - 1) / busy
 
 
 def index_status(db_path=None) -> IndexStatus:

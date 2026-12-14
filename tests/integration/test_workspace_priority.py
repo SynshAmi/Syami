@@ -240,6 +240,34 @@ def test_the_estimate_is_measured_and_ignores_idle_time(two_workspaces):
     assert status.remaining_seconds == pytest.approx(waiting / rate)
 
 
+def test_the_estimate_is_measured_when_files_finish_fast_and_in_batches(tmp_path):
+    """D-124: 5 files a second, published 10 at a time every 2 s (the batched publisher). The latest 50 finished
+    files span only about 8 s of work, under the 10 s needed to read a pace: the estimate must look further back
+    instead of disappearing while indexing is fastest (seen on a real folder: no estimate for 15 minutes)."""
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    folder = tmp_path / "many"
+    write_files(folder, 300)
+    ws.set_active(db, ws.create_workspace(db, "Many", [str(folder)]))
+    ws.sync_scan_scopes(db, active_store(db))
+    index_directory(str(folder), db_path=db, vector_store=active_store(db))
+    ids = [row["id"] for row in sql(db, "SELECT id FROM documents ORDER BY id")]
+    now = time.time()
+    done = ids[:250]
+    for position, document_id in enumerate(done):
+        batch, within = divmod(position, 10)
+        at = now - 2.0 * (len(done) // 10 - batch) + within * 1e-4  # one batch every 2 s, microseconds apart
+        sql(db, "UPDATE documents SET processing_status = 'completed', processed_at = ? WHERE id = ?",
+            (at, document_id))
+    connection = get_connection(db)
+    try:
+        rate = processing_rate(connection, now)
+    finally:
+        connection.close()
+    assert rate is not None and 4.0 < rate < 6.0  # about 5 files a second
+    assert index_status(db).remaining_seconds == pytest.approx(50 / rate)
+
+
 def test_status_shows_folders_still_being_looked_through_then_due_again(tmp_path):
     db = tmp_path / "data" / "syami.db"
     ensure_registry(db)

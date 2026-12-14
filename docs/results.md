@@ -3197,6 +3197,87 @@ Status: **fixed 2026-12-15, approved by the owner** · Related: D-121, D-122
 - **Not evaluated (follow-up):** other readers that combine `list_folders` or `root_folders` with separately read
   counts, such as `/folders`, may show a similar brief mismatch. Not investigated and not a confirmed defect.
 
+### D-124 Real-world reliability validation
+
+Status: **done 2026-12-15** (owner-assigned; M9 "real-root reliability run") · Related: D-043, D-121, D-122, D-123,
+EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexing/` (git-ignored)
+
+- **Conditions:** the owner's laptop: i5-13450HX (16 logical CPUs), 23.7 GB RAM (6.9-7.5 GB available at start),
+  Windows 11 Home 10.0.26300, Balanced power plan, CPU only (torch 2.13.0+cpu, 10 threads), Python 3.12.10,
+  SQLite 3.49.1, LanceDB 0.37.1; the language model not installed in the scratch data folders (not needed for
+  indexing). C: had 59-62 GB free; the real-folder runs used a 50 GB guard floor (owner, 2026-12-15), the synthetic
+  runs the default 60 GB. Real-time antivirus state and file-cache state were not controlled.
+- **Real folder (owner's consent: Documents only, read only, scratch data folder):** 65,530 files, 64.3 GB, mostly
+  machine data: 30,836 images, 29,112 of types Syami can't read, 5,068 text files (about 1 GB, mostly JSON), 245
+  CSV, 154 PDF, 14 Office files. New harness `eval/indexing/real_folder_run.py`: `SessionCoordinator()` as
+  `syami lockin` builds it; session A killed with `taskkill /T /F` mid-reading, session B resumed and stopped
+  normally; process tree and catalogue sampled every 5 s; then the checks below. Three runs (A+B minutes: 25+15,
+  12+6, 8+3). Only counts, ranks and extensions were recorded.
+  - **Read only:** a metadata snapshot (path, size, modified time of every file) was identical before and after
+    every run.
+  - **Discovery converged exactly:** 65,429 files catalogued = 65,462 after the default exclusions (101 excluded)
+    minus 33 files whose paths are 260 characters or longer (Windows long paths are off on this machine). The first
+    look took 15.8 s; the look after a restart 12.6 s.
+  - **Reading** (run 1): 8,059 files in session A (25 min), 7,818 of them images through OCR (about 5.4 files/s);
+    244 large text files in session B (15 min, 0.27 files/s). 28,014 files were still waiting at the end.
+    **Estimate, not measured:** about 6 h more of an open session to finish reading this folder (23,018 images at
+    the image pace, 4,661 text files at the text pace), then the name step for the 29,112 unreadable-type files and
+    image encoding (neither reached).
+  - **Resources** (process tree): CPU at 58-61 % of the whole machine (median per run; about 9-10 of 16 logical
+    CPUs) throughout; peak private memory 2.32 GB, working set at most 1.04 GB, 3 processes; 22 GB read and 1.8 GB
+    written in run 1's session A. Data folder 644 MB after 8,303 files read (`/status`: search data 583 MB, of
+    which about 356 MB older versions cleared over time).
+  - **Recovery:** 3 hard kills with 11, 8 and 15 files mid-read. Each restart restored the workspace and read its
+    first new file after 26 s, 16 s and 10 s; no row was left `processing`; the consistency check
+    (`find_inconsistencies`) was empty after every run.
+  - **`/status`:** counts, unreadable paths ("some paths unreadable"), names "found by exact name meanwhile" and the
+    storage lines matched the catalogue.
+  - **Search** (run 3, 4,359 files read; the product search path; 60 sampled files each): a file's exact name, for
+    names no other file has: first 30 of 30; `name:` 30 of 30 in the top 10, 25 first. 40 % of this folder's files
+    share their exact name with another file. When 31 or fewer files share it, the sampled file was always listed;
+    it was missed only at 35 or more, which an exact name cannot single out. A quoted literal 8-word phrase from a
+    read file's own text found that file 48 of 56 times; **8 did not (6 with no result at all): not investigated,
+    open.** The same phrase unquoted, when no other file holds it: 29 of 29 found, 20 in the top 10, 6 first
+    (MRR@10 0.36). Runs 1 and 2's search figures are not used: their sampling was flawed (letters-only phrases that
+    were not literal; names mostly shared) and was fixed for run 3.
+- **Synthetic, guarded harnesses (one run each, 310-document fixture):**
+  - `e2e_baseline.py`: fully indexed in 36.8 s (S8: 60.3-68.5 s); peak private 1.84 GB (S8 1.86); independent
+    reader p95 79 ms while indexing (S8 140-153 ms) and 83 ms idle; no reader error. First publication 15.6 s and
+    first content hit 20.4 s, against S8's 6.6-7.9 s and 13.6-16.0 s: the first embedding call (model load) took
+    16.2 s in this run. One run: not attributed.
+  - `freshness_churn.py`: edit + `/scan` invalidated in 0.36 s and current in 0.72 s; delete + `/scan` 0.42 s; edit
+    while closed, after restart 0.67 s and 1.36 s. Unchanged design limits (S0 §8): an edit is not seen until the
+    next scan (here 60 s without one), and a same-size, same-modified-time change is not detected.
+- **Fixed: the `/status` time estimate disappeared while files finished fast.** `processing_rate` used the latest
+  50 finished files and gave nothing when they spanned under 10 s of work: at more than about 5 files/s, and sooner
+  with batched publishing (D-122), which finishes up to 64 files at once. On the real folder there was no estimate
+  for about 15 minutes of session A while 7,800 images were read. Older files are now added (up to 2,000) until the
+  sample spans 10 s of work; where the latest 50 already did, the result is unchanged. Test:
+  `test_the_estimate_is_measured_when_files_finish_fast_and_in_batches` (failed before). In run 3 the estimate was
+  shown throughout.
+- **Findings not fixed (not small, or outside this milestone):**
+  1. Files with paths of 260 characters or more are not indexed when Windows long paths are off (33 here):
+     indexing does not use the `\\?\` prefix (file tasks do). `/status` says some paths were unreadable.
+  2. Quoted-phrase misses (8 of 56, above): cause unknown.
+  3. The estimate uses the recent pace, which varies by about 20 times between images and large text files: during
+     the image phase it said about 1 h, during the text phase 24-31 h; the measured mix suggests about 6 h.
+  4. Indexing uses about 60 % of the machine's CPU for as long as it runs (no throttling: deferred in D-122 and
+     D-123).
+  5. The 29,112 unreadable-type files' names reach plain-word search only after all reading (D-122's name step);
+     on this folder that is hours. Their exact names work meanwhile.
+  6. The synthetic first result came later than at S8 (above); one run.
+- **Not verified:** reading to the end on a real folder; visual-search encoding and OCR quality on real images;
+  search quality with owner-written queries and judgments (E12, the E16 test split); folders with mostly prose
+  documents; other machines (8 and 16 GB), the GPU, a clean install, outside users.
+- **Acceptance** (EVALUATION §3, "Reliability on real folders": convergence; invariants hold; no unexpected
+  deletions): **invariants held and nothing was deleted or changed in 3 runs with 3 hard kills; discovery converged
+  exactly. Reading did not converge within the time box** (estimated about 6 h more), so convergence is met for
+  discovery only.
+- **Checks:** the new test and the status, startup, unread-status, workspace and session tests (15 files): 318
+  passed, 1 skipped. The full suite was not rerun (last: 2,062 passed, 6 skipped, D-121 follow-up). pyrefly 208:
+  the 206 baseline plus `real_folder_run.py`'s two sibling-module imports (`disk_guard`, `winmetrics`), the same
+  error every `eval/indexing` script has.
+
 ---
 
 ## Provisional defaults
