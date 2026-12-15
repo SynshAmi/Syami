@@ -10,7 +10,7 @@ once (M9, D-125): the runner refuses it when a test report already exists in eva
 Writes eval/local/reports/e16_<timestamp>.json (per-query scores: query ids only, no query text) and
 prints the summary.
 
-Run from the repository root:  .venv\\Scripts\\python eval\\run_e16_baseline.py [--rebuild] [--split test]
+Run from the repository root:  .venv\\Scripts\\python eval\\run_e16_baseline.py [--rebuild] [--split test [--final-for D-131]]
 """
 from __future__ import annotations
 
@@ -74,7 +74,10 @@ def main() -> int:
         print("Build the corpus first: .venv\\Scripts\\python eval\\build_corpus.py")
         return 2
     split = "test" if "--split" in sys.argv and sys.argv[sys.argv.index("--split") + 1:][:1] == ["test"] else "dev"
-    if split == "test" and any(REPORTS.glob("e16_test_*.json")):
+    # A later cycle's final check (asked for by the owner, e.g. D-131) is named: each name is scored once.
+    final_for = sys.argv[sys.argv.index("--final-for") + 1] if "--final-for" in sys.argv else None
+    earlier = REPORTS.glob(f"e16_test_{final_for}_*.json" if final_for else "e16_test_*.json")
+    if split == "test" and any(earlier):
         print("The E16 test split has already been scored (eval/local/reports/e16_test_*.json); it is scored once.")
         return 2
     if "--rebuild" in sys.argv and WORK.exists():
@@ -122,7 +125,7 @@ def main() -> int:
                        for s, v in result["by_stratum"].items()},
     }
     REPORTS.mkdir(parents=True, exist_ok=True)
-    prefix = "e16_test_" if split == "test" else "e16_"
+    prefix = (f"e16_test_{final_for}_" if final_for else "e16_test_") if split == "test" else "e16_"
     out = REPORTS / f"{prefix}{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     out.write_text(json.dumps({**summary, "per_query": rows}, indent=1), encoding="utf-8")
     print(json.dumps(summary, indent=1))

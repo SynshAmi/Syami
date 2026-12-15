@@ -138,8 +138,13 @@ text → QueryPlanner → QueryPlan (topic, constraints, ambiguities)
   → clarification if material → SearchCoordinator:
       identity | metadata-only | topical (filename FTS, filename vector, content FTS, content vector)
   → admission against SQLite → ranking (MaxP, RRF k=60, capped soft adjustment)
-  → hydration → labels and evidence → ResultSet Rn (session memory)
+  → hydration → labels and evidence → evidence strength (confident before weaker, per section) → ResultSet Rn
 ```
+
+A dense channel always returns its nearest files, however unrelated. `application/search/confidence.py` (D-131) marks
+each ranked result *strong*, *good* or *weak* from its own evidence (exact name or phrase, share of the query's words
+found, cosine of its best passage), with thresholds measured on development data. A search with no confident result
+says so.
 
 ### 6.3 An assistant turn
 
@@ -157,6 +162,28 @@ flowchart LR
     H --> TS["TaskService.preview"]
     H --> OT["memory, personality, status, models, workspaces…"]
 ```
+
+**What decides what (D-131).**
+
+| Part of a request | Decided by | Language model |
+|---|---|---|
+| Commands, approvals, result references, acknowledgements, status, folder listing, "what matches?" | `router.py` and the session: fixed forms | never |
+| File details (`type:`, `in:`, `empty`, dates, sizes) and the plain words for them | `QueryPlanner`, one plan for typed and plain forms | never |
+| Which folders exist | the filesystem (`SessionCoordinator._folder_tree`, `syntax.Places`); links and junctions are not followed | never |
+| Which files "all PDFs in Inbox" means | `syntax.parse_scoped` → a rescan → `SearchCoordinator.complete` (SQLite, no cap) | never |
+| Which files a topic finds | keyword and embedding channels, rank fusion, evidence strength (semantic retrieval; a 90 MB embedding model, not the language model) | never |
+| Why a file matched | its stored passages (`_evidence`, `_passage`) | never |
+| Paths, collisions, protected places, preview, approval, identity re-check, execution, journal, undo, recovery | `application/tasks/` | never |
+| A file task in free wording ("could you put the first two into Pictures", "naam ke aage 2023- laga do") | the interpreter proposes; the task parser re-reads it; the preview shows it | **yes** |
+| An informal answer to a task question; a personality request | a proposal checked by the same rules | **yes** |
+| Other free-form lines (a cue word such as "what", "how", "you") | the interpreter, with the search guard | yes, with no measured benefit (results.md D-131); an owner decision is open |
+
+Why the remaining uses are justified: on the frozen D-108 set the model raises correct outcomes from 87 to 109 of 115,
+and all 22 gains are task instructions in free wording. Nothing else it was asked improved.
+
+**Without the model** (not installed, off, or failed): everything in the "never" rows works unchanged. Free wording is
+searched, or the task reply names the form to use. Search needs the embedding model; without that, names, words and file
+details still work.
 
 ### 6.4 A file task
 

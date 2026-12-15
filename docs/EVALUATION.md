@@ -178,7 +178,9 @@ evidence about real folders.
 
 | Capability | Latest result | Entry | Data | Command |
 |---|---|---|---|---|
-| End-to-end retrieval, held out | Test, scored once: nDCG@10 0.685 (CI 0.660-0.710), MRR@10 0.574, Recall@50 0.685, Success@1 0.420; warm p95 71 ms | D-125 | synthetic corpus, `s3a-m4-v1` test (245) | `eval\run_e16_baseline.py --rebuild --split test` (refuses a second run) |
+| End-to-end retrieval after D-131 | Held out: nDCG@10 0.718 (was 0.685; paired +0.033, CI +0.018 to +0.051), MRR@10 0.596, Success@1 0.441; dev 0.704 (was 0.690) | D-131 | `s3a-m4-v1` | `eval\run_e16_baseline.py [--split test --final-for <name>]` (once per named cycle) |
+| Abstention | 3 of 30 development negatives keep a confident result; 99.7 % of relevant top-10 results stay confident | D-131 | dev + negatives | `eval\d131\calibrate.py` |
+| End-to-end retrieval, held out, before D-131 | Test, scored once: nDCG@10 0.685 (CI 0.660-0.710), MRR@10 0.574, Recall@50 0.685, Success@1 0.420; warm p95 71 ms | D-125 | synthetic corpus, `s3a-m4-v1` test (245) | `eval\run_e16_baseline.py --rebuild --split test` (refuses a second run) |
 | End-to-end retrieval, dev | nDCG@10 0.690 (CI 0.667-0.713), MRR@10 0.589 | D-122, D-125 | `s3a-m4-v1` dev (261) | `eval\run_e16_baseline.py` |
 | Search invariants 5-10 | Passed, 791 responses | D-122, D-123 | dev, synthetic corpus | `eval\run_s6_acceptance.py` |
 | Planner (plan level) | Test, scored once: 0 harmful hard constraints (245 + 69 failure bank); better than B1 on every screened metric except paraphrase topic-word recall (−0.034, attributed) | D-055, D-125 | `s3a-m4-v1`, failure bank | `eval\run_e2.py --split test` (once), `eval\run_e2.py` |
@@ -193,6 +195,7 @@ evidence about real folders.
 |---|---|---|---|---|
 | Interpretation gate (M2) | Provisional FAIL: searches read as tasks 1/30 (limit 2 %); validity 80/80 | D-102, D-123 | 80 items | `eval\m2_gate\` (see D-102) |
 | Assistant set (D-108) | PASS: searches previewed 0/60, organising previews 15/17, wrong proposals 0/115 | D-108, D-123 | 115 frozen items (used in development: not held out) | `eval\m5\run_assistant_v2.py` |
+| Language-model ablation | New build: 94/101 without the model, 90/101 with it; D-108: 87/115 without, 109/115 with it | D-131 | 101 items, written by the developer | `eval\d131\run_ablation.py`, `compare.py`, `bench.py` |
 | Latency (CPU, 24 GB) | Per request p50 2.0-2.2 s, p95 3.5-3.7 s; first after loading 28.5 s | D-123 | as above | as above |
 
 ### 5.3 Indexing, reliability and resources

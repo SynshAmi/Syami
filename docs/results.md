@@ -3643,6 +3643,88 @@ estimates for kinds Syami has not yet read in a session start as "estimating"; "
 complete list (`/list pdf files`), as before (D-098); the language model's own reading of the new place words is not
 re-evaluated (D-108's set was not rerun; the deterministic parser handles them first).
 
+### D-131 Foundation fixes, calibrated search evidence, and whether the language model is needed
+
+Status: **built and measured 2026-12-16** (owner-assigned after the D-130 investigation; D-130 was a report, with no
+change) · Related: D-060, D-089, D-108, D-109, D-123, D-124, D-127, D-129, E11, E16
+
+**Baseline** (commit `4c3c477`, measured from a pinned worktree): suite 2,131 passed, 7 skipped; pyrefly 208; E16 dev
+nDCG@10 0.690; D-108 109/115 with the model.
+
+**Ablation set.** `eval/d131/ablation_v1.jsonl`: 101 items (12 commands, 10 precise requests, 43 indirect descriptions,
+8 ambiguous, 20 irrelevant, 8 conversations) on a 333-file disposable workspace (the synthetic corpus plus 23 realistic
+files), frozen at sha256 `b6ac1cfc…`. Relevance comes from the corpus plan (which documents contain the paraphrased
+fact), not from any search. **Limits of this set:** the developer wrote it, after D-130, so the command and
+acknowledgement items name things D-131 set out to fix; only the indirect, precise and ambiguous categories are evidence
+of general quality. One gold error (COM02) was corrected and the set frozen again before any configuration was scored.
+
+| Items right | A: old, model off | B: old, model on | C: new, model off | C: new, model on | C with search first (prototype) |
+|---|---|---|---|---|---|
+| Commands | 2/12 | 2/12 | 12/12 | 12/12 | 12/12 |
+| Precise requests | 9/10 | 9/10 | 9/10 | 9/10 | 9/10 |
+| Indirect descriptions | 36/43 | 33/43 | **41/43** | 37/43 | **41/43** |
+| Ambiguous | 7/8 | 7/8 | 7/8 | 7/8 | 7/8 |
+| Irrelevant | 2/20 | 3/20 | 18/20 | 18/20 | 18/20 |
+| Conversations | 1/8 | 1/8 | 7/8 | 7/8 | 7/8 |
+| **All** | 57/101 | 55/101 | **94/101** | 90/101 | **94/101** |
+| Turns that asked the model | 0/119 | 29/119 | 0/119 | 19/119 | 5/119 |
+| p95 per turn | 166 ms | 3,894 ms | 212 ms | 3,438 ms | 283 ms |
+
+- **Where the model helps (measured):** the frozen D-108 set, unchanged by D-131: 109/115 with it (PASS), 87/115 without.
+  All 22 gains are file tasks in free wording (English and Hinglish). Its 29 calls on lines not shaped like an
+  instruction gained nothing.
+- **Where it hurts (measured):** of the 43 indirect descriptions it was asked about 15, improved none, and answered 5
+  as general-knowledge chat instead of searching (4 of them are found without it). D-123's guard did not catch these.
+- **Wrong previews:** none in the new build; the old one proposed two renames without the extension (right file, wrong
+  name). On D-108, none in any configuration. Asking instead of guessing was scored as right.
+- **Cost (measured; i5-13450HX, 23.7 GB RAM, CPU only):** 2,526 MB model + 47 MB runtime on disk (the embedding model
+  search needs is 88 MB); 3.2 GB of memory while loaded; warm requests p50 2.6 s, p95 2.7 s; first request 33 s, of which
+  loading is 2–3 s and the rest the first pass over the instruction prompt (D-130 wrongly called it model loading).
+- **Recommendation (owner decision):** keep the model as an optional capability for free-wording tasks, and ask it about a
+  line not shaped like an instruction only when the search finds nothing confident ("search first"). The prototype is in
+  the harness (`run_ablation.py --search-first`), not in the product.
+
+**Retrieval.**
+- *Evidence strength and abstention* (QUERY_ARCHITECTURE §15.5). Thresholds from E16 dev and 30 development negatives, by
+  a rule stated before choosing (keep ≥ 99 % of relevant top-10 results and ≥ 98 % on paraphrases, then remove the most
+  irrelevant ones): words ≥ 0.5 or cosine ≥ 0.40; keeps 99.7 % (paraphrases 99.3 %), removes 96.7 %. On development data
+  strong results were relevant 99.9 % of the time, good 91 %, weak 1.5 %. 3 of 30 negatives still get a confident result
+  (shared everyday words: "chess opening traps").
+- *E16* with confident results first, paired: dev nDCG@10 0.690 → 0.704 (+0.014, CI +0.004 to +0.025); **held out 0.685 →
+  0.718 (+0.033, CI +0.018 to +0.051)**, MRR@10 0.574 → 0.596, Success@1 0.420 → 0.441; paraphrases 0.698 → 0.839. No
+  stratum fell. The held-out split was scored once for D-131 (`--split test --final-for D-131`), its second scoring ever.
+- *Fusion* (`eval/d131/fusion_experiment.py`, dev only, five variants, not corrected for multiple comparisons): removing
+  the filename-vector channel's vote +0.011 nDCG@10 (CI +0.003 to +0.020), a quarter vote +0.008 (+0.001 to +0.016),
+  score-aware variants +0.004 (not significant) and +0.008. **Nothing was changed** (D-127 keeps the channel).
+
+**Fixes.**
+- *OCR was missing from every clean install.* `uv.lock` was never regenerated after M8, and setup installs exactly the
+  lock. Reproduced with fresh environments: the old lock installs no OCR package and leaves pictures `ocr_unavailable`;
+  the new one (only the 8 approved packages added) reads a PNG, a JPG and a scanned PDF. `test_lock_consistency.py`.
+- *The white line:* the prompt has a bottom toolbar only while there is progress to show (confirmed in the emitted
+  terminal codes).
+- *Rename* keeps the file's extension unless a known one is typed. *Estimates* need 5 files and 3 s of work, not 20 and 10.
+- *Workspace-wide tasks* ("move all PDFs in Inbox to temp", "delete empty files in the workspace") take their files from a
+  rescan and a complete list, never from ranked results. Result words keep their meaning; same-named folders are asked
+  about; files already in the destination are left out.
+- *Folders from disk* ("list folders", "show me the temp folder"), *evidence* ("what matches?"), *acknowledgements*, the
+  `empty` filter, bare type words after a command ("find images"), filters in /help.
+- *Found on the way:* `modified:<2024`, documented since M4, never parsed; it does now, and a test reads every filter /help
+  shows.
+- *Model requests* are counted by purpose (`/llm status`) and no longer made for tasks the parser reads.
+
+**Latency** (p50, old → new): search 73 → 77 ms; "move them to temp" with the model on 3,026 → 391 ms; "what matches?"
+3,785 → 50 ms; workspace-wide move: a 2.2 s question → a preview in 0.5 s; free wording unchanged (1.8–2.7 s).
+
+**Checks:** suite 2,193 passed, 6 skipped; pyrefly 208; plan-level E2 unchanged; search invariants pass; D-108 PASS, identical to the baseline;
+demo rehearsal PASS. The demo caught one regression the suite had missed ("show me all images in the Downloads folder"
+read as a folder's name); fixed, with a test.
+
+**Not done or not verified:** Windows Terminal was not watched by a person; a clean Windows account was not used (fresh
+Python environments on this machine were); picture-search scores are not calibrated (the visual model is not installed
+here); pictures indexed without OCR are not read again by themselves (SETUP, troubleshooting); indirect queries written by
+real users are still missing (D-044).
+
 ---
 
 ## Provisional defaults

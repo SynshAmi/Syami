@@ -167,8 +167,9 @@ The alternative "every explicit cue is hard" is evaluated in E3 (D-005).
 |---|---|---|
 | `type:` / `ext:` | Extension set, e.g. `type:pdf`, `ext:docx,pptx` | Values mapped to the canonical type vocabulary (§10). A type with no indexed files is still applied (hard), and the empty result follows §16.3. |
 | `folder:` / `in:` | Exact folder path segment, e.g. `folder:Downloads`, `in:"college projects"` | Folder must exist in the index; otherwise ask (§11) |
-| `created:` / `modified:` | Date, month, year, range, or a supported calendar phrase, e.g. `created:2026-03`, `modified:2026-01-01..2026-02-15` | Well-formed range |
+| `created:` / `modified:` | Date, month, year, range, or a supported calendar phrase, e.g. `created:2026-03`, `modified:2026-01-01..2026-02-15`, or an open bound `<2024`, `<=2024-05`, `>2024`, `>=2024` (D-131) | Well-formed range |
 | `size:` | Comparison with a unit, e.g. `size:>10MB`, `size:<500KB` | Parsed number and unit |
+| `empty` | 0 bytes: the word alone, or before a file noun ("empty files", "empty text files") (D-131) | Not inside a topic ("empty set theory") |
 | `"phrase"` | Must-contain phrase (§8) | Balanced quotes |
 
 - Operators are restrictive, so every operator constraint is hard.
@@ -409,6 +410,19 @@ Final order within a group:
 5. document id.
 
 Ordering is deterministic.
+
+### 15.5 Evidence strength (D-131)
+
+After ranking, each topical result gets a strength from its own evidence:
+
+- *strong*: an exact name or a verified phrase; or a best passage with cosine ≥ 0.50; or all of the query's words
+  together with either the name or a passage ≥ 0.40;
+- *good*: at least half of the query's words in its best passages or name, or a best passage ≥ 0.40;
+- *weak*: neither.
+
+Strong and good are **confident**. Inside each section (preferred, alternatives, other: §16, unchanged) confident results
+come first in their ranked order, then weak ones. Nothing is dropped; `SearchResponse.confident_count` = 0 means the
+search abstains ("No confident match"). The thresholds come from `eval/d131/calibrate.py` on development data only.
 
 ---
 

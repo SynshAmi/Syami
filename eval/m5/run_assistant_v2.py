@@ -18,6 +18,8 @@ also scored as in D-101 for comparison.
     .venv\\Scripts\\python eval\\m5\\run_assistant_v2.py
     .venv\\Scripts\\python eval\\m5\\run_assistant_v2.py --style "replies short; no humour; language Hinglish"
       (the same set with a reply style line in the model's context, D-110: routing must not change)
+    .venv\\Scripts\\python eval\\m5\\run_assistant_v2.py --no-model
+      (D-131 ablation: the session as it runs with the language model off or not installed; nothing consults it)
 """
 from __future__ import annotations
 
@@ -92,7 +94,7 @@ def resolve_outcome(item: dict, chat, style: str = "") -> dict:
             other = request.task
         else:
             parsed = parse_task(request.text)
-    if consults_model(request):  # the session's gate (D-109), the model being available
+    if chat is not None and consults_model(request):  # the session's gate (D-109), the model being available
         record["path"] = "model"
         _, schema, _ = load_prompt()
         started = time.perf_counter()
@@ -295,15 +297,16 @@ def main() -> int:
         return 2
     items = load_items()
     style = sys.argv[sys.argv.index("--style") + 1] if "--style" in sys.argv else ""  # D-110 check
+    no_model = "--no-model" in sys.argv  # D-131: configuration A, the model off
     runtime = LLMRuntime()
-    if not runtime.usable():
+    if not no_model and not runtime.usable():
         print("The language model is not installed or is turned off (/llm status). Nothing was run.")
         return 2
-    installation = store_installation()
+    installation = None if no_model else store_installation()
     records: dict[str, dict] = {}
     try:
         for number, item in enumerate(items, 1):
-            records[item["id"]] = resolve_outcome(item, runtime.chat, style)
+            records[item["id"]] = resolve_outcome(item, None if no_model else runtime.chat, style)
             record = records[item["id"]]
             print(f"{number:>3}/{len(items)} {item['id']:<6} {item['category']:<24} {record['outcome']:<10} "
                   f"({record['path']}) {record.get('read_as', '') or record.get('detail', '')}", flush=True)
@@ -315,7 +318,7 @@ def main() -> int:
     summary = score(items, records)
     settings = runtime.settings()
     summary["run"] = {
-        "reply_style": style or None,
+        "reply_style": style or None, "model_used": not no_model,
         "at": datetime.now().isoformat(timespec="seconds"), "data": DATA.name, "data_sha256": digest,
         "items": len(items), "commit": _git("rev-parse", "HEAD"),
         "working_tree": _git("status", "--porcelain") or "clean", "prompt_version": PROMPT_VERSION,
@@ -325,7 +328,7 @@ def main() -> int:
         "device": settings.device, "temperature": 0.0, "max_tokens": 200,
     }
     REPORTS.mkdir(parents=True, exist_ok=True)
-    report = REPORTS / f"assistant_v2_baseline_{datetime.now():%Y%m%d_%H%M%S}.json"
+    report = REPORTS / f"assistant_v2_{'no_model' if no_model else 'baseline'}_{datetime.now():%Y%m%d_%H%M%S}.json"
     report.write_text(json.dumps({"summary": summary, "records": records}, indent=1, default=str), encoding="utf-8")
     print(json.dumps({k: v for k, v in summary.items() if k != "failures"}, indent=1, default=str))
     print(f"\n{len(summary['failures'])} failed items; full report: {report}")

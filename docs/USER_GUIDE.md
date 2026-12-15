@@ -54,6 +54,7 @@ A **workspace** is a named set of folders. Searches look in the active workspace
 /workspaces rename Uni thesis     rename the active one
 /workspaces remove Thesis         remove it (asks first; your files are not touched)
 /folders                          the active workspace's folders
+list folders                      every folder inside them, read from disk now (also: list folders in Inbox)
 /folders add D:\Projects\Thesis   add a folder (prepared for search in the background)
 /folders remove 2                 remove a folder from the workspace
 /search all kalman notes          search every workspace once
@@ -103,7 +104,7 @@ Type whatever you remember. There is no special syntax to learn.
 | text in a screenshot or scan | `invoice 4471` |
 | what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3` |
 
-**Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf`, `folder:Downloads`, `modified:<2024`.
+**Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf` (or `type:docx,pptx`), `in:Downloads`, `empty files` (0 bytes), `modified:<2024`, `created:2024-05`, `size:>10mb`. They work alone, with words (`type:pdf in:Inbox raft`), and in `/list`. `/help` lists them.
 
 **Exact phrases** in double quotes: `"budget for the robotics club"` finds only files containing those words in that order (case and punctuation don't matter). Everything inside the quotes is part of the phrase, `name:` and `type:` included. Quote a part that sits within one line or paragraph: a phrase that runs across a break can be missed.
 
@@ -114,17 +115,20 @@ If a request is genuinely ambiguous, Syami asks a numbered question; answer with
 ## 6. Understanding results
 
 ```text
-R1 · Validation · 34 results
+R1 · Validation · 2 matches + 32 weaker
+Best match: kalman_filter_notes.txt (all your words, including its name, a passage close in meaning)
  #   Name                          Folder                             Type   Modified     Match
- 1   kalman_filter_notes (1).txt   Syami_ReadinessCheck › Downloads   txt    2026-12-07   name, content
- 2   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   name, content
-10   Screenshot 2026-11-02.png     Syami_ReadinessCheck › Downloads   png    2026-12-07   name, OCR text
-Showing 1 to 10 of 34. more shows the next 10.
+ 1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
+ 2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
+Weaker matches (few of your words, not close in meaning):
+ 3   grocery_list.txt              Syami_ReadinessCheck › Downloads   txt    2026-12-07   low · only loosely related
 ```
 
-- **Best match** (above the list) names the top result and why it matched, in plain words.
-- **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session.
-- **Match** says how strong the match is and why: *high* (an exact name, an exact phrase, or the name and the contents together), *medium* (the contents, OCR text or a visual match), *low* (only the name or details, or shown although it misses something you asked for); then what matched: *name*, *content*, *OCR text*, *details* (type or date), *exact name* or *visual*. These words describe what matched; they are not percentages.
+- **Best match** (above the list) names the top result and the evidence for it, in plain words.
+- **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session. `/clear` only clears the screen, so the numbers go on and old ones stay valid.
+- **Match** says how strong the evidence is: *high* (an exact phrase, a passage very close in meaning, or all your words together with the file's name or a close passage), *medium* (at least half of your words, or a passage close in meaning), *low* (neither; listed apart as weaker matches). Results that are not ranked by relevance carry no such label; they say what matched instead: the file details (a list by type, folder, size or date), the exact name, or what the picture shows. None of these are percentages.
+- **No confident match** means nothing in the workspace is backed by evidence for what you typed. The three closest files are still listed, as probably unrelated; `more` shows the rest.
+- **What matches?** (or `why these results?`) shows the passages behind the latest results, with page or line when known, and says so when a file matched only on its name.
 - **Understood:** lines show how Syami read your dates, types or folders (for example `Understood: modified 2026-12-07 to 2026-12-07 ("today")`).
 - A normal search is **ranked**: best matches first, and not a promise of "every matching file". For a complete list use the details form: `show me all images in the Downloads folder`, or `/list pdf files modified:<2024`.
 
@@ -152,7 +156,7 @@ With the optional language model installed (setup offers it; later, `/models ins
 
 The model only **reads** your request. Syami checks what it understood, rebuilds it as an ordinary command (shown as "Read as: …"), and previews it. It can't change files on its own. It doesn't answer coding requests, anything that changes over time (news, weather, prices), or medical, legal or financial questions.
 
-The first answer after starting takes longer while the model loads (20–40 s on a laptop CPU). `/llm status` shows its state; `/llm off` and `/llm on` switch it (saved); `/llm unload` frees its memory now. Without it, everything in this guide except free-form wording still works.
+The first answer after starting takes longer (20–40 s on a laptop CPU) while the model reads Syami's instructions for the first time. `/llm status` shows its state and how many requests this session made; `/llm off` and `/llm on` switch it (saved); `/llm unload` frees its memory now. Without it, everything in this guide except free-form wording still works.
 
 ## 8. Organising, moving, copying, renaming
 
@@ -160,7 +164,8 @@ The first answer after starting takes longer while the model loads (20–40 s on
 |---|---|
 | Move | `move 1-3 to D:\Archive`, `move R2.4 to Documents` |
 | Copy | `copy them to Pictures` (on a complete list) |
-| Rename | `rename 2 to notes-2024.pdf` |
+| Every matching file, not only results | `move all PDFs in Inbox to temp`, `copy all images to the archive`, `delete empty files in the workspace` |
+| Rename | `rename 2 to notes-2024` (the file keeps its extension; type one to change it) |
 | Create a folder | `create folder D:\Projects\Thesis` (or `/mkdir <path>`) |
 | Delete (to the Recycle Bin) | `delete 2`, `delete all of R5` |
 | Sort a folder | `sort C:\Users\you\Downloads by type` (or by extension, year, month, size) |
@@ -171,6 +176,8 @@ The first answer after starting takes longer while the model loads (20–40 s on
 | Clean up | `clean up`, `clean up D:\Downloads` (large, old and duplicate files to act on) |
 
 Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. `it` or `this file` means the one file you last looked at (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
+
+**All matching files or the results?** `all PDFs`, `all empty files` and the like mean every such file in the workspace, or in the folder you name, from a fresh complete list; the preview shows all of them. Words that point at results (`these`, `them`, `R3`, `the first two`) mean those results. Right after a complete list, `all the PDFs` without a place means that list.
 
 Folders can be named the easy way inside your workspace: `here` or `my workspace` (its folder), `a folder called Reports` (a new folder in your workspace; it is created by the task), or the name of a folder that is already in your workspace (`move 2 to the archive`). If that could mean more than one folder, Syami asks which. `Downloads`, `Documents`, `Pictures` and the like mean **your real folders** of that name, not folders in the workspace; the preview always shows the full path before you type `yes`.
 
