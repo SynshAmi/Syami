@@ -14,7 +14,9 @@ powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\syami-
 It checks the machine is clean, runs steps 1-3, 6-8 itself (you answer setup's questions), uses the installed copy
 once on a test folder of its own (index, a search by meaning, a move with undo, a restart: a separate data folder,
 so your first run in step 9 is still a first run), walks you through steps 9-15 asking pass or fail, checks the
-uninstall, and writes `syami_clean_install_<time>.md` next to the ZIP. `-ExecutionPolicy Bypass` applies to that one
+uninstall, and writes `syami_clean_install_<time>_<ending>.md` next to the ZIP on every ending: `complete`,
+`python-missing` (pass 1 on a machine without Python: install Python 3.12.10, delete the unzipped folder, run it
+again in a new window) or `not-clean`. `-ExecutionPolicy Bypass` applies to that one
 process. If Python is missing it stops after step 4 and tells you to install it and start again. **It stops at once
 on an account that is not clean** (uv, a model cache or Syami data present), because step 15 deletes Syami's data
 folder. Its own automatic use approves only a move inside its own test folder and never uses the Recycle Bin.

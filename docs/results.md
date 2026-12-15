@@ -3537,6 +3537,15 @@ Status: **done 2026-12-15** (owner-assigned; M10's acceptance is the owner's) ·
     replaced by a failure; rehearsed (no failure; the unclean-account stop verified on this machine, nothing
     unzipped). `eval/run_offline_privacy_check.py` gained the same approval guard and Recycle Bin stub; rerun: PASS.
     The outside-user checklist now warns testers that "my Downloads" and similar words mean their real folders.
+  - **Before the clean-account test (`0611836`):** setup.cmd, tools/setup_syami.py, README, SETUP, GUIDE_SHARING and
+    CLEAN_INSTALL_TEST name Python 3.12.10 and its download page (later 3.12 releases are source-only, so "the
+    latest 3.12" had no Windows installer); setup.cmd's message was run as a block to check its escaped brackets.
+    `clean_install_check.ps1` now writes its report on every ending (`complete`, `python-missing`, `not-clean`; it
+    used to stop at the Python step without one). All three endings were exercised with the rebuilt ZIP
+    `syami-0.1.0-0611836dad.zip` (sha256 `3e3fcd3c…`): `not-clean` on this machine (nothing unzipped);
+    `python-missing` with Python hidden from that one process's PATH (step 4 passed on the new message, which
+    printed as intended); `complete` as a rehearsal (setup 24 s, no failure, 8 person steps skipped). The user PATH
+    was checked afterwards: unchanged.
 
 ---
 
