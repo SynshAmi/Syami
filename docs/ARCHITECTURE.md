@@ -144,7 +144,8 @@ text → QueryPlanner → QueryPlan (topic, constraints, ambiguities)
 A dense channel always returns its nearest files, however unrelated. `application/search/confidence.py` (D-131) marks
 each ranked result *strong*, *good* or *weak* from its own evidence (exact name or phrase, share of the query's words
 found, cosine of its best passage), with thresholds measured on development data. A search with no confident result
-says so.
+says so. The session (`confident_first`, `first_page`; D-132) lists every confident result first and leaves the weaker
+ones to `more`; the search engine's own order, which the evaluation scores, is unchanged.
 
 ### 6.3 An assistant turn
 

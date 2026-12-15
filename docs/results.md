@@ -3725,6 +3725,39 @@ Python environments on this machine were); picture-search scores are not calibra
 here); pictures indexed without OCR are not read again by themselves (SETUP, troubleshooting); indirect queries written by
 real users are still missing (D-044).
 
+### D-132 Dynamic result counts, and OCR in the clean-install check
+
+Status: **built and measured 2026-12-16** (owner-agreed release tasks 1 and 2) · Related: D-105, D-128, D-131
+
+**Result counts.** The first page is now every confident result (D-131's *strong* and *good*), however many, and no
+weaker file after them; `more` shows the weaker ones. Before, it was at most 10 rows, with up to 3 weaker files or more
+where a weaker preferred file ranked above a later section's confident ones.
+
+*Evidence:* 254 ranked development queries (E16 dev split, the E16 index, MiniLM; the held-out split was not read).
+Confident results per query: median 16, p90 17, maximum 46; more than 10 in 224 queries.
+
+| First page | Rows | Relevant rows | Precision |
+|---|---|---|---|
+| Before | 2,378 | 1,686 | 0.71 |
+| D-132 | 3,782 | 3,489 (of 3,583 returned) | 0.92 |
+
+Of 667 weaker rows shown after a confident result, 3 were relevant.
+
+- *Decisions:* the order changes only in the session (`confident_first`), so result numbers have no gaps and the engine's
+  ranking and scores do not change. No upper limit: the largest list was 46. With no confident match, the three closest
+  files are still listed and said to be probably unrelated (D-131). Lists by file details keep pages of 10.
+- *Also corrected:* a narrowed set (`exclude 1`, `only the pdfs in R1`) showed its parent's number of matches; the
+  companion's line counted weaker files as found.
+- *Checks:* full suite 2,194 passed, 6 skipped, 1 failed: a test that expected the old pages of 10, updated and passing
+  since (the suite was not run again in full). pyrefly 208, the baseline. `tools/demo.py check` PASS. D-131's set without
+  the model: 94/101, the same seven misses as before. Not rerun with the model.
+- *Limit:* the corpus is synthetic, with about 16 related files per topic; counts on real folders will differ.
+
+**OCR in the clean-install check.** `tools/clean_install_check.ps1` used only text files, so a build without the OCR
+packages passed it. It now makes a picture and a scanned PDF with neutral names and requires each to be the first result,
+with an OCR passage. In rehearsal (uv offline, warm caches) the D-129 ZIP fails exactly these two steps and a ZIP of
+`8829c1b` passes all 13 automatic ones. *Not done:* fresh downloads, a clean Windows account, the steps that need a person.
+
 ---
 
 ## Provisional defaults

@@ -72,6 +72,7 @@ def summarize(outcome: Any) -> str:
             return f"no confident match in {where}"
         if getattr(result_set, "kind", "ranked") == "complete":
             return f"listed all {count} file{'s' if count != 1 else ''} in {where}"
+        count = confident or count  # the matches, not the weaker files behind `more` (D-132)
         return f"found {count} file{'s' if count != 1 else ''} in {where}"
     # D-131: what kind of answer follows, so a preview, a finished change and a question read differently.
     if isinstance(outcome, TaskPreviewOutcome):

@@ -120,13 +120,14 @@ Best match: kalman_filter_notes.txt (all your words, including its name, a passa
  #   Name                          Folder                             Type   Modified     Match
  1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
  2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
-Weaker matches (few of your words, not close in meaning):
- 3   grocery_list.txt              Syami_ReadinessCheck › Downloads   txt    2026-12-07   low · only loosely related
+32 weaker matches not shown. more shows the next 10.
 ```
+
+- **How many results:** every match backed by evidence is listed, however many there are, and weaker files are never added to fill the list. `more` shows the weaker ones. Lists by file details (`show me all pdfs`) come 10 at a time.
 
 - **Best match** (above the list) names the top result and the evidence for it, in plain words.
 - **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session. `/clear` only clears the screen, so the numbers go on and old ones stay valid.
-- **Match** says how strong the evidence is: *high* (an exact phrase, a passage very close in meaning, or all your words together with the file's name or a close passage), *medium* (at least half of your words, or a passage close in meaning), *low* (neither; listed apart as weaker matches). Results that are not ranked by relevance carry no such label; they say what matched instead: the file details (a list by type, folder, size or date), the exact name, or what the picture shows. None of these are percentages.
+- **Match** says how strong the evidence is: *high* (an exact phrase, a passage very close in meaning, or all your words together with the file's name or a close passage), *medium* (at least half of your words, or a passage close in meaning), *low* (neither; listed apart as weaker matches, after `more`). Results that are not ranked by relevance carry no such label; they say what matched instead: the file details (a list by type, folder, size or date), the exact name, or what the picture shows. None of these are percentages.
 - **No confident match** means nothing in the workspace is backed by evidence for what you typed. The three closest files are still listed, as probably unrelated; `more` shows the rest.
 - **What matches?** (or `why these results?`) shows the passages behind the latest results, with page or line when known, and says so when a file matched only on its name.
 - **Understood:** lines show how Syami read your dates, types or folders (for example `Understood: modified 2026-12-07 to 2026-12-07 ("today")`).
@@ -136,7 +137,7 @@ Working with results:
 
 | Command | Effect |
 |---|---|
-| `more` | the next 10 |
+| `more` | the next 10 (after a search: the weaker matches) |
 | `details 2` (or `details R1.2`, `the second one`) | everything about a result, including the matching passage |
 | `open 2` | open with its usual program (risky types ask first; some are blocked) |
 | `show 2 in Explorer` | open its folder with the file selected |

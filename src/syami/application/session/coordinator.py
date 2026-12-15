@@ -39,7 +39,7 @@ from syami.infrastructure.database.db import init_db
 logger = logging.getLogger(__name__)
 
 MAX_RESULT_SETS = 20  # kept in memory for this session; older ones are dropped
-PAGE_SIZE = 10  # results shown at a time; `more` shows the next page
+PAGE_SIZE = 10  # results per page of `more` and of a list that isn't ranked by evidence (see first_page)
 _REGISTRY = object()  # look the active index up per search (as SearchCoordinator does)
 
 
@@ -409,20 +409,24 @@ class ModelRemoved:
     entry: Any
 
 
-WEAK_SHOWN = 3  # weaker candidates on the first page (D-131); `more` shows the rest
+WEAK_SHOWN = 3  # the closest files listed when nothing is a confident match; `more` shows the rest
+
+
+def confident_first(response: SearchResponse) -> SearchResponse:
+    """D-132: the confident results of every section before any weaker one, so the first page can be exactly the
+    matches, numbered without gaps. The search's own ranking (and its evaluation) is not changed."""
+    if response.confident_count is None:
+        return response
+    results = tuple(sorted(response.results, key=lambda r: r.strength == "weak"))  # stable
+    return replace(response, results=results,
+                   confident_count=sum(r.strength not in (None, "weak") for r in results))
 
 
 def first_page(response: SearchResponse) -> int:
-    """How many results the first page shows: up to PAGE_SIZE, but only a few weaker candidates when nothing
-    confident comes after them (D-131: ten rows of unrelated files buried the one real match)."""
-    weak = 0
-    results = response.results
-    for number, result in enumerate(results[:PAGE_SIZE]):
-        if result.strength == "weak":
-            weak += 1
-            if weak > WEAK_SHOWN and all(r.strength == "weak" for r in results[number:]):
-                return number
-    return min(PAGE_SIZE, len(results))
+    """How many results the first page shows (D-132): every confident match, however many, and no weaker file after
+    them. With no confident match, the few closest files. A list not ranked by evidence: PAGE_SIZE."""
+    not_weak = sum(r.strength != "weak" for r in response.results)
+    return max(response.confident_count or 0, min(PAGE_SIZE, not_weak)) or min(WEAK_SHOWN, len(response.results))
 
 
 def _stems(terms: str) -> list[str]:
@@ -942,7 +946,7 @@ class SessionCoordinator:
     def _run_search(self, text: str, answers: dict[int, str], broader: bool, refined_from: str | None,
                     *, everywhere: bool = False, workspace_id: int | None = None) -> SearchOutcome:
         scope = self._scope(everywhere, workspace_id)
-        response = self._searcher(scope).search(text, answers=answers, broader=broader)
+        response = confident_first(self._searcher(scope).search(text, answers=answers, broader=broader))
         offer_all = (scope is not None and not response.results
                      and response.state is not ResponseState.CLARIFICATION_REQUIRED
                      and len(ws.list_workspaces(self.db_path)) > 1)
@@ -1008,7 +1012,7 @@ class SessionCoordinator:
         active_roots = [root.key for root in (scope.roots if scope is not None else ())]
         outside = tuple(r for r in response.results if r.document is not None
                         and not any(ws.inside(_key(r.document.path), key) for key in active_roots))
-        return replace(response, results=outside) if outside else None
+        return confident_first(replace(response, results=outside)) if outside else None
 
     def _workspace_of(self, path: str) -> str | None:
         key = _key(path)
@@ -1309,8 +1313,9 @@ class SessionCoordinator:
     def _derive(self, parent: ResultSet, keep: list[int], derivation: str) -> Outcome:
         """A new handle from a subset of `parent` (1-based positions to keep). Never edits `parent`."""
         results = tuple(parent.items[n - 1] for n in keep)
-        response = replace(parent.response, results=results, clarification=None, broader_search_available=None,
-                           state=ResponseState.RESULTS if results else ResponseState.NO_RESULTS)
+        response = confident_first(replace(
+            parent.response, results=results, clarification=None, broader_search_available=None,
+            state=ResponseState.RESULTS if results else ResponseState.NO_RESULTS))
         with self._lock:
             result_set = ResultSet(f"R{self._next_handle}", parent.search_text, response, dict(parent.answers),
                                    parent.broader, parent.workspace_id, parent.workspace, parent.everywhere,

@@ -240,7 +240,7 @@ def test_only_a_request_for_folders_lists_folders(text, folder):
     assert folder_listing(text) == (None if folder is None else (folder,))
 
 
-def test_the_first_page_keeps_weaker_files_short_and_more_shows_the_rest(tmp_path, syami_home):
+def test_the_first_page_has_no_weaker_files_and_more_shows_them(tmp_path, syami_home):
     root = tmp_path / "Many"
     root.mkdir()
     (root / "kalman.md").write_text("kalman filter notes", encoding="utf-8")
@@ -250,12 +250,55 @@ def test_the_first_page_keeps_weaker_files_short_and_more_shows_the_rest(tmp_pat
     try:
         _, found = say(session, "kalman filter")
         text = shown(found)
-        assert text.count("Weaker matches") == 1 and text.count("other") == 3 and "Showing 1 to 4 of 15" in text
+        assert "1 match + 14 weaker" in text and text.count("other") == 0  # D-132: never padded
+        assert "14 weaker matches not shown. more shows the next 10." in text
         _, rest = say(session, "more")
-        assert rest.start == 4 and shown(rest).count("other") == 10
+        assert rest.start == 1 and shown(rest).count("other") == 10 and "Weaker matches" in shown(rest)
+        _, last = say(session, "more")
+        assert last.start == 11 and shown(last).count("other") == 4
         _, why = say(session, "what matches?")
         assert [i.number for i in why.items] == [1]  # only what evidence backs
         _, listed = say(session, "md files")
         assert "Best match" not in shown(listed) and "matches the file details" in shown(listed)
     finally:
         session.shutdown(timeout=30)
+
+
+def test_every_confident_match_is_on_the_first_page(tmp_path, syami_home):
+    root = tmp_path / "Many"
+    root.mkdir()
+    for n in range(14):
+        (root / f"k{n}.md").write_text(f"kalman filter notes part {n}", encoding="utf-8")
+    (root / "cake.txt").write_text("recipe with flour", encoding="utf-8")
+    session = make_session(syami_home, [root])
+    try:
+        _, found = say(session, "kalman filter")
+        text = shown(found)
+        assert "14 matches + 1 weaker" in text and "cake.txt" not in text and text.count("k13.md") >= 1
+        assert "1 weaker match not shown. more shows it." in text
+        _, narrowed = say(session, "exclude 1")
+        assert "13 matches + 1 weaker" in shown(narrowed)  # counted again, not the parent's number
+        _, listed = say(session, "md files")
+        assert "Showing 1 to 10 of 14" in shown(listed)  # a complete list keeps its pages
+    finally:
+        session.shutdown(timeout=30)
+
+
+def test_confident_results_of_every_section_come_before_weaker_ones():
+    from types import SimpleNamespace
+    from typing import Any
+
+    from syami.application.session.coordinator import confident_first, first_page
+    from syami.application.search.planning import QueryPlanner
+    from syami.domain.search import ResponseState, SearchResponse
+
+    def response(*strengths, confident=0):
+        rows: Any = tuple(SimpleNamespace(strength=s, n=n) for n, s in enumerate(strengths))
+        return SearchResponse(QueryPlanner().plan("x"), ResponseState.RESULTS, rows, confident_count=confident)
+
+    mixed: Any = confident_first(response("good", "weak", "strong", "weak", None, confident=9))
+    assert [r.n for r in mixed.results] == [0, 2, 4, 1, 3] and mixed.confident_count == 2
+    assert first_page(mixed) == 3  # the matches and an earlier version's row (broader search), nothing weaker
+    assert first_page(response(*["good"] * 46, "weak", confident=46)) == 46
+    assert first_page(response(*["weak"] * 9)) == 3 and first_page(response()) == 0
+    assert first_page(response(*[None] * 25, confident=None)) == 10

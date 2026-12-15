@@ -69,9 +69,11 @@ def test_a_search_gets_a_handle_pages_and_detail_references(session, env):
     assert isinstance(first, SearchOutcome) and first.result_set.handle == "R1" and first.start == 0
     total = len(first.result_set.items)
     assert 21 <= total <= 25  # the 24 kalman files (and possibly a weak vector candidate)
-    page = turn(session, "more")
-    assert isinstance(page, SearchOutcome) and page.start == 10 and page.result_set.handle == "R1"
-    assert turn(session, "more").start == 20
+    matches = first.result_set.response.confident_count
+    assert matches is not None and matches > 10  # D-132: every confident match is on the first page; `more` has only weaker files
+    if total > matches:
+        page = turn(session, "more")
+        assert isinstance(page, SearchOutcome) and page.start == matches and page.result_set.handle == "R1"
     assert turn(session, "more") == Message("no_more", {"handle": "R1", "count": total})
     details = turn(session, "details 3")
     assert isinstance(details, DetailsOutcome) and details.number == 3 and details.exists

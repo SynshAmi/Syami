@@ -464,7 +464,11 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             console.print(Text.assemble(("Limited search: ", "warn"), (words, "")))
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
-    if end < count:
+    if end < count and confident and response.results[end].strength == "weak":
+        left = count - end
+        console.print(Text(f"{left} weaker match{'es' if left != 1 else ''} not shown. more shows "
+                           f"{'the next ' + str(PAGE_SIZE) if left > PAGE_SIZE else 'them' if left > 1 else 'it'}.", "muted"))
+    elif end < count:
         console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}.",
                            "muted"))
     if count and result_set.handle == "R1" and not start:  # said once per session (D-129); /help has it all
