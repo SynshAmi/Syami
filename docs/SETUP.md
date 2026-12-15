@@ -1,6 +1,6 @@
 # Setup
 
-How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami itself never downloads or installs anything: the network is used only by the explicit commands below (D-057, D-092).
+How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami itself never downloads or installs anything: the network is used only by the explicit commands below.
 
 For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 
@@ -62,13 +62,13 @@ open and points to the log.
 
 **A new copy of Syami uses your existing data:** every copy on this computer shares `%LOCALAPPDATA%\Syami`, so a fresh install restores your workspace instead of asking again. To try a first start without touching it, set `SYAMI_HOME` to an empty folder in that terminal first (section 5).
 
-**First indexing takes a while:** each background cycle first scans the folders (a whole user folder with about 10,000 files took about 90 s on the reference laptop), then reads their contents. Leave the session open until `/status` shows nothing waiting. Quitting earlier is safe: the next start continues.
+**First indexing takes a while:** each background cycle first looks through the folders, then reads the files. Looking through is quick (about 20 s for 65,000 files on the development laptop); reading takes much longer, from minutes for a few hundred documents to hours for tens of thousands of files, and keeps the processor busy meanwhile. Files can be found by their exact name as soon as they are found, and by their contents once read. Leave the session open until `/status` says all files are ready; quitting earlier is safe: the next start continues.
 
 ## 4. Optional components
 
 ### 4.1 Visual search (optional)
 
-Find photos by what they show (`photos of a beach`, `similar to 3`). It uses CLIP ViT-B/32 trained on LAION-2B (MIT licence, about 600 MB):
+Find photos by what they show (`photos of a beach`, `similar to 3`). It uses CLIP ViT-B/32 trained on LAION-2B (MIT licence, about 600 MB). In PowerShell, in the Syami folder (the first command downloads it, so it needs the network):
 
 ```powershell
 .venv\Scripts\python -m syami.infrastructure.vision --download
@@ -86,14 +86,14 @@ It needs two pieces, both pinned by SHA-256 in Syami's catalog (an import with d
 1. **The engine:** llama.cpp release **b12774**, archive `llama-b12774-bin-win-cpu-x64.zip` from the [llama.cpp releases page](https://github.com/ggml-org/llama.cpp/releases/tag/b12774) (archive SHA-256 `44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836`, MIT licence). Unzip it to a folder.
 2. **The model:** Qwen3.5 4B Q4_K_M (Apache-2.0) as published in Ollama's library. With [Ollama](https://ollama.com) installed, `ollama pull qwen3.5:4b` puts it in Ollama's store, where Syami finds it. The pinned file's SHA-256 is `a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50`; if Ollama has since republished that tag with different bytes, the import is refused.
 
-Import both:
+Import both, in PowerShell in the Syami folder:
 
 ```powershell
 .venv\Scripts\syami models import llama-cpp-b12774-cpu C:\path\to\llama-b12774-bin-win-cpu-x64 --yes
 .venv\Scripts\syami models import qwen3.5-4b-q4km --yes    # finds the GGUF in Ollama's store, or give its path
 ```
 
-**Default (D-117):** once installed, the model is **on** when the computer has more than 8 GB of RAM and **off** at 8 GB or less. `/llm off` or `/llm on` in a session saves your choice, which then always wins. It loads on the first request that needs it (expect 20–40 s for the first answer on a laptop CPU, then a few seconds per request), and unloads after 10 idle minutes. `/llm status` and `/llm test` check it.
+**Default:** once installed, the model is **on** when the computer has more than 8 GB of RAM and **off** at 8 GB or less. `/llm off` or `/llm on` in a session saves your choice, which then always wins. It loads on the first request that needs it (expect 20–40 s for the first answer on a laptop CPU, then a few seconds per request), and unloads after 10 idle minutes. `/llm status` and `/llm test` check it.
 
 The llama.cpp binaries are not code-signed; a managed PC may block them, and Syami then reports the model as unavailable.
 
@@ -137,7 +137,7 @@ Everything Syami creates is in one data folder, `%LOCALAPPDATA%\Syami` (or `SYAM
 | `lancedb\` | Text chunks, filename rows and their vectors (derived; rebuildable from SQLite and the files) |
 | `models\` | Syami's verified copies of imported models and `manifest.json` |
 | `settings.json` | Settings, preferences, saved personality |
-| `logs\syami.log` | The log: counts, states and error types. By rule (D-023) it holds no document text, searches, conversation text, model prompts or outputs, and no full private paths |
+| `logs\syami.log` | The log: counts, states and error types. By rule it holds no document text, searches, conversation text, model prompts or outputs, and no full private paths |
 | `tasks.lock` | Present while a session can run file tasks (one session at a time) |
 
 Outside it: the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for the downloaded search and visual models, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
@@ -195,7 +195,7 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `/status` says some paths couldn't be read | Usually files whose full path is 260 characters or longer, while Windows' long-path support is off (the default). Syami doesn't index them; everything else is unaffected. Moving the folder higher up (for example `C:\Data\...`) or shortening long folder names brings them in. Turning on Windows' long-path support (an administrator setting) has not been tested with Syami. |
 | `/status` says indexing is **paused** for free space | Syami stops writing before free space on its drive falls below the reserve (10 GB by default). Search still works. Free up space on that drive, then type `/scan`. An invalid `storage` setting is ignored, and `/status` says so. |
 | A folder is not indexed ("always excluded for safety") | `/exclusions why <path>` names the rule. System, program and application-data folders cannot be indexed. |
-| A file you know exists isn't found by words | Files Syami cannot read (unsupported type, damaged file) are found by their name only with `name:<part of name>` or the exact file name; `/status` counts them. |
+| A file you know exists isn't found by words | Files Syami cannot read (unsupported type, damaged file) are found by their name, not their contents: words of the name, `name:<part of name>` or the exact file name. Their names join search after the other files are read; until then, the exact file name works. `/status` counts them. |
 | `photos of …` says visual search is unavailable | Install the visual model (4.1); images are encoded in the background, so give it a minute. |
 | No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. |
 | A delete or move to another drive is refused | The preview says why: not an NTFS fixed drive, the Recycle Bin is off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |

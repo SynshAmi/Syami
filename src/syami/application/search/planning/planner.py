@@ -47,7 +47,8 @@ EARLIEST_DATE = date(1601, 1, 1)  # the Windows file-time epoch: an open start f
 
 logger = logging.getLogger(__name__)
 
-PLANNER_VERSION = "2.1"  # 2.1: a query that is only a quoted filename or path is identity (D-007)
+PLANNER_VERSION = "2.2"  # 2.1: a query that is only a quoted filename or path is identity (D-007); 2.2: operator
+                         # words inside quotes are text (D-127)
 
 # D-036: `name:` is supported only if a filename substring query over 100,000 rows measures p95
 # <= 50 ms (eval/measure_name_operator.py; results.md D-055).
@@ -296,7 +297,10 @@ class _Planning:
             self.take(end, quantifier.end(), "quantifier")
 
     def operators(self) -> None:
+        quoted = self.quote_candidates()
         for match in _OPERATOR.finditer(self.text):
+            if any(a < match.start() < b for a, b in quoted):
+                continue  # inside a quoted phrase the words are text, operators included (D-127)
             name, value = match.group(1).lower(), (match.group(2) or "")
             if name == "name" and not NAME_OPERATOR_ENABLED:
                 self.warnings.append("operator 'name:' is not supported in V1 (D-036); kept as text")
@@ -366,13 +370,12 @@ class _Planning:
         self.identity_only = True
         return True
 
-    def quoted_phrases(self) -> None:
+    def quote_candidates(self) -> list[tuple[int, int]]:
+        """Balanced quote pairs (opening, closing index) under §8's delimiter rules, among the free text."""
         candidates: list[tuple[int, int]] = []
         doubles = [i for i, ch in enumerate(self.text) if ch == '"' and self.free(i, i + 1)]
         for a, b in zip(doubles[0::2], doubles[1::2]):
             candidates.append((a, b))
-        if len(doubles) % 2:
-            self.warnings.append("unbalanced double quote kept as text")
         opening = None
         for i, ch in enumerate(self.text):
             if ch != "'" or not self.free(i, i + 1) or any(a < i < b for a, b in candidates):
@@ -385,10 +388,16 @@ class _Planning:
                 if not any(opening < a < i for a, _ in candidates):  # never around another quote
                     candidates.append((opening, i))
                 opening = None
+        return candidates
+
+    def quoted_phrases(self) -> None:
+        candidates = self.quote_candidates()
+        if sum(1 for i, ch in enumerate(self.text) if ch == '"' and self.free(i, i + 1)) % 2:
+            self.warnings.append("unbalanced double quote kept as text")
         seen: set[str] = set()
         for a, b in sorted(candidates):
-            if not self.free(a, b + 1):  # around an operator: the operator stands, the quotes are text
-                self.warnings.append("quotes around an operator kept as text")
+            if not self.free(a, b + 1):  # around text an earlier stage took (a command prefix): the quotes are text
+                self.warnings.append("quotes around a command kept as text")
                 continue
             inner = self.text[a + 1:b]
             stripped = inner.strip()

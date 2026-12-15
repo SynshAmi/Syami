@@ -281,6 +281,28 @@ def test_name_operator_follows_its_gate():
     assert only(plan("name:budget report"), Field.NAME).value == "budget"
 
 
+@pytest.mark.parametrize("query, phrase", [
+    ('"id: 42, name: Alpha, type: sensor reading"', "id: 42, name: Alpha, type: sensor reading"),
+    ('"folder: archive size: 10MB"', "folder: archive size: 10MB"),
+    ("'type:pdf summary'", "type:pdf summary"),
+    ('notes with "created: yesterday" in them', "created: yesterday"),
+])
+def test_operator_words_inside_quotes_are_text(query, phrase):
+    """D-127 (owner, 2026-12-15): inside a quoted phrase every word is text, operator words included."""
+    p = plan(query)
+    assert [q.text for q in p.quoted_phrases] == [phrase]
+    assert not any(c.evidence.source == "operator" for c in p.constraints)
+    assert not any("operator" in w for w in p.warnings)
+
+
+def test_operators_outside_quotes_and_quoted_operator_values_still_work():
+    p = plan('type:pdf "status: done, name: alpha" name:"quarterly report"')
+    assert only(p, Field.NAME).value == "quarterly report"
+    assert [c.evidence.source for c in p.constraints if c.field is Field.TYPE] == ["operator"]
+    assert [q.text for q in p.quoted_phrases] == ["status: done, name: alpha"]
+    assert only(plan('folder:"college projects" raft'), Field.FOLDER).value == "college projects"
+
+
 def test_sizes_explicit_and_vague():
     assert only(plan("PDFs larger than 10MB"), Field.SIZE).value == SizeBound(">", 10 * 1024 ** 2)
     assert only(plan("text files smaller than 50KB"), Field.SIZE).value == SizeBound("<", 50 * 1024)

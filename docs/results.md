@@ -1024,7 +1024,7 @@ Status: decided (working decisions open to the owner's review) · 2026-12-01 · 
    - Known Windows folders (Downloads, Desktop, Documents in capitals, ...) count after in/inside/under/from, but not after "on". The gold labels do not treat "on my Desktop" as a folder.
    - Whether the folder exists is checked in S6, against the index (§11).
 8. **Edge cases.**
-   - Quotes around an operator are kept as text with a warning; the operator stands.
+   - Quotes around an operator are kept as text with a warning; the operator stands. *(Superseded by D-127, 2026-12-15: operator words inside quotes are text.)*
    - A negated cue ("not the pdf") is kept as text with a warning (D-008).
 
 **`name:` operator gate (D-036).**
@@ -3430,6 +3430,72 @@ D-125, ROADMAP M10
   4. the old repository `data/` folder (D-022): keep or delete;
   5. release acceptance, and the open decisions listed in D-125.
 
+### D-127 Owner decisions after M9: operators inside quotes are text; passage overlap deferred; filename vectors kept
+
+Status: **decided by the owner 2026-12-15; the first implemented** · Related: D-007, D-055, D-122, D-125, E11
+
+- **Operators inside quoted phrases are literal text** (supersedes D-055's edge rule "quotes around an operator are
+  kept as text; the operator stands"). `"id: 42, name: Alpha"` is one phrase. An operator whose own value is quoted
+  (`folder:"college projects"`, `name:"quarterly report"`) is unchanged: its operator word stands outside the quotes.
+  - Code: the planner's operator stage skips an operator that starts inside a balanced quote pair (the same pairing
+    rules as §8, now one helper, `quote_candidates`). Planner 2.1 → **2.2**.
+  - Tests: `test_operator_words_inside_quotes_are_text` (4 forms, double and single quotes) and
+    `test_operators_outside_quotes_and_quoted_operator_values_still_work` in `tests/unit/test_planner_v2.py`; all 5
+    fail on planner 2.1 (run against HEAD's source extracted to a scratch folder) and pass on 2.2.
+  - Unchanged evidence: no frozen gold or failure-bank query has an operator inside quotes; E2 dev and failure bank
+    and E16 dev are identical to planner 2.1 (0 harmful; nDCG@10 0.690). The E2/E16 test splits are not re-scored.
+  - Checks: the unit suite and every integration test that plans or searches (61 files): 1,208 passed, 1 skipped.
+  - Documents: QUERY_ARCHITECTURE §8, USER_GUIDE §5 and §13.
+- **Passage overlap: deferred.** The limit (a quoted phrase across a merged-chunk boundary is not found, D-125) is
+  documented: README limitations, USER_GUIDE §5 and §13, GUIDE_SHARING §5, QUERY_ARCHITECTURE §8.
+- **The filename-vector channel is retained.** E11's rule outcome (drop) is not applied: the channel's value for
+  the names of unreadable files (D-122) has not been evaluated, and the synthetic corpus has none.
+
+### D-128 M10: release readiness work (demo, documentation review, clean-install automation, outside-user test)
+
+Status: **done 2026-12-15** (owner-assigned; M10's acceptance is the owner's) · Related: D-120, D-124, D-126, D-127
+
+- **Demo** (`docs/DEMO.md`, `tools/demo.py`): `make <folder>` builds a disposable demo folder from synthetic corpus
+  documents, generated screenshots, dummy installers and duplicates; `check <base>` builds one and runs the demo's
+  typed lines through the real session (route → execute → render) in a scratch data folder, with the language model
+  when installed (read only from Syami's store), and writes a transcript. **Final run: 22 of 22 steps as expected**
+  (search by topic and type; a date refinement through the language model; OCR text; a complete list; move, yes,
+  undo, yes; organise with a question, sort by type, undo; duplicates; create folder; a batch-rename preview; guided
+  clean-up; history), the demo folder indexed in 10 s. PRODUCT §4's planned script differs in four places (recorded
+  there); DEMO.md is the realised one.
+  - **Incident in the first rehearsal (my error; recorded in full).** The first script used "organise my Downloads
+    folder" and answered `yes`. "My Downloads" is the user's real known folder whatever the workspace: Syami
+    previewed `C:\Users\<name>\Downloads` (as designed) and the script approved it, so **1,161 of the owner's real
+    files (23.5 GB) were sorted into 10 type folders**; the script's next lines (`/undo`, `yes`) reversed it. Verified
+    on disk from that session's task journal: all 1,161 files back at their original paths, none left in a sorted
+    folder, all 10 created folders removed (the undo reported 1,171 of 1,171 steps done). Same-volume moves keep file
+    dates; only the Downloads folder's own modified time changed. It broke the rule against modifying personal files
+    in tests. **Prevention:** the demo lines use the demo folder's full paths, and `check` now inspects every source
+    and destination of a pending preview before typing `yes` and answers `no` if any lies outside the demo folder;
+    DEMO.md tells the recorder the same.
+- **First-time-user documentation review** (README, SETUP, USER_GUIDE, GUIDE_SHARING, CLEAN_INSTALL_TEST): the
+  language model described as a separate install before "on by default"; SETUP's first-indexing paragraph replaced
+  (its 10,000-files figure was stale) and made consistent with D-124 (exact-name finding while waiting, hours for
+  large folders); model commands say to run them in the Syami folder; unreadable files' names described as after
+  D-122; D-numbers removed from shipped documents (results.md is not shipped); exact phrases explained in USER_GUIDE
+  §5; GUIDE_SHARING's limitations brought up to date (24 GB test laptop, long paths, quoted phrases). Every slash
+  command in the shipped documents exists in the code (21 checked, plus `/search all`).
+- **Clean-install test, automated** (`tools/clean_install_check.ps1`, Windows PowerShell 5.1, run with
+  `-ExecutionPolicy Bypass` for that process): checks the account is clean, the hash, unzipping to a path with a
+  space, the pre-setup message, the Python check, setup (interactive, timed), `--check` online and offline (offline
+  needs the person), a second setup, then uses the installed copy on its own test folder in a separate data folder
+  (index, a meaning search, move/yes/undo/yes, a restart), walks the person through steps 9-15 asking pass or fail,
+  verifies the uninstall, and writes a Markdown report next to the ZIP. **Rehearsed here** (`-Rehearsal`: warm
+  caches, uv offline, person steps skipped and reported as skipped) with the `1690203` ZIP: steps 1-8 passed (setup
+  24 s), the four automatic checks passed, 8 steps skipped. Two script defects were found by the rehearsal and fixed
+  (a parameter named like PowerShell's automatic `$input`; native stderr stopping the script under
+  `ErrorActionPreference = Stop`). The user PATH was checked afterwards: unchanged.
+- **Outside-user test** (`docs/OUTSIDE_USER_TEST.md`): preconditions, what to tell testers (a test folder, not their
+  real files), ten tasks with done-when criteria, six questions, a record table and the pass rule (at least two
+  testers complete tasks 1-9 from the documents alone, no safety problem or open blocker).
+- **Not done here (needs the owner):** the clean-account run itself, the recording, outside testers, the old
+  `data/` folder, release acceptance.
+
 ---
 
 ## Provisional defaults
@@ -3512,7 +3578,7 @@ Shared rules:
 | E8 | Synchronisation under injected failures | planned |
 | E9 | Clarification rate and necessity | partial: rate measured (S6); necessity not annotated (D-125) |
 | E10 | Alternative-group margin and cap | deferred (D-047, D-125): needs a group-aware scorer |
-| E11 | Filename-vector channel ablation | done on dev (D-125): no significant gain; rule outcome (drop) pending the owner |
+| E11 | Filename-vector channel ablation | done on dev (D-125): no significant gain; channel retained by the owner (D-127) |
 | E12 | Format extraction quality, per format | partial: generated fixtures only (D-058); real-file run open (S9) |
 | E13 | Performance at scale | partial (D-125): P-008 latency within budget where measured, memory not met while indexing |
 | E14 | Metadata adjustment parameters | deferred (D-047, D-125) |

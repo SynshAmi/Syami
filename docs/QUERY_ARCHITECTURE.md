@@ -186,8 +186,9 @@ The alternative "every explicit cue is hard" is evaluated in E3 (D-005).
 ## 8. Quoted phrases (D-007)
 
 - **Delimiters.** A double quote delimits a phrase only when balanced. A single quote delimits only at a word boundary, and only when balanced. An apostrophe inside a word ("it's", "friend's") is part of the word. An unbalanced quote is literal text with a warning.
+- **Operators inside quotes are text** (D-127, owner, 2026-12-15). Inside a quoted phrase every word is part of the phrase, operator words included: `"name: alpha, type: sensor"` is one phrase, not two operators. An operator whose own value is quoted (`folder:"college projects"`, `name:"quarterly report"`) is still an operator: the operator word stands outside the quotes. (Until planner 2.2 the operator stood and the quotes were dropped, D-055.)
 - **Matching.** Every quoted phrase is a **hard** must-contain constraint, and **all** quoted phrases in a query must match. Comparison folds case and punctuation and does **not** stem.
-- **Execution.** The lexical index proposes candidates; every candidate is verified against its stored chunk text (§14.5).
+- **Execution.** The lexical index proposes candidates; every candidate is verified against its stored chunk text (§14.5). A phrase is matched inside one chunk; consecutive lines or paragraphs merged into chunks do not overlap, so a phrase that runs across that boundary is not found (D-125; overlap deferred by the owner, D-127).
 - **Topic text.** Quoted phrases do not become identity evidence. When a query has no other topical words, the quoted phrases also form the topic text.
 - **Exception: a quoted filename or path as the whole query** (D-007 amendment, 2026-12-02). A query consisting entirely of one quoted filename with a known extension, or one quoted path, is an identity probe (§12), not a phrase, and has no topic text. A quoted filename inside a longer query remains a phrase.
 - **Risk.** E4 measures the risk of excluding relevant files when wording is imperfectly remembered.

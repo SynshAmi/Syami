@@ -183,7 +183,7 @@ evidence about real folders.
 | Search invariants 5-10 | Passed, 791 responses | D-122, D-123 | dev, synthetic corpus | `eval\run_s6_acceptance.py` |
 | Planner (plan level) | Test, scored once: 0 harmful hard constraints (245 + 69 failure bank); better than B1 on every screened metric except paraphrase topic-word recall (−0.034, attributed) | D-055, D-125 | `s3a-m4-v1`, failure bank | `eval\run_e2.py --split test` (once), `eval\run_e2.py` |
 | Dense input (E5) | Whole query no better; planner topic decided (P-001) | D-125 | dev | `eval\run_e5_e11.py` |
-| Filename-vector channel (E11) | No significant gain; rule outcome "drop" pending the owner | D-125 | dev | `eval\run_e5_e11.py` |
+| Filename-vector channel (E11) | No significant gain on the synthetic corpus; **retained** by the owner (its use for unreadable files' names is unmeasured) | D-125, D-127 | dev | `eval\run_e5_e11.py` |
 | Known-item search on a real folder | Unique exact names 30/30 first; unique 8-word passages 29/29 found, 20 in the top 10; quoted literal phrases 48/56 (misses: chunk boundaries) | D-124, D-125 | owner's Documents (consented, read only) | `eval\indexing\real_folder_run.py <folder> --base <scratch>` |
 | Unreadable files by name | Exact filename first 104/104; `name:` 104/104 | D-122 | synthetic + 104 distractors | see D-122 |
 

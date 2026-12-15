@@ -4,6 +4,19 @@ Run this before handing a build to anyone. It checks that a person with only the
 use, restart and remove Syami. Record the result in the table at the end. A build is "clean-install tested" only
 when every step passed on a machine that never had Syami, uv or its caches.
 
+**Automated where it can be:** copy the release ZIP, its `.sha256` and `tools\clean_install_check.ps1` to the
+machine, then in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\syami-<version>-<commit>.zip
+```
+
+It checks the machine is clean, runs steps 1-3, 6-8 itself (you answer setup's questions), uses the installed copy
+once on a test folder of its own (index, a search by meaning, a move with undo, a restart: a separate data folder,
+so your first run in step 9 is still a first run), walks you through steps 9-15 asking pass or fail, checks the
+uninstall, and writes `syami_clean_install_<time>.md` next to the ZIP. `-ExecutionPolicy Bypass` applies to that one
+process. If Python is missing it stops after step 4 and tells you to install it and start again.
+
 ## Machine
 
 Use one of:

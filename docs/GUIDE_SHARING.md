@@ -21,8 +21,9 @@ Nothing else: no `.venv`, no models (setup downloads the search model from its p
 Get-FileHash dist\syami-*.zip                     # equals the hash in the .sha256 file
 ```
 
-Before the first share, run the clean-install test ([CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md)) once on a
-fresh Windows account. It checks exactly the steps in section 4.
+Before the first share, run the clean-install test ([CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md), automated by
+`tools\clean_install_check.ps1`) once on a fresh Windows account. It checks exactly the steps in section 4. The
+outside-user test itself is in [OUTSIDE_USER_TEST.md](OUTSIDE_USER_TEST.md).
 
 Send both files by any channel (a shared drive, a USB stick, or attached to a GitHub release of the repository).
 Tell your friend the SHA-256 by another channel (a message) if you want them to be able to tell a damaged or
@@ -80,10 +81,12 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 - The first indexing of a big folder takes a while and needs the session left open; a single folder with many
   thousands of files directly inside it is slow to scan if Syami is closed and reopened often.
 - Files Syami can't read are found by their name only (words of the name, `name:` or the exact name), not their contents.
+- Files whose full path is 260 characters or longer are not indexed while Windows' long-path support is off.
+- A quoted phrase that runs across a line or paragraph break can be missed; quote part of one line instead.
 - OCR needs a Windows display language with OCR support; scanned PDFs are read for their first 50 pages.
 - Visual search and the local language model are optional extras with extra downloads (SETUP section 4); the
   language model needs a manual download of two pieces and is not needed for searching.
-- Tested on one laptop (16 GB+ RAM class); 8 GB machines and other drive setups are not yet measured.
+- Tested on one laptop (24 GB of RAM); 8 GB and 16 GB machines, the GPU and other drive setups are not yet measured.
 
 ## 6. When a friend has a problem
 

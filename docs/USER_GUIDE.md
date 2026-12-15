@@ -27,7 +27,7 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 
 **Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check". That line appears only when every file was read or is of a type Syami can't read; when some files couldn't be read it says how many and whether Syami tries them again (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
-**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two, and reading thousands of files takes longer. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
+**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two. Reading takes longer: minutes for a few hundred documents, hours for tens of thousands of files, with the processor busy meanwhile. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
 
 ## 2. Starting and closing
 
@@ -104,6 +104,8 @@ Type whatever you remember. There is no special syntax to learn.
 | what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3` |
 
 **Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf`, `folder:Downloads`, `modified:<2024`.
+
+**Exact phrases** in double quotes: `"budget for the robotics club"` finds only files containing those words in that order (case and punctuation don't matter). Everything inside the quotes is part of the phrase, `name:` and `type:` included. Quote a part that sits within one line or paragraph: a phrase that runs across a break can be missed.
 
 If a request is genuinely ambiguous, Syami asks a numbered question; answer with the number (`1`), or in words.
 
@@ -251,7 +253,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 | A search finds nothing yet | Syami may still be preparing your files: `/status`. Leave the session open until it says "all files are ready". |
 | "Limited search: Search by meaning isn't available right now" | Search by meaning isn't set up: run `setup.cmd` again. Searching by names, words and dates still works. |
 | A file you know exists isn't found | Unreadable or unsupported files are found by their name, not their contents: words of the name, `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. A file whose full path is 260 characters or longer isn't indexed while Windows' long-path support is off (`/status` says some paths couldn't be read): move its folder higher up or shorten the folder names. |
-| A quoted phrase you know is in a file finds nothing | Quote a shorter part that sits within one line or paragraph: a quoted phrase is matched inside one passage, and a phrase that runs across a line or paragraph break can fall between two passages. Words such as `name:` or `type:` inside quotes are read as search operators: leave them out of the quotes. |
+| A quoted phrase you know is in a file finds nothing | Quote a shorter part that sits within one line or paragraph: a quoted phrase is matched inside one passage, and a phrase that runs across a line or paragraph break can fall between two passages. (Words such as `name:` or `type:` inside quotes are part of the phrase, not operators.) |
 | "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
 | "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
 | A delete is refused | The preview says why (drive type, bin off, too small or too full). |

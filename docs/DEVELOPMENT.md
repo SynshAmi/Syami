@@ -80,7 +80,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | `src/syami/` | The program: `domain`, `application` (search, indexing, tasks, session), `infrastructure` (SQLite, LanceDB, models, files), `interface` (CLI, REPL) |
 | `tests/` | unit and integration tests; `process_harness.py` and `process_child.py` run real processes for kill tests |
-| `tools/` | `setup_syami.py` (run by `setup.cmd`) and `build_release.py` |
+| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) and `clean_install_check.ps1` (the clean-install test, automated where it can be) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
 | `experiments/`, `spikes/`, `scratch/` | earlier experiments and measurements cited in `docs/results.md`; not part of the program |
@@ -92,6 +92,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installing and using Syami (shipped) |
 | [GUIDE_OWN_LAPTOP.md](GUIDE_OWN_LAPTOP.md), [GUIDE_SHARING.md](GUIDE_SHARING.md) | The owner's guides: using it day to day, and giving it to friends |
+| [DEMO.md](DEMO.md), [CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md), [OUTSIDE_USER_TEST.md](OUTSIDE_USER_TEST.md) | Release work: recording the demo, the clean-install test, the outside-user test |
 | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How it works and why, for demos and discussions |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, data flows, persistence and safety-critical paths; a map of every document |
 | [PRODUCT.md](PRODUCT.md), [ROADMAP.md](ROADMAP.md) | Scope; what is built and what is open |
