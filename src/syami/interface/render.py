@@ -32,8 +32,11 @@ from syami.application.session.coordinator import (
     FoldersOutcome,
     HistoryOutcome,
     ImportPreview,
+    InstallPreview,
+    ModelsInstalled,
     LLMEnablePreview,
     LLMOutcome,
+    PassageOutcome,
     LLMTestOutcome,
     Message,
     ModelImported,
@@ -81,6 +84,7 @@ _GROUP_HEADINGS = {
 }
 _FIELD_NAMES = {"type": "type", "extension": "type", "created": "created", "modified": "modified",
                 "folder": "folder", "size": "size", "name": "name"}
+_RELEVANCE_STYLE = {"high": "ok", "medium": "", "low": "muted"}
 _IDENTITY = {IdentityTier.EXACT_PATH: "exact path", IdentityTier.EXACT_FILENAME: "exact name",
              IdentityTier.EXACT_STEM: "exact name", IdentityTier.IDENTIFIER: "identifier"}
 _EVIDENCE_WORDS = {EvidenceType.TITLE_LEXICAL: "name", EvidenceType.TITLE_SEMANTIC: "name",
@@ -93,6 +97,8 @@ def render(console: Console, outcome) -> None:
         render_search(console, outcome)
     elif isinstance(outcome, DetailsOutcome):
         render_details(console, outcome)
+    elif isinstance(outcome, PassageOutcome):
+        render_passage(console, outcome)
     elif isinstance(outcome, StatusOutcome):
         render_status(console, outcome)
     elif isinstance(outcome, FoldersOutcome):
@@ -136,6 +142,10 @@ def render(console: Console, outcome) -> None:
         render_models(console, outcome.models)
     elif isinstance(outcome, ImportPreview):
         render_import_preview(console, outcome.plan)
+    elif isinstance(outcome, InstallPreview):
+        render_install_preview(console, outcome.plan)
+    elif isinstance(outcome, ModelsInstalled):
+        render_installed(console, outcome)
     elif isinstance(outcome, RemovePreview):
         entry = outcome.entry
         console.print(Text.assemble(("Remove ", ""), (entry.name, "bold"), (f" ({human_size(entry.total_size)}) from "
@@ -246,6 +256,36 @@ def _match(result: SearchResult) -> str:
     return ", ".join(words) or "-"
 
 
+def relevance(result: SearchResult) -> str:
+    """"high", "medium" or "low" from what matched, never from a score (D-129): an exact name, path or quoted
+    phrase, or the name and the contents together, is high; the contents alone (or a visual match) medium; the name
+    or details alone, or a result shown because it misses a preference, low."""
+    if result.group is ResultGroup.ALTERNATIVE:
+        return "low"
+    words = set(_match(result).split(", "))
+    if result.identity_tier in _IDENTITY or "phrase" in words:
+        return "high"
+    if "name" in words and words & {"content", "OCR text"}:
+        return "high"
+    if words & {"content", "OCR text", "visual"}:
+        return "medium"
+    return "low"
+
+
+_WHY = {"exact name": "its exact name", "exact path": "its exact path", "identifier": "its identifier",
+        "name": "its name", "content": "its contents", "OCR text": "the text in the picture", "phrase": "the exact phrase",
+        "details": "its type or date", "visual": "what the picture shows"}
+
+
+def best_match_line(result: SearchResult) -> Text:
+    """"Best match: notes.txt (its name and its contents match)"."""
+    name = result.document.filename if result.document else f"document {result.document_id}"
+    words = [_WHY[w] for w in _match(result).split(", ") if w in _WHY]
+    why = " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+    return Text.assemble(("Best match: ", "brand.soft"), (name, "bold"), (f" ({why} match{'es' if len(words) == 1 else ''})"
+                                                                           if why else "", "muted"))
+
+
 def _from_ocr(result: SearchResult) -> bool:
     return any((p.unit_type or "").startswith("ocr") for p in result.passages)
 
@@ -268,7 +308,7 @@ def columns_for(width: int) -> list[str]:
 
 
 def results_table(results: list[tuple[int, SearchResult]], width: int, date_basis: str,
-                  roots: tuple[str, ...] = ()) -> Table:
+                  roots: tuple[str, ...] = (), ranked: bool = True) -> Table:
     columns = columns_for(width)
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
     for column in columns:
@@ -293,7 +333,8 @@ def results_table(results: list[tuple[int, SearchResult]], width: int, date_basi
             "type": Text(_type(result)),
             "date": Text(_date((document.created_at if date_basis == "created" else document.modified_at)
                                if document else 0)),
-            "match": Text(_match(result)),
+            "match": (Text.assemble((relevance(result), _RELEVANCE_STYLE[relevance(result)]), (" · " + _match(result), ""))
+                      if ranked else Text(_match(result))),
         }
         table.add_row(*(cells[c] for c in columns))
     return table
@@ -351,13 +392,16 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             if not groups or groups[-1][0] is not result.group:
                 groups.append((result.group, []))
             groups[-1][1].append((number, result))
+        ranked = result_set.kind != "complete"
+        if ranked and not start and response.results and response.results[0].group is not ResultGroup.ALTERNATIVE:
+            console.print(best_match_line(response.results[0]))
         for group, rows in groups:
             if group in _GROUP_HEADINGS:
                 console.print(Text(_GROUP_HEADINGS[group], "brand.soft"))
                 reason = rows[0][1].alternative_reason if group is ResultGroup.ALTERNATIVE else None
                 if reason:
                     console.print(Text(reason, "muted"))
-            console.print(results_table(rows, width, date_basis, outcome.roots))
+            console.print(results_table(rows, width, date_basis, outcome.roots, ranked))
     else:
         console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
         if outcome.incomplete is not None:
@@ -387,7 +431,7 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     if end < count:
         console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}.",
                            "muted"))
-    if count:
+    if count and result_set.handle == "R1" and not start:  # said once per session (D-129); /help has it all
         console.print(Text("details <n> · open <n> · show <n> in Explorer · move/copy <n> to <folder> · delete <n>",
                            "muted"))
 
@@ -686,6 +730,34 @@ def incomplete_words(waiting: int, looking: bool) -> str:
     return "Not everything is searchable yet: " + "; ".join(parts) + ". Try again later."
 
 
+def render_passage(console: Console, outcome: PassageOutcome) -> None:
+    """A follow-up about one result (D-129): where it says it, and nothing else (the list is not repeated)."""
+    import re as _re
+
+    name = outcome.result.document.filename if outcome.result.document is not None else "that file"
+    quoted = f"“{outcome.terms}”"
+    if not outcome.readable:
+        console.print(Text(f"Syami hasn't read the text of {name} (it is not readable, or not prepared yet), so it "
+                           "can't look inside it.", "muted"))
+        return
+    if not outcome.excerpts:
+        console.print(Text.assemble((quoted, "bold"), (f" isn't mentioned in {name}", ""),
+                                    (" (in the text Syami could read).", "muted")))
+        return
+    places = [where for where, _ in outcome.excerpts if where]
+    head = f" is mentioned in {name}" + (f", {', '.join(places)}" if places else "") + ":"
+    console.print(Text.assemble((quoted, "bold"), (head, "")))
+    words = [w for w in _re.findall(r"\w+", outcome.terms) if len(w) > 2]
+    for where, excerpt in outcome.excerpts:
+        line = Text(f"  {where + ': ' if where and len(outcome.excerpts) > 1 else ''}{excerpt}")
+        for word in words:
+            stem = word[:-1] if len(word) > 3 and word.lower().endswith("s") else word
+            line.highlight_regex(_re.compile(r"\b" + _re.escape(stem) + r"\w*", _re.I), "bold")
+        console.print(line)
+    console.print(Text(f"details {outcome.handle}.{outcome.number} shows the file; open {outcome.number} opens it.",
+                       "muted"))
+
+
 def remaining_words(seconds: float | None) -> str | None:
     """The measured time left for the waiting files (S7), rounded as loosely as an estimate deserves."""
     if seconds is None:
@@ -956,9 +1028,57 @@ def render_models(console: Console, models) -> None:
         row.append(state)
         table.add_row(*row)
     console.print(table)
-    console.print(Text("/models import <model> [path] copies a model in and checks it against its pinned "
-                       "SHA-256; without a path it uses the copy found on this computer. Nothing is downloaded.",
+    present = {info.entry.id for info in models if info.installed is not None}
+    from syami.application.models.installer import PACKS
+
+    missing = [pack for pack, ids in PACKS.items() if not set(ids) <= present]
+    if missing:
+        words = {"language": "/models install language (the local language model)",
+                 "visual": "/models install visual (visual search)"}
+        console.print(Text("To add: " + "; ".join(words[pack] for pack in missing) + ". Syami shows the download size "
+                           "and asks first.", "muted"))
+    console.print(Text("Advanced: /models import <model> [path] copies a model you already have and checks it.",
                        "muted"))
+
+
+_PACK_NAMES = {"language": "the local language model", "visual": "visual search"}
+
+
+def render_install_preview(console: Console, plan) -> None:
+    """Before a one-step install (D-129): what it does, what it downloads and the space it needs. yes or no."""
+    from syami.application.models.installer import PURPOSE
+
+    name = _PACK_NAMES.get(plan.pack, plan.pack)
+    console.print(Text.assemble(("Install ", ""), (name, "bold"), ("?", "")))
+    console.print(Text(f"  It {PURPOSE.get(plan.pack, '')}"))
+    have = [step.entry.name for step in plan.steps if step.how == "installed"]
+    local = [step.entry.name for step in plan.steps if step.how == "local"]
+    if have:
+        console.print(Text(f"  Already installed: {', '.join(have)}.", "muted"))
+    if local:
+        console.print(Text(f"  Found on this computer (copied, not downloaded): {', '.join(local)}.", "muted"))
+    if plan.download_bytes:
+        console.print(Text(f"  Download: about {human_size(plan.download_bytes)} from where it is published; every "
+                           "file is checked against its published checksum. If the connection drops, running it "
+                           "again continues."))
+    console.print(Text(f"  Needs about {human_size(plan.needed_bytes)} free while installing; "
+                       f"{human_size(plan.free_bytes)} free now.", "muted"))
+    console.print(Text("Type yes to install, or no.", ""))
+
+
+def render_installed(console: Console, outcome) -> None:
+    name = _PACK_NAMES.get(outcome.pack, outcome.pack)
+    if not outcome.installed and outcome.healthy is None:
+        console.print(Text.assemble((name[0].upper() + name[1:], "bold"), (" is already installed.", "")))
+        return
+    console.print(Text.assemble(("Installed ", "ok"), (name, "bold"), (".", "")))
+    if outcome.healthy:
+        what = "It answered a test request." if outcome.pack == "language" else "It loaded and works."
+        console.print(Text(f"Checked: {what} It is ready to use.", "ok"))
+    elif outcome.healthy is False:
+        console.print(Text(f"It is installed, but the check didn't pass: {outcome.note}. /llm status says more."
+                           if outcome.pack == "language" else
+                           f"It is installed, but the check didn't pass: {outcome.note}.", "warn"))
 
 
 def render_import_preview(console: Console, plan) -> None:

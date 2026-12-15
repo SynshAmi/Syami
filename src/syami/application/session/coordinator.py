@@ -199,6 +199,19 @@ class DetailsOutcome:
 
 
 @dataclass(frozen=True)
+class PassageOutcome:
+    """Where one result says something (D-129): "where is drones mentioned in file one?". `excerpts` are (where in
+    the file, e.g. "page 3", or "", the passage around the words), best first; empty when the words are not in the
+    file's readable text. `readable` is False when Syami has no text of this file to look in."""
+    handle: str
+    number: int
+    result: SearchResult
+    terms: str
+    excerpts: tuple[tuple[str, str], ...]
+    readable: bool = True
+
+
+@dataclass(frozen=True)
 class StatusOutcome:
     index: IndexStatus
     lane: LaneSnapshot | None
@@ -318,6 +331,22 @@ class ImportPreview:
 
 
 @dataclass(frozen=True)
+class InstallPreview:
+    """A one-step install of the language model or visual search, before the user's yes (D-129)."""
+    plan: Any  # application.models.installer.InstallPlan
+
+
+@dataclass(frozen=True)
+class ModelsInstalled:
+    """What an install did, and its health check: True (it works), False (installed, but the check failed: `note`
+    says why) or None (not checked)."""
+    pack: str
+    installed: tuple  # CatalogEntry
+    healthy: bool | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class RemovePreview:
     entry: Any  # CatalogEntry
 
@@ -339,9 +368,56 @@ class ModelRemoved:
     entry: Any
 
 
-Outcome = (SearchOutcome | DetailsOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
+def _stems(terms: str) -> list[str]:
+    from syami.domain.phrases import fold
+
+    words = [word for word in fold(terms).split() if word not in ("the", "a", "an", "of", "and", "or")]
+    return [word[:-1] if len(word) > 3 and word.endswith("s") else word for word in words]  # "drones" finds "drone"
+
+
+def _where(unit_type: str | None, locator: str | None) -> str:
+    """"page 3", "slide 2", "line 40", "sheet 1" from a chunk's locator ("page_index=3"); "" when unknown."""
+    parts = dict(part.split("=", 1) for part in (locator or "").split(";") if "=" in part)
+    for key, words in (("page_index", "page"), ("slide_index", "slide"), ("line_index", "around line"),
+                       ("sheet_index", "sheet"), ("paragraph_index", "paragraph")):
+        if key in parts:
+            return f"{words} {parts[key]}"
+    return ""
+
+
+def find_passages(chunks: list[dict], terms: str, limit: int = 3, width: int = 160) -> tuple[tuple[str, str], ...]:
+    """The passages of one file that mention `terms`, best first: the exact phrase, then every word, then some of
+    them (a word's plural or singular counts). Each is (where, the text around the first match)."""
+    import re as _re
+
+    from syami.domain.phrases import contains_phrase, fold
+
+    stems = _stems(terms)
+    if not stems:
+        return ()
+    patterns = [_re.compile(r"\b" + _re.escape(stem), _re.I) for stem in stems]
+    scored = []
+    for chunk in chunks:
+        text = chunk.get("text") or ""
+        found = [p for p in patterns if p.search(fold(text))]
+        if not found:
+            continue
+        exact = bool(fold(terms)) and contains_phrase(text, terms)
+        scored.append((not exact, -len(found), chunk.get("chunk_index", 0), chunk, found))
+    scored.sort(key=lambda item: item[:3])
+    excerpts = []
+    for _, _, _, chunk, found in scored[:limit]:
+        text = " ".join((chunk.get("text") or "").split())
+        hit = min((m.start() for p in found if (m := _re.search(p.pattern, text, _re.I))), default=0)
+        start, end = max(0, hit - width // 2), min(len(text), hit + width)
+        excerpt = ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+        excerpts.append((_where(chunk.get("unit_type"), chunk.get("locator")), excerpt))
+    return tuple(excerpts)
+
+
+Outcome = (SearchOutcome | DetailsOutcome | PassageOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
-           | ModelVerified | ModelRemoved | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
+           | ModelVerified | ModelRemoved | InstallPreview | ModelsInstalled | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
            | OpenOutcome | DuplicatesOutcome | CleanupOutcome | TaskQuestionOutcome | MemoryOutcome
            | PreferenceOutcome | PersonalityOutcome)
@@ -381,6 +457,7 @@ class SessionCoordinator:
         self._notices: list[Message] = []
         self._started = False
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
+        self._last_item: tuple[str, int] | None = None  # the one result last looked at ("it", "this file"; D-129)
         self._models: Any = None  # ModelManager, built on first use
         self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
         self._tasks: Any = tasks  # TaskService (M4), built on first use
@@ -569,7 +646,7 @@ class SessionCoordinator:
         """True for long operations that stop cleanly on request (an import or a verification):
         the interface shows progress and turns Ctrl+C into `cancel_current()`."""
         if request.kind is RequestKind.APPROVE:
-            return self.pending_confirmation() == "import"
+            return self.pending_confirmation() in ("import", "install")
         return (request.kind is RequestKind.COMMAND and request.command == "models"
                 and bool(request.args) and request.args[0].lower() == "verify")
 
@@ -1237,6 +1314,53 @@ class SessionCoordinator:
         target, numbers = resolved
         return target, numbers  # type: ignore[return-value]
 
+    def _passage(self, phrase_text: str, terms: str) -> Outcome:
+        """Where one result mentions `terms`: its own stored passages, read in place (no search, no model)."""
+        from syami.infrastructure.database.db import get_connection
+
+        single = self._single(phrase_text)
+        if isinstance(single, Message):
+            return single
+        target, number, result = single
+        self._last_item = (target.handle, number)
+        connection = get_connection(self.db_path)
+        try:
+            row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
+                                     (result.document_id,)).fetchone()
+        finally:
+            connection.close()
+        version = row["indexed_chunk_version"] if row is not None else None
+        store = self._active_store() if version is not None else None
+        if store is None or version is None:
+            return PassageOutcome(target.handle, number, result, terms, (), readable=False)
+        chunks = store.chunk_rows(result.document_id, int(version))
+        return PassageOutcome(target.handle, number, result, terms, find_passages(chunks, terms))
+
+    def _places(self) -> Any:
+        """The active workspace's folders, for "here", "my workspace" and folder names in tasks (D-129)."""
+        from syami.application.tasks.syntax import Places
+
+        summary = self.active_summary()
+        return Places(tuple(root.path for root in summary.workspace.roots) if summary is not None else ())
+
+    _PRONOUN = re.compile(r"^(?P<verb>(?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash))\s+"
+                          r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|the\s+file)\b", re.I)
+
+    def _with_last_item(self, text: str) -> str | None:
+        """"move it to …", "copy this file into …": the one file last looked at (details, open, a follow-up
+        question) or the only result of the latest search, written as its reference so the preview names it
+        (D-129). None when there is no such file: Syami asks which one instead of guessing."""
+        match = self._PRONOUN.match(text.strip())
+        if match is None:
+            return text
+        latest = self.latest()
+        last = self._last_item
+        if last is None and latest is not None and len(latest.items) == 1:
+            last = (latest.handle, 1)
+        if last is None or not any(rs.handle == last[0] for rs in self._sets()):
+            return None
+        return f"{match.group('verb')} {last[0]}.{last[1]}" + text.strip()[match.end():]
+
     def _current_document(self, document_id: int) -> dict | None:
         """The document's current row (SQLite is authoritative, D-016): its path now, and whether it is still
         indexed. None if it is gone from the index."""
@@ -1285,10 +1409,13 @@ class SessionCoordinator:
             return self._filter(args[2] if len(args) > 2 else "", phrase)
         if action == "similar":
             return self._similar(phrase)
+        if action == "passage":
+            return self._passage(phrase, args[2] if len(args) > 2 else "")
         single = self._single(phrase)
         if isinstance(single, Message):
             return single
         target, number, result = single
+        self._last_item = (target.handle, number)  # "it", "this file" in the next request (D-129)
         reference = f"{target.handle}.{number}"
         current = self._current_document(result.document_id)
         indexed_path = result.document.path if result.document is not None else None
@@ -1341,9 +1468,13 @@ class SessionCoordinator:
             return self._duplicates(text) if word == "find duplicates" else self._cleanup(text)
         from syami.application.tasks.clarify import clarify
 
-        parsed = parse_task(text)
+        resolved_text = self._with_last_item(text)
+        if resolved_text is None:
+            return Message("which_file", {}, error=True)
+        text = resolved_text
+        parsed = parse_task(text, self._places())
         if not isinstance(parsed, ParsedTask) and canonical:
-            alternative = parse_task(canonical)
+            alternative = parse_task(canonical, self._places())
             if isinstance(alternative, ParsedTask):
                 return self._preview_read_as(alternative, text, canonical)
             # The model's reading with one part still missing ("sort Downloads", "add prefix to R2"): only that
@@ -1371,7 +1502,7 @@ class SessionCoordinator:
         from syami.application.tasks.syntax import ParsedTask, parse_task
 
         if isinstance(clarified, str):
-            parsed = parse_task(clarified)
+            parsed = parse_task(clarified, self._places())
             return self._preview_read_as(parsed, text, clarified) if isinstance(parsed, ParsedTask) else None
         if not isinstance(clarified, TaskQuestion):
             return None
@@ -1386,7 +1517,7 @@ class SessionCoordinator:
             saved = preferences.load().values.get("organise_by")
             if saved is not None:
                 command = answer(question, saved.value)
-                parsed = parse_task(command) if isinstance(command, str) else None
+                parsed = parse_task(command, self._places()) if isinstance(command, str) else None
                 if isinstance(command, str) and isinstance(parsed, ParsedTask):
                     outcome = self._preview_read_as(parsed, text, command)
                     if isinstance(outcome, TaskPreviewOutcome):
@@ -1442,7 +1573,7 @@ class SessionCoordinator:
             with self._lock:
                 self._task_question = result
             return TaskQuestionOutcome(result)
-        parsed = parse_task(result)
+        parsed = parse_task(result, self._places())
         if not isinstance(parsed, ParsedTask):  # e.g. a folder that does not exist: asked again, nothing guessed
             problem = parsed.message if parsed is not None else "That doesn't complete a task I can do."
             with self._lock:
@@ -2173,6 +2304,20 @@ class SessionCoordinator:
             manager = self._manager()
             if action == "list":
                 return ModelsOutcome(tuple(manager.models()))
+            if action == "install":
+                from syami.application.models.installer import pack_name, plan_install
+
+                pack = pack_name(rest[0]) if rest else None
+                if pack is None:
+                    return Message("model_error", {"reason": "Say what to install: /models install language (the local "
+                                                             "language model) or /models install visual (visual "
+                                                             "search)."}, error=True)
+                install = plan_install(manager, pack)
+                if install.nothing_to_do:
+                    return ModelsInstalled(pack, ())
+                with self._lock:
+                    self._confirm = ("install", install)
+                return InstallPreview(install)
             if action == "import" and rest:
                 plan = manager.plan_import(rest[0], " ".join(rest[1:]) or None)
                 with self._lock:
@@ -2196,6 +2341,41 @@ class SessionCoordinator:
         except ModelManagerError as error:
             return Message("model_error", {"reason": str(error)}, error=True)
         return Message("usage", {"command": "models"}, error=True)
+
+    def _install(self, plan) -> Outcome:
+        """Download, verify and import a pack (D-129), then check that it works."""
+        from syami.application.models.installer import run_install
+        from syami.application.models.manager import ModelManagerError
+
+        manager = self._manager()
+        manager._cancel.clear()
+        try:
+            installed = run_install(manager, plan, self.progress, manager._cancel)
+        except ModelManagerError as error:
+            return Message("model_error", {"reason": str(error)}, error=True)
+        healthy, note = self._health(plan.pack)
+        return ModelsInstalled(plan.pack, tuple(installed), healthy, note)
+
+    def _health(self, pack: str) -> tuple[bool | None, str]:
+        """A real check that an installed pack works: the language model answers its self-test; the visual model
+        loads and encodes a phrase."""
+        try:
+            if pack == "language":
+                runtime = self.llm
+                if runtime is None:
+                    return None, "the language model is not part of this session"
+                runtime.self_test()
+                return True, ""
+            from syami.infrastructure.vision.encoder import ClipEncoder, model_folder
+
+            folder = model_folder()
+            if folder is None:
+                return False, "the visual model is not where Syami expects it"
+            ClipEncoder(folder).encode_text(["a photo of a beach"])
+            return True, ""
+        except Exception as error:  # reported, never raised: the install itself succeeded
+            reason = getattr(error, "reason", None) or str(error) or type(error).__name__
+            return False, str(reason)
 
     def _confirmation(self, approved: bool) -> Outcome:
         with self._lock:
@@ -2230,6 +2410,8 @@ class SessionCoordinator:
             return MemoryOutcome(memory, session, "Memory cleared: every preference was removed.")
         if action == "show_external":
             return self._show_external(payload)
+        if action == "install":
+            return self._install(payload)
         if action == "open_risky":
             reference, path, file_id = payload
             if not self._same_document(path, file_id):  # rechecked: never open a file swapped in meanwhile

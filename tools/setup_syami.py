@@ -274,6 +274,43 @@ def setup(check_only: bool) -> None:
             "  not set up (optional): run setup.cmd to add it, or start Syami with syami.cmd in this folder")
     else:
         offer_command()
+        offer_extras()
+
+
+EXTRAS = (  # (pack, what it does, sizes) - the one-step installs of `syami models install` (D-129)
+    ("language", "The local language model: Syami understands requests in everyday words, follow-up wording and "
+                 "style instructions. Search works without it.",
+     "about 2.7 GB to download, about 6 GB free needed while installing (2.7 GB afterwards)"),
+    ("visual", "Visual search: find photos by what they show (\"photos of a beach\"). Other searches work without it.",
+     "about 610 MB to download"),
+)
+
+
+def offer_extras(ask=input, run=subprocess.run) -> list[str]:
+    """6. Optional extras: each asked with its size; installed only after a typed yes. Returns the packs installed."""
+    say("6. Optional extras (you can add them later with /models install in Syami)")
+    installed = []
+    for pack, purpose, sizes in EXTRAS:
+        say(f"  {purpose}")
+        say(f"  Size: {sizes}.")
+        try:
+            answer = ask("  Install it now? Type yes to install, anything else to skip: ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer != "yes":
+            say(f"  skipped: add it later in Syami with  /models install {pack}")
+            continue
+        result = run([str(SYAMI_EXE), "models", "install", pack, "--yes"], cwd=ROOT)
+        if result.returncode == 0:
+            say("  installed and checked: ok")
+            installed.append(pack)
+        elif result.returncode == 3:
+            say("  installed, but its check didn't pass: in Syami, /llm status or /models says more")
+            installed.append(pack)
+        else:
+            say(f"  not installed (see the message above). Setup is still complete; try again later with "
+                f"/models install {pack}: a download continues where it stopped.")
+    return installed
 
 
 def main(argv: list[str]) -> int:
@@ -303,7 +340,7 @@ def main(argv: list[str]) -> int:
     else:
         say("Setup complete. Start Syami: type  syami lockin  in a new terminal (if you added the command), or "
             "double-click syami.cmd in this folder.")
-        say("Optional extras (visual search, the language model): docs\\SETUP.md, section 4.")
+        say("Optional extras can be added any time: /models in Syami shows what is installed.")
     return 0
 
 

@@ -268,6 +268,45 @@ def test_the_estimate_is_measured_when_files_finish_fast_and_in_batches(tmp_path
     assert index_status(db).remaining_seconds == pytest.approx(50 / rate)
 
 
+def test_the_estimate_counts_each_kind_of_file_at_its_own_pace(tmp_path):
+    """D-129 (D-124's finding): pictures were read about 20 times faster than large text files, so one blended pace
+    said about an hour while reading pictures and a day while reading text. Each kind now uses its own pace."""
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    folder = tmp_path / "mixed"
+    folder.mkdir()
+    for number in range(260):
+        (folder / f"p{number}.png").write_bytes(b"\x89PNG" + bytes(20))
+    for number in range(80):
+        (folder / f"t{number}.txt").write_text(f"text {number}", encoding="utf-8")
+    ws.set_active(db, ws.create_workspace(db, "Mixed", [str(folder)]))
+    ws.sync_scan_scopes(db, active_store(db))
+    index_directory(str(folder), db_path=db, vector_store=active_store(db))
+    rows = sql(db, "SELECT id, lower(extension) AS ext FROM documents ORDER BY id")
+    pictures = [r["id"] for r in rows if r["ext"] == ".png"]
+    texts = [r["id"] for r in rows if r["ext"] == ".txt"]
+    now = time.time()
+    # Done: 60 pictures, one every 0.2 s (5 a second), then 40 text files, one every 4 s (0.25 a second).
+    for position, document_id in enumerate(pictures[:60]):
+        sql(db, "UPDATE documents SET processing_status = 'completed', processed_at = ? WHERE id = ?",
+            (now - 400 - 0.2 * (60 - position), document_id))
+    for position, document_id in enumerate(texts[:40]):
+        sql(db, "UPDATE documents SET processing_status = 'completed', processed_at = ? WHERE id = ?",
+            (now - 4.0 * (40 - position), document_id))
+    status = index_status(db)
+    assert status.coverage["waiting"] == 200 + 40
+    expected = 200 / 5.0 + 40 / 0.25  # 40 s of pictures + 160 s of text
+    assert status.remaining_seconds == pytest.approx(expected, rel=0.1)
+    progress = workspace_progress_of(db)
+    assert progress.remaining_seconds == pytest.approx(expected, rel=0.1)
+
+
+def workspace_progress_of(db):
+    from syami.application.status import workspace_progress
+
+    return workspace_progress(db, ws.active_workspace(db))
+
+
 def test_status_shows_folders_still_being_looked_through_then_due_again(tmp_path):
     db = tmp_path / "data" / "syami.db"
     ensure_registry(db)

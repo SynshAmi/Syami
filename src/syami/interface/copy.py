@@ -121,6 +121,7 @@ MESSAGES = {
     "llm_fallback": "The language model couldn't run ({reason}), so I searched for your words as typed.",
     "task_help": "{message}",
     "reference_problem": "{message}",
+    "which_file": "Which file? Say its number from the latest list (for example: move 2 to Archive), or look at one first with details 2.",
     "reference_unclear": "I couldn't tell which result \"{text}\" means. Use a number (2), a range (1-3), a handle (R2.3) or words like \"the second one\".",
     "reference_one": "That refers to {count} results; this works on one at a time. Pick one number.",
     "filter_unknown_type": "I don't know a file type called \"{what}\". Try pdf, word, slides, spreadsheets, images, or an extension.",

@@ -39,8 +39,13 @@ class Script:
         answer = self._next(self.texts, message)
         return default if answer is None else answer
 
+    def _confirm(self, message):
+        self.shown.append((message, ["yes", "no"], None))  # typed, never preselected (D-129)
+        return self._next(self.choices, message)
+
     def prompts(self) -> Prompts:
-        return Prompts(choose=self._choose, ask=self._ask, pick=lambda: self._next(self.picks, "pick"))
+        return Prompts(choose=self._choose, ask=self._ask, pick=lambda: self._next(self.picks, "pick"),
+                       confirm=self._confirm)
 
 
 @pytest.fixture
@@ -80,7 +85,8 @@ def test_my_user_files_shows_what_is_left_out_and_indexes_after_yes(session, hom
     assert roots(session) == {"My user files": [str(home)]}
     assert getattr(ws.active_workspace(session.db_path), "name", None) == "My user files"
     text = buffer.getvalue()
-    assert str(home) in text and "Always left out" in text and ".env files" in text and "never downloaded" in text
+    assert str(home) in text and "left out" in text and "/exclusions" in text
+    assert "Workspace My user files created" in text  # said once, after the yes (D-129)
 
 
 def test_specific_folders_through_the_folder_window(session, home, out):
@@ -155,25 +161,44 @@ def test_the_whole_user_folder_warns_and_defaults_to_no(session, home, out):
     script = Script(choices=["user", "no"], texts=[None])
     assert not create_flow(console, session, script.prompts(), first_run=True)
     confirm = script.shown[-1]
-    assert confirm[0] == "Start preparing these files for search?" and confirm[2] == "no"
+    assert confirm == ("Start preparing these files for search?", ["yes", "no"], None)  # typed, never preselected
     text = buffer.getvalue()
-    assert "whole user folder" in text and "Nothing is read until you choose Yes" in text
+    assert "whole user folder" in text and "many thousands of files" in text
     assert ws.list_workspaces(session.db_path) == []
 
 
-def test_a_folder_picked_in_the_window_that_is_the_user_folder_also_defaults_to_no(session, home, out):
-    console, _ = out
+def test_a_folder_picked_in_the_window_that_is_the_user_folder_is_also_flagged(session, home, out):
+    console, buffer = out
     script = Script(choices=["folders", "done", "no"], texts=["Everything"], picks=[str(home)])
     assert not create_flow(console, session, script.prompts(), first_run=True)
-    assert script.shown[-1][2] == "no"
+    assert script.shown[-1] == ("Start preparing these files for search?", ["yes", "no"], None)
+    assert "whole user folder" in buffer.getvalue()
 
 
-def test_specific_folders_confirm_with_yes_preselected(session, home, out):
+def test_specific_folders_are_confirmed_by_a_typed_answer_without_preselection(session, home, out):
+    """D-129 (clean-install test): the confirmation used to start on Yes, so the Enter that answered the name could
+    start indexing. It is now typed and never preselected."""
     console, buffer = out
     script = Script(choices=["folders", "done", "yes"], texts=["College"], picks=[str(home / "College")])
     assert create_flow(console, session, script.prompts(), first_run=True)
-    assert script.shown[-1][2] == "yes"
+    assert script.shown[-1] == ("Start preparing these files for search?", ["yes", "no"], None)
     assert "whole user folder" not in buffer.getvalue()
+
+
+def test_enter_alone_never_answers_the_start_question():
+    """The typed confirmation (no `confirm` given: built from `ask`) asks again until yes or no is typed."""
+    from syami.interface.onboarding import confirm
+
+    answers, asked = ["", "  ", "maybe", "YES"], []
+
+    def ask(message, default=""):
+        asked.append(message)
+        return answers.pop(0)
+    prompts = Prompts(choose=lambda *a: "x", ask=ask, pick=lambda: None)
+    assert confirm(prompts, "Start preparing these files for search?") == "yes"
+    assert len(asked) == 4 and asked[0].endswith("Type yes or no:") and asked[1] == "Please type yes or no:"
+    answers[:] = ["n"]
+    assert confirm(prompts, "Start?") == "no"
 
 
 def test_the_folder_window_opens_in_documents(home):
@@ -247,6 +272,6 @@ def test_the_repl_onboards_a_first_session_then_names_the_workspace(tmp_path, ho
                                          embedder=object())
         assert run_repl(console, coordinator, session=session, prompts=script.prompts()) == 0
     output = buffer.getvalue()
-    assert "Welcome to Syami" in output and "Always left out" in output
+    assert "Welcome to Syami" in output and "left out" in output
     assert "Workspace College" in output and "Restored" not in output  # just created, not restored (D-121)
     assert "No folders yet" not in output  # onboarding replaced the hint

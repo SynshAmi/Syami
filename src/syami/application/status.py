@@ -89,13 +89,19 @@ RATE_WINDOW = 24 * 3600.0
 IDLE_GAP = 120.0
 
 
-def processing_rate(connection, now: float) -> float | None:
-    """Files per second at the recent pace, or None when too little recent work was measured."""
+def processing_rate(connection, now: float, extensions: tuple[str, ...] | None = None) -> float | None:
+    """Files per second at the recent pace (of files with these extensions, when given), or None when too little
+    recent work was measured."""
+    only = ""
+    params: tuple = (now - RATE_WINDOW,)
+    if extensions:
+        only = f"AND lower(extension) IN ({', '.join('?' * len(extensions))}) "
+        params += tuple(extensions)
     rows = connection.execute(  # newest first, read only as far as needed
         "SELECT processed_at FROM documents WHERE processed_at > ? "
         # `+`: read the newest from the processed_at index, never the status index (S8)
-        "AND +processing_status IN ('completed', 'unsupported', 'failed') ORDER BY processed_at DESC LIMIT ?",
-        (now - RATE_WINDOW, RATE_MAX_SAMPLES))
+        "AND +processing_status IN ('completed', 'unsupported', 'failed') " + only +
+        "ORDER BY processed_at DESC LIMIT ?", params + (RATE_MAX_SAMPLES,))
     first = rows.fetchone()
     if first is None:
         return None
@@ -108,6 +114,40 @@ def processing_rate(connection, now: float) -> float | None:
     if count < RATE_MIN_SAMPLES or busy < RATE_MIN_BUSY:  # e.g. one batch published at once: no pace in it
         return None
     return (count - 1) / busy
+
+
+def _family_extensions() -> dict[str, tuple[str, ...]]:
+    from syami.domain.document import FORMAT_FAMILIES
+
+    families: dict[str, list[str]] = {}
+    for extension, family in FORMAT_FAMILIES.items():
+        families.setdefault(family, []).append(extension)
+    return {family: tuple(sorted(exts)) for family, exts in families.items()}
+
+
+def remaining_seconds(connection, now: float, predicate_sql: str = "1", params: tuple = ()) -> float | None:
+    """The measured time the waiting files need (D-129): each kind of file (pictures, PDFs, text ...) at its own
+    recent pace, since they differ by orders of magnitude (D-124: about 5 pictures a second, 0.3 large text files a
+    second). A kind with no recent pace of its own uses the overall pace; None when no pace is measured yet."""
+    from syami.domain.document import FORMAT_FAMILIES
+
+    waiting: dict[str, int] = {}
+    for extension, count in connection.execute(
+            "SELECT lower(extension), COUNT(*) FROM documents WHERE deleted_at IS NULL "
+            f"AND processing_status IN ('pending', 'processing') AND ({predicate_sql}) GROUP BY 1", params):
+        family = FORMAT_FAMILIES.get(extension or "", "other")
+        waiting[family] = waiting.get(family, 0) + count
+    if not waiting:
+        return None
+    overall = processing_rate(connection, now)
+    extensions = _family_extensions()
+    total = 0.0
+    for family, count in waiting.items():
+        rate = (processing_rate(connection, now, extensions[family]) if family in extensions else None) or overall
+        if rate is None:
+            return None
+        total += count / rate
+    return total
 
 
 def index_status(db_path=None) -> IndexStatus:
@@ -138,7 +178,7 @@ def index_status(db_path=None) -> IndexStatus:
             "SELECT COUNT(*) FROM absence_holds h JOIN documents d ON d.id = h.document_id "
             "WHERE d.deleted_at IS NOT NULL").fetchone()[0]
         cleanup = removed - held_removed  # tombstones the reconciler still has to finish (held rows are kept)
-        rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
+        remaining = remaining_seconds(connection, time.time()) if coverage["waiting"] else None
         unread = _unread(connection)
         active = connection.execute("SELECT model_id FROM vector_indexes WHERE state = 'active'").fetchone()
         building = connection.execute("SELECT 1 FROM vector_indexes WHERE state = 'building'").fetchone() is not None
@@ -146,8 +186,7 @@ def index_status(db_path=None) -> IndexStatus:
     finally:
         connection.close()  # ends the read transaction (nothing was written)
     return IndexStatus(folders, files, content, queued, failed, cleanup,
-                       active["model_id"] if active else None, building, held, coverage,
-                       coverage["waiting"] / rate if rate else None, unread)
+                       active["model_id"] if active else None, building, held, coverage, remaining, unread)
 
 
 # --- one workspace, for the session's start-up lines (D-121) ---------------------------------------------------------
@@ -207,13 +246,13 @@ def workspace_progress(db_path, workspace) -> WorkspaceProgress:
                 f"WHERE deleted_at IS NULL AND ({predicate.sql}) GROUP BY processing_status, content_state",
                 predicate.params):
             coverage[_category(row["status"], row["state"])] += row["n"]
-        rate = processing_rate(connection, time.time()) if coverage["waiting"] else None
+        remaining = (remaining_seconds(connection, time.time(), predicate.sql, tuple(predicate.params))
+                     if coverage["waiting"] else None)
         unread = _unread(connection, predicate.sql, predicate.params)
         folders = tuple(root_folders_in(connection, workspace)) if workspace is not None else ()
     finally:
         connection.close()  # ends the read transaction (nothing was written)
-    return WorkspaceProgress(folders, sum(coverage.values()), coverage,
-                             coverage["waiting"] / rate if rate else None, unread)
+    return WorkspaceProgress(folders, sum(coverage.values()), coverage, remaining, unread)
 
 
 # --- storage (Group 0) ---------------------------------------------------------------------------------------

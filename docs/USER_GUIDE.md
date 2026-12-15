@@ -22,8 +22,8 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
    - or not now (add folders later with `/folders add <path>`).
 
    If nothing ends up chosen, Syami asks again.
-3. Name the workspace (for example "College") and check the summary: the folders, and what is always or by default left out. Nothing is read until you choose **Yes, start**. For your whole user folder (or a whole drive) Syami says so and the choice starts on *No*, so you choose Yes deliberately.
-4. Syami prepares your files for search in the background. You can search straight away; results grow as it goes.
+3. Name the workspace (for example "College") and check the short summary: the folders, and what is left out. Then **type `yes`** to start preparing them for search (or `no`). Nothing is read before that, and Enter alone doesn't answer it. For your whole user folder (or a whole drive) Syami warns you first.
+4. Syami says how many files it is preparing ("Workspace College created. Preparing 120 files for search"). You can search straight away; results grow as it goes. While it works, a line under the input shows how far it is and about how long is left; when it finishes it says so ("✓ All 120 files are ready to search"). A small folder finishes before there is anything to show.
 
 **Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check". That line appears only when every file was read or is of a type Syami can't read; when some files couldn't be read it says how many and whether Syami tries them again (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
@@ -35,7 +35,7 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 |---|---|
 | Start | `syami lockin` in any terminal, or double-click `syami.cmd` in the Syami folder |
 | Leave | `/quit`, or Ctrl+C twice on an empty line |
-| Clear the screen | `/clear` |
+| Clear the screen | `/clear`, or just `cls` or `clear` (nothing else is lost) |
 | See what's going on | `/status` |
 
 Leaving finishes what Syami is doing in the background first, so it can continue next time. The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
@@ -79,7 +79,7 @@ What `/status` means:
   - *a type Syami can't read*: found by its name (words of the name, `name:` or the exact name); its contents are not searched;
   - *not prepared yet*: still to be read.
 - **Progress**: files still to prepare (found by their exact name meanwhile); files that couldn't be read yet, which Syami tries again later; files that couldn't be read after 5 tries, which are not tried again unless the file changes; and files whose names are still being added to search. Files Syami couldn't read are found by their name, never by their contents. A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
-- **Time left** (beside the files still to prepare): measured from the recent pace, so it changes with the kind of file being read: pictures go fast, large text and data files slowly. A large folder can take hours the first time.
+- **Time left** (beside the files still to prepare, and in the line under the input): measured from how fast each kind of file has been read recently (pictures go fast, large text and data files slowly) and updated as Syami goes. Until it has measured enough, it says "estimating time…". A large folder can take hours the first time.
 - **Activity**: what the background work is doing. When one large file takes a while (10 seconds or more), it names the file, its size, the step (taking out its text, or preparing its passages for search) and how long it has taken so far; there is no percentage, because only the step is known.
 - **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
 - **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
@@ -109,6 +109,8 @@ Type whatever you remember. There is no special syntax to learn.
 
 If a request is genuinely ambiguous, Syami asks a numbered question; answer with the number (`1`), or in words.
 
+**Questions about a result:** after a search, ask about one file without searching again: `where is drones mentioned in file one?`, `what does 2 say about the budget?`, `does R1.3 mention kalman?`, `find raft in the second`. Syami answers with the passage, and the page, slide or line when it knows it.
+
 ## 6. Understanding results
 
 ```text
@@ -120,8 +122,9 @@ R1 · Validation · 34 results
 Showing 1 to 10 of 34. more shows the next 10.
 ```
 
+- **Best match** (above the list) names the top result and why it matched, in plain words.
 - **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session.
-- **Match** says why a file is there: its *name*, its *content*, *OCR text*, *details* (type or date), *exact name*, or *visual match*.
+- **Match** says how strong the match is and why: *high* (an exact name, an exact phrase, or the name and the contents together), *medium* (the contents, OCR text or a visual match), *low* (only the name or details, or shown although it misses something you asked for); then what matched: *name*, *content*, *OCR text*, *details* (type or date), *exact name* or *visual*. These words describe what matched; they are not percentages.
 - **Understood:** lines show how Syami read your dates, types or folders (for example `Understood: modified 2026-12-07 to 2026-12-07 ("today")`).
 - A normal search is **ranked**: best matches first, and not a promise of "every matching file". For a complete list use the details form: `show me all images in the Downloads folder`, or `/list pdf files modified:<2024`.
 
@@ -141,7 +144,7 @@ If a file was moved or deleted after the search, Syami says so ("This file is no
 
 ## 7. Using the assistant (language model)
 
-With the optional language model installed (on by default on computers with more than 8 GB of RAM), you can also write freely:
+With the optional language model installed (setup offers it; later, `/models install language`; on by default on computers with more than 8 GB of RAM), you can also write freely:
 
 - "could you put the first two into my Pictures folder"
 - "Downloads ko type ke hisaab se sort kar do"
@@ -167,7 +170,9 @@ The first answer after starting takes longer while the model loads (20–40 s on
 | Duplicates | `find duplicates`, `find duplicates in D:\Photos` (the oldest copy is kept) |
 | Clean up | `clean up`, `clean up D:\Downloads` (large, old and duplicate files to act on) |
 
-Items can be given as `2`, `1-3`, `1, 4 and 7`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes.
+Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. `it` or `this file` means the one file you last looked at (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
+
+Folders can be named the easy way inside your workspace: `here` or `my workspace` (its folder), `a folder called Reports` (a new folder in your workspace; it is created by the task), or the name of a folder that is already in your workspace (`move 2 to the archive`). If that could mean more than one folder, Syami asks which. `Downloads`, `Documents`, `Pictures` and the like mean **your real folders** of that name, not folders in the workspace; the preview always shows the full path before you type `yes`.
 
 When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`.
 
@@ -257,8 +262,8 @@ Preferences and personality change only how Syami talks, and the default sort. P
 | "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
 | "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
 | A delete is refused | The preview says why (drive type, bin off, too small or too full). |
-| The language model answer is slow or missing | `/llm status`. It loads on first use; if it is missing, Syami just searches your words. |
-| Photos aren't found by what they show | Install the visual model (SETUP §4.1) and give Syami a few minutes to look at your pictures. |
+| The language model answer is slow or missing | `/llm status`. It loads on first use; if it is missing, `/models install language` adds it, and meanwhile Syami searches your words. |
+| Photos aren't found by what they show | `/models install visual` (SETUP §4.1), then give Syami a few minutes to look at your pictures. |
 | An error | The message says what happened; details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (include it when you report a problem). |
 
 More in [SETUP.md §8](SETUP.md#8-troubleshooting).

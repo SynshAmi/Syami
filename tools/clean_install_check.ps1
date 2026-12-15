@@ -138,7 +138,7 @@ if (-not $py) {
 }
 Add-Result "4-5" "Python 3.12 (64-bit) is installed" $true $py
 Write-Host ""
-Write-Host "STEP 6 - setup.cmd runs now. Answer its questions as a new user would (type yes to install uv if asked, and yes for the syami command)." -ForegroundColor Cyan
+Write-Host "STEP 6 - setup.cmd runs now. Answer its questions as a new user would (type yes to install uv if asked, yes for the syami command; for the optional language model and visual search, yes tests a one-step install with a download, Enter skips)." -ForegroundColor Cyan
 $t = Get-Date
 if ($Rehearsal) { $r = Run-Captured (Join-Path $folder "setup.cmd") @() "no`n"; $code = $r.Code }
 else { $ErrorActionPreference = "Continue"; & (Join-Path $folder "setup.cmd"); $code = $LASTEXITCODE; $ErrorActionPreference = "Stop" }  # interactive, exactly as a new user runs it
@@ -240,7 +240,7 @@ Add-Result "auto" "after a restart the workspace is restored and searchable" ($o
 Remove-Item -Recurse -Force $scratch
 
 # --- 9-15: a person at a terminal ---------------------------------------------------------------------------
-Ask-Person "9" "Open a NEW terminal, cd `$HOME, type: syami lockin. Choose 'Specific folders' and pick a small folder of your own test files (copy a few documents, PDFs and pictures into a new folder first)." "The greeting, then the folder question; after Yes, it starts preparing the files"
+Ask-Person "9" "Open a NEW terminal, cd `$HOME, type: syami lockin. Choose 'Specific folders' and pick a small folder of your own test files (copy a few documents, PDFs and pictures into a new folder first), name it, then type yes." "Enter alone does not start it; after yes: 'Workspace ... created. Preparing N files for search'"
 Ask-Person "10" "Wait a minute, then type /status" "Searchable counts the files 'by their contents'; Progress says all files are ready; Search by meaning is available"
 Ask-Person "11" "Search for one of the files by what it is about, not by its exact words" "The right file among the first results"
 Ask-Person "12" "move <a result number> to <another folder, full path>, type yes, then /undo and yes" "A preview, done; an undo preview, undone"

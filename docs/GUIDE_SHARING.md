@@ -52,8 +52,10 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 > 4. If you don't have Python 3.12: install **Python 3.12.10** from https://www.python.org/downloads/release/python-31210/ (the
 >    "Windows installer (64-bit)"), and tick **"Add python.exe to PATH"** on its first screen.
 > 5. In the Syami folder, double-click **setup.cmd**. If it asks to install uv, type `yes` and press Enter. It
->    then installs Syami's components (a few minutes, about 1.3 GB) and the search model. At the end it asks to
->    add the `syami` command: type `yes`. Wait for "Setup complete".
+>    then installs Syami's components (a few minutes, about 1.3 GB) and the search model. Then it asks to add the
+>    `syami` command: type `yes`. Last, it offers two optional extras with their sizes: the local language model
+>    (about 2.7 GB) and visual search (about 610 MB); type `yes` for the ones you want, or press Enter to skip.
+>    Wait for "Setup complete".
 > 6. Open a **new** terminal (Start → "Terminal" or "PowerShell") and type `syami lockin`.
 >
 > **First start**

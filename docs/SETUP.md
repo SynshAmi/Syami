@@ -1,6 +1,6 @@
 # Setup
 
-How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami itself never downloads or installs anything: the network is used only by the explicit commands below.
+How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami uses the network only when you ask it to install something (setup, `/models install`), and only after showing what it will download and getting your `yes`.
 
 For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 
@@ -30,7 +30,9 @@ Unzip the release (or `git clone` the repository), then **double-click `setup.cm
 4. checks that Syami starts;
 5. offers **the `syami` command for any terminal**: type `yes` and it adds the folder's `bin` subfolder (which
    holds only a small `syami.cmd`) to your user PATH. Nothing else is registered. If another Syami folder's
-   command was on the PATH, it is replaced, so `syami` always means one copy.
+   command was on the PATH, it is replaced, so `syami` always means one copy;
+6. offers the **optional extras**, each with its size: the local language model (about 2.7 GB) and visual search
+   (about 610 MB). Type `yes` to install one; anything else skips it, and `/models install` adds it later.
 
 Choose where the folder lives **before** running setup (for example `Documents\Apps\syami`): the command points
 at that folder, so moving it later means running `setup.cmd` again in the new place.
@@ -58,7 +60,7 @@ and nothing is written there. If `.venv` is missing, the command says to run `se
 never installs or downloads anything. If a session started by double-click ends with an error, the window stays
 open and points to the log.
 
-**First start:** Syami asks what to index: folders you pick in a Windows folder window (where the choice starts), common locations (Documents, Downloads, Desktop, Pictures…), your whole user folder, or "not now" (add folders later with `/folders add <path>`). Nothing is read until you confirm the summary; for the whole user folder the confirmation starts on No. Indexing runs in the background; `/status` shows progress. Later starts name the restored workspace, its folders and what Syami is doing.
+**First start:** Syami asks what to index: folders you pick in a Windows folder window (where the choice starts), common locations (Documents, Downloads, Desktop, Pictures…), your whole user folder, or "not now" (add folders later with `/folders add <path>`). It names the workspace, shows a short summary, and asks you to **type** `yes` to start: nothing is read before that, and pressing Enter alone does not answer it. It then says how many files it is preparing; while it works, a line under the input shows progress and the time left. Indexing runs in the background; `/status` shows progress. Later starts name the restored workspace, its folders and what Syami is doing.
 
 **A new copy of Syami uses your existing data:** every copy on this computer shares `%LOCALAPPDATA%\Syami`, so a fresh install restores your workspace instead of asking again. To try a first start without touching it, set `SYAMI_HOME` to an empty folder in that terminal first (section 5).
 
@@ -68,34 +70,21 @@ open and points to the log.
 
 ### 4.1 Visual search (optional)
 
-Find photos by what they show (`photos of a beach`, `similar to 3`). It uses CLIP ViT-B/32 trained on LAION-2B (MIT licence, about 600 MB). In PowerShell, in the Syami folder (the first command downloads it, so it needs the network):
+Find photos by what they show (`photos of a beach`, `similar to 3`). It uses CLIP ViT-B/32 trained on LAION-2B (MIT licence, about 610 MB to download).
 
-```powershell
-.venv\Scripts\python -m syami.infrastructure.vision --download
-.venv\Scripts\syami models import clip-vit-b-32-laion2b --yes
-```
-
-The import copies the model into Syami's store and checks every file against its pinned SHA-256. Images are encoded in the background after indexing.
+`setup.cmd` offers it at its step 6. To add it later, in a Syami session type `/models install visual` (or run `syami models install visual` in a terminal): Syami shows the download size and the free space needed, asks for `yes`, downloads it from where it is published, checks every file against its published checksum, installs it and checks that it works. If the connection drops, running it again continues the download. Pictures are prepared for visual search in the background afterwards.
 
 ### 4.2 The local language model (optional)
 
 With it, Syami understands free-form requests ("could you put the first two into my Pictures folder", Hinglish included), plain-words organising, style instructions, custom personalities and short general questions. Everything it proposes goes through the same checks and preview; it cannot change files on its own.
 
-It needs two pieces, both pinned by SHA-256 in Syami's catalog (an import with different bytes is refused):
-
-1. **The engine:** llama.cpp release **b12774**, archive `llama-b12774-bin-win-cpu-x64.zip` from the [llama.cpp releases page](https://github.com/ggml-org/llama.cpp/releases/tag/b12774) (archive SHA-256 `44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836`, MIT licence). Unzip it to a folder.
-2. **The model:** Qwen3.5 4B Q4_K_M (Apache-2.0) as published in Ollama's library. With [Ollama](https://ollama.com) installed, `ollama pull qwen3.5:4b` puts it in Ollama's store, where Syami finds it. The pinned file's SHA-256 is `a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50`; if Ollama has since republished that tag with different bytes, the import is refused.
-
-Import both, in PowerShell in the Syami folder:
-
-```powershell
-.venv\Scripts\syami models import llama-cpp-b12774-cpu C:\path\to\llama-b12774-bin-win-cpu-x64 --yes
-.venv\Scripts\syami models import qwen3.5-4b-q4km --yes    # finds the GGUF in Ollama's store, or give its path
-```
+`setup.cmd` offers it at its step 6. To add it later, type `/models install language` in a session (or `syami models install language`). It is two pieces, both installed together: the llama.cpp engine (release b12774, MIT licence) and the Qwen3.5 4B model (Apache-2.0). The download is about 2.7 GB; installing needs about 6 GB free for a while (2.7 GB afterwards). Syami asks for `yes` first, checks every file against its pinned checksum, and finishes with a test request. A copy you already have (for example in Ollama, after `ollama pull qwen3.5:4b`) is used instead of downloading it again. `/models` shows what is installed.
 
 **Default:** once installed, the model is **on** when the computer has more than 8 GB of RAM and **off** at 8 GB or less. `/llm off` or `/llm on` in a session saves your choice, which then always wins. It loads on the first request that needs it (expect 20–40 s for the first answer on a laptop CPU, then a few seconds per request), and unloads after 10 idle minutes. `/llm status` and `/llm test` check it.
 
 The llama.cpp binaries are not code-signed; a managed PC may block them, and Syami then reports the model as unavailable.
+
+*Advanced:* `syami models import <model> [path] --yes` copies a model or engine you downloaded yourself (pinned by SHA-256 in Syami's catalog: the engine archive `llama-b12774-bin-win-cpu-x64.zip`, SHA-256 `44b70b20…1836`, unzipped; the model file, SHA-256 `a9d0a3e1…ac50`).
 
 ### 4.3 GPU engine (optional, not verified)
 
@@ -191,17 +180,18 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
 | `/status` says "Search by meaning: not set up"; searches say "Limited search" | Run `setup.cmd` again (needs the network once). |
 | `/status` shows files "not read yet" after many sessions | The first indexing needs the session left open until the scan finishes and reading starts (section 3). A large folder takes hours, not minutes: on the development laptop a 65,000-file folder (mostly pictures and data files) was looked through in about 20 seconds, but reading it was estimated at about 6 hours of open sessions, using about 60 % of the processor meanwhile. |
-| The time left in `/status` jumps around | It is measured from the recent pace, which depends on the kind of file: pictures are read several per second, large text or data files can take seconds each. Read it as a rough guide. |
+| The time left in `/status` jumps around | It is measured from how fast each kind of file has been read recently (pictures several per second, large text or data files seconds each), and it says "estimating time…" until it has measured enough. A kind it hasn't read yet in this folder can still change the estimate. Read it as a rough guide. |
 | `/status` says some paths couldn't be read | Usually files whose full path is 260 characters or longer, while Windows' long-path support is off (the default). Syami doesn't index them; everything else is unaffected. Moving the folder higher up (for example `C:\Data\...`) or shortening long folder names brings them in. Turning on Windows' long-path support (an administrator setting) has not been tested with Syami. |
 | `/status` says indexing is **paused** for free space | Syami stops writing before free space on its drive falls below the reserve (10 GB by default). Search still works. Free up space on that drive, then type `/scan`. An invalid `storage` setting is ignored, and `/status` says so. |
 | A folder is not indexed ("always excluded for safety") | `/exclusions why <path>` names the rule. System, program and application-data folders cannot be indexed. |
 | A file you know exists isn't found by words | Files Syami cannot read (unsupported type, damaged file) are found by their name, not their contents: words of the name, `name:<part of name>` or the exact file name. Their names join search after the other files are read; until then, the exact file name works. `/status` counts them. |
-| `photos of …` says visual search is unavailable | Install the visual model (4.1); images are encoded in the background, so give it a minute. |
+| `photos of …` says visual search is unavailable | `/models install visual` (4.1); pictures are prepared in the background, so give it a minute. |
+| A model install stopped ("interrupted", "Check the network") | Run the same install again (`/models install language` or `visual`): the download continues where it stopped. A file that doesn't match its published checksum is deleted, never installed. |
 | No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. |
 | A delete or move to another drive is refused | The preview says why: not an NTFS fixed drive, the Recycle Bin is off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |
 | A task stopped part-way | `/history` shows what was done; `/undo <#>` reverses the completed steps; an interrupted move to another drive is finished with `/finish <#>`. Syami also recovers interrupted tasks at start-up. |
 | "Another Syami window is running file tasks, so this one won't." | Use that window, or close it. The lock is held by the running process, so Windows releases it when that process ends (also after a crash). |
-| `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; import both pieces (4.2). Search keeps working on your words. |
+| `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; `/models install language` installs both pieces (4.2). Search keeps working on your words. |
 | The first answer from the language model is slow | It loads on first use (20–40 s on a laptop CPU); later answers take a few seconds. |
 | Anything else | Details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (or under `SYAMI_HOME`). |
 

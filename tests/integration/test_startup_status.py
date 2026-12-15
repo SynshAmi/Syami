@@ -150,7 +150,8 @@ def test_nothing_is_scanned_before_the_confirmation_and_only_the_chosen_folder_a
     monkeypatch.setattr(onboarding, "other_fixed_drives", lambda: [])
     monkeypatch.setattr(onboarding, "common_locations", lambda: [
         Location(name, str(home / name)) for name in ("Documents", "Downloads", "Desktop")])
-    console = make_console(file=io.StringIO(), width=300, color_system=None)
+    shown = io.StringIO()
+    console = make_console(file=shown, width=300, color_system=None)
 
     session = SessionCoordinator(syami_home / "syami.db", embedder=BagOfWordsEmbedder(), vision=None,
                                  interval_seconds=3600)
@@ -180,6 +181,7 @@ def test_nothing_is_scanned_before_the_confirmation_and_only_the_chosen_folder_a
         assert sorted(p.rsplit("\\", 1)[-1] for p in paths) == ["budget.txt", "thesis.txt"]
         assert all(p.startswith(str(documents)) for p in paths)
         assert workspace_progress(db, ws.active_workspace(db)).stage == "ready"
+        assert "Workspace My folders created. Preparing 2 files for search" in shown.getvalue()  # D-129
     finally:
         assert session.shutdown(timeout=15)
 

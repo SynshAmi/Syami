@@ -41,18 +41,20 @@ def _parser() -> argparse.ArgumentParser:
                         help="search every workspace (default: the active workspace)")
     search.add_argument("--answer", action="append", default=[], metavar="SPAN=READING",
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
-    models = commands.add_parser("models", help="advanced: list, import, verify or remove optional models "
-                                                "(local import only)")
-    models.add_argument("action", nargs="?", default="list", choices=["list", "import", "verify", "remove"])
-    models.add_argument("model", nargs="?", help="a catalog id, e.g. all-minilm-l6-v2")
+    models = commands.add_parser("models", help="optional models: list, install (language or visual), or advanced "
+                                                "import, verify, remove")
+    models.add_argument("action", nargs="?", default="list", choices=["list", "install", "import", "verify", "remove"])
+    models.add_argument("model", nargs="?", help="install: language or visual; otherwise a catalog id, e.g. "
+                                                 "all-minilm-l6-v2")
     models.add_argument("path", nargs="?", help="import: the file or folder to copy from (default: a copy found locally)")
-    models.add_argument("--yes", action="store_true", help="confirm without asking (import, remove)")
+    models.add_argument("--yes", action="store_true", help="confirm without asking (install, import, remove)")
     return parser
 
 
 def run_models(args: argparse.Namespace) -> int:
     """Model management for scripts and set-up: the same coordinator path as `/models` in a session."""
-    from syami.application.session.coordinator import ImportPreview, Message, RemovePreview, SessionCoordinator
+    from syami.application.session.coordinator import (
+        ImportPreview, InstallPreview, Message, ModelsInstalled, RemovePreview, SessionCoordinator)
     from syami.domain.request import Request, RequestKind, Source
     from syami.interface.console import make_console
     from syami.interface.render import render
@@ -64,7 +66,7 @@ def run_models(args: argparse.Namespace) -> int:
     outcome = coordinator.handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join(words), command="models",
                                          args=tuple(words)))
     render(console, outcome)
-    if isinstance(outcome, (ImportPreview, RemovePreview)):
+    if isinstance(outcome, (ImportPreview, RemovePreview, InstallPreview)):
         if not args.yes:
             console.print("Not done: add --yes to confirm (or use /models in a session).")
             return 1
@@ -72,6 +74,8 @@ def run_models(args: argparse.Namespace) -> int:
 
         outcome = execute(console, coordinator, Request(RequestKind.APPROVE, Source.COMMAND, "--yes"))
         render(console, outcome)
+    if isinstance(outcome, ModelsInstalled) and outcome.healthy is False:
+        return 3  # installed, but the health check failed (setup reports it)
     return 1 if isinstance(outcome, Message) and outcome.error else 0
 
 

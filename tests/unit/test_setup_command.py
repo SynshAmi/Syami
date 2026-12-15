@@ -106,3 +106,28 @@ def test_the_command_before_setup_points_to_setup_cmd(tmp_path):
     assert result.returncode == 1
     assert "not set up" in result.stdout and "setup.cmd" in result.stdout
     assert str(tmp_path / "unzipped (copy)") in result.stdout
+
+
+def test_setup_offers_each_optional_model_with_its_size_and_installs_only_after_yes(capsys):
+    """D-129: the language model and visual search are opt-ins in setup, installed by `syami models install`."""
+    from types import SimpleNamespace
+
+    answers, calls = ["yes", "no"], []
+
+    def run(command, cwd=None):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+    assert setup_syami.offer_extras(ask=lambda prompt: answers.pop(0), run=run) == ["language"]
+    assert [c[1:] for c in calls] == [["models", "install", "language", "--yes"]]
+    out = capsys.readouterr().out
+    assert "about 2.7 GB to download" in out and "about 610 MB to download" in out
+    assert "/models install visual" in out  # how to add the skipped one later
+
+    def no_keyboard(prompt):
+        raise EOFError
+    calls.clear()
+    assert setup_syami.offer_extras(ask=no_keyboard, run=run) == [] and calls == []  # nothing without a yes
+
+    failing = lambda command, cwd=None: SimpleNamespace(returncode=1)  # noqa: E731
+    assert setup_syami.offer_extras(ask=lambda prompt: "yes", run=failing) == []
+    assert "Setup is still complete" in capsys.readouterr().out

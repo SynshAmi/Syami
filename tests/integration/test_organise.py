@@ -338,7 +338,7 @@ def test_move_without_a_destination_asks_where_and_never_guesses(session, env):
     asked = turn(session, f"move all of {handle} into a separate folder")
     assert isinstance(asked, TaskQuestionOutcome) and asked.question.slot.name == "dest"
     again = turn(session, "Somewhere Vague")
-    assert isinstance(again, TaskQuestionOutcome) and "couldn't find the folder" in again.question.problem
+    assert isinstance(again, TaskQuestionOutcome) and "no folder called" in again.question.problem  # D-129 wording
     target = env.root / "Sorted" / "Trip"
     preview = turn(session, str(target))
     assert isinstance(preview, TaskPreviewOutcome) and preview.preview.approvable

@@ -53,10 +53,26 @@ class ReferenceProblem:
     message: str
 
 
+_NUMBER_WORDS = {word: number for number, word in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty".split(), start=1)}
+_NOUN_NUMBER_WORD = re.compile(r"\b(file|result|item|number|document|doc|no\.?)\s+(" + "|".join(_NUMBER_WORDS) + r")\b",
+                               re.I)
+
+
+def _number_words(text: str) -> str:
+    """"file one" -> "file 1", "item two" -> "item 2", and a lone number word -> its digits (D-129). A number word
+    elsewhere is left alone: "the first one" still means the first."""
+    stripped = text.strip()
+    if stripped.lower() in _NUMBER_WORDS:
+        return str(_NUMBER_WORDS[stripped.lower()])
+    return _NOUN_NUMBER_WORD.sub(lambda m: f"{m.group(1)} {_NUMBER_WORDS[m.group(2).lower()]}", text)
+
+
 def parse_selection(text: str) -> SelectionPhrase | None:
     """A reference phrase, or None if `text` is not (only) a reference. Never guesses: anything left over
     that is not a reference word makes it None."""
-    rest = f" {text.strip()} "
+    rest = f" {_number_words(text).strip()} "
     handle: str | None = None
     numbers: list[int] = []
     if match := _HANDLE_DOT.search(rest):

@@ -107,8 +107,10 @@ def test_broader_search_reruns_the_latest_search(session):
 
 
 def test_file_operations_chat_and_unknown_commands_get_honest_replies(session):
-    # M4: a task whose destination is not a full path or a known folder is explained, never guessed.
-    assert turn(session, "move these to the Archive folder").code == "task_help"
+    # M4: a task whose destination is not a full path, a known folder or a folder in the workspace is explained,
+    # never guessed. D-129: "the Archive folder" is the workspace's Archive; "these" then needs results first.
+    assert turn(session, "move these to the Nowhere folder").code == "task_help"
+    assert turn(session, "move these to the Archive folder").code == "reference_problem"
     # Organising (M6; follow-up questions 2026-12-07): a sort without its key is asked about, never guessed.
     from syami.application.session.coordinator import TaskQuestionOutcome
 

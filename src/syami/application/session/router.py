@@ -125,6 +125,36 @@ _OPEN = re.compile(r"^(?:open|launch|run)\s+(?P<ref>.+?)\s*$", re.I)
 _SHOW_IN_EXPLORER = re.compile(r"^(?:show|reveal|locate|open)\s+(?P<ref>.+?)\s+in\s+(?:the\s+)?(?:file\s+)?explorer\s*$"
                                r"|^(?:open|show)\s+(?:the\s+)?(?:containing\s+)?folder\s+(?:of|for)\s+(?P<ref2>.+?)\s*$",
                                re.I)
+# Follow-up questions about one result (D-129): "where is drones mentioned in file one?", "what does 2 say about
+# budgets?", "does R1.3 mention kalman?", "find raft in the second". The reference must parse as a result reference,
+# so "find notes in the Downloads folder" stays a search.
+_PASSAGE = (
+    re.compile(r"^(?:where|which\s+part|what\s+part|in\s+which\s+part)\b(?:\s+(?:is|are|was|were|does|do))?\s+"
+               r"(?P<terms>.+?)\s+(?:mentioned|discussed|talked\s+about|described|explained|covered|referred\s+to|"
+               r"written|said|used|appear|appears|come\s+up|comes\s+up)\s+in\s+(?P<ref>.+?)[\s?.!]*$", re.I),
+    re.compile(r"^what\s+(?:does|do|did)\s+(?P<ref>.+?)\s+say\s+about\s+(?P<terms>.+?)[\s?.!]*$", re.I),
+    re.compile(r"^(?:does|do|did)\s+(?P<ref>.+?)\s+(?:mention|talk\s+about|discuss|cover|say\s+anything\s+about)\s+"
+               r"(?P<terms>.+?)[\s?.!]*$", re.I),
+    re.compile(r"^(?:find|show|search\s+for|look\s+for|locate)\s+(?:me\s+)?(?:the\s+)?(?:word\s+|phrase\s+)?"
+               r"(?P<terms>.+?)\s+in\s+(?P<ref>.+?)[\s?.!]*$", re.I),
+)
+
+
+def passage_question(text: str) -> tuple[str, str] | None:
+    """(reference, words) for a question about where something is said in one result, else None."""
+    from syami.application.session.references import parse_selection
+
+    for pattern in _PASSAGE:
+        match = pattern.match(text.strip())
+        if match is None:
+            continue
+        reference = match.group("ref").strip()
+        terms = re.sub(r"^(?:the|a|an)\s+", "", match.group("terms").strip().strip("\"'“”‘’"), flags=re.I)
+        if terms and parse_selection(reference) is not None:
+            return reference, terms
+    return None
+
+
 _DETAILS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:the\s+)?details?\s+(?:of\s+|for\s+|about\s+|on\s+)?(?P<ref>.+?)\s*$", re.I)
 _SIMILAR = re.compile(r"^(?:find\s+|show\s+(?:me\s+)?)?(?:(?:more\s+)?(?:images?|photos?|pictures?)\s+"
                       r"(?:similar\s+to|like|that\s+look\s+like)|similar\s+to)\s+(?P<ref>.+?)\s*$", re.I)
@@ -166,10 +196,14 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.CANCEL, Source.FAST_PATH, stripped)
     if stripped.lower() in ("quit", "exit"):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="quit")
+    if stripped.lower().rstrip(".!") in ("cls", "clear", "clear screen", "clear the screen"):  # D-129: as typed
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="clear")  # in a terminal
     if stripped.lower().rstrip(".!") in ("more", "show more", "next", "next page", "more results"):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="more")
     if _BROADER.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="broader")
+    if passage := passage_question(stripped):
+        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("passage",) + passage)
     if action := _reference_action(stripped):
         return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=action)
     if _STATUS_QUESTION.match(stripped):

@@ -42,10 +42,10 @@ to test.
 | 3 | Double-click `syami.cmd` **before** setup | "Syami is not set up in this folder yet … Double-click setup.cmd", then it waits for a key |
 | 4 | If Python 3.12 is not installed: double-click `setup.cmd` | "Syami needs Python 3.12 (64-bit), and it was not found", with the download link |
 | 5 | Install Python 3.12.10 from https://www.python.org/downloads/release/python-31210/ ("Windows installer (64-bit)", file `python-3.12.10-amd64.exe`; tick "Add python.exe to PATH", then Install Now) | |
-| 6 | Double-click `setup.cmd` | Step 1 ok. If uv is missing it asks to install it: type `yes`. Step 2 installs about 66 packages; step 3 downloads the search model; step 4 ok; step 5 asks to add the `syami` command: type `yes`; "Setup complete". Time it |
+| 6 | Double-click `setup.cmd` | Step 1 ok. If uv is missing it asks to install it: type `yes`. Step 2 installs about 66 packages; step 3 downloads the search model; step 4 ok; step 5 asks to add the `syami` command: type `yes`; step 6 offers the language model (about 2.7 GB) and visual search (about 610 MB): type `yes` to test a one-step install (it downloads), or Enter to skip; "Setup complete". Time it |
 | 7 | Run `.\setup.cmd --check` in PowerShell, then once more with the network off | Step 5 "set up: ok"; "Everything is in place." both times; exit code 0 |
 | 8 | Run `setup.cmd` again | It finishes quickly, changes nothing important, "Setup complete" |
-| 9 | Open a **new** terminal in another folder (`cd $HOME`) and type `syami lockin` | The greeting and "What should I index?". Choose **2. Specific folders** and pick a small test folder (copy a few documents, PDFs and pictures into it first) |
+| 9 | Open a **new** terminal in another folder (`cd $HOME`) and type `syami lockin` | The greeting and the folder question. Choose **Specific folders** and pick a small test folder (copy a few documents, PDFs and pictures into it first), name it, then **type `yes`** (Enter alone must not start it). Expect "Workspace … created. Preparing N files for search" |
 | 10 | Wait, then `/status` | The files are found, then read: "Searchable" counts them "by their contents" (pictures without text "by name and details only"), "Progress" says all files are ready, and "Search by meaning" is available |
 | 11 | Search for something by meaning, not by its exact words | The right file is among the first results |
 | 12 | Run a small task: `move <a file> to <another test folder>`, type `yes`, then `/undo` | Preview, done, undone |

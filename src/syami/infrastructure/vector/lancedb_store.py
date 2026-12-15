@@ -491,7 +491,8 @@ class LanceDBVectorStore:
         """One version of a document's chunk rows without vectors (quote verification of a candidate
         the phrase index did not list, §14.5)."""
         return self._version_rows(self._chunks_table_name, document_id, row_version,
-                                  ["document_id", "chunk_index", "row_version", "content_hash", "text"])
+                                  ["document_id", "chunk_index", "row_version", "content_hash", "text", "unit_type",
+                                   "locator"])
 
     def filename_embedding(self, document_id: int, row_version: int) -> tuple[str, list[float]] | None:
         """(filename text, vector) of one version of a document's filename row, if stored."""

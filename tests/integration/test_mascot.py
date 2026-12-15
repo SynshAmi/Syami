@@ -206,40 +206,44 @@ def test_greetings_follow_the_local_time_and_the_first_visit():
     assert copy.greeting(False, 21).startswith("Good evening!") and copy.greeting(False, 2).startswith("Good evening!")
 
 
-def test_the_small_dragon_sits_above_the_input_with_the_latest_summary(tmp_path):
-    console, _ = terminal()
-    mascot = companion(console, tmp_path)
-    mascot._size = lambda: (120, 40)
-    fragments = mascot.region_fragments()
-    lines = "".join(text for _, text in fragments).split("\n")
-    assert len(lines) == 5 and lines[-1] == ""  # four rows of the small head, then the input line
-    assert "Syami · listening" in lines[1] and "/help" in lines[2]  # beside the head's middle rows
-    mascot.on_event(ActivityEvent(Activity.INDEXING, background=True))
-    mascot.after(SimpleNamespace())
-    text = "".join(t for _, t in mascot.region_fragments())
-    assert "Syami · listening" in text and "indexing in the background" in text  # both, independently
-    mascot._size = lambda: (30, 40)  # narrow: the words alone, the indexing note kept (D-121)
-    assert "".join(t for _, t in mascot.region_fragments()) == "Syami · listening · indexing in the background\n"
-    mascot.on_event(ActivityEvent(Activity.IDLE, background=True))  # the lane finished or was paused
-    assert "".join(t for _, t in mascot.region_fragments()) == "Syami · listening\n"
-    assert "ready" not in "".join(t for _, t in mascot.region_fragments(label=None))
+def test_each_answer_starts_with_one_marker_line_and_the_input_line_is_plain(tmp_path):
+    """D-129: the mascot no longer sits above the input line; a one-line marker introduces each answer, with the
+    answer's summary when it has one, and never a picture (no repeated graphics)."""
+    from syami.application.session.coordinator import Message
 
-
-def test_the_input_line_area_is_erased_and_the_input_echoed(tmp_path):
     console, buffer = terminal()
     mascot = companion(console, tmp_path)
-    session = SimpleNamespace(bottom_toolbar="old", app=SimpleNamespace(erase_when_done=False), color_depth=None)
+    assert mascot.message("base") == "base"  # nothing drawn above the input
+    import re
+
+    def plain():
+        return re.sub(r"\x1b\[[0-9;]*m", "", buffer.getvalue()).strip()
+    mascot.respond(Message("help"))
+    assert plain() == "✦ Syami"
+    buffer.truncate(0)
+    buffer.seek(0)
+    result_set = SimpleNamespace(items=[object()] * 3, everywhere=False, workspace="College",
+                                 response=SimpleNamespace(clarification=None))
+    from syami.application.session.coordinator import SearchOutcome
+
+    mascot.respond(SearchOutcome(result_set))  # type: ignore[arg-type]
+    marker = plain()
+    assert marker == "✦ Syami · found 3 files in College" and "\n" not in marker  # one line
+    assert "▀" not in buffer.getvalue() and "▄" not in buffer.getvalue()  # no half-block picture
+
+
+def test_the_input_line_is_never_erased_and_nothing_is_echoed(tmp_path):
+    console, buffer = terminal()
+    mascot = companion(console, tmp_path)
+    session = SimpleNamespace(bottom_toolbar="progress", app=SimpleNamespace(erase_when_done=True), color_depth=None)
     mascot.prepare(session)
-    assert session.bottom_toolbar is None and session.app.erase_when_done is True
+    assert session.app.erase_when_done is False and session.bottom_toolbar == "progress"  # the REPL owns it
     assert session.color_depth is not None
     mascot.echo("DBMS notes")
-    assert buffer.getvalue().count("DBMS notes") == 1
+    assert buffer.getvalue() == ""  # the typed line stays where it was typed
     mascot.command("/mascot off")
-    mascot.prepare(session)
-    assert session.app.erase_when_done is False and mascot.message("base") == "base"
-    buffer.truncate(0)
-    mascot.echo("x")
-    assert buffer.getvalue() == ""  # the input line stayed: no echo
+    mascot.respond(None)
+    assert buffer.getvalue() == ""  # hidden: no marker
 
 
 def test_summaries_describe_the_latest_response():

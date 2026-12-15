@@ -2,10 +2,10 @@
 
 - **Start-up:** one larger dragon beside the wordmark and what Syami does, drawn once. As a Sixel bitmap
   where the terminal supports it (Windows Terminal 1.22+), else in half blocks, else as text.
-- **The latest response:** the small dragon with a one-line summary, in the input line's own area
-  directly under the response. prompt_toolkit erases that area when the user presses Enter (and the
-  input is echoed as plain text), so no mascot ever reaches the scrollback and there is no footer.
-- **While a turn runs:** the same small dragon with the progress text, transient.
+- **Each response** starts with one marker line, "✦ Syami" and a short summary, between the user's request and
+  Syami's answer (D-129: the dragon above the input line was distracting). The input line itself is plain; the
+  bottom line under it is the indexing progress (`interface/progress.py`), not the mascot.
+- **While a turn runs:** the small dragon with the progress text, transient (it disappears with the answer).
 No animation, no roaming, no automatic sleep. `/mascot off` hides it, `/mascot on` brings it back.
 
 It never calls a service or changes a decision. Every entry point is guarded: if drawing fails, the
@@ -28,7 +28,7 @@ from syami.application.session.events import Activity, ActivityBus, ActivityEven
 from syami.interface import copy
 from syami.interface.mascot import sixel
 from syami.interface.mascot.art import Picture, load_art, scaled
-from syami.interface.mascot.draw import half_blocks, ptk_fragments, rich_line
+from syami.interface.mascot.draw import half_blocks, rich_line
 from syami.interface.mascot.settings import STYLES, MascotSettings, load_settings, save_settings
 from syami.interface.mascot.terminal import Capabilities, probe
 
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 _LOAD = object()
 
 BRAND, FLAME, SOFT, MUTED = "#A855F7", "#FFB143", "#D8B4FE", "#8B8B99"
-MIN_WIDTH, MIN_ROWS = 44, 12  # below this the line above the input is plain text
+MIN_WIDTH = 44  # below this the working strip is plain text
 SIDE_GAP = 4
 BANNER_ROWS, MIN_BANNER_ROWS = 10, 5  # the start-up dragon's height in rows: compact, never dominating
 
@@ -56,7 +56,7 @@ LISTENING = "listening"  # waiting for the next request; says nothing about inde
 def summarize(outcome: Any) -> str:
     """One line about the latest response, for beside the small dragon."""
     from syami.application.session.coordinator import (
-        DetailsOutcome, LLMTestOutcome, Message, SearchOutcome, WorkspacesOutcome)
+        DetailsOutcome, LLMTestOutcome, Message, PassageOutcome, SearchOutcome, WorkspacesOutcome)
 
     if isinstance(outcome, SearchOutcome):
         result_set = outcome.result_set
@@ -69,6 +69,9 @@ def summarize(outcome: Any) -> str:
         return f"found {count} file{'s' if count != 1 else ''} in {where}"
     if isinstance(outcome, DetailsOutcome):
         return f"details of {outcome.handle}.{outcome.number}"
+    if isinstance(outcome, PassageOutcome):
+        return (f"found it in {outcome.handle}.{outcome.number}" if outcome.excerpts
+                else f"not in {outcome.handle}.{outcome.number}")
     if isinstance(outcome, WorkspacesOutcome) and outcome.changed == "switched":
         return f"now in {outcome.name}"
     if isinstance(outcome, LLMTestOutcome):
@@ -90,7 +93,7 @@ class Companion:
         self._failed = False
         self._summary = LISTENING
         self._indexing = False
-        self._erasing = False  # the input line's area is erased on Enter: echo the input
+        self._erasing = False  # the input line is never erased (D-129)
 
     # --- configuration ------------------------------------------------------------------------
 
@@ -226,73 +229,37 @@ class Companion:
     # --- the input line --------------------------------------------------------------------------
 
     def prepare(self, session: Any) -> None:
-        """Set up the input line: no toolbar; true colour where the terminal has it; the area erased on
-        Enter while the small dragon is shown (the REPL then echoes the input)."""
+        """Set up the input line: plain (nothing drawn above it, nothing erased); true colour where the terminal
+        has it. The REPL gives the prompt its bottom line (indexing progress)."""
         from prompt_toolkit.output import ColorDepth
 
-        session.bottom_toolbar = None
-        self._erasing = self.enabled
-        session.app.erase_when_done = self._erasing  # read by the Application, fixed when the session was built
+        self._erasing = False
+        session.app.erase_when_done = False
         if self.console.color_system == "truecolor":
             session.color_depth = ColorDepth.TRUE_COLOR
         return None
 
     def message(self, base: Any) -> Any:
-        """The prompt: the small dragon and the latest summary above `base` (the "› " line)."""
-        if not self.enabled:
-            return base
+        """The prompt: `base` (the "› " line) alone (D-129)."""
+        return base
 
-        def render() -> Any:
-            from prompt_toolkit.formatted_text import FormattedText, to_formatted_text
-
-            try:
-                return FormattedText(self.region_fragments() + list(to_formatted_text(base)))
-            except Exception as error:
-                self._failure("prompt", error)
-                return base
-        return render
-
-    def _size(self) -> tuple[int, int]:
+    def respond(self, outcome: Any = None) -> None:
+        """The marker between the user's request and Syami's answer: "✦ Syami", with a short summary when the
+        answer has one ("found 3 files in College"). One line, never a picture (no repeated graphics)."""
+        if not self.enabled or getattr(outcome, "code", None) == "clear":  # nothing to introduce
+            return
         try:
-            from prompt_toolkit.application.current import get_app_or_none, get_app_session
-
-            app = get_app_or_none()
-            size = (app.output if app is not None else get_app_session().output).get_size()
-            return size.columns, size.rows
-        except Exception:
-            return self.console.size
-
-    def _text_lines(self, label: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-        first = [(f"bold {BRAND}", "Syami"), (MUTED, " · "), (SOFT, label)]
-        hint = "indexing in the background · /status" if self._indexing else (
-            "/help for commands" if label == LISTENING else "")
-        return first, [(MUTED, hint)]
-
-    def region_fragments(self, label: str | None = None) -> list[tuple[str, str]]:
-        """The lines above the input: the small dragon beside "Syami · <summary>" (or the text alone). Background
-        indexing is said on its own, never folded into the summary: as the second line beside the dragon, or after
-        the summary when only one line is drawn (D-121)."""
-        width, rows = self._size()
-        first, second = self._text_lines(label or self._summary)
-        if self.mini_style() != "blocks" or width < MIN_WIDTH or rows < MIN_ROWS or self._art is None:
-            indexing = [(MUTED, " · indexing in the background")] if self._indexing else []
-            return first + indexing + [("", "\n")]
-        mini = half_blocks(self._art["mini"])
-        middle = len(mini) // 2 - 1
-        fragments: list[tuple[str, str]] = []
-        for number, row in enumerate(mini):
-            fragments += ptk_fragments(row)
-            if number == middle:
-                fragments += [("", "  ")] + first
-            elif number == middle + 1:
-                fragments += [("", "  ")] + second
-            fragments.append(("", "\n"))
-        return fragments
+            summary = summarize(outcome) if outcome is not None else LISTENING
+            parts: list[tuple[str, str]] = [("✦ ", FLAME), ("Syami", f"bold {BRAND}")]
+            if summary != LISTENING:
+                parts += [(" · ", MUTED), (summary, SOFT)]
+            self.console.print(Text.assemble(*parts))
+        except Exception as error:
+            self._failure("respond", error)
 
     def echo(self, text: str) -> None:
-        """The input as plain text, where the input line's area was erased."""
-        if self._erasing:
-            self.console.print(Text.assemble(("› ", f"bold {BRAND}"), (text, "")))
+        """Kept for callers: the input line is no longer erased (D-129), so the input stays where it was typed."""
+        return None
 
     # --- while a turn runs ----------------------------------------------------------------------------
 

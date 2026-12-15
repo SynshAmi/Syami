@@ -14,9 +14,10 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
   choices and the Windows folder window (`interface/onboarding.py`). The start-up lines (D-121) say whether the
   active workspace was restored, name its folders, count its files and say what Syami is doing with them. Without
   `prompts` (tests, scripts) the typed commands work as usual.
-- **The mascot** (`interface/mascot`) is presentation only: the start-up dragon, the small dragon with a
-  summary just above the input line (erased on Enter, the input echoed, so nothing reaches the
-  scrollback), and `/mascot` answered by it.
+- **The mascot** (`interface/mascot`) is presentation only: the start-up dragon, a one-line marker
+  ("✦ Syami · summary") between each request and its answer, the small dragon while a turn runs, and
+  `/mascot` answered by it (D-129).
+- **The line under the input** shows indexing progress while files are prepared (`interface/progress.py`).
   Off, or in a terminal it cannot draw in, everything above works exactly the same.
 """
 from __future__ import annotations
@@ -35,6 +36,7 @@ from syami.application.session.coordinator import ModelState, Quit, SessionCoord
 from syami.domain.request import Request, RequestKind
 from syami.interface.mascot import Companion
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
+from syami.interface.progress import IndexProgress
 from syami.interface.render import render, render_message, render_workspace_start
 from syami.interface.win_input import make_input
 
@@ -210,15 +212,19 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
                                "(the logs folder of Syami's data folder).", "error"))
             return None
         if outcome is not None:
+            companion.respond(outcome)  # the marker between the request and the answer (D-129)
             render(console, outcome)
             companion.after(outcome)
         return outcome
 
     restored = bool(coordinator.workspace_summaries())  # a workspace kept from an earlier session (D-121)
+    created = False
     if prompts is not None and not restored:
         coordinator.notices()  # "no folders yet": onboarding answers it
-        create_flow(console, coordinator, prompts, first_run=True)
-    render_workspace_start(console, coordinator.workspace_start(restored))
+        created = create_flow(console, coordinator, prompts, first_run=True)
+    if not created:  # onboarding has just said what it created (D-129): not said twice
+        render_workspace_start(console, coordinator.workspace_start(restored))
+    progress = IndexProgress(coordinator).start()  # the line under the input while files are prepared (D-129)
     interrupted = False
     try:
         while True:
@@ -226,7 +232,8 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
                 render_message(console, notice)
             try:
                 companion.prepare(session)
-                text = session.prompt(companion.message(PROMPT))
+                text = session.prompt(companion.message(PROMPT), bottom_toolbar=progress.toolbar,
+                                      refresh_interval=1.0)
             except KeyboardInterrupt:
                 if interrupted:
                     break
@@ -247,6 +254,7 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             if isinstance(run_line(text), Quit):
                 break
     finally:
+        progress.stop()
         unsubscribe()
         lane = coordinator.lane
         if lane is not None and lane.busy:

@@ -57,6 +57,88 @@ _UNDO = re.compile(r"^undo(?:\s+(?:task\s+|#)?(?P<id>\d+)|\s+(?:that|it|this|the
 KNOWN = ("desktop", "documents", "downloads", "pictures", "music", "videos")
 
 
+_DEST_ANY = re.compile(r"^(?P<items>.*\S)\s+(?:to|into|inside|under|in)\s+(?P<dest>.+?)\s*$", re.I | re.S)
+_WORKSPACE_WORDS = re.compile(r"^(?:right\s+)?(?:here|this\s+folder|the\s+current\s+folder|"
+                              r"(?:the\s+|my\s+|this\s+|our\s+)?(?:current\s+|active\s+)?workspace(?:'s)?(?:\s+folder)?)$",
+                              re.I)
+_FOLDER_CALLED = re.compile(r"^(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)\s+(?:called|named)\s+(?P<name>.+)$", re.I)
+_HERE_TAIL = re.compile(r"\s+(?:here|in\s+(?:here|this\s+folder|(?:the\s+|my\s+|this\s+)?(?:current\s+)?workspace"
+                        r"(?:\s+folder)?))$", re.I)
+
+
+@dataclass(frozen=True)
+class Places:
+    """Where words like "here", "my workspace" or "the archive" point (D-129): the active workspace's folders.
+    Pure: built by the session from its active workspace; the plan's own checks (protected places, collisions)
+    still apply to whatever is resolved here, and the preview shows it before any yes."""
+    roots: tuple[str, ...] = ()
+
+    def folders_named(self, name: str, depth: int = 3, limit: int = 6) -> list[str]:
+        """Existing folders called `name` (any case) inside the workspace, up to `depth` levels down."""
+        wanted, found = name.casefold(), []
+        frontier = [(root, 0) for root in self.roots]
+        while frontier and len(found) < limit:
+            folder, level = frontier.pop(0)
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name.casefold())
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
+                    if entry.name.casefold() == wanted:
+                        found.append(entry.path)
+                    if level + 1 < depth:
+                        frontier.append((entry.path, level + 1))
+        return found
+
+
+def _safe_name(name: str) -> bool:
+    """A single folder name: no path separators, no drive, nothing that walks up (D-129: "a folder called ..")."""
+    name = name.strip()
+    return bool(name) and not re.search(r"[\\/:*?\"<>|]", name) and name not in (".", "..")
+
+
+def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
+    """The folder `phrase` means in the active workspace, a question when that is unclear, or None (not a
+    workspace phrase: the usual rules apply)."""
+    if places is None:
+        return None
+    text = _unquote(phrase).strip()
+    if text.endswith(".") and not text.endswith(".."):  # a sentence's full stop, never a ".." name
+        text = text[:-1].rstrip()
+    roots = places.roots
+
+    def one_root(what: str) -> str | TaskParseError:
+        if not roots:
+            return TaskParseError(f"There's no active workspace for {what}. Give a full path instead.")
+        if len(roots) > 1:
+            names = ", ".join(os.path.basename(r.rstrip("\\/")) or r for r in roots)
+            return TaskParseError(f"Your workspace has {len(roots)} folders ({names}). Which one? Give its path, for "
+                                  f"example {roots[0]}.")
+        return roots[0]
+    if _WORKSPACE_WORDS.match(text):
+        return one_root(f'"{text}"')
+    if match := _FOLDER_CALLED.match(text):
+        name = _unquote(match.group("name")).strip()
+        if not _safe_name(name):
+            return TaskParseError(f"\"{name}\" isn't a folder name Syami can use. Use letters, numbers and spaces.")
+        base = one_root("a new folder")
+        return base if isinstance(base, TaskParseError) else os.path.join(base, name)
+    bare = re.sub(r"^(?:the|my)\s+", "", text, flags=re.I)
+    bare = re.sub(r"\s+folder$", "", bare, flags=re.I).strip()
+    if bare.lower() in KNOWN or not _safe_name(bare) or re.match(r"^[A-Za-z]:", text):
+        return None  # a known folder (your real Downloads ...) or a path: the usual rules
+    matches = places.folders_named(bare)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        listed = "; ".join(matches[:4])
+        return TaskParseError(f'There are {len(matches)} folders called "{bare}" in your workspace ({listed}). Which '
+                              "one? Give its full path.")
+    return TaskParseError(f'There\'s no folder called "{bare}" in your workspace. Give a full path, or say "a new folder '
+                          f'called {bare}" to make one.')
+
+
 @dataclass(frozen=True)
 class ParsedTask:
     task_type: TaskType
@@ -129,8 +211,10 @@ def _items(text: str) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskPa
     return phrase, ()
 
 
-def parse_task(text: str) -> ParsedTask | TaskParseError | None:
-    """The task in `text`, an explanation of what is missing, or None when `text` is not a task."""
+def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskParseError | None:
+    """The task in `text`, an explanation of what is missing, or None when `text` is not a task. With `places`
+    (the active workspace), "here", "my workspace", "a folder called X" and existing folder names resolve inside it
+    (D-129)."""
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
     if not body:
         return None
@@ -143,7 +227,7 @@ def parse_task(text: str) -> ParsedTask | TaskParseError | None:
         return organised
     if (match := _CREATE.match(body)) and (match.group("plural") or re.search(r"\bfolder|director", body, re.I)
                                            or body.lower().startswith("mkdir")):
-        return _parse_create(match.group("rest").strip(), bool(match.group("plural")))
+        return _parse_create(match.group("rest").strip(), bool(match.group("plural")), places)
     verb_match = re.match(r"^(?:send\s+)?(\w+)\s+(.*)$", body, re.I | re.S)
     if verb_match is None:
         return None
@@ -173,21 +257,40 @@ def parse_task(text: str) -> ParsedTask | TaskParseError | None:
             return TaskParseError(f"{items.message} Form: {USAGE[task_type]}.")
         return ParsedTask(task_type, items[0], items[1], _unquote(match.group("name")))
     match = _DEST.search(" " + rest)
+    items_text = (" " + rest)[:match.start()] if match is not None else None
+    if match is None and places is not None and (loose := _DEST_ANY.match(" " + rest)):
+        match, items_text = loose, loose.group("items")
     if match is None:
         return TaskParseError(f"Say where to, as a full path or a known folder. Form: {USAGE[task_type]}.")
-    destination = resolve_known(match.group("dest"))
+    destination = _place(match.group("dest"), places)
+    if isinstance(destination, TaskParseError):
+        return destination
+    if destination is None:
+        destination = resolve_known(match.group("dest"))
     if destination is None:
         return TaskParseError(f"I couldn't find the folder \"{_unquote(match.group('dest'))}\". Use a full path, "
                               "e.g. D:\\Archive.")
-    items = _items((" " + rest)[:match.start()])
+    items = _items(items_text or "")
     if isinstance(items, TaskParseError):
         return TaskParseError(f"{items.message} Form: {USAGE[task_type]}.")
     return ParsedTask(task_type, items[0], items[1], destination)
 
 
-def _parse_create(rest: str, plural: bool) -> ParsedTask | TaskParseError:
+def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:
     if not rest:
         return TaskParseError(f"Name the folder. Form: {USAGE[TaskType.CREATE_FOLDER]}.")
+    if places is not None:
+        # "create folder Temporary here", "create a temporary folder in my workspace" (D-129)
+        tail = _HERE_TAIL.search(rest)
+        if tail is not None:
+            name = re.sub(r"\s+(?:folder|directory)$", "", rest[:tail.start()], flags=re.I)
+            name = re.sub(r"^(?:called|named)\s+", "", name, flags=re.I).strip()
+            name = _unquote(name)
+            if not _safe_name(name):
+                return TaskParseError(f'"{name}" isn\'t a folder name Syami can use. Use letters, numbers and spaces.')
+            base = _place("here", places)
+            return base if isinstance(base, TaskParseError) else ParsedTask(
+                TaskType.CREATE_FOLDER, new_paths=(os.path.join(str(base), name),))
     quoted = [a or b for a, b in _QUOTED.findall(rest)]
     if quoted and not _QUOTED.sub(" ", rest).strip() and all(_ABSOLUTE.match(q) for q in quoted):
         return ParsedTask(TaskType.CREATE_FOLDER, new_paths=tuple(os.path.normpath(os.path.expanduser(q)) for q in quoted))
@@ -197,11 +300,16 @@ def _parse_create(rest: str, plural: bool) -> ParsedTask | TaskParseError:
     if match is None:
         return TaskParseError("Where should the folder go? Give its full path (create folder D:\\Projects\\Thesis) or "
                               "a parent folder (create folder Thesis in D:\\Projects).")
-    parent = resolve_known(match.group("parent"))
+    placed = _place(match.group("parent"), places)
+    if isinstance(placed, TaskParseError):
+        return placed
+    parent = placed if placed is not None else resolve_known(match.group("parent"))
     if parent is None:
         return TaskParseError(f"I couldn't find the folder \"{_unquote(match.group('parent'))}\". Use a full path.")
     names = [n.strip() for n in re.split(r",|\band\b", _unquote(match.group("names"))) if n.strip()]
-    names = [_unquote(n) for n in names]
+    names = [_unquote(re.sub(r"^(?:called|named)\s+", "", n, flags=re.I)) for n in names]
+    if places is not None and any(not _safe_name(n) for n in names):
+        return TaskParseError("A folder name can't contain \\, /, : or other special characters, or be \"..\".")
     if not names:
         return TaskParseError(f"Name the folder. Form: {USAGE[TaskType.CREATE_FOLDER]}.")
     return ParsedTask(TaskType.CREATE_FOLDER, new_paths=tuple(os.path.join(parent, n) for n in names))

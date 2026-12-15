@@ -35,6 +35,26 @@ class Prompts:
     choose: Callable[[str, Options, str | None], str]  # message, (value, label) options, default -> value
     ask: Callable[[str, str], str]  # message, default -> text
     pick: Callable[[], str | None]  # the folder window; None if cancelled; may raise PickerUnavailable
+    # An explicit yes or no, typed: "yes" or "no" (D-129). Never answered by Enter alone, so a key pressed for the
+    # question before cannot answer it. None: built from `ask`.
+    confirm: Callable[[str], str] | None = None
+
+
+YES_WORDS, NO_WORDS = ("yes", "y"), ("no", "n")
+
+
+def confirm(prompts: Prompts, question: str) -> str:
+    """"yes" or "no", typed by the user; anything else (Enter included) asks again."""
+    if prompts.confirm is not None:
+        return prompts.confirm(question)
+    message = f"{question} Type yes or no:"
+    while True:
+        answer = prompts.ask(message, "").strip().lower()
+        if answer in YES_WORDS:
+            return "yes"
+        if answer in NO_WORDS:
+            return "no"
+        message = "Please type yes or no:"
 
 
 def terminal_prompts() -> Prompts:
@@ -48,7 +68,7 @@ def terminal_prompts() -> Prompts:
     def ask(message: str, default: str = "") -> str:
         return prompt(message + " ", default=default)
 
-    return Prompts(choose, ask, lambda: pick_folder(initial=picker_start()))
+    return Prompts(choose, ask, lambda: pick_folder(initial=picker_start()))  # confirm: typed, from ask
 
 
 def picker_start() -> str | None:
@@ -67,13 +87,6 @@ def _whole(root: str) -> str | None:
         return "a whole drive"
     profile = user_folder()
     return "your whole user folder" if profile is not None and inside(folder_key(profile), key) else None
-
-
-ALWAYS_OUT = ("Windows and installed programs, app data (including temporary files and browser caches), the "
-              "Recycle Bin, keys, credentials and .env files")
-DEFAULT_OUT = ("Git internals, node_modules and other dependencies, virtual environments, build output and "
-               "package caches (change these with /exclusions)")
-CLOUD_NOTE = "Files that are only in OneDrive's cloud are listed by name and date, never downloaded."
 
 
 def _say(console: Console, text: str, style: str = "") -> None:
@@ -184,21 +197,20 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
             _say(console, "A workspace needs a name; nothing changed.", "muted")
             return False
 
-        console.print(Text.assemble(("Workspace ", ""), (name, "bold"), (" will index these folders and everything "
-                                                                          "inside them:", "")))
+        console.print()
+        console.print(Text.assemble(("Workspace ", ""), (name, "bold"), (f" · {len(checked)} folder"
+                                                                          f"{'s' if len(checked) != 1 else ''}", "muted")))
         for root in checked:
             _say(console, f"  {root}")
-        console.print(Text.assemble(("Always left out: ", "brand.soft"), (ALWAYS_OUT + ".", "")))
-        console.print(Text.assemble(("Left out by default: ", "brand.soft"), (DEFAULT_OUT + ".", "")))
-        _say(console, CLOUD_NOTE, "muted")
+        _say(console, "Syami will read the files in these folders so you can search them. System and app folders, "
+                      "secrets and developer folders (like node_modules) are left out; /exclusions shows the details.",
+             "muted")
         broad = next((whole for whole in map(_whole, checked) if whole), None)
         if broad:
             _say(console, f"This includes {broad}: usually many thousands of files, so the first preparation takes a "
                           "long time (you can search meanwhile, and closing Syami is safe).", "warn")
-        _say(console, "Nothing is read until you choose Yes.", "muted")
-        go = prompts.choose("Start preparing these files for search?", [("yes", "Yes, start"),
-                                                                         ("no", "No, change nothing")],
-                            "no" if broad else "yes")  # a whole user folder or drive is chosen deliberately
+        # Typed, never preselected (D-129): the Enter that answered the name cannot start indexing.
+        go = confirm(prompts, "Start preparing these files for search?")
         if go != "yes":
             _say(console, "Okay, nothing changed.", "muted")
             return False
@@ -209,12 +221,31 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
     from syami.interface.render import render
 
     outcome = coordinator.create_workspace(name, checked)
-    render(console, outcome)
-    if getattr(outcome, "changed", None) == "created":
-        _say(console, "Preparing your files for search in the background. You can search right away; results "
-                      "fill in as I go.", "muted")
-        return True
-    return False
+    if getattr(outcome, "changed", None) != "created":
+        render(console, outcome)
+        return False
+    found = _first_count(coordinator)
+    if found is None:
+        _say(console, f"Workspace {name} created. Looking through your folders; you can search right away.")
+    else:
+        _say(console, f"Workspace {name} created. Preparing {found:,} file{'s' if found != 1 else ''} for search; "
+                      "you can search right away.")
+    return True
+
+
+def _first_count(coordinator, wait: float = 3.0) -> int | None:
+    """How many files the new workspace's first look found, if it finishes within `wait` seconds (a small folder
+    does); None when it is still looking (a large one)."""
+    import time
+
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        start = coordinator.workspace_start(restored=False)
+        progress = getattr(start, "progress", None)
+        if progress is not None and progress.stage not in ("not_started", "first_look", "looking", "no_folders"):
+            return progress.files
+        time.sleep(0.2)
+    return None
 
 
 def workspace_menu(console: Console, coordinator, prompts: Prompts, run: Callable[[str], None]) -> None:

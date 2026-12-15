@@ -3547,6 +3547,102 @@ Status: **done 2026-12-15** (owner-assigned; M10's acceptance is the owner's) ·
     printed as intended); `complete` as a rehearsal (setup 24 s, no failure, 8 person steps skipped). The user PATH
     was checked afterwards: unchanged.
 
+
+### D-129 After the clean-install test: simpler onboarding, visible progress, one-step model installs, context
+
+Status: **built 2026-12-15** (owner-assigned after the owner's clean-install test on a new Windows 11 Standard account:
+install, setup checks, search model, indexing, search and opening files all worked without the language model) ·
+Related: D-007, D-065, D-092, D-094, D-109, D-121, D-122, D-124, D-127, D-128
+
+**P0, core experience**
+- **The start question could be answered by accident (defect).** The confirmation after naming a workspace was an
+  arrow-key choice preselected on *Yes* for specific folders (D-121), so the Enter that answered the name could start
+  indexing. It is now a typed question: `yes` or `no` (also `y`/`n`), asked again for anything else, Enter alone
+  included (`onboarding.confirm`; owner rule, overriding D-121's preselection). The summary before it is shorter
+  (the folders, what is left out, /exclusions for details; the whole-user-folder warning kept). After `yes`:
+  "Workspace X created. Preparing N files for search" (the count once the first look ends, within 3 s for a small
+  folder; otherwise "Looking through your folders"). The start-up lines are not printed again right after.
+- **Progress while files are prepared** (`interface/progress.py`): a line under the input, fed by a background
+  thread every 3 s (the prompt never waits for the database): "Looking through your folders… N files found so far";
+  "Preparing files for search: X of N ready ▕█████░░░░░▏ about 5 minutes left" (or "estimating time…" until a pace
+  is measured); "✓ All N files are ready to search" for 10 s when it finishes, with unreadable files counted. Nothing
+  appears for work that finishes within 2 s (a small folder).
+- **Estimates per kind of file** (`status.remaining_seconds`): each kind (pictures, PDFs, text, office files ...) at
+  its own recent pace, a kind without one at the overall pace, "estimating" when no pace exists. Answers D-124's
+  finding (pictures about 20 times faster than large text): a test folder with 200 pictures at 5/s and 40 text files
+  at 0.25/s now estimates 200 s; the old blended pace gave 1,361 s.
+- **One-step installs of the optional models** (`application/models/installer.py`,
+  `infrastructure/models/download.py`): `/models install language|visual` in a session, `syami models install
+  language|visual [--yes]` in a terminal, and `setup.cmd` step 6, which offers both with their sizes (about 2.7 GB;
+  about 610 MB) and installs only after a typed `yes`.
+  - Sources are those the catalog pins (D-065): the llama.cpp b12774 CPU archive from GitHub's release (archive
+    SHA-256 pinned; only the catalog's files are taken out of it), the Qwen3.5 4B weights from Ollama's registry by
+    their SHA-256 digest, CLIP from Hugging Face at its pinned revision. A copy already on the computer (Ollama's
+    store, the Hugging Face cache) is used instead of downloading. Every file is then imported through the existing
+    verified import (size and SHA-256), and the downloaded copy removed. This is the owner's decision replacing
+    D-092's "local import only".
+  - The downloader: HTTPS only; resumes a partial file with a Range request after a dropped connection, a retry or
+    the next run; restarts cleanly if the server ignores the range; retries with backoff; fails at once on 401, 403,
+    404 or 410; deletes a file that does not match its checksum; Ctrl+C keeps the partial file for later.
+  - Before anything starts: the download size and the free space needed (downloads, store copies and a margin) are
+    shown, and the install is refused without that space. After it: a health check: the language model answers its
+    self-test; the visual model loads and encodes a phrase. `/models` lists what is missing with the commands.
+  - **Not verified: a real download.** No model was downloaded in this work (owner rule: no model downloads without
+    approval). The URL forms are standard for GitHub releases and Ollama's registry, but untested against the real
+    servers. The first real install, the owner's clean-account test with "yes" at setup's step 6, is the test.
+
+**P1, intelligence**
+- **Follow-up questions about one result** (`router.passage_question`, `coordinator._passage`, `find_passages`):
+  "where is drones mentioned in file one?", "what does 2 say about budgets?", "does R1.3 mention kalman?", "find
+  raft in the second" are answered from that file's stored passages (no new search, no model): up to three excerpts,
+  the exact phrase first, then every word, then some (a plural matches its singular), with the page, slide, line or
+  sheet when stored, the words in bold; or "isn't mentioned in <file> (in the text Syami could read)". The results
+  list is not repeated. The reference must parse as a result reference, so "find notes in the Downloads folder"
+  stays a search. Number words: "file one", "item two" (and a lone "one"); "the first one" keeps meaning the first.
+- **Places in file tasks** (`tasks/syntax.Places`, `_place`): with the active workspace, "here", "this folder", "my
+  workspace", "the current workspace folder" mean its folder (with several folders, Syami asks which); "a folder
+  called X" means a new folder X in the workspace (never the real Documents when X is "Documents"); a bare name
+  ("the archive") means the one existing folder of that name inside the workspace (asked when several, said when
+  none). Known-folder words alone ("to Downloads") keep their meaning: the user's real folders, as the preview
+  shows. Names with separators, drive letters or ".." are refused; junctions are not followed when looking for a
+  name. "create a folder named Temporary inside the current workspace folder" (the clean-install test's request) now
+  previews `<workspace>\Temporary`.
+- **"it", "this file"**: the one result last looked at (details, open, a follow-up question) or the only result of
+  the latest search, written into the request as its reference so the preview names it; otherwise "Which file?".
+- Unchanged: preview, explicit yes, the re-plan at approval, protected-location and collision checks, the journal
+  and undo; the language model still only reads requests (D-109).
+
+**P1, usability**
+- `cls`, `clear` and "clear screen" typed alone clear the screen (the clean-install test's `cls` was searched);
+  `/clear` and `/cls` already did. Nothing else is reset.
+- **The mascot:** no longer drawn above the input line. Each answer starts with one marker line, "✦ Syami" with a
+  short summary ("found 3 files in College"), between the request and the answer; the small dragon appears only while
+  a request runs and at start-up. Trade-off: a picture before every answer would repeat a 4-row graphic, which the
+  owner asked to avoid.
+- Repetition: the "details <n> · open <n> · …" reminder is shown under the session's first results only.
+
+**P2, results**
+- A "Best match" line above a ranked list names the top result and why, in words ("its name and its contents
+  match"). The Match column starts with high, medium or low, from what matched, never a score: high for an exact
+  name, path or phrase, or name and contents together; medium for contents, OCR text or a visual match; low for name
+  or details only, or a result that misses a preference. Complete lists get no label. Retrieval is unchanged.
+
+**Tests** (new or changed): `test_onboarding.py` (typed confirmation never preselected; Enter alone re-asks; the
+created message), `test_startup_status.py` (the file count after yes), `test_progress_line.py` (5),
+`test_workspace_priority.py` (the per-kind estimate; fails on the old code), `test_mascot.py` (the marker line; the
+input line never erased), `test_conversation_context.py` (9: follow-ups, number words, workspace places, "it", two
+folders, a junction), `test_model_install.py` (14: resume after a dropped connection, a server ignoring ranges,
+checksum mismatch, cancel and resume, HTTPS only, 404 at once, the pinned URLs, plan sizes, extraction of only the
+pinned files, a local copy used instead of a download, no space, a failed download, `/models install` in a session),
+`test_setup_command.py` (setup's offer), `test_result_labels.py` (2); `test_session.py` and `test_organise.py`
+updated for the clearer destination answers.
+
+**Not done or not verified:** a real model download and install (above); the progress line and the marker in a
+real terminal session (they were exercised through tests and the scripted session, not watched in Windows Terminal);
+estimates for kinds Syami has not yet read in a session start as "estimating"; "move all PDFs" still needs a
+complete list (`/list pdf files`), as before (D-098); the language model's own reading of the new place words is not
+re-evaluated (D-108's set was not rerun; the deterministic parser handles them first).
+
 ---
 
 ## Provisional defaults
