@@ -3775,6 +3775,8 @@ position (`Showing 1–5 of 34 matches.`) and `next` / `previous`.
 - *Lists by file details and visual search* keep pages of 10, with the same position line and commands.
 - *Checks:* full suite 2,200 passed, 6 skipped. pyrefly 208, the baseline. `tools/demo.py check` PASS. Not tried by a
   person in a real terminal.
+- *Also corrected:* the clean-install check's search step expected an unrelated file below the right one, so it failed on
+  every build since D-132, which lists no unrelated files. It now requires the right file to be the first one listed.
 
 ---
 

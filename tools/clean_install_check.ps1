@@ -225,9 +225,12 @@ def main():
             kinds.append(type(out).__name__)
         c.shutdown(timeout=60)
         return round(time.time() - t, 1), kinds, con.file.getvalue()
+    names = [*scans, "robotics_notes.txt", "budget_plan.txt", "cake.txt"]
+    def first_listed(text):  # unrelated files may not be listed at all (D-132)
+        return min((n for n in names if n in text), key=text.find, default="")
     ready, kinds, text = run(["how to track a robot position with noisy sensors", "move 1 to {target}", "yes", "/undo", "yes"], True)
     print("READY", ready)
-    print("SEARCH", text.find("robotics_notes.txt") != -1 and text.find("robotics_notes.txt") < text.find("budget_plan.txt"))
+    print("SEARCH", first_listed(text) == "robotics_notes.txt")
     print("TASK", kinds[1:] == ["TaskPreviewOutcome", "TaskReportOutcome", "TaskPreviewOutcome", "TaskReportOutcome"])
     print("BACK", os.path.exists(os.path.join(files, "robotics_notes.txt")))
     _, _, text = run(["cake recipe with eggs"], False)
@@ -238,11 +241,9 @@ def main():
         print("OCRENGINE ready")
     except Exception as error:  # says which: the bindings are missing (a bad build) or Windows has no OCR language
         print("OCRENGINE", error)
-    names = [*scans, "robotics_notes.txt", "budget_plan.txt", "cake.txt"]
     for name, query in (("IMG_2031.png", "boarding pass gate"), ("doc0001.pdf", "zephyr warranty")):
         _, _, text = run([query, "details 1"], False)
-        first = min((n for n in names if n in text), key=text.find, default="")
-        print("OCR", name, first == name and "Passage (OCR)" in text)
+        print("OCR", name, first_listed(text) == name and "Passage (OCR)" in text)
 if __name__ == "__main__":
     main()
 '@
