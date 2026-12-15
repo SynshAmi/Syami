@@ -41,4 +41,5 @@ Note anything confusing in the wording, as well as failures: the test also check
 
 | Date | Build (zip name, sha256) | Machine (Windows, RAM, CPU) | Steps passed | Setup time | Problems |
 |---|---|---|---|---|---|
+| 2026-12-15 | syami-0.1.0-1690203ed0.zip, 8bb6f223… | **Rehearsal, not a clean test:** the development laptop (Windows 11, 23.7 GB, i5-13450HX), warm uv and Hugging Face caches, uv forced offline | 1, 2, 3, 6 (no uv or Python install needed), 7 (with uv forced offline; the network itself was not switched off), 8; 9-13 driven by a script through the installed copy, not a terminal; 5 and 14-15 not done | 79 s (warm caches) | None. Not shown: installing Python and uv, the model download, a terminal session, the PATH command, uninstalling (D-126) |
 | | | | | | |

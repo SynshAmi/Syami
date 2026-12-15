@@ -3395,6 +3395,41 @@ D-055, D-104, D-105, D-106, D-108, D-122, D-123, D-124 · Raw reports: `eval/loc
   filename-vector channel; D-055's quotes-around-operator rule; the handwritten queries (E1, E3); E12's four choices;
   approval of a 16/8 GB approximation method (E22); the GPU build download.
 
+### D-126 M10 preparation: documentation review and a release-install rehearsal
+
+Status: **done 2026-12-15** (preparation only; M10 is accepted by the owner) · Related: D-059, D-117, D-120, D-124,
+D-125, ROADMAP M10
+
+- **Release-install rehearsal** (not the clean-machine test): `tools\build_release.py` at `1690203` →
+  `syami-0.1.0-1690203ed0.zip` (0.6 MiB, 153 files, sha256 `8bb6f223…`), unzipped to a disposable folder with a space
+  in its path, on the development laptop with warm uv and Hugging Face caches and uv forced offline
+  (`UV_OFFLINE=1`). CLEAN_INSTALL_TEST steps:
+  - 1 the hash matches; 2 one folder with the expected contents;
+  - 3 `syami.cmd` before setup: the "not set up yet" message, exit 1;
+  - 6 `setup.cmd`: steps 1-4 ok in 79 s, the PATH question answered "no" (skipped as worded), "Setup complete", exit 0;
+  - 7 `setup.cmd --check`: "Everything is in place.", exit 0; 8 setup again: 7 s, exit 0; `syami.cmd models`: exit 0;
+  - 9-13 through the installed copy's own `.venv` and code, driven by a script (not a terminal), with a scratch data
+    folder: a workspace on a three-file folder ready in 7.1 s; a meaning search ("how to track a robot position with
+    noisy sensors") ranked the robotics note first; `move 1 to <folder>` previewed, `yes`, done; `/undo` previewed,
+    `yes`, the file back; after a restart the workspace was restored and searchable at once.
+  - Not covered here, and only a clean account or machine can show them: installing Python and uv, the search-model
+    download, the first-run onboarding in a real terminal, the PATH command and `syami lockin` in a new terminal,
+    closing the window during indexing, uninstalling. The user PATH was checked afterwards: unchanged.
+- **Documentation review against D-121 to D-125** (README, SETUP, USER_GUIDE, CLEAN_INSTALL_TEST; changes in
+  D-125's commit): added the long-path limit, the hours a large first indexing takes and its CPU use, how to read the
+  time estimate, and the quoted-phrase limits; CLEAN_INSTALL_TEST step 10 now uses `/status`'s current words (it
+  expected "readable", which `/status` no longer prints). M10's documentation scope otherwise exists: the user guide
+  covers interpretation, operators, content states, safety, undo limits and limitations; ARCHITECTURE has diagrams;
+  SETUP §10 records the packaging assessment (no standalone executable, D-059); EVALUATION §5 is the evaluation
+  report.
+- **Needs the owner (M10 cannot be finished without them):**
+  1. the clean-machine test: a new Windows account or a VM, following CLEAN_INSTALL_TEST exactly (about an hour);
+  2. the demo recording (README's "What a session looks like" is the script);
+  3. at least one outside user following the guides (M10's acceptance: someone installs from the documentation
+     alone and completes the demo);
+  4. the old repository `data/` folder (D-022): keep or delete;
+  5. release acceptance, and the open decisions listed in D-125.
+
 ---
 
 ## Provisional defaults
