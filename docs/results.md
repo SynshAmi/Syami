@@ -119,7 +119,7 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | D-097 | The mascot redesign: a filled-colour voxel dragon (Sixel, half blocks, text) | built; owner visual review pending | 2026-12-05 |
 | D-098 | M3 + M4: result handles and actions; the task engine (preview, approval, journal, recovery, undo) | built; working decisions open to owner review; the recycle margin is provisional (P-013) | 2026-12-05 |
 | D-099 | Opening files: risky and blocked files (D-083) | decided (owner review 2026-12-05) | 2026-12-05 |
-| P-001 | Dense input = planner topic text | provisional | 2026-11-30 |
+| P-001 | Dense input = planner topic text | decided (E5, D-125) | 2026-12-15 |
 | P-002 | Lexical engine = LanceDB full-text search | decided (D-048) | 2026-12-01 |
 | P-003 | Metadata adjustment (normalisation, caps, weights) | provisional | 2026-11-30 |
 | P-004 | RRF k = 60, equal channel weights | provisional | 2026-11-30 |
@@ -131,9 +131,9 @@ This file is the authoritative record of Syami's decisions, provisional defaults
 | P-010 | Processing lease and retry policy | provisional | 2026-11-30 |
 | P-011 | LanceDB snapshot retention floor: 1 hour | provisional | 2026-12-01 |
 | P-012 | Extraction safety limits and per-file time limit | provisional | 2026-12-02 |
-| E1–E14 | Pre-registered experiments (status per experiment below) | planned; E2 dev done; E12 partial | 2026-12-02 |
+| E1–E14 | Pre-registered experiments (status per experiment below) | accounted for in M9 (D-125): run, partial, blocked or deferred, each with its reason | 2026-12-15 |
 | E15 | Local-LLM query interpretation | superseded by E18 (D-069) | 2026-12-03 |
-| E16–E22 | Experiments for the current cycle | planned | 2026-12-03 |
+| E16–E22 | Experiments for the current cycle | accounted for in M9 (D-125) | 2026-12-15 |
 | H-001 | 60-query planner benchmark (Oct 2026) | verified | 2026-11-30 |
 | H-002 | Current-planner defect reproductions | verified | 2026-11-30 |
 | H-003 | Safety and file-time observations confirmed by tests | verified | 2026-11-30 |
@@ -3207,7 +3207,8 @@ EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexin
   SQLite 3.49.1, LanceDB 0.37.1; the language model not installed in the scratch data folders (not needed for
   indexing). C: had 59-62 GB free; the real-folder runs used a 50 GB guard floor (owner, 2026-12-15), the synthetic
   runs the default 60 GB. Real-time antivirus state and file-cache state were not controlled.
-- **Real folder (owner's consent: Documents only, read only, scratch data folder):** 65,530 files, 64.3 GB, mostly
+- **Real folder (owner's consent: Documents only, read only, scratch data folder):** 65,563 files listed (65,530 with
+  readable metadata, 64.3 GB; see the discrepancy note below), mostly
   machine data: 30,836 images, 29,112 of types Syami can't read, 5,068 text files (about 1 GB, mostly JSON), 245
   CSV, 154 PDF, 14 Office files. New harness `eval/indexing/real_folder_run.py`: `SessionCoordinator()` as
   `syami lockin` builds it; session A killed with `taskkill /T /F` mid-reading, session B resumed and stopped
@@ -3215,14 +3216,19 @@ EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexin
   12+6, 8+3). Only counts, ranks and extensions were recorded.
   - **Read only:** a metadata snapshot (path, size, modified time of every file) was identical before and after
     every run.
-  - **Discovery converged exactly:** 65,429 files catalogued = 65,462 after the default exclusions (101 excluded)
-    minus 33 files whose paths are 260 characters or longer (Windows long paths are off on this machine). The first
-    look took 15.8 s; the look after a restart 12.6 s.
+  - **Discovery converged exactly:** 65,429 files catalogued. Accounting (re-verified by a separate read-only walk
+    with Syami's own ExclusionPolicy, D-125): 65,563 files listed; 101 excluded by the default rules (65,462
+    eligible); 33 of the eligible files have paths of 260 characters or more and cannot even be stat'ed while
+    Windows long paths are off (the harness's snapshot of 65,530 files is the 65,563 less these 33): 65,462 − 33 =
+    65,429. The first look took 15.8 s; the look after a restart 12.6 s.
   - **Reading** (run 1): 8,059 files in session A (25 min), 7,818 of them images through OCR (about 5.4 files/s);
     244 large text files in session B (15 min, 0.27 files/s). 28,014 files were still waiting at the end.
-    **Estimate, not measured:** about 6 h more of an open session to finish reading this folder (23,018 images at
-    the image pace, 4,661 text files at the text pace), then the name step for the 29,112 unreadable-type files and
-    image encoding (neither reached).
+    **Estimate, not measured:** at least about 6 h more of an open session to finish reading this folder: 23,018
+    images at the session-A pace (about 1.2 h) and 4,661 text files at the session-B pace (about 4.8 h; one
+    15-minute sample of large JSON files, so uncertain either way). Not included: 186 CSV and 137 PDF files (scanned
+    pages go through OCR), the name step for the 29,112 unreadable-type files (about 7 min at D-122's 15 ms a name)
+    and visual encoding of the 30,836 images, for which no rate at this scale has been measured (D-104 measured 21
+    images).
   - **Resources** (process tree): CPU at 58-61 % of the whole machine (median per run; about 9-10 of 16 logical
     CPUs) throughout; peak private memory 2.32 GB, working set at most 1.04 GB, 3 processes; 22 GB read and 1.8 GB
     written in run 1's session A. Data folder 644 MB after 8,303 files read (`/status`: search data 583 MB, of
@@ -3258,7 +3264,7 @@ EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexin
 - **Findings not fixed (not small, or outside this milestone):**
   1. Files with paths of 260 characters or more are not indexed when Windows long paths are off (33 here):
      indexing does not use the `\\?\` prefix (file tasks do). `/status` says some paths were unreadable.
-  2. Quoted-phrase misses (8 of 56, above): cause unknown.
+  2. Quoted-phrase misses (8 of 56, above): cause found in D-125 (no overlap between merged passages).
   3. The estimate uses the recent pace, which varies by about 20 times between images and large text files: during
      the image phase it said about 1 h, during the text phase 24-31 h; the measured mix suggests about 6 h.
   4. Indexing uses about 60 % of the machine's CPU for as long as it runs (no throttling: deferred in D-122 and
@@ -3267,7 +3273,7 @@ EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexin
      on this folder that is hours. Their exact names work meanwhile.
   6. The synthetic first result came later than at S8 (above); one run.
 - **Not verified:** reading to the end on a real folder; visual-search encoding and OCR quality on real images;
-  search quality with owner-written queries and judgments (E12, the E16 test split); folders with mostly prose
+  search quality with owner-written queries and judgments (E12, handwritten queries); folders with mostly prose
   documents; other machines (8 and 16 GB), the GPU, a clean install, outside users.
 - **Acceptance** (EVALUATION §3, "Reliability on real folders": convergence; invariants hold; no unexpected
   deletions): **invariants held and nothing was deleted or changed in 3 runs with 3 hard kills; discovery converged
@@ -3278,6 +3284,117 @@ EVALUATION §3 "Reliability on real folders" · Raw reports: `eval/local/indexin
   the 206 baseline plus `real_folder_run.py`'s two sibling-module imports (`disk_guard`, `winmetrics`), the same
   error every `eval/indexing` script has.
 
+### D-125 M9 closure: the remaining evaluations, D-124's loose ends, log privacy and the offline workflow
+
+Status: **done 2026-12-15** (owner-assigned, owner away: routine decisions taken independently) · Related: D-023,
+D-055, D-104, D-105, D-106, D-108, D-122, D-123, D-124 · Raw reports: `eval/local/reports/` (git-ignored)
+
+**D-124 loose ends**
+- **Quoted-phrase misses, cause found.** A scratch copy of 300 readable files from the owner's Documents (consented
+  folder, read only; copies under numbered names, deleted afterwards), indexed by the product, then 300 literal
+  8-word phrases from their own text, quoted: 242 found their file; **55 missed because the phrase crosses a
+  passage boundary** (it is in the file's text but in no single stored chunk); 3 were not kept whole by the
+  planner (quote characters in the phrase). Cause: the chunker overlaps pieces only when it splits one long line or
+  paragraph; consecutive lines or paragraphs are merged into chunks **without overlap**, and a quoted phrase is
+  verified inside one chunk (D-007, §14.5). Line-based data files (JSON, here) hit this most. **Not fixed:** the fix
+  (carry the last line or two into the next merged chunk) changes every stored chunk (a CHUNKER_VERSION bump that
+  reprocesses every file), grows the index and needs E16/S6 re-runs: a product decision. Proposed to the owner;
+  documented for users (USER_GUIDE §13: quote a part within one line or paragraph).
+  - Also confirmed: an operator word inside quotes (`"id: 4, name: x"`) is read as an operator and the quote
+    dropped, so the search can return nothing. This is D-055's recorded edge rule ("quotes around an operator are
+    kept as text; the operator stands"), still awaiting the owner's review; none of the 300 sampled misses came from
+    it. Documented for users; not changed.
+- **File counts:** re-verified (D-124 entry corrected): 65,563 listed, 101 excluded by default rules, 33 long paths
+  that cannot be stat'ed, 65,429 catalogued; the harness snapshot's 65,530 is 65,563 less the 33.
+- **Long paths:** 33 of 65,563 files (0.05 %) on the owner's Documents. Practical effect: those files are absent
+  from search, and `/status` says only that some paths couldn't be read. Workaround documented (SETUP §8,
+  USER_GUIDE §13, README): a shorter folder path. Turning on Windows long paths (an administrator setting) is
+  untested with Syami and was not tried (no system changes).
+- **Measurements and estimates re-checked:** CPU is the process tree's CPU time over wall time and 16 logical CPUs
+  (correct as "% of the whole machine"). The 6 h estimate was stated too firmly: it is now "at least about 6 h",
+  with its basis (session-A image pace, one 15-minute session-B sample of large JSON files) and what it leaves out
+  (CSV and PDF files, the name step, visual encoding of 30,836 images, never measured at this scale) in D-124.
+
+**Evaluations (M9 scope)**
+- **E16 test split, scored once** (`run_e16_baseline.py --rebuild --split test`; the runner now refuses a second
+  test run). Product code at `ad3b7d7` (uncommitted then: evaluation runners and documents only). Fresh index of the
+  synthetic corpus (311 files, 25.8 s). 245 gated test queries; 2 clarifications, both answered by gold match.
+  **nDCG@10 0.685 (95 % CI 0.660-0.710)**, MRR@10 0.574 (0.527-0.622), Recall@10 0.411, Recall@50 0.685 (0.636-0.732),
+  Success@1 0.420 (0.359-0.482); warm search p50 38 ms, p95 71 ms. Dev at the same commit and index: nDCG@10 0.690,
+  MRR@10 0.589 (identical to D-122/D-123). The dev-tuned pipeline holds on held-out queries. By stratum the pattern
+  matches dev (explicit and quoted queries high MRR, low Recall@50 by design; topical and paraphrase queries find the
+  topic but rarely rank the exact target first).
+- **E2 test split, scored once** (`run_e2.py --split test`, plan level): planner v2 (D1) has **0 harmful hard
+  constraints** on all 245 test queries and the 69 failure-bank queries; it beats B1 on missed explicit constraints
+  (0.061 vs 0.355), enforcement (0.922 vs 0.388), ambiguity flagged (0.966 vs 0), date field (1.0 vs 0.235) and
+  topic-token recall overall (+0.071, CI +0.050 to +0.092). **One signal:** paraphrase topic-token recall −0.034 (CI
+  −0.062 to −0.007; dev −0.010, not significant, same direction). Inspected (the test split is scored, so reading it
+  cannot tune anything): 6 of the 9 affected queries lose only closed-class words the gold keeps ("when", "who",
+  "because", "should"), which D1 drops by design; 3 lose topical words: "recently" in "least recently used" (read as
+  a date cue), "needs/wants/savings" (read as a path-like token), "documents" and "recall". By E2's rule this is a
+  confirmed, small regression on that metric, attributed to those rules; retrieval on the same strata is unaffected
+  in E16 test (paraphrase nDCG@10 0.698). Not changed (changing planner rules after scoring the test split would
+  tune on it).
+- **E5, dense-retrieval input** (`run_e5_e11.py`, dev, E16 index, paired bootstrap): the whole normalised query
+  instead of the planner topic: nDCG@10 +0.000 (CI −0.007 to +0.009), MRR@10 −0.020 (−0.042 to +0.001), Success@1
+  **−0.042 (−0.081 to −0.008)**. Better on hedged queries (nDCG@10 +0.051, significant), worse on descriptive,
+  explicit restrictive and plain explicit ones (all significant). Rule: adopt only with a significant gain. **P-001
+  (the planner topic) is decided** for V1.
+- **E11, filename-vector channel** (same runner): without it, nDCG@10 +0.010 (CI −0.004 to +0.023), MRR@10 +0.021
+  (−0.007 to +0.049), Success@1 +0.035 (−0.012 to +0.081), none significant; hedged queries improve significantly
+  without it (nDCG@10 +0.080). Rule: keep the channel only with a significant gain, so **the rule's outcome is to
+  drop it. Not applied:** the channel also carries the name embeddings of unreadable files (D-122), which the
+  synthetic corpus does not contain, so this run measured only half its use; removing it changes ranking and needs
+  the owner's decision and the D-122 distractor check. Pending the owner.
+- **E1, E3: blocked.** Both need the handwritten slice (`eval/local/handwritten_queries.jsonl`, D-044), which does
+  not exist. E3's own rule leaves the decision open with fewer than 10 handwritten type queries: D-005 (restrictive
+  only) stays.
+- **E4: not run.** The perturbation slice was never built. D-125's real-file phrase measurement answers part of its
+  question (a hard phrase can exclude its own file: here through chunk boundaries, not wording). D-007 stands.
+- **E9: partly done.** The clarification rate was measured in S6; the necessity part needs "materially ambiguous"
+  annotations that nobody has made. Inconclusive on necessity.
+- **E10: deferred** (D-047). Computable (98 dev queries with a strict-preferred constraint, about 490 judged items at
+  ranks 6-10) but it needs a group-aware scorer that does not exist; alternative groups only matter when a
+  strict-preferred constraint misses. P-009 stays provisional.
+- **E14: deferred** (D-047): a parameter grid needing override hooks in execution; P-003 stays provisional.
+- **E13 performance: partial.** Measured: channel latency at 100k chunks (E6, E7: vector p95 82-157 ms, FTS 5.7 ms);
+  end-to-end warm search p95 71 ms on 311 files (E16 test) and 79 ms from an independent reader during indexing
+  (D-124); catalogue and store scale (S8). Not measured: end-to-end search at 50k chunks of real data. P-008's memory
+  part (≤ 800 MB resident with the model loaded) is **not met while indexing with OCR and the visual model** (working
+  set up to 1.04 GB across 3 processes, D-124). P-008 stays provisional.
+- **E22 hardware profiles: partial.** The 24 GB machine on CPU only: indexing and memory (D-124), language-model
+  latency (D-123: per request p50 2.0-2.2 s, p95 3.5-3.7 s; the first request after loading 28.5 s), search
+  latency (above). GPU: not measured (the Vulkan build is not installed; installing it is a download that needs
+  approval). 16 GB and 8 GB: not measured; an approximation on this machine needs the owner's approval of the method
+  (EVALUATION §3.2). Inconclusive for those profiles.
+- **E12 real files: blocked** on the owner's four choices (results E12). Generated-fixture gates pass (D-058).
+- **E18 test: not available.** The owner replaced the full E18 dataset with focused sets (2026-12-05): the M2 gate
+  (provisional FAIL, 1/30 searches read as tasks) and the frozen D-108 set (PASS), both last run at D-123 with the
+  same model and prompt (no interpreter change since). The D-108 set was used during M3-M6 development, so it is not
+  a held-out test; no held-out interpretation test exists. Inconclusive.
+- **E20, E21 finals: dropped** by owner direction (D-104, D-105); real-model smoke tests only.
+- **Real-root reliability:** D-124.
+- **No-network workflow: PASS** (`eval/run_offline_privacy_check.py`, new). A disposable fixture with planted
+  names, contents and image text plus 30 synthetic documents; the real product path in a scratch data folder with
+  Syami's own logging; HF_HUB_OFFLINE **not** set; every Python process of the run (the session and its
+  extraction child) refuses and records any non-loopback socket connection, datagram or name lookup (an audit hook
+  via `sitecustomize`); the language-model server's connections read from `netstat`. Workflow: indexing (extraction
+  child, OCR, visual model, search model), searches by content, exact name and image text, `/status`, a
+  plain-language move through the language model ("could you put number 1 into <path>") previewed, `yes`, `/undo`
+  previewed, `yes` (the file was back), `/history`, a general question answered by the model. Result: 44 socket
+  events in 2 Python processes, **all loopback; no refused attempt**; the model server's sampled connections all
+  loopback. Not covered: model downloads and `setup.cmd` (which use the network by design, with consent).
+- **Log privacy: one defect found and fixed, then PASS.** The first run found Syami's data-folder path in
+  `syami.log` ("This Syami process … is the indexing owner of C:\…\home"). By default that folder is
+  `%LOCALAPPDATA%\Syami`, whose path holds the Windows user name. The message no longer names the folder
+  (`owner_lock.py`; test `test_the_indexing_owner_message_does_not_name_the_data_folder`, failed before). Rerun: no
+  planted word, query, file or folder name, or fixture path in `syami.log` or `extraction-output.log`.
+- **Checks:** `test_logging_privacy.py` and `test_index_owner.py`: 13 passed. The evaluation runners ran as recorded
+  above. Full suite not rerun.
+- **Owner decisions this leaves:** the chunk-overlap fix (and its reprocessing); E11's rule outcome for the
+  filename-vector channel; D-055's quotes-around-operator rule; the handwritten queries (E1, E3); E12's four choices;
+  approval of a 16/8 GB approximation method (E22); the GPU build download.
+
 ---
 
 ## Provisional defaults
@@ -3286,7 +3403,7 @@ Each is used until the named experiment decides it. Code and documents mark thes
 
 | ID | Default | Decided by | Notes |
 |---|---|---|---|
-| P-001 | Dense-retrieval input is the planner topic text | E5 | Original query is the alternative |
+| P-001 | Dense-retrieval input is the planner topic text | E5 | **Decided by E5 (D-125, 2026-12-15):** the whole query was no better overall and worse on Success@1 |
 | P-002 | Lexical engine is LanceDB full-text search | E6 | **Decided by D-048 (2026-12-01).** SQLite FTS5 was the alternative |
 | P-003 | The whole metadata-adjustment behaviour (QUERY_ARCHITECTURE §15.3): normalise the fused score to [0, 1]; soft-constraint match +0.05 and contradiction −0.02, total capped at those values (D-033) | E14 | Context: the previous absolute caps (+0.08 / −0.03) exceed the maximum four-channel RRF score of 4/61 ≈ 0.066 if added directly, and the previous documents never stated whether they were additive. |
 | P-004 | RRF with k = 60 and equal channel weights | not scheduled in V1 | Pre-existing; never evaluated on Syami data |
@@ -3350,28 +3467,28 @@ Shared rules:
 
 | ID | Question | Status |
 |---|---|---|
-| E1 | How often do queries contain type, date, folder or quote cues? | planned |
-| E2 | Planner v2 vs current planner (plan level) | dev run done (D-055); test scored in S9 |
-| E3 | Restrictive-only vs every-explicit-cue-hard | planned |
-| E4 | Exclusion risk of hard quoted phrases | planned |
-| E5 | Dense input: original query vs planner topic | planned |
+| E1 | How often do queries contain type, date, folder or quote cues? | blocked: no handwritten queries (D-125) |
+| E2 | Planner v2 vs current planner (plan level) | dev (D-055); test scored once (D-125): 0 harmful; one small attributed paraphrase topic-recall regression |
+| E3 | Restrictive-only vs every-explicit-cue-hard | blocked: no handwritten queries; D-005 stays (D-125) |
+| E4 | Exclusion risk of hard quoted phrases | not run (slice not built); real-file phrase evidence in D-125 |
+| E5 | Dense input: original query vs planner topic | done (D-125): P-001 decided |
 | E6 | Lexical engine: LanceDB FTS vs SQLite FTS5 | planned |
 | E7 | Metadata execution strategy | planned |
 | E8 | Synchronisation under injected failures | planned |
-| E9 | Clarification rate and necessity | planned |
-| E10 | Alternative-group margin and cap | planned |
-| E11 | Filename-vector channel ablation | planned |
+| E9 | Clarification rate and necessity | partial: rate measured (S6); necessity not annotated (D-125) |
+| E10 | Alternative-group margin and cap | deferred (D-047, D-125): needs a group-aware scorer |
+| E11 | Filename-vector channel ablation | done on dev (D-125): no significant gain; rule outcome (drop) pending the owner |
 | E12 | Format extraction quality, per format | partial: generated fixtures only (D-058); real-file run open (S9) |
-| E13 | Performance at scale | planned |
-| E14 | Metadata adjustment parameters | planned |
+| E13 | Performance at scale | partial (D-125): P-008 latency within budget where measured, memory not met while indexing |
+| E14 | Metadata adjustment parameters | deferred (D-047, D-125) |
 | E15 | Local-LLM query interpretation (E15a pilot, E15b decision run) | superseded by E18 (D-069) |
-| E16 | End-to-end retrieval baseline | planned (M2 dev; M9 test) |
+| E16 | End-to-end retrieval baseline | dev baseline (M2); test scored once (D-125): nDCG@10 0.685 |
 | E17 | LLM runtime and model selection | rounds 1–3 done; runtime and default model decided (D-072, D-073); 2b measured (kind 13/20 vs 4b 19/20), tier decision with the owner; ~60-request set, clean-account install open |
-| E18 | LLM intent interpretation | planned (M5) |
+| E18 | LLM intent interpretation | replaced by focused sets (owner, 2026-12-05; D-102, D-108, D-123); no held-out test (D-125) |
 | E19 | Task engine: platform proof, selection, safety, recovery, undo | platform proof rounds 1–2 done, mechanism decided (D-071); removable, network, OneDrive, disabled bin, power loss open; suite planned (M4, M6) |
-| E20 | Visual search | planned (M7) |
-| E21 | OCR | planned (M8) |
-| E22 | Hardware profiles and resource contention | partial: 24 GB profile and component footprints measured; 8/16 GB estimated only; 8 GB policy decided (D-074); final in M9 |
+| E20 | Visual search | dropped by owner direction (D-104) |
+| E21 | OCR | dropped by owner direction (D-105) |
+| E22 | Hardware profiles and resource contention | partial (D-125): 24 GB CPU profile measured; GPU, 16 GB and 8 GB not measured (download and method approvals) |
 
 ### E1 Cue frequency
 Handwritten slice; share of queries containing each cue kind (type, date, folder, quote, operator). Informational; sizes E3, E4 and E9. No decision rule.

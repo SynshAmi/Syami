@@ -4,12 +4,13 @@ Builds a fresh index of the synthetic corpus (eval/data/generated/corpus) with t
 in eval/local/e16/ (reused on later runs unless --rebuild), then scores every gated dev query through
 SearchCoordinator: nDCG@10, MRR@10, Recall@10/@50 and Success@1, overall and by stratum, each with a
 bootstrap 95 % CI of the mean (10,000 resamples, seed 0). Clarifications follow
-syami_eval.e16_baseline.CLARIFICATION_POLICY. The test split is never loaded.
+syami_eval.e16_baseline.CLARIFICATION_POLICY. The test split is loaded only with `--split test`, which is scored
+once (M9, D-125): the runner refuses it when a test report already exists in eval/local/reports.
 
 Writes eval/local/reports/e16_<timestamp>.json (per-query scores: query ids only, no query text) and
 prints the summary.
 
-Run from the repository root:  .venv\\Scripts\\python eval\\run_e16_baseline.py [--rebuild]
+Run from the repository root:  .venv\\Scripts\\python eval\\run_e16_baseline.py [--rebuild] [--split test]
 """
 from __future__ import annotations
 
@@ -72,6 +73,10 @@ def main() -> int:
     if not (CORPUS / "manifest.json").exists():
         print("Build the corpus first: .venv\\Scripts\\python eval\\build_corpus.py")
         return 2
+    split = "test" if "--split" in sys.argv and sys.argv[sys.argv.index("--split") + 1:][:1] == ["test"] else "dev"
+    if split == "test" and any(REPORTS.glob("e16_test_*.json")):
+        print("The E16 test split has already been scored (eval/local/reports/e16_test_*.json); it is scored once.")
+        return 2
     if "--rebuild" in sys.argv and WORK.exists():
         shutil.rmtree(WORK)
     embedder = SentenceTransformerEmbedder()
@@ -80,7 +85,7 @@ def main() -> int:
     store = active_store(db)
     docs = plan_corpus()
     index = path_index(str(CORPUS), docs)
-    records = retrieval_records(load_gold(HERE, split="dev"), docs)
+    records = retrieval_records(load_gold(HERE, split=split), docs)
     answered = {"asked": 0, "answered": 0, "unanswerable": 0}
 
     def system(record: dict) -> list[str]:
@@ -105,7 +110,7 @@ def main() -> int:
     rows = result["per_query"]
     summary = {
         "experiment": "E16", "generated": datetime.now().isoformat(timespec="seconds"),
-        "dataset": DATASET_VERSION, "split": "dev", "queries": len(records),
+        "dataset": DATASET_VERSION, "split": split, "queries": len(records),
         "commit": _git("rev-parse", "--short", "HEAD"), "worktree_clean": _git("status", "--porcelain") == "",
         "model": embedder.model_id, "store_model_id": store.model_id if store else None,
         "clarification_policy": CLARIFICATION_POLICY, "clarifications": answered,
@@ -117,7 +122,8 @@ def main() -> int:
                        for s, v in result["by_stratum"].items()},
     }
     REPORTS.mkdir(parents=True, exist_ok=True)
-    out = REPORTS / f"e16_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    prefix = "e16_test_" if split == "test" else "e16_"
+    out = REPORTS / f"{prefix}{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     out.write_text(json.dumps({**summary, "per_query": rows}, indent=1), encoding="utf-8")
     print(json.dumps(summary, indent=1))
     print(f"Report: {out}")

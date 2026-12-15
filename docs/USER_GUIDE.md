@@ -79,6 +79,7 @@ What `/status` means:
   - *a type Syami can't read*: found by its name (words of the name, `name:` or the exact name); its contents are not searched;
   - *not prepared yet*: still to be read.
 - **Progress**: files still to prepare (found by their exact name meanwhile); files that couldn't be read yet, which Syami tries again later; files that couldn't be read after 5 tries, which are not tried again unless the file changes; and files whose names are still being added to search. Files Syami couldn't read are found by their name, never by their contents. A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
+- **Time left** (beside the files still to prepare): measured from the recent pace, so it changes with the kind of file being read: pictures go fast, large text and data files slowly. A large folder can take hours the first time.
 - **Activity**: what the background work is doing. When one large file takes a while (10 seconds or more), it names the file, its size, the step (taking out its text, or preparing its passages for search) and how long it has taken so far; there is no percentage, because only the step is known.
 - **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
 - **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
@@ -249,7 +250,8 @@ Preferences and personality change only how Syami talks, and the default sort. P
 |---|---|
 | A search finds nothing yet | Syami may still be preparing your files: `/status`. Leave the session open until it says "all files are ready". |
 | "Limited search: Search by meaning isn't available right now" | Search by meaning isn't set up: run `setup.cmd` again. Searching by names, words and dates still works. |
-| A file you know exists isn't found | Unreadable or unsupported files are found by their name, not their contents: words of the name, `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. |
+| A file you know exists isn't found | Unreadable or unsupported files are found by their name, not their contents: words of the name, `name:<part of the name>` or the exact file name. Check `/exclusions why <path>` too. A file whose full path is 260 characters or longer isn't indexed while Windows' long-path support is off (`/status` says some paths couldn't be read): move its folder higher up or shorten the folder names. |
+| A quoted phrase you know is in a file finds nothing | Quote a shorter part that sits within one line or paragraph: a quoted phrase is matched inside one passage, and a phrase that runs across a line or paragraph break can fall between two passages. Words such as `name:` or `type:` inside quotes are read as search operators: leave them out of the quotes. |
 | "That folder is always excluded for safety" | It's inside system, program or application-data folders; pick a folder elsewhere. |
 | "R2.1 is no longer the file that was listed" | The file was moved, changed or deleted since the search. Search again. |
 | A delete is refused | The preview says why (drive type, bin off, too small or too full). |

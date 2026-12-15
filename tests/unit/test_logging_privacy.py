@@ -28,3 +28,21 @@ def test_configure_logging_writes_to_the_logs_directory(tmp_path):
         assert "hello from the test" in log_path.read_text(encoding="utf-8")
     finally:
         close_logging()
+
+
+def test_the_indexing_owner_message_does_not_name_the_data_folder(tmp_path, caplog):
+    """D-125: the data folder is %LOCALAPPDATA%\\Syami by default, whose path holds the Windows user name."""
+    from syami.infrastructure.runtime.owner_lock import IndexOwnership
+
+    home = tmp_path / "private_user_name" / "Syami"
+    home.mkdir(parents=True)
+    ownership = IndexOwnership(home / "syami.db")
+    holder = object()
+    with caplog.at_level(logging.INFO, logger="syami"):
+        assert ownership.try_acquire(holder)
+    try:
+        messages = " ".join(record.getMessage() for record in caplog.records if record.levelno >= logging.INFO)
+        assert "indexing owner" in messages
+        assert "private_user_name" not in messages
+    finally:
+        ownership.release(holder)

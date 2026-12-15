@@ -3,8 +3,10 @@
 Usage (from the repository root):
     .venv\\Scripts\\python eval\\run_e2.py            # dev split and the failure bank
     .venv\\Scripts\\python eval\\run_e2.py --show-failures
+    .venv\\Scripts\\python eval\\run_e2.py --split test   # once (M9, D-125)
 
-The test split is scored once, in S9; this script refuses it. Per-query results go to
+The test split is scored once (S9, now M9): `--split test` refuses to run when a test report already exists in
+eval/local/reports. Per-query results go to
 eval/local/reports/ (git-ignored); the printed summary holds aggregates only.
 """
 import argparse
@@ -51,11 +53,15 @@ def scored(records: list[dict], adapter, normalise) -> tuple[list[dict], dict]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--split", default="dev", choices=["dev"])
+    parser.add_argument("--split", default="dev", choices=["dev", "test"])
     parser.add_argument("--show-failures", action="store_true", help="print D1's failing dev query ids and metrics")
     args = parser.parse_args()
 
-    sets = {"dev": load_gold(HERE, split=args.split), "failure_bank": load_failure_bank()}
+    out_dir = HERE / "local" / "reports"
+    if args.split == "test" and any(out_dir.glob("e2_test_*.json")):
+        print("The E2 test split has already been scored (eval/local/reports/e2_test_*.json); it is scored once.")
+        return 2
+    sets = {args.split: load_gold(HERE, split=args.split), "failure_bank": load_failure_bank()}
     report: dict = {"generated": datetime.now().isoformat(timespec="seconds"), "sets": {}}
     for name, records in sets.items():
         b1, b1_summary = scored(records, DeterministicPlannerAdapter(), lambda p, ref: from_b1(p, ref))
@@ -78,9 +84,8 @@ def main() -> int:
                 if bad:
                     print(name, row["query_id"], row["group"], bad)
 
-    out_dir = HERE / "local" / "reports"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"e2_{datetime.now():%Y%m%d_%H%M%S}.json"
+    out = out_dir / f"e2_{'test_' if args.split == 'test' else ''}{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     for name, entry in report["sets"].items():
         print(f"\n== {name} ({entry['queries']} queries) ==")

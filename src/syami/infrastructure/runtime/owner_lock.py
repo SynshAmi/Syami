@@ -116,7 +116,8 @@ class IndexOwnership:
             if not self._file.acquire():
                 return False
             self._holder = holder
-            logger.info("This Syami process (%d) is the indexing owner of %s.", os.getpid(), self.db_path.parent)
+            # No path: the data folder is %LOCALAPPDATA%\Syami by default, which holds the user name (D-023, D-125).
+            logger.info("This Syami process (%d) is the indexing owner of its data folder.", os.getpid())
             return True
 
     def owned_by(self, holder: object) -> bool:

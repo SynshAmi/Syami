@@ -28,7 +28,7 @@ to test.
 | 7 | Run `.\setup.cmd --check` in PowerShell, then once more with the network off | Step 5 "set up: ok"; "Everything is in place." both times; exit code 0 |
 | 8 | Run `setup.cmd` again | It finishes quickly, changes nothing important, "Setup complete" |
 | 9 | Open a **new** terminal in another folder (`cd $HOME`) and type `syami lockin` | The greeting and "What should I index?". Choose **2. Specific folders** and pick a small test folder (copy a few documents, PDFs and pictures into it first) |
-| 10 | Wait, then `/status` | The files are found, then read ("readable"); the search model is "ready" |
+| 10 | Wait, then `/status` | The files are found, then read: "Searchable" counts them "by their contents" (pictures without text "by name and details only"), "Progress" says all files are ready, and "Search by meaning" is available |
 | 11 | Search for something by meaning, not by its exact words | The right file is among the first results |
 | 12 | Run a small task: `move <a file> to <another test folder>`, type `yes`, then `/undo` | Preview, done, undone |
 | 13 | `/quit`, then double-click `syami.cmd` in the Syami folder | "Welcome back"; the index is still there; searching works at once |

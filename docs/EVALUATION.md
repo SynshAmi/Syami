@@ -58,7 +58,7 @@ All runners write only to `eval\local\` (git-ignored).
 | **Visual search** | E20 | M7 (benchmark before the model is selected, D-080) | A public labelled image set (licence recorded) | CLIP-family and SigLIP 2 candidates: Recall@10, nDCG@10, Precision@10; images per second on CPU including decoding; peak RAM; model size; index size; licence and model-card restrictions | Thresholds before implementation (O-028) |
 | **OCR and PDF rendering** | E21 | M8 (controlled spike first, D-081) | Public screenshots and scanned pages with ground truth | OCR engines (Windows OCR, RapidOCR, others meeting D-034) and renderers (pypdfium2 a candidate): character error rate, word recall, extraction success and failure handling, end-to-end retrieval of images by their text; speed; languages; dependencies; hardware requirements; licensing | Thresholds before implementation (O-028) |
 | **Performance and resources** | E13, E22 | M1 (baseline), M9 | Scale data; the three hardware profiles | Cold start; warm search and per-turn latency; indexing throughput; peak RAM and VRAM; search responsiveness during background work; contention; the LLM idle-unload timeout (D-084) | LLM latency and memory targets approved (D-082, §3.3); 16 GB claims need real 16 GB hardware; 8 GB reported as a no-LLM baseline |
-| **Reliability on real folders** | (existing S2 scenarios + M9 run) | M9 | Owner-confirmed roots | Convergence; invariants hold; no unexpected deletions | Pass/fail. **D-124 (2026-12-15):** one folder (Documents), `eval/indexing/real_folder_run.py`: invariants and no deletions passed with 3 hard kills; discovery converged; reading did not finish in the time box |
+| **Reliability on real folders** | (existing S2 scenarios + M9 run) | M9 | Owner-confirmed roots | Convergence; invariants hold; no unexpected deletions | Pass/fail. **D-124 (2026-12-15):** one folder (Documents), `eval/indexing/real_folder_run.py`: invariants and no deletions passed with 3 hard kills; discovery converged; reading did not finish in the time box. Summary in §5 |
 
 ### 3.1 LLM interpretation dataset (E18)
 
@@ -170,4 +170,59 @@ Both are computed on the E18 labelled requests, from the gold `kind` and the int
 
 ## 5. Results summary
 
-To be completed in M9: one table per capability with the latest result, its entry ID, data version and the command that reproduces it.
+The M9 summary (2026-12-15, D-125). Numbers come from the entries named; commands run from the repository root with
+`.venv\Scripts\python`; reports go to `eval\local\` (git-ignored). Synthetic results are labelled as such and are not
+evidence about real folders.
+
+### 5.1 Search
+
+| Capability | Latest result | Entry | Data | Command |
+|---|---|---|---|---|
+| End-to-end retrieval, held out | Test, scored once: nDCG@10 0.685 (CI 0.660-0.710), MRR@10 0.574, Recall@50 0.685, Success@1 0.420; warm p95 71 ms | D-125 | synthetic corpus, `s3a-m4-v1` test (245) | `eval\run_e16_baseline.py --rebuild --split test` (refuses a second run) |
+| End-to-end retrieval, dev | nDCG@10 0.690 (CI 0.667-0.713), MRR@10 0.589 | D-122, D-125 | `s3a-m4-v1` dev (261) | `eval\run_e16_baseline.py` |
+| Search invariants 5-10 | Passed, 791 responses | D-122, D-123 | dev, synthetic corpus | `eval\run_s6_acceptance.py` |
+| Planner (plan level) | Test, scored once: 0 harmful hard constraints (245 + 69 failure bank); better than B1 on every screened metric except paraphrase topic-word recall (−0.034, attributed) | D-055, D-125 | `s3a-m4-v1`, failure bank | `eval\run_e2.py --split test` (once), `eval\run_e2.py` |
+| Dense input (E5) | Whole query no better; planner topic decided (P-001) | D-125 | dev | `eval\run_e5_e11.py` |
+| Filename-vector channel (E11) | No significant gain; rule outcome "drop" pending the owner | D-125 | dev | `eval\run_e5_e11.py` |
+| Known-item search on a real folder | Unique exact names 30/30 first; unique 8-word passages 29/29 found, 20 in the top 10; quoted literal phrases 48/56 (misses: chunk boundaries) | D-124, D-125 | owner's Documents (consented, read only) | `eval\indexing\real_folder_run.py <folder> --base <scratch>` |
+| Unreadable files by name | Exact filename first 104/104; `name:` 104/104 | D-122 | synthetic + 104 distractors | see D-122 |
+
+### 5.2 Assistant and language model
+
+| Capability | Latest result | Entry | Data | Command |
+|---|---|---|---|---|
+| Interpretation gate (M2) | Provisional FAIL: searches read as tasks 1/30 (limit 2 %); validity 80/80 | D-102, D-123 | 80 items | `eval\m2_gate\` (see D-102) |
+| Assistant set (D-108) | PASS: searches previewed 0/60, organising previews 15/17, wrong proposals 0/115 | D-108, D-123 | 115 frozen items (used in development: not held out) | `eval\m5\run_assistant_v2.py` |
+| Latency (CPU, 24 GB) | Per request p50 2.0-2.2 s, p95 3.5-3.7 s; first after loading 28.5 s | D-123 | as above | as above |
+
+### 5.3 Indexing, reliability and resources
+
+| Capability | Latest result | Entry | Data | Command |
+|---|---|---|---|---|
+| Real folder, reliability | 3 hard kills: no row left processing, consistency empty, folder unchanged; discovery exact (65,429); reading not finished in the time box (at least about 6 h more, estimated) | D-124 | owner's Documents, 65,563 files | `eval\indexing\real_folder_run.py` |
+| Real folder, resources | CPU 58-61 % of the machine while indexing; peak private 2.3 GB, working set ≤ 1.04 GB | D-124 | as above | as above |
+| Synthetic indexing end to end | 310 files in 36.8 s; reader p95 79 ms while indexing | D-124 | small fixture | `eval\indexing\e2e_baseline.py --fixture small --base <scratch>` |
+| Freshness | edit + `/scan` 0.72 s; delete 0.42 s; while closed 1.36 s; no change seen without a scan | D-124, S0 §8 | small fixture | `eval\indexing\freshness_churn.py <scratch>` |
+| Crash safety of publishing | 25/25 kills at batch boundaries | D-122 | synthetic | see D-122 |
+| Performance budgets (P-008) | Latency within budget where measured; memory over 800 MB while indexing with OCR and visual model | D-125 | mixed | see D-125 |
+
+### 5.4 Safety and privacy
+
+| Capability | Latest result | Entry | Data | Command |
+|---|---|---|---|---|
+| Task engine (E19) | Suite passes; Recycle Bin margin run supports P-013 | D-106 | temporary roots, disposable VHDX | `pytest tests\integration\test_tasks_e19.py`; `spikes\e19_margin\` |
+| No network, whole workflow | PASS: no non-loopback attempt from any Python process; model server loopback only | D-125 | planted fixture | `eval\run_offline_privacy_check.py --base <scratch>` |
+| Log privacy | PASS after one fix (the data-folder path was logged) | D-125 | as above | as above |
+
+### 5.5 Not evaluated, with reasons
+
+| Item | Status | Why |
+|---|---|---|
+| E1, E3 | blocked | No handwritten queries (`eval\local\handwritten_queries.jsonl`, D-044) |
+| E12 on real files | blocked | The owner's four choices (results E12) |
+| E4, E10, E14 | not run / deferred | Slice or scorer not built; time box (D-047) |
+| E9 necessity | inconclusive | No ambiguity annotations |
+| E18 held-out test | inconclusive | Replaced by focused sets by the owner; none held out |
+| E20, E21 finals | dropped | Owner direction (D-104, D-105) |
+| E22 16 GB, 8 GB, GPU | not measured | Method approval (§3.2) and a GPU-build download approval |
+| Reading a real folder to the end | not done | Hours of runtime; not essential for M9's reliability gate |

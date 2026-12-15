@@ -79,7 +79,8 @@ The first start asks which folders to index, then indexes them in the background
 - Windows only; terminal interface only; no installer: Syami is a folder you set up with `setup.cmd`.
 - Search quality has been measured on test collections, not yet on many people's real files.
 - Files Syami can't read (unsupported or damaged) are found by their name (words of it, `name:` or the exact name), not by their contents.
-- The first indexing of a large folder needs the session left open for a while.
+- The first indexing of a large folder needs the session left open for a while: hours for tens of thousands of files, with the processor busy meanwhile.
+- Files whose full path is 260 characters or longer aren't indexed while Windows' long-path support is off (the default).
 - The optional language model is on by default on computers with more than 8 GB of memory. It can misread a request, but nothing changes without your `yes`. Answers take a few seconds, and 20–40 s the first time.
 - Visual matches are ranked, not a verified list. OCR can misread, and scanned PDFs are read for their first 50 pages.
 - Deleting to the Recycle Bin has been tested on one kind of drive setup (NTFS with the default bin size).
