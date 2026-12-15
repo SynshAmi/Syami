@@ -130,6 +130,7 @@ class LLMRuntime:
         self._clock = clock
         self._poll = idle_poll_seconds
         self._lock = threading.RLock()
+        self._usage: dict[str, tuple[int, float]] = {}
         self._server: LlamaServer | None = None
         self._state = LLMState.IDLE
         self._reason: str | None = None
@@ -263,8 +264,26 @@ class LLMRuntime:
 
     # --- requests -----------------------------------------------------------------------------
 
+    def usage(self) -> dict[str, tuple[int, float]]:
+        """Model requests made by this process so far (D-131): purpose -> (requests, seconds, loading included)."""
+        with self._lock:
+            return dict(self._usage)
+
     def chat(self, messages: Sequence[dict[str, str]], **options: Any) -> ChatResult:
-        """One request. A crash restarts the server once and retries; other failures are reported."""
+        """One request. A crash restarts the server once and retries; other failures are reported. Every request is
+        counted by purpose ("interpret", "answer", "personality", "self_test"; D-131) and logged with its time."""
+        purpose = str(options.pop("purpose", "other"))
+        began = self._clock()
+        try:
+            return self._chat(messages, **options)
+        finally:
+            seconds = self._clock() - began
+            with self._lock:
+                calls, total = self._usage.get(purpose, (0, 0.0))
+                self._usage[purpose] = (calls + 1, total + seconds)
+            logger.info("Language model request (%s): %.2f s.", purpose, seconds)
+
+    def _chat(self, messages: Sequence[dict[str, str]], **options: Any) -> ChatResult:
         for attempt in (1, 2):
             server = self.ensure_ready()
             try:
@@ -289,7 +308,7 @@ class LLMRuntime:
         loaded = self._clock() - began
         result = self.chat([{"role": "system", "content": "Classify the user's request for a file assistant."},
                             {"role": "user", "content": "find my resume from last year"}],
-                           schema=SELF_TEST_SCHEMA, max_tokens=40)
+                           schema=SELF_TEST_SCHEMA, max_tokens=40, purpose="self_test")
         try:
             valid = json.loads(result.content).get("kind") in ("search", "task", "chat")
         except (ValueError, AttributeError):

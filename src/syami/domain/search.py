@@ -158,6 +158,10 @@ class SearchResult:
     relaxed: list[ConstraintLabel] = field(default_factory=list)  # broader search only
     alternative_reason: str | None = None  # alternative group only
     date_basis: str | None = None  # created | modified, when a date constraint applied
+    # D-131: evidence strength of a ranked (topical) result: "strong" | "good" | "weak", and why in plain words.
+    # None for results that are not ranked by relevance (file-detail lists, identity lookups).
+    strength: str | None = None
+    strength_why: tuple[str, ...] = ()
 
 
 class ResponseState(str, Enum):
@@ -221,3 +225,6 @@ class SearchResponse:
     broader_search_available: tuple[ConstraintLabel, ...] | None = None  # constraints it would relax, in order
     degraded: tuple[Degradation, ...] = ()
     warnings: tuple[str, ...] = ()
+    # D-131: how many results are confident (evidence-backed); in each section they come before the weaker ones.
+    # None when the results are not a relevance ranking (file-detail lists, identity lookups).
+    confident_count: int | None = None

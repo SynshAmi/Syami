@@ -90,6 +90,8 @@ def describe_value(field: str, value) -> str:
             return f"before {(value.end + timedelta(days=1)).isoformat()}"
         return f"{value.start.isoformat()} to {value.end.isoformat()}"
     if isinstance(value, SizeBound):
+        if value.op == "<" and value.bytes <= 1:
+            return "empty (0 bytes)"
         return f"{'over' if value.op == '>' else 'under'} {value.bytes} bytes"
     if isinstance(value, (tuple, list)):
         return ", ".join(str(v) for v in value)

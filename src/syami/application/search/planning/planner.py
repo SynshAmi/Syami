@@ -47,7 +47,7 @@ EARLIEST_DATE = date(1601, 1, 1)  # the Windows file-time epoch: an open start f
 
 logger = logging.getLogger(__name__)
 
-PLANNER_VERSION = "2.2"  # 2.1: a query that is only a quoted filename or path is identity (D-007); 2.2: operator
+PLANNER_VERSION = "2.3"  # 2.3: open date bounds, `empty`, a bare type word after a command (D-131); 2.1: a query that is only a quoted filename or path is identity (D-007); 2.2: operator
                          # words inside quotes are text (D-127)
 
 # D-036: `name:` is supported only if a filename substring query over 100,000 rows measures p95
@@ -76,6 +76,10 @@ _ANY_EXTENSION = re.compile(r"[^\s./\\]\.\w+$")  # "report (1).psd" too, as for 
 _SORT = re.compile(r"\b(?:(newest|latest|most\s+recent|oldest|largest|biggest|smallest)\s+first"
                    r"|sort(?:ed)?\s+by\s+(date|size|name|created|modified)(?:\s+(asc|desc)\w*)?)\b", re.IGNORECASE)
 _SIZE_UNITS = "|".join(sorted(V.SIZE_UNITS, key=len, reverse=True))
+# D-131: "empty" as a file detail (0 bytes): "empty files", "empty text files", "find empty documents", or the
+# word alone as a filter. Not inside a topic ("empty set theory notes" has no file noun right after it).
+_EMPTY = re.compile(r"(?<![\w:-])empty(?=(?:\s+[a-z]+){0,2}?\s+(?:files?|documents?|docs)\b|\s*$)",
+                    re.IGNORECASE)
 _SIZE = re.compile(
     r"\b(?:(larger|bigger|greater|more|over|above|at\s+least)|(smaller|less|under|below|at\s+most))"
     rf"(?:\s+than)?\s+(\d+(?:\.\d+)?)\s*({_SIZE_UNITS})\b|(>=?|<=?)\s*(\d+(?:\.\d+)?)\s*({_SIZE_UNITS})\b",
@@ -638,6 +642,9 @@ class _Planning:
                                                   "recent_files", ask=True))
 
     def sizes(self) -> None:
+        for match in _EMPTY.finditer(self.text):
+            if self.free(match.start(), match.end()):
+                self.add(Field.SIZE, SizeBound("<", 1), Interpretation.EXPLICIT, match.start(), match.end(), "size:empty")
         for match in _SIZE.finditer(self.text):
             if not self.free(match.start(), match.end()):
                 continue
@@ -735,6 +742,8 @@ class _Planning:
             return "topic"
         if has_noun or (nxt_token is not None and nxt is not None and not self.free(nxt_token.start, nxt_token.end)):
             return "file"
+        if nxt is None and all(not self.free(t.start, t.end) for t in tokens[:first]):
+            return "file"  # D-131: "find images", "all images": only command words before it, nothing else to be about
         if nxt is None:  # end of the clause: "..., probably a PDF", "notes, markdown maybe", not "per slide"
             return "file" if strong or prev is None or prev in V.PRE_FILE_WORDS else "topic"
         if strong:

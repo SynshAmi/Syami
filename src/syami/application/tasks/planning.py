@@ -311,6 +311,26 @@ def _recycle(builder: _Builder) -> None:
         builder.recycle_checks = _recycle_checks(builder, items, cross_move=False)
 
 
+# Extensions a user means when typing a new name ("report.docx"): every type Syami reads, plus common others. A
+# new name ending in anything else ("Offer_2026", "notes.v2", "draft.final") keeps the file's own extension (D-131).
+_COMMON_EXTENSIONS = frozenset({
+    ".doc", ".ppt", ".xls", ".odg", ".pages", ".key", ".numbers", ".zip", ".7z", ".rar", ".tar", ".gz", ".exe", ".msi",
+    ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".mp4", ".mkv", ".mov", ".avi", ".webm", ".heic", ".svg", ".ico",
+    ".psd", ".ai", ".dwg", ".iso", ".apk", ".msg", ".vcf", ".ics", ".lnk", ".url", ".bak", ".log", ".db", ".sqlite"})
+
+
+def keep_extension(new_name: str, source: str) -> str:
+    """The name a file is renamed to: `new_name` as typed when it ends in a known extension, otherwise with the
+    file's own extension added ("Offer_2026" -> "Offer_2026.pdf", "notes.v2" -> "notes.v2.pdf")."""
+    from syami.domain.document import CONTENT_INDEXED_EXTENSIONS
+
+    own = os.path.splitext(source)[1]
+    typed = os.path.splitext(new_name)[1].lower()
+    if not own or typed == own.lower() or typed in CONTENT_INDEXED_EXTENSIONS or typed in _COMMON_EXTENSIONS:
+        return new_name
+    return new_name + own
+
+
 def _rename(builder: _Builder) -> None:
     spec = builder.spec
     items = spec.selection.items if spec.selection else ()
@@ -331,6 +351,8 @@ def _rename(builder: _Builder) -> None:
     fp = builder.source(items[0])
     if fp is None:
         return
+    if not fp.is_dir:
+        new_name = keep_extension(new_name, source)
     destination = os.path.join(os.path.dirname(source), new_name)
     if new_name == os.path.basename(source):
         builder.issue("same_name", "It already has that name.", source)

@@ -66,7 +66,9 @@ _CUES = re.compile(
 # Structure (assistant plan M3, D-107): a move, copy or delete names its files or its destination. Without either
 # ("move out checklist for the flat", "delete wali files kahan hain") the leading word is not an instruction.
 _NEEDS_TARGET = {"move", "copy", "delete", "remove", "erase", "recycle", "trash", "gather"}
-_TARGET = re.compile(r"\b(?:\d+|r\d+(?:\.\d+)?|these|those|them|this|that|it|all|both|everything|each|first|second|"
+_TARGET = re.compile(r"\b(?:in|from|across|throughout)\s+(?:the\s+|my\s+|this\s+)?(?:whole\s+|entire\s+)?workspace\b"
+                     r"|\beverywhere\b|\bempty\b|"  # D-131: "delete empty files in the workspace"
+                     r"\b(?:\d+|r\d+(?:\.\d+)?|these|those|them|this|that|it|all|both|everything|each|first|second|"
                      r"third|fourth|fifth|last|top)\b|[\"']|\b[A-Za-z]:[\\/]|\\\\|\b(?:to|into|inside|under|onto)\s+\S"
                      r"|\b(?:in|from)\s+(?:the\s+|my\s+)?(?:desktop|documents|downloads|pictures|music|videos)\b", re.I)
 # Imperative task structure for a free-form line the model reads as a task: a task verb at the start (after a
@@ -103,6 +105,57 @@ def has_task_structure(text: str) -> bool:
 _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)
+# Acknowledgements (D-131): "good work", "nice one, thanks", "ok", "perfect". Whole lines only; a reply, never a search.
+_ACK = re.compile(
+    r"^(?:(?:very|really|so|super)\s+)?(?:good|great|nice|awesome|cool|perfect|excellent|brilliant|amazing|sweet|"
+    r"fantastic|wonderful|neat|lovely|superb|wow)(?:\s+(?:work|job|one|stuff|going))?"
+    r"(?:[\s,!.]+(?:thanks?|thank\s+you|thx|syami|bro|man|yaar|dude|buddy))*[\s!.]*$"
+    r"|^(?:well\s+done|ok(?:ay)?|okk+|alright|all\s+right|got\s+it|noted|understood|lol|haha+|hmm+|"
+    r"👍|🙏|👌|🙂|😊)(?:[\s,!.]+(?:thanks?|thank\s+you|thx|syami|bro|man|yaar))*[\s!.]*$", re.I)
+
+
+def is_acknowledgement(text: str) -> bool:
+    return bool(_ACK.match(text.strip()))
+
+
+# Folder listing (D-131): the real folders on disk, not a search. "list folders", "what folders are in my workspace",
+# "show me the temp folder", "/folders tree". The reference words of a search ("folder about X") do not match.
+# A folder's name in those forms: "temp", "My Notes"; never a request for files ("all images in the Downloads folder").
+_FOLDER_NAME = r"(?!(?:all|every|only|any)\b)(?:(?!(?:in|inside|of|from|about|with|for|to|on|under|files?)\b)[\w.&+-]+\s*){1,4}?"
+_FOLDER_LIST = re.compile(
+    r"^(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:list|show(?:\s+me)?|what(?:'s|\s+is|\s+are)?|which|tell\s+me)\s+"
+    r"(?:all\s+)?(?:the\s+|my\s+)?(?:sub)?folders?(?:\s+(?:are|is|do\s+i\s+have|there\s+are))?"
+    r"(?:\s+(?:are\s+)?(?:in|inside|under|within)\s+(?P<in>.+?))?(?:\s+(?:are\s+there|there|exist))?[\s?.!]*$"
+    r"|^(?:list|show(?:\s+me)?|open)\s+(?:the\s+|my\s+)?(?P<named>" + _FOLDER_NAME + r")\s+folder[\s?.!]*$"
+    r"|^what(?:'s|\s+is)\s+(?:in|inside)\s+(?:the\s+|my\s+)?(?P<inside>" + _FOLDER_NAME + r")\s+folder[\s?.!]*$", re.I)
+_WORKSPACE_PLACE = re.compile(r"^(?:the\s+|my\s+|this\s+|our\s+)?(?:whole\s+|current\s+|active\s+)?"
+                              r"(?:workspace|here|this\s+folder)(?:\s+folder)?$", re.I)
+
+
+def folder_listing(text: str) -> tuple[str] | None:
+    """("",) for the workspace's folders, (name,) for one folder's, or None."""
+    match = _FOLDER_LIST.match(text.strip())
+    if match is None:
+        return None
+    place = (match.group("in") or match.group("named") or match.group("inside") or "").strip()
+    if _WORKSPACE_PLACE.match(place):
+        place = ""
+    return (place,)
+
+
+# Why the latest results matched (D-131): their stored passages, never a model's words.
+_EVIDENCE = re.compile(
+    r"^(?:so\s+)?(?:what|which\s+parts?)\s+(?:matches|matched|match(?:es)?\s+(?:it|them|there))[\s?.!]*$"
+    r"|^why\s+(?:these|those|this|that|them)(?:\s+(?:results?|files?|ones?))?[\s?.!]*$"
+    r"|^why\s+(?:did\s+)?(?:these|those|they|them|it)\s+(?:match|matched|come\s+up|show\s+up)[\s?.!]*$"
+    r"|^(?:show|explain)(?:\s+me)?\s+(?:the\s+)?(?:matches|evidence|why)(?:\s+for\s+(?:these|those|them))?[\s?.!]*$"
+    r"|^how\s+(?:do|did)\s+(?:these|those|they)\s+match[\s?.!]*$", re.I)
+
+
+def is_evidence_question(text: str) -> bool:
+    return bool(_EVIDENCE.match(text.strip()))
+
+
 _ABOUT = re.compile(r"^(?:who are you|what are you|what is syami|who is syami|tell me about yourself)\b[\s?!.]*$", re.I)
 # A question about indexing progress, as a whole line (D-123): the status command, without the model. Narrow on purpose:
 # "indexing status report pdf" or "how many files about raft" stay searches.
@@ -210,8 +263,12 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="status")
     if _HELP.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
-    if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped):
+    if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped) or _ACK.match(stripped):
         return Request(RequestKind.CHAT, Source.FAST_PATH, stripped)
+    if (listing := folder_listing(stripped)) is not None:
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="folders", args=("tree", *listing))
+    if is_evidence_question(stripped):
+        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("evidence", "latest"))
     if match := (_SEARCH_ALL.match(stripped) or _SEARCH_ALL_SUFFIX.match(stripped)):
         return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=match.group("q").strip(),
                        everywhere=True)

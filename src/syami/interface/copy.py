@@ -32,10 +32,13 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("<anything>", "search, e.g. pdfs about transformers from last month"),
     ("1, 2, ...", "answer a question I asked"),
     ("more", "the next results of the latest search"),
+    ("what matches?", "the passages behind the latest results  ·  what does 2 say about budgets?"),
     ("details <n>", "everything about result n (also R2.3, the second one, ...)"),
     ("open <n>", "open with its usual app (risky types ask first)  ·  show <n> in Explorer"),
     ("move <items> to <folder>", "also copy; items: 2, 1-3, R2.4, the first three from R1, or \"full paths\""),
-    ("rename <n> to <name>", "rename one file or folder  ·  delete <items> sends them to the Recycle Bin"),
+    ("move all <files> in <folder> to <folder>", "every matching file, not only the results shown: copy all images to temp, "
+                                                 "delete all empty files"),
+    ("rename <n> to <name>", "rename one file or folder (keeps its extension)  ·  delete <items> sends them to the Recycle Bin"),
     ("create folder <path>", "e.g. create folder D:\\Projects\\Thesis  ·  /mkdir <path>"),
     ("sort <folder> by type", "or by extension, year, month, size; organise <folder> asks how; group R2 by year"),
     ("add prefix <text> to <items>", "batch rename: add suffix, replace <a> with <b> in, number <items> as <name>, add date to; rename R2 asks how"),
@@ -47,6 +50,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/broader", "search again with the preferences relaxed"),
     ("/search all <words>", "search every workspace (a plain search looks in the active one)"),
     ("/workspaces", "list workspaces  ·  /workspaces use|new|info|remove <name>  ·  /workspaces rename <new name>"),
+    ("list folders", "the folders that exist on disk now  ·  list folders in <folder>"),
     ("/folders", "the active workspace's folders  ·  /folders add <path>  ·  /folders remove <n|path>"),
     ("/scan", "look for new and changed files now"),
     ("/status", "what Syami is doing: folders, progress, storage"),
@@ -55,6 +59,17 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/mascot", "on · off (hide Syami; sleep and wake work too)  ·  auto · sixel · blocks · text (saved)"),
     ("/clear", "clear the screen"),
     ("/quit", "leave (or press Ctrl+C twice on an empty line)"),
+)
+# The exact filters (D-131): the same ones plain words become; usable in a search, in /list and in "move all ...".
+HELP_FILTERS_INTRO = "Exact filters, alone or with words (type:pdf in:Inbox raft):"
+HELP_FILTERS: tuple[tuple[str, str], ...] = (
+    ("type:pdf", "one type or several: type:docx,pptx"),
+    ("in:Inbox", "inside a folder of that name (in:\"My Notes\")"),
+    ("empty files", "files with nothing in them (0 bytes)"),
+    ("name:report", "the word is in the file's name"),
+    ("modified:<2024", "also created:, with a year, month or date: created:2024-05"),
+    ("size:>10mb", "larger or smaller than a size"),
+    ("\"exact phrase\"", "files whose text contains exactly these words"),
 )
 # Optional set-up and fine-tuning: shown apart in /help, so everyday use never needs them.
 HELP_ADVANCED_INTRO = "Advanced (optional set-up and fine-tuning; not needed day to day):"
@@ -163,6 +178,13 @@ def chat_reply(text: str, style: dict | None = None) -> str:
         if hinglish:
             return "Arre, koi baat nahi!" if humour == "playful" else "Koi baat nahi."
         return {"off": "You're welcome.", "playful": "Anytime. Files are my cardio."}.get(humour, "Anytime.")
+    from syami.application.session.router import is_acknowledgement
+
+    if is_acknowledgement(text):  # "good work", "nice", "ok" (D-131): acknowledged, nothing searched
+        if hinglish:
+            return "Shukriya! Aur kuch?"
+        return {"off": "Noted.", "playful": "Glad that worked. What next?"}.get(
+            humour, "Glad that helped." if length == "short" else "Glad that helped. Anything else?")
     if any(phrase in lowered for phrase in ("who are you", "what are you", "what is syami", "who is syami",
                                             "about yourself")):
         if hinglish:

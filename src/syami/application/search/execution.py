@@ -34,6 +34,7 @@ import unicodedata
 
 from syami.application.search import labels as L
 from syami.application.search.admission import admit_chunks, admit_filenames
+from syami.application.search.confidence import assess, query_terms
 from syami.application.search.planning import QueryPlanner
 from syami.application.search.planning.vocabulary import VAGUE_SIZE_WORDS
 from syami.application.search.ranking import Hit, Scored, fuse, maxp, merge_lanes, order_key, place, soft_adjustment
@@ -246,6 +247,7 @@ class _Outcome:
     degraded: list[Degradation] = field(default_factory=list)
     sort_basis: str | None = None
     warnings: list[str] = field(default_factory=list)
+    confident_count: int | None = None
 
     def top_ids(self, k: int = CLARIFICATION_TOP_K) -> frozenset[int]:
         normal = [r for r in self.results if r.group in (ResultGroup.PRIMARY, ResultGroup.ALTERNATIVE)]
@@ -529,8 +531,11 @@ class SearchCoordinator:
             list(scored.values()), key, lambda s: constraints.is_preferred(_values(documents[s.document_id])),
             lambda s: constraints.may_be_alternative(_values(documents[s.document_id])), lambda s: s.base)
         topic = plan.topic.lexical_text
+        terms = query_terms(plan)
+        outcome.confident_count = 0
         for group, items in ((ResultGroup.PRIMARY, first), (ResultGroup.ALTERNATIVE, alternatives),
                              (ResultGroup.PRIMARY, other)):
+            section_start = len(outcome.results)
             for item in items:
                 row = documents[item.document_id]
                 result = self._result(row, constraints, plan, group=group, identity_tier=item.tier,
@@ -546,9 +551,24 @@ class SearchCoordinator:
                 result.evidence, result.passages = L.evidence(hits_by_doc.get(item.document_id, {}),
                                                               identity_evidence, phrases, self._satisfied(result))
                 outcome.results.append(result)
+            self._by_strength(terms, outcome, section_start)
 
         if broader:
             self._stale_group(plan, constraints, connection, store, phrases, U, stale, documents, outcome)
+
+    @staticmethod
+    def _by_strength(terms: list[str], outcome: _Outcome, start: int) -> None:
+        """D-131: within one section (preferred, alternatives, other matches: their order is an invariant), the
+        confident results first in their ranked order, then the weaker ones (the nearest neighbours a dense channel
+        always returns), each labelled with its evidence. Nothing is dropped; a search with no confident result
+        says so (application/search/confidence.py, calibrated in eval/d131/calibrate.py)."""
+        confident, weak = [], []
+        for result in outcome.results[start:]:
+            strength = assess(result, terms)
+            result.strength, result.strength_why = strength.label, strength.why
+            (confident if strength.confident else weak).append(result)
+        outcome.results[start:] = confident + weak
+        outcome.confident_count = (outcome.confident_count or 0) + len(confident)
 
     def _stale_group(self, plan, constraints, connection, store, phrases, U, stale, shown, outcome) -> None:
         """Matches of an earlier version of a file: opted-in broader search only, in their own
@@ -759,7 +779,8 @@ class SearchCoordinator:
         return SearchResponse(
             plan=plan, state=ResponseState.RESULTS if results else ResponseState.NO_RESULTS, results=results,
             interpretation=L.interpretation(plan.constraints), sort_basis=outcome.sort_basis,
-            broader_search_available=offer, degraded=tuple(outcome.degraded), warnings=tuple(outcome.warnings))
+            broader_search_available=offer, degraded=tuple(outcome.degraded), warnings=tuple(outcome.warnings),
+            confident_count=outcome.confident_count)
 
 
 # --- helpers ---------------------------------------------------------------------------------------------

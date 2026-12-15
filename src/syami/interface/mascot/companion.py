@@ -56,7 +56,8 @@ LISTENING = "listening"  # waiting for the next request; says nothing about inde
 def summarize(outcome: Any) -> str:
     """One line about the latest response, for beside the small dragon."""
     from syami.application.session.coordinator import (
-        DetailsOutcome, LLMTestOutcome, Message, PassageOutcome, SearchOutcome, WorkspacesOutcome)
+        DetailsOutcome, EvidenceOutcome, FolderTreeOutcome, LLMTestOutcome, Message, PassageOutcome, SearchOutcome,
+        TaskPreviewOutcome, TaskQuestionOutcome, TaskReportOutcome, WorkspacesOutcome)
 
     if isinstance(outcome, SearchOutcome):
         result_set = outcome.result_set
@@ -66,7 +67,25 @@ def summarize(outcome: Any) -> str:
             return "one question before I search"
         if not count:
             return f"nothing found in {where}"
+        confident = getattr(result_set.response, "confident_count", None)
+        if confident == 0:
+            return f"no confident match in {where}"
+        if getattr(result_set, "kind", "ranked") == "complete":
+            return f"listed all {count} file{'s' if count != 1 else ''} in {where}"
         return f"found {count} file{'s' if count != 1 else ''} in {where}"
+    # D-131: what kind of answer follows, so a preview, a finished change and a question read differently.
+    if isinstance(outcome, TaskPreviewOutcome):
+        return "preview: nothing changes until you say yes" if outcome.preview.approvable else "preview: can't run as asked"
+    if isinstance(outcome, TaskReportOutcome):
+        state = getattr(outcome.report.state, "value", "")
+        return {"done": "done", "partial": "done, with problems (see below)", "failed": "nothing was changed",
+                "undone": "undone"}.get(state, state.replace("_", " ") or "done")
+    if isinstance(outcome, TaskQuestionOutcome):
+        return "one question first"
+    if isinstance(outcome, EvidenceOutcome):
+        return f"why {outcome.handle} matched, from the files' own text"
+    if isinstance(outcome, FolderTreeOutcome):
+        return "folders on disk now"
     if isinstance(outcome, DetailsOutcome):
         return f"details of {outcome.handle}.{outcome.number}"
     if isinstance(outcome, PassageOutcome):

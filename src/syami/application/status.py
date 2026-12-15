@@ -79,12 +79,16 @@ def _category(status: str | None, state: str | None) -> str:
 # The pace estimate (S7) is measured, never assumed: from the times the most recent files finished processing
 # (at least RATE_SAMPLES in the last RATE_WINDOW seconds, at least RATE_MIN_SAMPLES). A pause between two of them
 # counts as at most IDLE_GAP seconds of work, so time the lane spent idle or paused does not slow the pace down.
-# When the latest RATE_SAMPLES files span less than RATE_MIN_BUSY seconds of work (fast files, published in batches:
+# When the latest RATE_SAMPLES files span less than RATE_TARGET_BUSY seconds of work (fast files, published in batches:
 # D-124), older ones are added, up to RATE_MAX_SAMPLES, until they do.
+# D-131: 5 files and 3 seconds of measured work are enough for a first, loosely rounded estimate ("about 2 minutes
+# left"); with 20 and 10 a workspace of a few dozen files was nearly done before any estimate appeared, so the line
+# said "estimating time…" at 14 of 23. The estimate is refined from every file that finishes after that.
 RATE_SAMPLES = 50
 RATE_MAX_SAMPLES = 2000
-RATE_MIN_SAMPLES = 20
-RATE_MIN_BUSY = 10.0
+RATE_MIN_SAMPLES = 5
+RATE_MIN_BUSY = 3.0  # enough for a first estimate
+RATE_TARGET_BUSY = 10.0  # how much work the estimate reads when there is that much
 RATE_WINDOW = 24 * 3600.0
 IDLE_GAP = 120.0
 
@@ -107,7 +111,7 @@ def processing_rate(connection, now: float, extensions: tuple[str, ...] | None =
         return None
     later, count, busy = first[0], 1, 0.0
     for (earlier,) in rows:
-        if count >= RATE_SAMPLES and busy >= RATE_MIN_BUSY:
+        if count >= RATE_SAMPLES and busy >= RATE_TARGET_BUSY:
             break
         busy += min(later - earlier, IDLE_GAP)
         later, count = earlier, count + 1

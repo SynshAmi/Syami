@@ -276,6 +276,92 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
     return ParsedTask(task_type, items[0], items[1], destination)
 
 
+@dataclass(frozen=True)
+class ScopedTask:
+    """A task over every file with some file details in a place (D-131): "move all PDFs in Inbox to temp", "delete
+    empty files in the workspace", "remove all empty files". Its files come from a complete list of the workspace
+    (the same deterministic listing as /list), never from ranked results; the session previews them all."""
+    task_type: TaskType
+    criteria: str  # the list query: "PDFs in:Inbox", "empty files"
+    words: str  # the user's words for the files, for "read as"
+    destination: str | None = None  # move/copy
+    folder: str | None = None  # the full path of the folder named, or None for the workspace
+    stated: bool = True  # a place was stated; without one, a complete list just shown keeps its meaning
+
+
+_SCOPED_VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "delete": TaskType.RECYCLE,
+                 "remove": TaskType.RECYCLE, "recycle": TaskType.RECYCLE, "trash": TaskType.RECYCLE,
+                 "erase": TaskType.RECYCLE}
+# Words that point at shown results: with any of them the files are a result reference, as before.
+_RESULT_WORDS = re.compile(r"\b(?:these|those|them|they|it|this|that|its|their|r\d+(?:\.\d+)?|results?|ones|list|"
+                           r"first|second|third|fourth|fifth|last|top|previous|earlier|above|shown|found|of\s+them|"
+                           r"\d+)\b", re.I)
+_WORKSPACE_SCOPE = r"(?:the\s+|my\s+|this\s+|our\s+)?(?:whole\s+|entire\s+|current\s+|active\s+)?workspace(?:\s+folder)?"
+_SCOPE_TAIL = re.compile(rf"\s+(?:in|from|across|throughout|inside|within)\s+(?:(?P<workspace>{_WORKSPACE_SCOPE}|here)|"
+                         r"(?:the\s+|my\s+)?(?P<folder>\"[^\"]+\"|'[^']+'|[\w.&+-]+(?:\s+[\w.&+-]+){0,2}?)"
+                         r"(?:\s+folder)?)\s*$|\s+everywhere\s*$", re.I)
+
+
+def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseError | None:
+    """A task on every file matching file details in the workspace or one of its folders, or None. Only with
+    "all"/"every" or a stated place ("in Inbox", "in the workspace", "everywhere") and no word that points at shown
+    results ("these", "them", "R3", "the first two"): those keep acting on the results, as before."""
+    if places is None:
+        return None
+    body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+    match = re.match(r"^(\w+)\s+(.+)$", body, re.S)
+    if match is None or match.group(1).lower() not in _SCOPED_VERBS:
+        return None
+    task_type, rest = _SCOPED_VERBS[match.group(1).lower()], match.group(2).strip()
+    destination = None
+    if task_type is TaskType.RECYCLE:
+        rest = _RECYCLE_TAIL.sub("", rest)
+        items = rest
+    else:
+        split = re.match(r"^(?P<items>.*\S)\s+(?:to|into)\s+(?P<dest>.+?)$", rest, re.I | re.S)
+        if split is None:
+            return None
+        items = split.group("items")
+        destination = split.group("dest")
+    scope = _SCOPE_TAIL.search(items)
+    words = items[:scope.start()] if scope else items
+    everything = re.match(r"^(?:all|every)\b(?:\s+(?:of\s+)?(?:the|my|our))?\s*", words, re.I)
+    if not (everything or scope) or _RESULT_WORDS.search(words):
+        return None
+    criteria = words[everything.end():].strip() if everything else words.strip()
+    criteria = re.sub(r"^(?:the|my|our)\s+", "", criteria, flags=re.I)
+    if re.fullmatch(r"(?:everything|anything|(?:the\s+)?(?:files|items|documents))?", criteria, re.I):
+        criteria = ""  # "everything in Inbox": the folder alone says which files
+    if _QUOTED.search(criteria) or _ABSOLUTE.match(criteria):
+        return None
+    if not criteria and not (scope is not None and scope.group("folder")):
+        return None  # "move all to temp", "delete all files": the results shown, under the usual reference rules
+    folder = None
+    if scope is not None and scope.group("folder"):
+        name = _unquote(scope.group("folder"))
+        found = places.folders_named(name)
+        if not found:
+            if resolve_known(name) is not None:
+                return TaskParseError(f"{name} is not in your workspace, so its files are not indexed. Add it with "
+                                      "/folders add first, or pick files from a search.")
+            return TaskParseError(f"There's no folder called \"{name}\" in your workspace. /folders tree lists them.")
+        if len(found) > 1:
+            return TaskParseError(f"There are {len(found)} folders called \"{name}\": {', '.join(found)}. Which one? "
+                                  "Pick the files from /list, or rename one of the folders.")
+        folder = found[0]
+        criteria = f"{criteria} in:\"{os.path.basename(folder)}\"".strip()
+    if destination is not None:
+        placed = _place(destination, places)
+        if isinstance(placed, TaskParseError):
+            return placed
+        resolved = placed if placed is not None else resolve_known(destination)
+        if resolved is None:
+            return TaskParseError(f"I couldn't find the folder \"{_unquote(destination)}\". Use a full path, "
+                                  "e.g. D:\\Archive.")
+        destination = resolved
+    return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None)
+
+
 def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:
     if not rest:
         return TaskParseError(f"Name the folder. Form: {USAGE[TaskType.CREATE_FOLDER]}.")

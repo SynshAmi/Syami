@@ -174,7 +174,7 @@ def interpret(chat: Callable[..., Any], description: str) -> Profile:
     """One model call; raises PersonalityError (or the runtime's errors) when no profile can be made."""
     messages = [{"role": "system", "content": PROMPT.read_text(encoding="utf-8")},
                 {"role": "user", "content": f"Description: {description}"}]
-    result = chat(messages, schema=schema(), max_tokens=120, temperature=0.0)
+    result = chat(messages, schema=schema(), max_tokens=120, temperature=0.0, purpose="personality")
     try:
         raw = json.loads(result.content)
     except ValueError as error:

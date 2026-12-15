@@ -280,16 +280,21 @@ def canonical_task(task: str, items: Any, destination: str | None, text: str, co
 INTERPRETED_TASKS = {"move", "copy", "delete", "rename", "sort", "organise", "gather"}
 
 
-def consults_model(request: Request) -> bool:
+def consults_model(request: Request, places: Any = None) -> bool:
     """Whether the session asks the model about this request (when the model is available): a free-form line, or
-    a file operation the parser cannot read and whose one missing part cannot be asked deterministically."""
+    a file operation the parser cannot read and whose one missing part cannot be asked deterministically. `places`
+    is the session's active workspace (D-131): the parser reads "temp" or "here" with it, so a task it reads in the
+    session is never sent to the model (before, it was parsed here without them, and "move them to temp" took a
+    3-second model request it did not need)."""
     if request.kind is RequestKind.SEARCH and request.free_form:
         return True
     if request.kind is RequestKind.TASK and request.source is Source.FAST_PATH and request.task in INTERPRETED_TASKS:
         from syami.application.tasks.clarify import clarify
-        from syami.application.tasks.syntax import ParsedTask, parse_task
+        from syami.application.tasks.syntax import ParsedTask, parse_scoped, parse_task
 
-        return not isinstance(parse_task(request.text), ParsedTask) and clarify(request.text) is None
+        if isinstance(parse_task(request.text, places), ParsedTask) or parse_scoped(request.text, places) is not None:
+            return False
+        return clarify(request.text) is None
     return False
 
 
@@ -302,7 +307,8 @@ class Interpreter:
         """Raises InterpretationError when the output cannot be used; LLM errors propagate."""
         _, schema, _ = load_prompt()
         tokens = 320 if context.length == "detailed" else 200  # room for a detailed reply (D-110, D-111)
-        result = self._chat(build_messages(text, context), schema=schema, max_tokens=tokens, temperature=0.0)
+        result = self._chat(build_messages(text, context), schema=schema, max_tokens=tokens, temperature=0.0,
+                            purpose="interpret")
         try:
             raw = json.loads(result.content)
         except ValueError as error:
@@ -487,7 +493,7 @@ def read_answer(raw: Any, question: Any, reply: str) -> str | None:
 
 def interpret_answer(chat: Callable[..., Any], question: Any, reply: str) -> str | None:
     messages, schema = answer_messages(question, reply)
-    result = chat(messages, schema=schema, max_tokens=80, temperature=0.0)
+    result = chat(messages, schema=schema, max_tokens=80, temperature=0.0, purpose="answer")
     try:
         raw = json.loads(result.content)
     except ValueError as error:

@@ -212,6 +212,46 @@ class PassageOutcome:
 
 
 @dataclass(frozen=True)
+class EvidenceItem:
+    """Why one result matched, from its stored text only (D-131). `how`: "words" (the search's words are in it),
+    "meaning" (no word matched; its closest passage in meaning is shown, said as such), "name" (its name or details
+    only: no stored text matched), "filter" (a complete list's file details), "unreadable" (its text isn't stored)."""
+    number: int
+    result: SearchResult
+    how: str
+    excerpts: tuple[tuple[str, str], ...] = ()  # (where, text)
+
+
+@dataclass(frozen=True)
+class EvidenceOutcome:
+    """"What matches?" / "why these?": the latest results' own evidence, never a model's words (D-131)."""
+    handle: str
+    search_text: str
+    words: str  # the words looked for in the text
+    items: tuple[EvidenceItem, ...]
+    total: int  # results in the set
+    filters: tuple[str, ...] = ()  # a complete list's file details
+
+
+@dataclass(frozen=True)
+class FolderEntry:
+    path: str
+    depth: int  # 0 for the folder listed
+    files: int  # files directly inside it
+    folders: int  # folders directly inside it
+
+
+@dataclass(frozen=True)
+class FolderTreeOutcome:
+    """The real folders on disk under the workspace (or one of its folders) (D-131): the filesystem decides what
+    exists, not the index. Links and junctions are listed, never followed."""
+    folders: tuple[FolderEntry, ...]
+    asked: str  # "" for the workspace, else the folder name asked for
+    truncated: bool = False
+    links: int = 0  # junctions and symbolic links seen and not followed
+
+
+@dataclass(frozen=True)
 class StatusOutcome:
     index: IndexStatus
     lane: LaneSnapshot | None
@@ -229,6 +269,7 @@ class LLMOutcome:
     status: Any  # LLMStatus
     changed: str | None = None  # "on" | "off" | "unloaded"
     reason: str | None = None  # why a request could not be done
+    usage: tuple[tuple[str, int, float], ...] = ()  # this session's model requests by purpose (D-131)
 
 
 @dataclass(frozen=True)
@@ -368,6 +409,22 @@ class ModelRemoved:
     entry: Any
 
 
+WEAK_SHOWN = 3  # weaker candidates on the first page (D-131); `more` shows the rest
+
+
+def first_page(response: SearchResponse) -> int:
+    """How many results the first page shows: up to PAGE_SIZE, but only a few weaker candidates when nothing
+    confident comes after them (D-131: ten rows of unrelated files buried the one real match)."""
+    weak = 0
+    results = response.results
+    for number, result in enumerate(results[:PAGE_SIZE]):
+        if result.strength == "weak":
+            weak += 1
+            if weak > WEAK_SHOWN and all(r.strength == "weak" for r in results[number:]):
+                return number
+    return min(PAGE_SIZE, len(results))
+
+
 def _stems(terms: str) -> list[str]:
     from syami.domain.phrases import fold
 
@@ -415,7 +472,7 @@ def find_passages(chunks: list[dict], terms: str, limit: int = 3, width: int = 1
     return tuple(excerpts)
 
 
-Outcome = (SearchOutcome | DetailsOutcome | PassageOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
+Outcome = (SearchOutcome | DetailsOutcome | PassageOutcome | EvidenceOutcome | FolderTreeOutcome | StatusOutcome | FoldersOutcome | FolderAdded | FolderRemoved
            | ExclusionsOutcome | Message | Quit | ModelsOutcome | ImportPreview | RemovePreview | ModelImported
            | ModelVerified | ModelRemoved | InstallPreview | ModelsInstalled | WorkspacesOutcome | WorkspaceInfo | RemoveWorkspacePreview | LLMOutcome
            | LLMTestOutcome | LLMEnablePreview | TaskPreviewOutcome | TaskReportOutcome | HistoryOutcome
@@ -715,7 +772,8 @@ class SessionCoordinator:
         checked and re-read by the parser."""
         from syami.application.interpreter.interpreter import consults_model
 
-        return consults_model(request) and self._llm_usable()
+        places = self._places() if request.kind is RequestKind.TASK else None  # only a task is parsed with them
+        return consults_model(request, places) and self._llm_usable()
 
     def _context(self):
         from syami.application.interpreter.interpreter import SessionContext
@@ -904,7 +962,7 @@ class SessionCoordinator:
         if self._embedding_state in (ModelState.NOT_LOADED, ModelState.LOADING) and getattr(self._embedder, "loaded", False):
             self._embedding_state = ModelState.READY
         with self._lock:
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
+            self._shown[result_set.handle] = first_page(response)
             if external is not None and elsewhere:
                 self._confirm = ("show_external", (text, dict(answers), broader, external))
         incomplete = (self._coverage_gap(scope) if not response.results
@@ -975,7 +1033,7 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(response.results))
+            self._shown[result_set.handle] = first_page(response)
         return SearchOutcome(result_set, None, 0, self._roots())
 
     # --- complete selections (§5.1, §8.1) ------------------------------------------------------------------
@@ -985,6 +1043,7 @@ class SessionCoordinator:
         folders so the list matches the disk (§8.2). Only deterministic criteria qualify."""
         if not text.strip():
             return Message("usage", {"command": "list"}, error=True)
+        text = self._folder_filter(text)
         scope = self._scope(False)
         failed = self._rescan_scope(scope)
         if failed is not None:
@@ -1003,6 +1062,24 @@ class SessionCoordinator:
             self._pending = result_set if asking else None
             self._shown[result_set.handle] = min(PAGE_SIZE, len(outcome.results))
         return SearchOutcome(result_set, refined_from, 0, self._roots())
+
+    _IN_FOLDER = re.compile(r"\s+(?:in|inside|from|under|within)\s+(?:the\s+|my\s+)?(?P<name>\"[^\"]+\"|'[^']+'|"
+                            r"[\w.&+-]+(?:\s+[\w.&+-]+){0,2}?)(?:\s+folder)?\s*$", re.I)
+
+    def _folder_filter(self, text: str) -> str:
+        """"pdf files in Inbox" -> "pdf files in:"Inbox"" when a folder of that name exists in the workspace (D-131):
+        a list names its folder as a file detail. The planner alone reads a bare "in Inbox" as topic words (only
+        "in the Inbox folder" is a folder to it), so a list by folder was refused as not complete."""
+        match = self._IN_FOLDER.search(text)
+        if match is None or re.search(r"\b(?:in|folder):", text, re.I):
+            return text
+        name = match.group("name").strip("\"'")
+        places = self._places()
+        found = places.folders_named(name)
+        above = any(name.casefold() in (part.casefold() for part in re.split(r"[\\/]", root)) for root in places.roots)
+        if not found or above:  # "above": the name is also in the workspace's own path, so it would match every file
+            return text
+        return f"{text[:match.start()]} in:\"{os.path.basename(found[0])}\""
 
     def _rescan_scope(self, scope: Any) -> Message | None:
         """Rescan the scanned folders (scan scopes) that cover the workspace, as the background lane does, so a
@@ -1242,7 +1319,7 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
+            self._shown[result_set.handle] = first_page(response)
         return SearchOutcome(result_set, parent.handle, 0, self._roots())
 
     def _filter(self, reference: str, what: str) -> Outcome:
@@ -1336,12 +1413,110 @@ class SessionCoordinator:
         chunks = store.chunk_rows(result.document_id, int(version))
         return PassageOutcome(target.handle, number, result, terms, find_passages(chunks, terms))
 
+    def _evidence(self, shown: int = 5) -> Outcome:
+        """The latest results' evidence (D-131): for each of the first `shown`, the stored passages that contain the
+        search's words, with page or line where known; else its closest passage in meaning, labelled as such; else
+        that only its name or details matched. Read from the index in place: no search, no model."""
+        from syami.infrastructure.database.db import get_connection
+
+        latest = self.latest()
+        if latest is None:
+            return Message("no_results_yet", error=True)
+        plan = latest.response.plan
+        words = " ".join(part for part in (plan.topic.lexical_text, *(q.text for q in plan.quoted_phrases)) if part)
+        if latest.kind == "complete":
+            from syami.application.search.labels import describe_value
+
+            filters = tuple(f"{label.field} {describe_value(label.field, label.value)}"
+                            for label in latest.response.interpretation)
+            items = tuple(EvidenceItem(n, r, "filter") for n, r in enumerate(latest.items[:shown], 1))
+            return EvidenceOutcome(latest.handle, latest.search_text, words, items, len(latest.items), filters)
+        store = self._active_store()
+        connection = get_connection(self.db_path)
+        items = []
+        # The results backed by evidence, when there are any; otherwise the first few, said to be weaker.
+        numbered = [(n, r) for n, r in enumerate(latest.items, 1) if r.strength != "weak"] or \
+            list(enumerate(latest.items, 1))[:WEAK_SHOWN]
+        try:
+            for number, result in numbered[:shown]:
+                row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
+                                         (result.document_id,)).fetchone()
+                version = row["indexed_chunk_version"] if row is not None else None
+                chunks = store.chunk_rows(result.document_id, int(version)) if store is not None and version is not None else []
+                if not chunks:
+                    items.append(EvidenceItem(number, result, "unreadable" if version is None else "name"))
+                    continue
+                found = find_passages(chunks, words, limit=2) if words else ()
+                if found:
+                    items.append(EvidenceItem(number, result, "words", found))
+                    continue
+                semantic = next((p for p in result.passages if p.text), None)
+                if semantic is not None:
+                    chunk = next((c for c in chunks if int(c.get("chunk_index") or 0) == semantic.chunk_index), None)
+                    text = " ".join(semantic.text.split())
+                    excerpt = text[:200] + ("…" if len(text) > 200 else "")
+                    where = _where(chunk.get("unit_type"), chunk.get("locator")) if chunk else ""
+                    items.append(EvidenceItem(number, result, "meaning", ((where, excerpt),)))
+                else:
+                    items.append(EvidenceItem(number, result, "name"))
+        finally:
+            connection.close()
+        return EvidenceOutcome(latest.handle, latest.search_text, words, tuple(items), len(latest.items))
+
+    def _folder_tree(self, name: str, depth: int = 4, limit: int = 300) -> Outcome:
+        """`/folders tree [name]`, "list folders", "show me the temp folder": the folders that exist now, read from
+        disk under the active workspace (D-131). A name is looked up inside the workspace (Places, as tasks do)."""
+        places = self._places()
+        if not places.roots:
+            return Message("no_folders")
+        if name:
+            bases = places.folders_named(_unquote_name(name))
+            if not bases:
+                return Message("task_help", {"message": f"There's no folder called \"{name}\" in your workspace. "
+                                                        "\"list folders\" shows the ones there are."})
+        else:
+            bases = list(places.roots)
+        entries: list[FolderEntry] = []
+        links = 0
+        truncated = False
+        for base in bases:
+            frontier = [(base, 0)]
+            while frontier:
+                folder, level = frontier.pop()
+                try:
+                    with os.scandir(folder) as listing:
+                        children = sorted(listing, key=lambda e: e.name.casefold())
+                except OSError:
+                    continue
+                subfolders = []
+                files = 0
+                for entry in children:
+                    try:
+                        if entry.is_junction() or entry.is_symlink():
+                            links += 1
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            subfolders.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            files += 1
+                    except OSError:
+                        continue
+                if len(entries) >= limit:
+                    truncated = True
+                    break
+                entries.append(FolderEntry(folder, level, files, len(subfolders)))
+                if level + 1 <= depth:
+                    frontier.extend((path, level + 1) for path in reversed(subfolders))
+                elif subfolders:
+                    truncated = True
+        return FolderTreeOutcome(tuple(entries), name, truncated, links)
+
     def _places(self) -> Any:
         """The active workspace's folders, for "here", "my workspace" and folder names in tasks (D-129)."""
         from syami.application.tasks.syntax import Places
 
-        summary = self.active_summary()
-        return Places(tuple(root.path for root in summary.workspace.roots) if summary is not None else ())
+        active = ws.active_workspace(self.db_path)  # its roots only: no file counts (D-131)
+        return Places(tuple(root.path for root in active.roots) if active is not None else ())
 
     _PRONOUN = re.compile(r"^(?P<verb>(?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash))\s+"
                           r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|the\s+file)\b", re.I)
@@ -1411,6 +1586,8 @@ class SessionCoordinator:
             return self._similar(phrase)
         if action == "passage":
             return self._passage(phrase, args[2] if len(args) > 2 else "")
+        if action == "evidence":
+            return self._evidence()
         single = self._single(phrase)
         if isinstance(single, Message):
             return single
@@ -1472,6 +1649,13 @@ class SessionCoordinator:
         if resolved_text is None:
             return Message("which_file", {}, error=True)
         text = resolved_text
+        from syami.application.tasks.syntax import parse_scoped
+
+        scoped = parse_scoped(text, self._places())  # "move all PDFs in Inbox to temp" (D-131)
+        if isinstance(scoped, TaskParseError):
+            return Message("task_help", {"message": scoped.message})
+        if scoped is not None:
+            return self._scoped_task(scoped, text)
         parsed = parse_task(text, self._places())
         if not isinstance(parsed, ParsedTask) and canonical:
             alternative = parse_task(canonical, self._places())
@@ -1491,6 +1675,62 @@ class SessionCoordinator:
                 return asked
             return Message("task_help", {"message": parsed.message})
         return self._task_preview(parsed, text)
+
+    def _scoped_task(self, scoped, text: str) -> Outcome:
+        """Every file matching the request's file details in the workspace (or the folder it names), from a complete
+        list after a rescan, exactly as /list makes it; then the ordinary preview of all of them. Ranked results are
+        never the authority for "all" (D-131); nothing runs without the explicit yes."""
+        from syami.application.session.references import SelectionPhrase
+        from syami.application.tasks.syntax import ParsedTask, parse_task
+
+        verb = {"move": "move", "copy": "copy", "recycle": "send to the Recycle Bin"}.get(scoped.task_type.value,
+                                                                                          scoped.task_type.value)
+        latest = self.latest()
+        if not scoped.stated and latest is not None and latest.kind == "complete":
+            # "/list pdf files in Inbox", then "move all the PDFs to temp": no place is stated and the complete list
+            # just shown is exactly such files, so it is that list, never a wider one.
+            shown = parse_task(text, self._places())
+            if isinstance(shown, ParsedTask) and shown.reference is not None \
+                    and not isinstance(self._resolve_items_phrase(shown.reference), Message):
+                return self._task_preview(shown, text)
+        listed = self._list(scoped.criteria)
+        if isinstance(listed, Message):
+            if listed.code == "list_not_complete":
+                return Message("task_help", {"message": (
+                    f"To {verb} \"{scoped.words}\", Syami needs a complete list, and that isn't one: "
+                    f"{listed.data.get('reason', 'it is not a file detail')}. Name file details (type, folder, size, "
+                    "date, empty), or search first and pick results by number.")})
+            return listed
+        result_set = listed.result_set  # type: ignore[attr-defined]
+        if result_set.response.clarification is not None:
+            return listed  # a question about the list (e.g. created or modified) comes first
+        # The list query matches a folder by name, anywhere in a path (a root called like its own subfolder would
+        # match every file): only files really inside the folder the user named are taken. Files already in the
+        # destination have nowhere to move.
+        inside = []
+        there = 0
+        for number, result in enumerate(result_set.items, 1):
+            path = result.document.path if result.document is not None else ""
+            if scoped.folder is not None and not ws.inside(_key(path), _key(scoped.folder)):
+                continue
+            if scoped.destination is not None and _key(os.path.dirname(path)) == _key(scoped.destination):
+                there += 1
+                continue
+            inside.append(number)
+        if not inside:
+            reason = (f"All {there} of them are already there" if there else
+                      f"No files match \"{scoped.words}\" in your workspace")
+            return Message("task_help", {"message": f"{reason}, so there is nothing to {verb}."})
+        whole = len(inside) == len(result_set.items)
+        phrase = SelectionPhrase(result_set.handle, all_items=True) if whole else \
+            SelectionPhrase(result_set.handle, numbers=tuple(inside))
+        outcome = self._task_preview(ParsedTask(scoped.task_type, phrase, destination=scoped.destination), text)
+        if isinstance(outcome, TaskPreviewOutcome):
+            count = len(inside)
+            left = f"; {there} already there left out" if there else ""
+            return replace(outcome, read_as=f"{verb} {count} file{'s' if count != 1 else ''}: every match for "
+                                            f"{scoped.criteria} (complete list {result_set.handle}{left})")
+        return outcome
 
     def _preview_read_as(self, parsed, text: str, command: str) -> Outcome:
         outcome = self._task_preview(parsed, text)
@@ -2047,6 +2287,8 @@ class SessionCoordinator:
     def _folders(self, args: tuple[str, ...]) -> Outcome:
         """The active workspace's folders (D-094). The first folder added without any workspace creates
         one, "My folders"."""
+        if args and args[0].lower() == "tree":
+            return self._folder_tree(" ".join(args[1:]).strip())
         active = ws.active_workspace(self.db_path)
         if not args or args[0].lower() == "list":
             return FoldersOutcome(tuple(ws.root_folders(self.db_path, active)) if active is not None else ())
@@ -2256,7 +2498,8 @@ class SessionCoordinator:
         action = args[0].lower() if args else "status"
         runtime = self.llm
         if action == "status":
-            return LLMOutcome(runtime.status())
+            usage = getattr(runtime, "usage", lambda: {})()
+            return LLMOutcome(runtime.status(), usage=tuple(sorted((k, n, t) for k, (n, t) in usage.items())))
         if action == "on":
             if runtime.low_memory_machine() and not runtime.enabled():
                 with self._lock:
@@ -2636,6 +2879,11 @@ def _maybe_answer(text: str) -> bool:
     from syami.application.preferences import read_instructions
 
     return task_word(stripped) is None and not read_instructions(stripped)
+
+
+def _unquote_name(text: str) -> str:
+    text = re.sub(r"^(?:the|my)\s+", "", text.strip(), flags=re.I)
+    return text[1:-1] if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'" else text
 
 
 def _numbers_text(numbers: tuple[int, ...] | list[int]) -> str:

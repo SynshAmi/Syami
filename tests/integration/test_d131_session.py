@@ -1,0 +1,261 @@
+"""D-131: workspace-wide tasks from complete lists, folders read from disk, match evidence, abstention,
+acknowledgements, and no model request for what the parser reads. Everything runs in tmp_path; the Recycle Bin is
+replaced by a failure."""
+import io
+import os
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from syami.application.session.coordinator import (
+    EvidenceOutcome, FolderTreeOutcome, Message, SearchOutcome, TaskPreviewOutcome, TaskReportOutcome)
+from syami.domain.request import RequestKind
+from syami.infrastructure.filesystem import recycle_bin
+from syami.interface.console import make_console
+from syami.interface.render import render
+from tests.integration.test_conversation_context import make_session, say
+
+
+@pytest.fixture
+def work(tmp_path, syami_home, monkeypatch):
+    def never(*_a, **_k):
+        raise AssertionError("a test reached the real Recycle Bin")
+    monkeypatch.setattr(recycle_bin.WindowsRecycleBin, "recycle", never)
+    monkeypatch.setattr(recycle_bin.WindowsRecycleBin, "restore", never)
+    root = tmp_path / "Work"
+    for folder in ("Inbox/Scans", "temp", "Notes"):
+        (root / folder).mkdir(parents=True)
+    for name, text in {"Inbox/a.md": "river survey of the north bank", "Inbox/b.md": "kalman filter notes",
+                       "Inbox/Scans/c.md": "scanned page", "Notes/d.md": "budget figures", "Notes/e.txt": "river birds",
+                       "Inbox/empty.txt": "", "Notes/empty2.txt": ""}.items():
+        (root / name).write_text(text, encoding="utf-8")
+    session = make_session(syami_home, [root])
+    try:
+        yield session, root
+    finally:
+        session.shutdown(timeout=30)
+
+
+def sources(outcome, root):
+    return sorted(os.path.relpath(op.source, root).replace("\\", "/") for op in outcome.preview.plan.operations
+                  if op.source)
+
+
+def shown(outcome) -> str:
+    buffer = io.StringIO()
+    render(make_console(file=buffer, width=140, color_system=None), outcome)
+    return buffer.getvalue()
+
+
+# --- workspace-wide tasks -----------------------------------------------------------------------------------------
+
+def test_all_files_of_a_type_come_from_the_whole_workspace_not_the_last_search(work):
+    session, root = work
+    say(session, "river")
+    _, outcome = say(session, "move all the md files to temp")
+    assert isinstance(outcome, TaskPreviewOutcome) and outcome.preview.approvable
+    assert sources(outcome, root) == ["Inbox/Scans/c.md", "Inbox/a.md", "Inbox/b.md", "Notes/d.md"]
+    assert "complete list" in (outcome.read_as or "")
+    assert (root / "Inbox/a.md").exists()  # nothing moves before the yes
+
+
+def test_a_named_folder_limits_the_files_and_yes_then_undo_work(work):
+    session, root = work
+    _, outcome = say(session, "move all md files in Inbox to temp")
+    assert sources(outcome, root) == ["Inbox/Scans/c.md", "Inbox/a.md", "Inbox/b.md"]
+    _, report = say(session, "yes")
+    assert isinstance(report, TaskReportOutcome)
+    assert sorted(os.listdir(root / "temp")) == ["a.md", "b.md", "c.md"] and (root / "Notes/d.md").exists()
+    say(session, "undo")
+    say(session, "yes")
+    assert os.listdir(root / "temp") == [] and (root / "Inbox/Scans/c.md").exists()
+
+
+def test_empty_files_in_the_workspace_are_previewed_for_the_recycle_bin(work):
+    session, root = work
+    for text in ("remove all empty files", "delete empty files in the workspace"):
+        say(session, "kalman")  # unrelated results: never the files acted on
+        _, outcome = say(session, text)
+        assert isinstance(outcome, TaskPreviewOutcome), text
+        assert sources(outcome, root) == ["Inbox/empty.txt", "Notes/empty2.txt"]
+
+
+def test_words_that_point_at_results_keep_acting_on_results(work):
+    session, root = work
+    say(session, "/list md files in Notes")
+    for text in ("move them to temp", "move all to temp", "move all the md files to temp"):
+        _, outcome = say(session, text)  # the last: no place stated, so the complete list just shown, not wider
+        assert isinstance(outcome, TaskPreviewOutcome), text
+        assert sources(outcome, root) == ["Notes/d.md"], text
+    _, everywhere = say(session, "move all the md files in the workspace to temp")
+    assert len(sources(everywhere, root)) == 4  # a stated scope overrides the list
+
+
+def test_all_of_a_ranked_search_is_still_refused(work):
+    session, _ = work
+    say(session, "river")
+    for text in ("move all to temp", "move them all to temp"):
+        _, outcome = say(session, text)
+        assert isinstance(outcome, Message) and outcome.error, text
+
+
+def test_topics_unknown_folders_and_finished_moves_are_explained_not_guessed(work):
+    session, root = work
+    for text, words in (("move all river notes to temp", "complete list"), ("delete all md files in Nowhere", "Nowhere"),
+                        ("move all docx files to temp", "nothing to move")):
+        _, outcome = say(session, text)
+        assert isinstance(outcome, Message) and words in outcome.data["message"], text
+    (root / "Other" / "Inbox").mkdir(parents=True)
+    _, outcome = say(session, "move all md files in Inbox to temp")
+    assert isinstance(outcome, Message) and "2 folders" in outcome.data["message"]
+
+
+def test_files_already_in_the_destination_are_left_out(work):
+    session, root = work
+    (root / "temp" / "z.md").write_text("already here", encoding="utf-8")
+    _, outcome = say(session, "move all md files to temp")
+    assert "temp/z.md" not in sources(outcome, root) and "1 already there" in (outcome.read_as or "")
+
+
+def test_a_subfolder_named_like_the_workspace_never_widens_the_task(tmp_path, syami_home):
+    root = tmp_path / "Same"
+    (root / "Same").mkdir(parents=True)
+    (root / "temp").mkdir()
+    (root / "outer.md").write_text("outer", encoding="utf-8")
+    (root / "Same" / "inner.md").write_text("inner", encoding="utf-8")
+    session = make_session(syami_home, [root])
+    try:
+        _, outcome = say(session, "move all md files in Same to temp")
+        assert sources(outcome, root) == ["Same/inner.md"]
+    finally:
+        session.shutdown(timeout=30)
+
+
+# --- folders, from disk -------------------------------------------------------------------------------------------
+
+def test_folders_are_read_from_disk_including_new_and_nested_ones(work):
+    session, root = work
+    (root / "Brand New" / "Deep").mkdir(parents=True)  # after indexing: never scanned
+    _, outcome = say(session, "list folders in my workspace")
+    assert isinstance(outcome, FolderTreeOutcome)
+    names = {os.path.relpath(f.path, root).replace("\\", "/") for f in outcome.folders}
+    assert names == {".", "Inbox", "Inbox/Scans", "temp", "Notes", "Brand New", "Brand New/Deep"}
+    _, one = say(session, "show me the temp folder")
+    assert [os.path.basename(f.path) for f in one.folders] == ["temp"]
+    _, missing = say(session, "show me the nowhere folder")
+    assert isinstance(missing, Message) and "nowhere" in missing.data["message"]
+
+
+def test_a_junction_is_counted_but_never_followed(work, tmp_path):
+    session, root = work
+    outside = tmp_path / "outside" / "secret"
+    outside.mkdir(parents=True)
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "link"), str(outside.parent)], capture_output=True)
+    if made.returncode != 0:
+        pytest.skip("junctions cannot be made here")
+    _, outcome = say(session, "list folders")
+    assert outcome.links == 1 and not any("secret" in f.path or f.path.endswith("link") for f in outcome.folders)
+
+
+# --- evidence, abstention, conversation ---------------------------------------------------------------------------
+
+def test_what_matches_shows_stored_text_and_admits_when_there_is_none(work):
+    session, _ = work
+    _, before = say(session, "what matches?")
+    assert isinstance(before, Message) and before.code == "no_results_yet"
+    say(session, "kalman filter")
+    request, outcome = say(session, "what matches?")
+    assert request.kind is RequestKind.REFERENCE_ACTION and isinstance(outcome, EvidenceOutcome)
+    top = outcome.items[0]
+    assert top.how == "words" and "kalman filter notes" in top.excerpts[0][1]
+    assert all(i.excerpts or i.how in ("name", "unreadable") for i in outcome.items)
+    text = shown(outcome)
+    assert "kalman filter notes" in text
+    say(session, "/list md files")
+    _, listed = say(session, "why these results?")
+    assert listed.filters and "complete list" in shown(listed)
+
+
+def test_a_search_without_evidence_says_so(work):
+    session, _ = work
+    _, outcome = say(session, "passport renewal")
+    assert isinstance(outcome, SearchOutcome)
+    assert outcome.result_set.response.confident_count == 0
+    assert "No confident match" in shown(outcome) and "Best match" not in shown(outcome)
+    _, found = say(session, "kalman filter")
+    assert found.result_set.response.confident_count >= 1 and "Best match: b.md" in shown(found)
+
+
+@pytest.mark.parametrize("text", ["good work", "Nice!", "ok", "perfect, thanks", "great job"])
+def test_acknowledgements_are_answered_and_search_nothing(work, text):
+    session, _ = work
+    say(session, "kalman filter")
+    handle = session.latest().handle
+    request, outcome = say(session, text)
+    assert request.kind is RequestKind.CHAT and isinstance(outcome, Message)
+    assert session.latest().handle == handle  # no new result set
+
+
+def test_a_yes_word_still_approves_only_a_waiting_preview(work):
+    session, root = work
+    say(session, "move all md files in Inbox to temp")
+    assert session.route("ok").kind is RequestKind.APPROVE
+    say(session, "no")
+    assert session.route("ok").kind is RequestKind.CHAT  # nothing waiting: an acknowledgement
+    assert (root / "Inbox/a.md").exists()
+
+
+def test_tasks_the_parser_reads_never_ask_the_model(work, monkeypatch):
+    session, _ = work
+    monkeypatch.setattr(type(session), "_llm_usable", lambda self: True)
+    say(session, "/list md files")
+    for text in ("move them to temp", "move all md files in Inbox to temp", "remove all empty files",
+                 "list folders", "what matches?", "good work"):
+        assert not session.interpreter_will_run(session.route(text)), text
+    assert session.interpreter_will_run(session.route("could you put the first two somewhere sensible"))
+
+
+def test_model_requests_are_counted_by_purpose():
+    from syami.application.llm.runtime import LLMRuntime
+
+    runtime = LLMRuntime(resolve=lambda: None)
+    runtime._chat = lambda messages, **options: SimpleNamespace(content="{}", options=options)  # type: ignore[assignment]
+    sent = getattr(runtime.chat([], purpose="interpret", max_tokens=5), "options")
+    assert "purpose" not in sent  # never sent to the server
+    runtime.chat([], purpose="interpret")
+    runtime.chat([])
+    assert {k: n for k, (n, _) in runtime.usage().items()} == {"interpret": 2, "other": 1}
+
+
+@pytest.mark.parametrize("text, folder", [
+    ("list folders", ""), ("what folders are in my workspace?", ""), ("show me the temp folder", "temp"),
+    ("what's in the My Notes folder", "My Notes"), ("list folders in Inbox", "Inbox"),
+    ("show me all images in the Downloads folder", None), ("show me notes in the Inbox folder", None),
+    ("show pdf files from the Work folder", None), ("folders about kalman", None), ("folder structure notes", None)])
+def test_only_a_request_for_folders_lists_folders(text, folder):
+    """The demo rehearsal caught "show me all images in the Downloads folder" read as a folder's name."""
+    from syami.application.session.router import folder_listing
+
+    assert folder_listing(text) == (None if folder is None else (folder,))
+
+
+def test_the_first_page_keeps_weaker_files_short_and_more_shows_the_rest(tmp_path, syami_home):
+    root = tmp_path / "Many"
+    root.mkdir()
+    (root / "kalman.md").write_text("kalman filter notes", encoding="utf-8")
+    for n in range(14):
+        (root / f"other{n}.md").write_text(f"recipe number {n} with flour", encoding="utf-8")
+    session = make_session(syami_home, [root])
+    try:
+        _, found = say(session, "kalman filter")
+        text = shown(found)
+        assert text.count("Weaker matches") == 1 and text.count("other") == 3 and "Showing 1 to 4 of 15" in text
+        _, rest = say(session, "more")
+        assert rest.start == 4 and shown(rest).count("other") == 10
+        _, why = say(session, "what matches?")
+        assert [i.number for i in why.items] == [1]  # only what evidence backs
+        _, listed = say(session, "md files")
+        assert "Best match" not in shown(listed) and "matches the file details" in shown(listed)
+    finally:
+        session.shutdown(timeout=30)

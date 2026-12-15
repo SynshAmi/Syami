@@ -85,3 +85,28 @@ def test_a_failure_to_read_progress_never_breaks_the_prompt():
     progress = IndexProgress(SimpleNamespace(workspace_start=broken))
     progress.poll()
     assert progress.text is None and progress.toolbar() is None
+
+
+def test_the_prompt_has_a_bottom_line_only_while_there_is_progress_to_show():
+    """D-131: prompt_toolkit draws its toolbar whenever one is set (a white bar even when the toolbar returns
+    nothing), so the toolbar itself is set and removed with the line."""
+    progress, clock, queue = rig([start("ready")])
+    invalidated = []
+    session = SimpleNamespace(bottom_toolbar="left over", app=SimpleNamespace(is_running=True,
+                                                                               invalidate=lambda: invalidated.append(1)))
+    progress.attach(session)
+    assert session.bottom_toolbar is None  # nothing to show: no toolbar at all
+    queue[:] = [start("reading", waiting=50, remaining=60)]
+    progress.poll()
+    clock.now = 3.0
+    progress.poll()
+    progress._sync()
+    assert session.bottom_toolbar is not None and "Preparing files" in str(session.bottom_toolbar())
+    queue[:] = [start("ready")]
+    progress.poll()
+    progress._sync()
+    assert session.bottom_toolbar is not None  # "all ready" is said for a while
+    clock.now = 20.0
+    progress.poll()
+    progress._sync()
+    assert session.bottom_toolbar is None and invalidated  # then the line and its toolbar are gone

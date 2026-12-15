@@ -127,6 +127,41 @@ def test_rename_extension_change_is_a_warning(tmp_path, work):
     assert preview.approvable and preview.warnings[0].code == "extension_change"
 
 
+def _renamed_to(preview) -> list[str]:
+    return [os.path.basename(op.destination) for op in preview.plan.operations if op.destination]
+
+
+@pytest.mark.parametrize("typed, final", [("notes", "notes.txt"), ("notes.v2", "notes.v2.txt"),
+                                          ("draft.final", "draft.final.txt"), ("notes.TXT", "notes.TXT"),
+                                          ("notes.md", "notes.md"), ("Offer 2026", "Offer 2026.txt")])
+def test_rename_keeps_the_extension_unless_one_is_typed(tmp_path, work, typed, final):
+    """D-131: a new name without a known extension keeps the file's own; the preview names the exact result."""
+    preview = service(tmp_path).preview(spec(TaskType.RENAME, [work / "a.txt"], typed)).preview
+    assert preview.approvable and _renamed_to(preview) == [final]
+    assert [w.code for w in preview.warnings] == (["extension_change"] if final == "notes.md" else [])
+
+
+def test_rename_with_the_kept_extension_still_checks_collisions(tmp_path, work):
+    write(work / "b.txt", "other")
+    preview = service(tmp_path).preview(spec(TaskType.RENAME, [work / "a.txt"], "b")).preview
+    assert not preview.approvable and preview.blocking[0].code == "collision"
+    assert (work / "b.txt").read_text() == "other"
+
+
+def test_rename_of_a_folder_takes_the_name_as_typed(tmp_path, work):
+    (work / "Project.old").mkdir()
+    preview = service(tmp_path).preview(spec(TaskType.RENAME, [work / "Project.old"], "Project")).preview
+    assert preview.approvable and _renamed_to(preview) == ["Project"]
+
+
+def test_rename_keeping_the_extension_runs_and_undoes(tmp_path, work):
+    svc = service(tmp_path)
+    run(svc, spec(TaskType.RENAME, [work / "a.txt"], "renamed"))
+    assert (work / "renamed.txt").exists() and not (work / "a.txt").exists()
+    undo(svc)
+    assert (work / "a.txt").exists() and not (work / "renamed.txt").exists()
+
+
 def test_rename_to_another_folder_is_refused(tmp_path, work):
     preview = service(tmp_path).preview(spec(TaskType.RENAME, [work / "a.txt"], str(work / "dest" / "a.txt"))).preview
     assert preview.blocking[0].code == "rename_moves"

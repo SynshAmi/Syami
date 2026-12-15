@@ -222,7 +222,7 @@ def test_the_estimate_is_measured_and_ignores_idle_time(two_workspaces):
     now = time.time()
     ids = [row["id"] for row in sql(db, "SELECT id FROM documents ORDER BY id")]
     assert processing_rate(get_connection(db), now) is None  # nothing measured: no estimate
-    done = ids[:RATE_MIN_SAMPLES + 1]
+    done = ids[:21]
     for position, document_id in enumerate(done):
         # One file every 2 seconds, with an hour's pause in the middle (the lane idle or paused).
         at = now - 3600 - 2 * (len(done) - position) if position < 10 else now - 2 * (len(done) - position)
@@ -356,3 +356,28 @@ def test_an_empty_search_says_what_is_still_being_prepared(tmp_path):
     assert isinstance(outcome, SearchOutcome) and not outcome.result_set.response.results  # its name doesn't match
     assert outcome.incomplete == (1, False)
     assert "1 file here is still being read" in rendered(outcome)
+
+
+def test_a_small_workspace_gets_an_estimate_after_a_few_files(tmp_path):
+    """D-131: 23 files at about one a second. With 6 finished the pace is known (before, 20 files and 10 s of work
+    were needed, so a workspace this small said "estimating time…" almost to the end)."""
+    from syami.infrastructure.database.db import init_db
+
+    db = tmp_path / "small.db"
+    init_db(db)
+    now = time.time()
+    connection = get_connection(db)
+    try:
+        for n in range(23):
+            connection.execute(
+                "INSERT INTO documents (path, filename, extension, size, created_at, modified_at, processing_status, "
+                "processed_at) VALUES (?, ?, '.txt', 10, 0, 0, ?, ?)",
+                (f"C:\\\\w\\\\f{n}.txt", f"f{n}.txt", "completed" if n < 6 else "pending",
+                 now - (6 - n) if n < 6 else None))
+        connection.commit()
+        rate = processing_rate(connection, now)
+        assert rate is not None and 0.5 < rate < 2.0
+        two = processing_rate(connection, now, (".pdf",))
+        assert two is None  # no PDF finished: that kind has no pace of its own yet
+    finally:
+        connection.close()

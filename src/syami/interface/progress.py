@@ -80,6 +80,25 @@ class IndexProgress:
         self._done_until: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._session: Any = None
+
+    def attach(self, session: Any) -> None:
+        """Give the prompt session a bottom toolbar only while there is a line to show (D-131). prompt_toolkit shows
+        its toolbar whenever one is set, whatever it returns, as a full-width reverse-video bar: a toolbar function
+        that returns nothing still left a white line under the input."""
+        self._session = session
+        self._sync()
+
+    def _sync(self) -> None:
+        session = self._session
+        if session is None:
+            return
+        wanted = self.toolbar if self._text is not None else None
+        if (session.bottom_toolbar is None) != (wanted is None):
+            session.bottom_toolbar = wanted
+            app = getattr(session, "app", None)
+            if app is not None and getattr(app, "is_running", False):
+                app.invalidate()  # thread-safe: redraw with or without the line now
 
     def poll(self) -> None:
         """Read the progress once and decide what the line says."""
@@ -128,6 +147,7 @@ class IndexProgress:
     def _run(self) -> None:
         while not self._stop.is_set():
             self.poll()
+            self._sync()
             self._stop.wait(self._interval)
 
     def stop(self) -> None:

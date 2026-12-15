@@ -76,7 +76,19 @@ def find_dates(text: str, reference: datetime, taken: list[tuple[int, int]]) -> 
 
 def parse_date_value(value: str, reference: datetime) -> DateRange | None:
     """The range named by a `created:` / `modified:` operator value: a date, month, year, an ISO
-    range `a..b`, or a calendar phrase ("yesterday", "last-week")."""
+    range `a..b`, or a calendar phrase ("yesterday", "last-week"); with `<`, `<=`, `>` or `>=` in front, the open
+    range before, up to, after or from it (`modified:<2024`, documented since M4 but not read until D-131)."""
+    bound = re.match(r"^(<=?|>=?)\s*(.+)$", value.strip())
+    if bound is not None:
+        inner = parse_date_value(bound.group(2), reference)
+        if inner is None:
+            return None
+        op, day = bound.group(1), timedelta(days=1)
+        if op.startswith("<"):
+            end = inner.end if op == "<=" else inner.start - day
+            return DateRange(date(1601, 1, 1), end)  # the Windows file-time epoch: an open start
+        start = inner.start if op == ">=" else inner.end + day
+        return DateRange(start, reference.date()) if start <= reference.date() else None
     value = value.strip().replace("_", " ").replace("-", " ") if not re.match(r"^\d", value.strip()) else value.strip()
     if re.fullmatch(r"(?:19|20)\d{2}", value):
         year = int(value)

@@ -29,6 +29,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.styles import Style
 from rich.console import Console
 from rich.text import Text
 
@@ -43,6 +44,9 @@ from syami.interface.win_input import make_input
 logger = logging.getLogger(__name__)
 
 PROMPT = FormattedText([("#A855F7 bold", "› "), ("", "")])
+# D-131: the empty input line says what it takes; the progress line is plain text, not a reverse-video bar.
+PLACEHOLDER = FormattedText([("#6b6b6b", "search your files, ask about results, or give a task · /help")])
+PROMPT_STYLE = Style.from_dict({"bottom-toolbar": "noreverse", "bottom-toolbar.text": "", "syami.progress": "#8a8a8a"})
 
 
 def _key_bindings() -> KeyBindings:
@@ -232,8 +236,9 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
                 render_message(console, notice)
             try:
                 companion.prepare(session)
-                text = session.prompt(companion.message(PROMPT), bottom_toolbar=progress.toolbar,
-                                      refresh_interval=1.0)
+                progress.attach(session)  # a bottom line only while there is progress to show (D-131)
+                text = session.prompt(companion.message(PROMPT), refresh_interval=1.0, style=PROMPT_STYLE,
+                                      placeholder=PLACEHOLDER)
             except KeyboardInterrupt:
                 if interrupted:
                     break

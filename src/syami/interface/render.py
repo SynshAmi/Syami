@@ -23,8 +23,11 @@ from rich.text import Text
 from syami.application.search.labels import describe_value
 from syami.application.session.coordinator import (
     PAGE_SIZE,
+    first_page,
     CleanupOutcome,
     DuplicatesOutcome,
+    EvidenceOutcome,
+    FolderTreeOutcome,
     DetailsOutcome,
     ExclusionsOutcome,
     FolderAdded,
@@ -84,7 +87,7 @@ _GROUP_HEADINGS = {
 }
 _FIELD_NAMES = {"type": "type", "extension": "type", "created": "created", "modified": "modified",
                 "folder": "folder", "size": "size", "name": "name"}
-_RELEVANCE_STYLE = {"high": "ok", "medium": "", "low": "muted"}
+_RELEVANCE_STYLE = {"high": "ok", "medium": "", "low": "muted", "exact": "ok", "filter": "", "visual": ""}
 _IDENTITY = {IdentityTier.EXACT_PATH: "exact path", IdentityTier.EXACT_FILENAME: "exact name",
              IdentityTier.EXACT_STEM: "exact name", IdentityTier.IDENTIFIER: "identifier"}
 _EVIDENCE_WORDS = {EvidenceType.TITLE_LEXICAL: "name", EvidenceType.TITLE_SEMANTIC: "name",
@@ -99,6 +102,10 @@ def render(console: Console, outcome) -> None:
         render_details(console, outcome)
     elif isinstance(outcome, PassageOutcome):
         render_passage(console, outcome)
+    elif isinstance(outcome, EvidenceOutcome):
+        render_evidence(console, outcome)
+    elif isinstance(outcome, FolderTreeOutcome):
+        render_folder_tree(console, outcome)
     elif isinstance(outcome, StatusOutcome):
         render_status(console, outcome)
     elif isinstance(outcome, FoldersOutcome):
@@ -257,19 +264,30 @@ def _match(result: SearchResult) -> str:
 
 
 def relevance(result: SearchResult) -> str:
-    """"high", "medium" or "low" from what matched, never from a score (D-129): an exact name, path or quoted
-    phrase, or the name and the contents together, is high; the contents alone (or a visual match) medium; the name
-    or details alone, or a result shown because it misses a preference, low."""
-    if result.group is ResultGroup.ALTERNATIVE:
-        return "low"
-    words = set(_match(result).split(", "))
-    if result.identity_tier in _IDENTITY or "phrase" in words:
-        return "high"
-    if "name" in words and words & {"content", "OCR text"}:
-        return "high"
-    if words & {"content", "OCR text", "visual"}:
-        return "medium"
-    return "low"
+    """The match label (D-131): "high", "medium" or "low" from the result's evidence strength, measured against
+    graded relevance on development data (application/search/confidence.py; results.md D-131): strong evidence was
+    relevant 99.9 % of the time there, good 91 %, weak 1.5 %. Results that are not a relevance ranking get no such
+    label: "filter" (they satisfy the file details asked for), "exact" (an exact name) or "visual" (a picture
+    search; its scores are not calibrated)."""
+    if result.strength is not None:
+        return {"strong": "high", "good": "medium", "weak": "low"}[result.strength]
+    if result.identity_tier in _IDENTITY:
+        return "exact"
+    if not result.evidence and not result.passages and result.final_score:
+        return "visual"
+    return "filter"
+
+
+def _strength_text(result: SearchResult) -> str:
+    """Why, in plain words: the evidence behind the label, never more than what was found."""
+    if result.strength is not None:
+        return ", ".join(result.strength_why)
+    label = relevance(result)
+    if label == "filter":
+        return "matches the file details"
+    if label == "visual":
+        return "what the picture shows"
+    return _match(result)
 
 
 _WHY = {"exact name": "its exact name", "exact path": "its exact path", "identifier": "its identifier",
@@ -278,12 +296,10 @@ _WHY = {"exact name": "its exact name", "exact path": "its exact path", "identif
 
 
 def best_match_line(result: SearchResult) -> Text:
-    """"Best match: notes.txt (its name and its contents match)"."""
+    """"Best match: notes.txt (all your words, a passage close in meaning)", from the evidence found."""
     name = result.document.filename if result.document else f"document {result.document_id}"
-    words = [_WHY[w] for w in _match(result).split(", ") if w in _WHY]
-    why = " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
-    return Text.assemble(("Best match: ", "brand.soft"), (name, "bold"), (f" ({why} match{'es' if len(words) == 1 else ''})"
-                                                                           if why else "", "muted"))
+    why = _strength_text(result)
+    return Text.assemble(("Best match: ", "brand.soft"), (name, "bold"), (f" ({why})" if why else "", "muted"))
 
 
 def _from_ocr(result: SearchResult) -> bool:
@@ -333,8 +349,9 @@ def results_table(results: list[tuple[int, SearchResult]], width: int, date_basi
             "type": Text(_type(result)),
             "date": Text(_date((document.created_at if date_basis == "created" else document.modified_at)
                                if document else 0)),
-            "match": (Text.assemble((relevance(result), _RELEVANCE_STYLE[relevance(result)]), (" · " + _match(result), ""))
-                      if ranked else Text(_match(result))),
+            "match": (Text.assemble((relevance(result), _RELEVANCE_STYLE[relevance(result)]),
+                                    (" · " + _strength_text(result), "")) if result.strength is not None
+                      else Text(_strength_text(result))),
         }
         table.add_row(*(cells[c] for c in columns))
     return table
@@ -355,7 +372,7 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
         console.print(Text.assemble(("Searching: ", "muted"), (outcome.shown_search, "brand.soft")))
     count = len(response.results)
     start = min(outcome.start, count)
-    end = min(start + PAGE_SIZE, count)
+    end = min(start + PAGE_SIZE, count) if start else first_page(response)
     header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"))
     if result_set.derivation:
         header.append(f"from {result_set.derivation}", "brand.soft")
@@ -372,7 +389,13 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
     elif result_set.workspace:
         header.append(Text(result_set.workspace, "brand.soft"))
         header.append(" · ", "muted")
-    header.append(f"{count} result{'s' if count != 1 else ''}")
+    confident = response.confident_count
+    if confident is not None and count:  # D-131: how many are backed by evidence, how many are only nearby
+        header.append(f"{confident} match{'es' if confident != 1 else ''}")
+        if count > confident:
+            header.append(f" + {count - confident} weaker", "muted")
+    else:
+        header.append(f"{count} result{'s' if count != 1 else ''}")
     if start:
         header.append(f"  (showing {start + 1} to {end})", "muted")
     if result_set.broader:
@@ -393,15 +416,28 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
                 groups.append((result.group, []))
             groups[-1][1].append((number, result))
         ranked = result_set.kind != "complete"
-        if ranked and not start and response.results and response.results[0].group is not ResultGroup.ALTERNATIVE:
+        confident = response.confident_count
+        if confident == 0 and not start:  # D-131: nothing is backed by evidence: said, not dressed up as matches
+            console.print(Text.assemble(("No confident match for ", ""), (f"“{result_set.search_text}”", "bold"),
+                                        (". The closest files, probably unrelated:", "")))
+        elif ranked and not start and response.results[0].group is not ResultGroup.ALTERNATIVE \
+                and relevance(response.results[0]) != "filter":  # a list by file details has no best match
             console.print(best_match_line(response.results[0]))
+        weak_heading = confident is not None and confident > 0
         for group, rows in groups:
             if group in _GROUP_HEADINGS:
                 console.print(Text(_GROUP_HEADINGS[group], "brand.soft"))
                 reason = rows[0][1].alternative_reason if group is ResultGroup.ALTERNATIVE else None
                 if reason:
                     console.print(Text(reason, "muted"))
-            console.print(results_table(rows, width, date_basis, outcome.roots, ranked))
+            strong_rows = [row for row in rows if row[1].strength != "weak"] if weak_heading else rows
+            weak_rows = [row for row in rows if row[1].strength == "weak"] if weak_heading else []
+            if strong_rows:
+                console.print(results_table(strong_rows, width, date_basis, outcome.roots, ranked))
+            if weak_rows:
+                console.print(Text("Weaker matches (few of your words, not close in meaning):", "muted"))
+                console.print(results_table(weak_rows, width, date_basis, outcome.roots, ranked))
+                weak_heading = False  # said once
     else:
         console.print(Text("Nothing matches that." if response.state is ResponseState.NO_RESULTS else "No results."))
         if outcome.incomplete is not None:
@@ -413,10 +449,10 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
                                         (f"/search all {result_set.search_text}", "brand.soft"),
                                         (" looks in every workspace.", "muted")))
 
-    first_page = not start
-    for reading in response.alternative_readings if first_page else ():
+    on_first_page = not start
+    for reading in response.alternative_readings if on_first_page else ():
         console.print(Text.assemble(("Note: ", "muted"), (reading.text, ""), ("  ", ""), (reading.syntax, "brand.soft")))
-    if response.broader_search_available and first_page:
+    if response.broader_search_available and on_first_page:
         relaxable = ", ".join(_label(c.field, c.value, c.span) for c in response.broader_search_available)
         console.print(Text.assemble(("/broader", "brand.soft"), (" relaxes: ", "muted"), (relaxable, "")))
     shown: set[str] = set()
@@ -758,6 +794,58 @@ def render_passage(console: Console, outcome: PassageOutcome) -> None:
                        "muted"))
 
 
+_HOW = {"words": "", "meaning": "no search word appears in it; its closest passage in meaning:",
+        "name": "only its name or details matched; no passage in its text does",
+        "unreadable": "its text isn't stored (not readable, or not prepared yet), so there is nothing to show",
+        "filter": ""}
+
+
+def render_evidence(console: Console, outcome: EvidenceOutcome) -> None:
+    """"What matches?" (D-131): each shown result's own stored text, or a plain statement that there is none."""
+    import re as _re
+
+    if outcome.filters:
+        console.print(Text.assemble(("Every file in ", ""), (outcome.handle, "handle"),
+                                    (f" matches: {'; '.join(outcome.filters)}. ", ""),
+                                    ("It is a complete list, not a ranking.", "muted")))
+        return
+    console.print(Text.assemble(("Why ", ""), (outcome.handle, "handle"), (" matched ", ""),
+                                (f"“{outcome.search_text}”", "bold"),
+                                (f" ({len(outcome.items)} of {outcome.total} shown):", "muted")))
+    if all(item.result.strength == "weak" for item in outcome.items):
+        console.print(Text("None is a confident match; these are the closest.", "muted"))
+    words = [w for w in _re.findall(r"\w+", outcome.words) if len(w) > 2]
+    for item in outcome.items:
+        name = item.result.document.filename if item.result.document is not None else f"document {item.result.document_id}"
+        console.print(Text.assemble((f"{item.number:>2}  ", "muted"), (name, "bold"),
+                                    (f"  {_HOW[item.how]}" if _HOW.get(item.how) else "", "muted")))
+        for where, excerpt in item.excerpts:
+            line = Text(f"      {where + ': ' if where else ''}{excerpt}")
+            for word in words:
+                stem = word[:-1] if len(word) > 3 and word.lower().endswith("s") else word
+                line.highlight_regex(_re.compile(r"\b" + _re.escape(stem) + r"\w*", _re.I), "bold")
+            console.print(line)
+    console.print(Text("Only text Syami stored from each file is shown; \"details N\" shows a file.", "muted"))
+
+
+def render_folder_tree(console: Console, outcome: FolderTreeOutcome) -> None:
+    """The folders on disk now (D-131), indented, with how many files each holds directly."""
+    if not outcome.folders:
+        console.print(Text("No folders found there.", "muted"))
+        return
+    for entry in outcome.folders:
+        label = entry.path if entry.depth == 0 else ("  " * entry.depth) + os.path.basename(entry.path)
+        console.print(Text.assemble((label, "bold" if entry.depth == 0 else ""),
+                                    (f"  {entry.files} file{'s' if entry.files != 1 else ''}", "muted")))
+    notes = []
+    if outcome.truncated:
+        notes.append("deeper or further folders are not shown; name one to list it (list folders in Archive)")
+    if outcome.links:
+        notes.append(f"{outcome.links} link{'s' if outcome.links != 1 else ''} or junction"
+                     f"{'s' if outcome.links != 1 else ''} not followed")
+    console.print(Text("Read from disk just now" + (": " + "; ".join(notes) if notes else "."), "muted"))
+
+
 def remaining_words(seconds: float | None) -> str | None:
     """The measured time left for the waiting files (S7), rounded as loosely as an estimate deserves."""
     if seconds is None:
@@ -961,6 +1049,11 @@ def render_llm(console: Console, outcome: LLMOutcome) -> None:
     if outcome.reason:
         console.print(Text(f"The language model can't run: {outcome.reason}.", "error"))
     console.print(Text(llm_line(outcome.status)))
+    if outcome.usage:  # D-131: how often this session asked the model, and for what
+        parts = [f"{purpose} {count} ({seconds:.1f} s)" for purpose, count, seconds in outcome.usage]
+        total = sum(count for _, count, _ in outcome.usage)
+        console.print(Text(f"This session: {total} model request{'s' if total != 1 else ''}: " + ", ".join(parts),
+                           "muted"))
 
 
 def render_llm_test(console: Console, outcome: LLMTestOutcome) -> None:
@@ -1296,6 +1389,14 @@ def render_help(console: Console) -> None:
     for command, meaning in copy.HELP_COMMANDS:
         table.add_row(Text(command), Text(meaning))
     console.print(table)
+    console.print()
+    console.print(Text(copy.HELP_FILTERS_INTRO))
+    filters = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    filters.add_column(style="brand.soft", no_wrap=True)
+    filters.add_column(overflow="fold")
+    for written, meaning in copy.HELP_FILTERS:
+        filters.add_row(Text(written), Text(meaning))
+    console.print(filters)
     console.print()
     console.print(Text(copy.HELP_ADVANCED_INTRO, "muted"))
     advanced = Table(box=None, show_header=False, pad_edge=False, expand=False)
