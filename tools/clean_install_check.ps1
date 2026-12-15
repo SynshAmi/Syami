@@ -184,6 +184,13 @@ def main():
         raise RuntimeError("the install check never uses the real Recycle Bin")
     recycle_bin.WindowsRecycleBin.recycle = never
     recycle_bin.WindowsRecycleBin.restore = never
+    # A picture and a scanned PDF (an image-only page). Their names say nothing, so only OCR can find them.
+    from PIL import Image, ImageDraw, ImageFont
+    scans = {"IMG_2031.png": "Boarding pass Gate 42 Flight AI 101", "doc0001.pdf": "Warranty certificate Zephyr washing machine"}
+    for name, words in scans.items():
+        image = Image.new("RGB", (1000, 200), "white")
+        ImageDraw.Draw(image).text((30, 60), words, fill="black", font=ImageFont.truetype("arial.ttf", 40))
+        image.save(os.path.join(files, name))
     root = os.path.normcase(os.path.realpath(scratch))
     def safe(c):
         # approve only a file task whose every path is inside this check's own scratch folder
@@ -225,6 +232,17 @@ def main():
     print("BACK", os.path.exists(os.path.join(files, "robotics_notes.txt")))
     _, _, text = run(["cake recipe with eggs"], False)
     print("RESTART", "cake.txt" in text)
+    from syami.infrastructure.ocr import windows_ocr
+    try:
+        windows_ocr._engine()
+        print("OCRENGINE ready")
+    except Exception as error:  # says which: the bindings are missing (a bad build) or Windows has no OCR language
+        print("OCRENGINE", error)
+    names = [*scans, "robotics_notes.txt", "budget_plan.txt", "cake.txt"]
+    for name, query in (("IMG_2031.png", "boarding pass gate"), ("doc0001.pdf", "zephyr warranty")):
+        _, _, text = run([query, "details 1"], False)
+        first = min((n for n in names if n in text), key=text.find, default="")
+        print("OCR", name, first == name and "Passage (OCR)" in text)
 if __name__ == "__main__":
     main()
 '@
@@ -237,6 +255,9 @@ Add-Result "auto" "the installed copy indexes a test folder" ($out -match "READY
 Add-Result "auto" "a search by meaning finds the right file first" ($out -match "SEARCH True") ""
 Add-Result "auto" "move, yes, /undo, yes: previewed, done, undone" (($out -match "TASK True") -and ($out -match "BACK True")) ""
 Add-Result "auto" "after a restart the workspace is restored and searchable" ($out -match "RESTART True") ""
+$engine = (($out -split "`n" | Where-Object { $_ -match "^OCRENGINE" }) -join "").Trim()
+Add-Result "auto" "text in a picture is read and found (OCR)" ($out -match "OCR IMG_2031.png True") $engine
+Add-Result "auto" "text in a scanned PDF is read and found (OCR)" ($out -match "OCR doc0001.pdf True") $engine
 Remove-Item -Recurse -Force $scratch
 
 # --- 9-15: a person at a terminal ---------------------------------------------------------------------------
