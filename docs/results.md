@@ -3758,6 +3758,24 @@ packages passed it. It now makes a picture and a scanned PDF with neutral names 
 with an OCR passage. In rehearsal (uv offline, warm caches) the D-129 ZIP fails exactly these two steps and a ZIP of
 `8829c1b` passes all 13 automatic ones. *Not done:* fresh downloads, a clean Windows account, the steps that need a person.
 
+### D-133 Five matches to a page, with next and previous
+
+Status: **built 2026-12-16** (owner's decision) · Amends: D-132 (how the matches are shown, not which)
+
+D-132 listed every confident match at once: a median of 16 rows and up to 46. They now come 5 to a page, with the
+position (`Showing 1–5 of 34 matches.`) and `next` / `previous`.
+
+- *Unchanged from D-132:* which files are matches, their order, and their numbers. Every match is reachable, and no page
+  of matches contains a weaker file.
+- *Weaker files only on request:* `next` was another word for `more`. It now stops at the last match and says how many
+  weaker files there are; `more` goes on to them. With no confident match, the three closest files are still listed.
+- *Follow-ups:* the page is only a position kept beside the result set. `details`, `open`, `exclude`, `filter` and tasks
+  use the whole set's numbers from any page. "What matches?" explains the page on screen.
+- *Not paged:* `syami search` outside a session, where no `next` can follow, prints every match; `--json` is unchanged.
+- *Lists by file details and visual search* keep pages of 10, with the same position line and commands.
+- *Checks:* full suite 2,200 passed, 6 skipped. pyrefly 208, the baseline. `tools/demo.py check` PASS. Not tried by a
+  person in a real terminal.
+
 ---
 
 ## Provisional defaults

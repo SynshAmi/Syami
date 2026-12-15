@@ -22,7 +22,7 @@ COMMANDS = {
     "scan": "scan",
     "pause": "pause", "resume": "resume",
     "broader": "broader",
-    "more": "more", "next": "more",
+    "more": "more", "next": "next", "previous": "previous", "prev": "previous",
     "details": "details", "open": "open", "explorer": "explorer", "show": "explorer",
     "list": "list", "filter": "filter",
     # file tasks (M4): structured syntax, same parser and services as plain language
@@ -38,6 +38,10 @@ COMMANDS = {
     "memory": "memory", "preferences": "memory", "prefs": "memory",
     "quit": "quit", "exit": "quit", "q": "quit",
 }
+
+# Whole lines that turn the page of the latest results (D-133); "the previous search" stays a reference.
+_PAGE_TURNS = {"more": "more", "show more": "more", "more results": "more", "next": "next", "next page": "next",
+               "previous": "previous", "prev": "previous", "previous page": "previous"}
 
 # Leading words that make a request a file operation (working default; measured for misroutes in E18).
 ACTION_WORDS = {
@@ -251,8 +255,8 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="quit")
     if stripped.lower().rstrip(".!") in ("cls", "clear", "clear screen", "clear the screen"):  # D-129: as typed
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="clear")  # in a terminal
-    if stripped.lower().rstrip(".!") in ("more", "show more", "next", "next page", "more results"):
-        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="more")
+    if turn := _PAGE_TURNS.get(stripped.lower().rstrip(".!")):
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command=turn)
     if _BROADER.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="broader")
     if passage := passage_question(stripped):

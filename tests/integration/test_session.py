@@ -70,11 +70,13 @@ def test_a_search_gets_a_handle_pages_and_detail_references(session, env):
     total = len(first.result_set.items)
     assert 21 <= total <= 25  # the 24 kalman files (and possibly a weak vector candidate)
     matches = first.result_set.response.confident_count
-    assert matches is not None and matches > 10  # D-132: every confident match is on the first page; `more` has only weaker files
-    if total > matches:
-        page = turn(session, "more")
-        assert isinstance(page, SearchOutcome) and page.start == matches and page.result_set.handle == "R1"
-    assert turn(session, "more") == Message("no_more", {"handle": "R1", "count": total})
+    assert matches is not None and matches > 10
+    starts = []  # D-133: `more` reaches every item, five matches at a time, then the weaker files
+    while isinstance(page := turn(session, "more"), SearchOutcome):
+        assert page.result_set.handle == "R1"
+        starts.append(page.start)
+    assert starts == [*range(5, matches, 5), *range(matches, total, 5)]
+    assert page == Message("no_more", {"handle": "R1", "count": total})
     details = turn(session, "details 3")
     assert isinstance(details, DetailsOutcome) and details.number == 3 and details.exists
     assert details.result.document_id == first.result_set.items[2].document_id

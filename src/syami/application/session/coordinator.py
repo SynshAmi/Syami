@@ -39,7 +39,8 @@ from syami.infrastructure.database.db import init_db
 logger = logging.getLogger(__name__)
 
 MAX_RESULT_SETS = 20  # kept in memory for this session; older ones are dropped
-PAGE_SIZE = 10  # results per page of `more` and of a list that isn't ranked by evidence (see first_page)
+PAGE_SIZE = 10  # a page of a list that isn't ranked by evidence (by file details, visual search)
+MATCHES_PER_PAGE = 5  # a page of a search's results (D-133)
 _REGISTRY = object()  # look the active index up per search (as SearchCoordinator does)
 
 
@@ -80,7 +81,7 @@ class ResultSet:
 class SearchOutcome:
     result_set: ResultSet
     refined_from: str | None = None  # the handle it re-ran (answers, broader search)
-    start: int = 0  # the first item shown (0-based); `more` shows the next page
+    start: int = 0  # the first item shown (0-based); the page ends at `page_end`
     roots: tuple[str, ...] = ()  # the indexed folders, so results can be shown relative to them
     offer_all: bool = False  # nothing in this workspace, and others exist: offer `/search all` (never run it)
     shown_search: str | None = None  # a refinement's new search text, shown before the results (§5.4)
@@ -422,11 +423,20 @@ def confident_first(response: SearchResponse) -> SearchResponse:
                    confident_count=sum(r.strength not in (None, "weak") for r in results))
 
 
-def first_page(response: SearchResponse) -> int:
-    """How many results the first page shows (D-132): every confident match, however many, and no weaker file after
-    them. With no confident match, the few closest files. A list not ranked by evidence: PAGE_SIZE."""
-    not_weak = sum(r.strength != "weak" for r in response.results)
-    return max(response.confident_count or 0, min(PAGE_SIZE, not_weak)) or min(WEAK_SHOWN, len(response.results))
+def match_count(response: SearchResponse) -> int:
+    """The results that aren't weaker files; they come first (`confident_first`). All of an unranked list."""
+    return sum(r.strength != "weak" for r in response.results)
+
+
+def page_end(response: SearchResponse, start: int = 0) -> int:
+    """Where the page that begins at `start` ends. A page of matches never runs on into weaker files (D-132, D-133);
+    with no match at all, the first page is the few closest files."""
+    count, matches = len(response.results), match_count(response)
+    if response.confident_count is None:
+        return min(start + PAGE_SIZE, count)
+    if start < matches:
+        return min(start + MATCHES_PER_PAGE, matches)
+    return min(start + (MATCHES_PER_PAGE if start else WEAK_SHOWN), count)
 
 
 def _stems(terms: str) -> list[str]:
@@ -513,7 +523,7 @@ class SessionCoordinator:
         self._session_id = uuid.uuid4().hex[:12]  # M5: habits count distinct sessions (D-113)
         self._off_topic = 0  # M6: off-topic turns in a row, this session only (reset by any file request)
         self._turn_had_pending = False
-        self._shown: dict[str, int] = {}  # handle -> items shown so far
+        self._shown: dict[str, int] = {}  # handle -> where its page begins, once turned
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
         self._started = False
@@ -966,7 +976,6 @@ class SessionCoordinator:
         if self._embedding_state in (ModelState.NOT_LOADED, ModelState.LOADING) and getattr(self._embedder, "loaded", False):
             self._embedding_state = ModelState.READY
         with self._lock:
-            self._shown[result_set.handle] = first_page(response)
             if external is not None and elsewhere:
                 self._confirm = ("show_external", (text, dict(answers), broader, external))
         incomplete = (self._coverage_gap(scope) if not response.results
@@ -1037,7 +1046,6 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = first_page(response)
         return SearchOutcome(result_set, None, 0, self._roots())
 
     # --- complete selections (§5.1, §8.1) ------------------------------------------------------------------
@@ -1064,7 +1072,6 @@ class SessionCoordinator:
             del self._result_sets[:-MAX_RESULT_SETS]
             asking = outcome.state is ResponseState.CLARIFICATION_REQUIRED and outcome.clarification is not None
             self._pending = result_set if asking else None
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(outcome.results))
         return SearchOutcome(result_set, refined_from, 0, self._roots())
 
     _IN_FOLDER = re.compile(r"\s+(?:in|inside|from|under|within)\s+(?:the\s+|my\s+)?(?P<name>\"[^\"]+\"|'[^']+'|"
@@ -1165,7 +1172,6 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
         return result_set
 
     def _visual_search(self, description: str) -> Outcome:
@@ -1269,7 +1275,6 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = min(PAGE_SIZE, len(results))
         return result_set
 
     def _duplicates(self, text: str) -> Outcome:
@@ -1324,7 +1329,6 @@ class SessionCoordinator:
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
-            self._shown[result_set.handle] = first_page(response)
         return SearchOutcome(result_set, parent.handle, 0, self._roots())
 
     def _filter(self, reference: str, what: str) -> Outcome:
@@ -1419,7 +1423,7 @@ class SessionCoordinator:
         return PassageOutcome(target.handle, number, result, terms, find_passages(chunks, terms))
 
     def _evidence(self, shown: int = 5) -> Outcome:
-        """The latest results' evidence (D-131): for each of the first `shown`, the stored passages that contain the
+        """The latest results' evidence (D-131): for the first `shown` of the page on screen, the stored passages that contain the
         search's words, with page or line where known; else its closest passage in meaning, labelled as such; else
         that only its name or details matched. Read from the index in place: no search, no model."""
         from syami.infrastructure.database.db import get_connection
@@ -1429,19 +1433,21 @@ class SessionCoordinator:
             return Message("no_results_yet", error=True)
         plan = latest.response.plan
         words = " ".join(part for part in (plan.topic.lexical_text, *(q.text for q in plan.quoted_phrases)) if part)
+        with self._lock:
+            start = self._shown.get(latest.handle, 0)
         if latest.kind == "complete":
             from syami.application.search.labels import describe_value
 
             filters = tuple(f"{label.field} {describe_value(label.field, label.value)}"
                             for label in latest.response.interpretation)
-            items = tuple(EvidenceItem(n, r, "filter") for n, r in enumerate(latest.items[:shown], 1))
+            items = tuple(EvidenceItem(n, r, "filter") for n, r in enumerate(latest.items[start:start + shown], start + 1))
             return EvidenceOutcome(latest.handle, latest.search_text, words, items, len(latest.items), filters)
         store = self._active_store()
         connection = get_connection(self.db_path)
         items = []
         # The results backed by evidence, when there are any; otherwise the first few, said to be weaker.
-        numbered = [(n, r) for n, r in enumerate(latest.items, 1) if r.strength != "weak"] or \
-            list(enumerate(latest.items, 1))[:WEAK_SHOWN]
+        backed = [(n, r) for n, r in enumerate(latest.items, 1) if r.strength != "weak"]
+        numbered = backed[start:] or backed or list(enumerate(latest.items, 1))[:WEAK_SHOWN]
         try:
             for number, result in numbered[:shown]:
                 row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
@@ -2138,15 +2144,29 @@ class SessionCoordinator:
     def _roots(self) -> tuple[str, ...]:
         return tuple(folder.path for folder in list_folders(self.db_path))
 
-    def _more(self) -> Outcome:
+    def _turn_page(self, name: str) -> Outcome:
+        """`next` and `previous` stay among the matches; only `more` goes on to the weaker files (D-133)."""
         latest = self.latest()
         if latest is None:
             return Message("no_results_yet", error=True)
+        response, count, matches = latest.response, len(latest.items), match_count(latest.response)
         with self._lock:
             start = self._shown.get(latest.handle, 0)
-            if start >= len(latest.items):
-                return Message("no_more", {"handle": latest.handle, "count": len(latest.items)})
-            self._shown[latest.handle] = min(start + PAGE_SIZE, len(latest.items))
+            end = page_end(response, start)
+            if name == "previous":
+                if not start:
+                    return Message("first_page", {"handle": latest.handle})
+                before = 0
+                while page_end(response, before) < start:
+                    before = page_end(response, before)
+                start = before
+            elif end >= count:
+                return Message("no_more", {"handle": latest.handle, "count": count})
+            elif name == "next" and end == matches:
+                return Message("no_more_matches", {"handle": latest.handle, "matches": matches, "weaker": count - matches})
+            else:
+                start = end
+            self._shown[latest.handle] = start
         return SearchOutcome(latest, None, start, self._roots())
 
     def search(self, text: str, answers: dict[int, str] | None = None, broader: bool = False,
@@ -2220,8 +2240,8 @@ class SessionCoordinator:
                                  reading=long_reading() if self._lane and not self.observing else None)
         if name == "broader":
             return self._broader()
-        if name == "more":
-            return self._more()
+        if name in ("more", "next", "previous"):
+            return self._turn_page(name)
         if name in ("details", "open", "explorer"):
             if not args:
                 return Message("usage", {"command": name}, error=True)

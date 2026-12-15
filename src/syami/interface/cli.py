@@ -106,7 +106,7 @@ def run_search(args: argparse.Namespace) -> int:
     if args.json:
         sys.stdout.write(json.dumps(response_to_dict(outcome.result_set.response), ensure_ascii=False, indent=2) + "\n")
     else:
-        render_search(make_console(), outcome)
+        render_search(make_console(), outcome, paged=False)
     return 0
 
 

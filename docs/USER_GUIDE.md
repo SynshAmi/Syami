@@ -120,10 +120,10 @@ Best match: kalman_filter_notes.txt (all your words, including its name, a passa
  #   Name                          Folder                             Type   Modified     Match
  1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
  2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
-32 weaker matches not shown. more shows the next 10.
+32 weaker matches not shown. more shows the first 5.
 ```
 
-- **How many results:** every match backed by evidence is listed, however many there are, and weaker files are never added to fill the list. `more` shows the weaker ones. Lists by file details (`show me all pdfs`) come 10 at a time.
+- **How many results:** every match backed by evidence is there, 5 to a page. The line below the list says where you are (`Showing 1–5 of 34 matches.`); `next` and `previous` turn the page. Weaker files are never added to fill a page: `next` stops at the last match, and `more` goes on to the weaker ones. Numbers run through all pages, so `details 12` or `exclude 7` works whichever page is shown. Lists by file details (`show me all pdfs`) come 10 at a time. `syami search` outside a session prints every match at once.
 
 - **Best match** (above the list) names the top result and the evidence for it, in plain words.
 - **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session. `/clear` only clears the screen, so the numbers go on and old ones stay valid.
@@ -137,7 +137,8 @@ Working with results:
 
 | Command | Effect |
 |---|---|
-| `more` | the next 10 (after a search: the weaker matches) |
+| `next`, `previous` | turn the page of the latest results |
+| `more` | the next page too, and after the last match the weaker ones |
 | `details 2` (or `details R1.2`, `the second one`) | everything about a result, including the matching passage |
 | `open 2` | open with its usual program (risky types ask first; some are blocked) |
 | `show 2 in Explorer` | open its folder with the file selected |

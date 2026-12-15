@@ -3,6 +3,7 @@ acknowledgements, and no model request for what the parser reads. Everything run
 replaced by a failure."""
 import io
 import os
+import re
 import subprocess
 from types import SimpleNamespace
 
@@ -13,7 +14,7 @@ from syami.application.session.coordinator import (
 from syami.domain.request import RequestKind
 from syami.infrastructure.filesystem import recycle_bin
 from syami.interface.console import make_console
-from syami.interface.render import render
+from syami.interface.render import render, render_search
 from tests.integration.test_conversation_context import make_session, say
 
 
@@ -251,9 +252,13 @@ def test_the_first_page_has_no_weaker_files_and_more_shows_them(tmp_path, syami_
         _, found = say(session, "kalman filter")
         text = shown(found)
         assert "1 match + 14 weaker" in text and text.count("other") == 0  # D-132: never padded
-        assert "14 weaker matches not shown. more shows the next 10." in text
+        assert "14 weaker matches not shown. more shows the first 5." in text
+        _, refused = say(session, "next")  # D-133: weaker files only when asked for with `more`
+        assert refused.code == "no_more_matches" and refused.data["weaker"] == 14
         _, rest = say(session, "more")
-        assert rest.start == 1 and shown(rest).count("other") == 10 and "Weaker matches" in shown(rest)
+        assert rest.start == 1 and shown(rest).count("other") == 5 and "Weaker matches" in shown(rest)
+        assert "Showing 2–6 of 15. next or previous turns the page." in shown(rest)
+        _, _ = say(session, "next")
         _, last = say(session, "more")
         assert last.start == 11 and shown(last).count("other") == 4
         _, why = say(session, "what matches?")
@@ -264,7 +269,8 @@ def test_the_first_page_has_no_weaker_files_and_more_shows_them(tmp_path, syami_
         session.shutdown(timeout=30)
 
 
-def test_every_confident_match_is_on_the_first_page(tmp_path, syami_home):
+def test_matches_come_five_to_a_page_and_paging_changes_nothing_else(tmp_path, syami_home):
+    """D-133."""
     root = tmp_path / "Many"
     root.mkdir()
     for n in range(14):
@@ -273,13 +279,54 @@ def test_every_confident_match_is_on_the_first_page(tmp_path, syami_home):
     session = make_session(syami_home, [root])
     try:
         _, found = say(session, "kalman filter")
+        items = found.result_set.items
         text = shown(found)
-        assert "14 matches + 1 weaker" in text and "cake.txt" not in text and text.count("k13.md") >= 1
+        assert "14 matches + 1 weaker" in text and "Showing 1–5 of 14 matches. next turns the page." in text
+        assert "not shown" not in text and "cake.txt" not in text and len(set(re.findall(r"k\d+\.md", text))) == 5
+        assert say(session, "previous")[1].code == "first_page"
+        _, second = say(session, "next")
+        assert second.start == 5 and second.result_set is found.result_set  # the same set, in the same order
+        assert "Showing 6–10 of 14 matches. next or previous turns the page." in shown(second)
+        assert os.path.basename(items[6].document.path) in shown(second) and "Best match" not in shown(second)
+        _, why = say(session, "what matches?")
+        assert [i.number for i in why.items] == [6, 7, 8, 9, 10]  # about the page on screen
+        assert say(session, "details 2")[1].result.document_id == items[1].document_id  # any page's numbers work
+        assert say(session, "details 12")[1].result.document_id == items[11].document_id
+        _, third = say(session, "next")
+        text = shown(third)
+        assert "Showing 11–14 of 14 matches. previous turns the page." in text and "cake.txt" not in text
         assert "1 weaker match not shown. more shows it." in text
-        _, narrowed = say(session, "exclude 1")
-        assert "13 matches + 1 weaker" in shown(narrowed)  # counted again, not the parent's number
+        assert say(session, "next")[1].code == "no_more_matches"
+        _, weaker = say(session, "more")
+        assert weaker.start == 14 and "cake.txt" in shown(weaker)
+        assert [say(session, "previous")[1].start for _ in range(3)] == [10, 5, 0]
+        say(session, "next")
+        _, narrowed = say(session, "exclude 1")  # counted again, from its own first page; the other set is kept
+        assert narrowed.start == 0 and "13 matches + 1 weaker" in shown(narrowed)
+        assert [r.document_id for r in narrowed.result_set.items] == [r.document_id for r in items[1:]]
+        assert say(session, "details R1.12")[1].result.document_id == items[11].document_id
+        assert say(session, "next")[1].result_set.handle == "R2"
         _, listed = say(session, "md files")
-        assert "Showing 1 to 10 of 14" in shown(listed)  # a complete list keeps its pages
+        assert "Showing 1–10 of 14. next turns the page." in shown(listed)  # a complete list keeps its longer pages
+        assert say(session, "next")[1].start == 10 and say(session, "next")[1].code == "no_more"
+    finally:
+        session.shutdown(timeout=30)
+
+
+def test_a_one_shot_search_prints_every_match(tmp_path, syami_home):
+    """`syami search` has no `next` to type, so it isn't cut to a page (D-133)."""
+    root = tmp_path / "Many"
+    root.mkdir()
+    for n in range(7):
+        (root / f"k{n}.md").write_text(f"kalman filter notes part {n}", encoding="utf-8")
+    (root / "cake.txt").write_text("recipe with flour", encoding="utf-8")
+    session = make_session(syami_home, [root])
+    try:
+        buffer = io.StringIO()
+        render_search(make_console(file=buffer, width=140, color_system=None), say(session, "kalman filter")[1], paged=False)
+        text = buffer.getvalue()
+        assert len(set(re.findall(r"k\d\.md", text))) == 7 and "cake.txt" not in text
+        assert "1 weaker match not shown." in text and "next" not in text and "more shows" not in text
     finally:
         session.shutdown(timeout=30)
 
@@ -288,7 +335,7 @@ def test_confident_results_of_every_section_come_before_weaker_ones():
     from types import SimpleNamespace
     from typing import Any
 
-    from syami.application.session.coordinator import confident_first, first_page
+    from syami.application.session.coordinator import confident_first, page_end
     from syami.application.search.planning import QueryPlanner
     from syami.domain.search import ResponseState, SearchResponse
 
@@ -298,7 +345,8 @@ def test_confident_results_of_every_section_come_before_weaker_ones():
 
     mixed: Any = confident_first(response("good", "weak", "strong", "weak", None, confident=9))
     assert [r.n for r in mixed.results] == [0, 2, 4, 1, 3] and mixed.confident_count == 2
-    assert first_page(mixed) == 3  # the matches and an earlier version's row (broader search), nothing weaker
-    assert first_page(response(*["good"] * 46, "weak", confident=46)) == 46
-    assert first_page(response(*["weak"] * 9)) == 3 and first_page(response()) == 0
-    assert first_page(response(*[None] * 25, confident=None)) == 10
+    assert page_end(mixed) == 3  # the matches and an earlier version's row (broader search), nothing weaker
+    many = response(*["good"] * 12, *["weak"] * 7, confident=12)
+    assert [page_end(many, n) for n in (0, 5, 10, 12, 17)] == [5, 10, 12, 17, 19]
+    assert page_end(response(*["weak"] * 9)) == 3 and page_end(response()) == 0
+    assert page_end(response(*[None] * 25, confident=None)) == 10

@@ -31,7 +31,7 @@ HELP_INTRO = ("Tell me what you remember about a file (words in it, its name, ty
 HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("<anything>", "search, e.g. pdfs about transformers from last month"),
     ("1, 2, ...", "answer a question I asked"),
-    ("more", "the next results of the latest search"),
+    ("next, previous", "turn the page of the latest results  ·  more goes on to the weaker matches too"),
     ("what matches?", "the passages behind the latest results  ·  what does 2 say about budgets?"),
     ("details <n>", "everything about result n (also R2.3, the second one, ...)"),
     ("open <n>", "open with its usual app (risky types ask first)  ·  show <n> in Explorer"),
@@ -98,6 +98,8 @@ MESSAGES = {
     "item_range": "{handle} has {count} results; pick a number from 1 to {count}.",
     "broader_unavailable": "{handle} has nothing to relax: every result already meets only what you asked.",
     "no_more": "That's all of {handle} ({count} results).",
+    "no_more_matches": "That's every match of {handle} ({matches}). Weaker ones not shown: {weaker}. more shows them.",
+    "first_page": "This is the first page of {handle}.",
     "scan_started": "Looking for new and changed files in the background. /status shows progress.",
     "background_paused": "Paused preparing files for search. /resume continues.",
     "background_resumed": "Preparing files for search again.",

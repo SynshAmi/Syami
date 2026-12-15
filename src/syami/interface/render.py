@@ -22,8 +22,9 @@ from rich.text import Text
 
 from syami.application.search.labels import describe_value
 from syami.application.session.coordinator import (
-    PAGE_SIZE,
-    first_page,
+    MATCHES_PER_PAGE,
+    match_count,
+    page_end,
     CleanupOutcome,
     DuplicatesOutcome,
     EvidenceOutcome,
@@ -359,7 +360,8 @@ def results_table(results: list[tuple[int, SearchResult]], width: int, date_basi
 
 # --- search -------------------------------------------------------------------------------------
 
-def render_search(console: Console, outcome: SearchOutcome) -> None:
+def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
+    """One page of results. `paged=False` (one-shot `syami search`, where no `next` can follow): every match."""
     result_set = outcome.result_set
     response = result_set.response
     width = console.width
@@ -372,7 +374,8 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
         console.print(Text.assemble(("Searching: ", "muted"), (outcome.shown_search, "brand.soft")))
     count = len(response.results)
     start = min(outcome.start, count)
-    end = min(start + PAGE_SIZE, count) if start else first_page(response)
+    matches = match_count(response)
+    end = matches if not paged and response.confident_count else page_end(response, start)
     header = Text.assemble((result_set.handle, "handle"), (" · ", "muted"))
     if result_set.derivation:
         header.append(f"from {result_set.derivation}", "brand.soft")
@@ -396,8 +399,6 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             header.append(f" + {count - confident} weaker", "muted")
     else:
         header.append(f"{count} result{'s' if count != 1 else ''}")
-    if start:
-        header.append(f"  (showing {start + 1} to {end})", "muted")
     if result_set.broader:
         header.append("  (broader search)", "muted")
     console.print(header)
@@ -464,13 +465,17 @@ def render_search(console: Console, outcome: SearchOutcome) -> None:
             console.print(Text.assemble(("Limited search: ", "warn"), (words, "")))
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
-    if end < count and confident and response.results[end].strength == "weak":
-        left = count - end
-        console.print(Text(f"{left} weaker match{'es' if left != 1 else ''} not shown. more shows "
-                           f"{'the next ' + str(PAGE_SIZE) if left > PAGE_SIZE else 'them' if left > 1 else 'it'}.", "muted"))
-    elif end < count:
-        console.print(Text(f"Showing {start + 1} to {end} of {count}. more shows the next {min(PAGE_SIZE, count - end)}.",
-                           "muted"))
+    if start or end < matches or not matches and end < count:
+        total = f"{matches} match{'es' if matches != 1 else ''}" if confident and start < matches else str(count)
+        turns = [word for word, possible in (("next", end < (matches if start < matches else count)), ("previous", start))
+                 if possible and paged]
+        console.print(Text(f"Showing {start + 1}–{end} of {total}."
+                           + (f" {' or '.join(turns)} turns the page." if turns else ""), "muted"))
+    if start < matches == end < count:
+        left = count - matches
+        console.print(Text(f"{left} weaker match{'es' if left != 1 else ''} not shown."
+                           + (f" more shows {'the first ' + str(MATCHES_PER_PAGE) if left > MATCHES_PER_PAGE else 'them' if left > 1 else 'it'}."
+                              if paged else ""), "muted"))
     if count and result_set.handle == "R1" and not start:  # said once per session (D-129); /help has it all
         console.print(Text("details <n> · open <n> · show <n> in Explorer · move/copy <n> to <folder> · delete <n>",
                            "muted"))

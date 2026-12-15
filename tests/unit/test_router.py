@@ -23,7 +23,8 @@ def test_empty_input_is_no_request(text):
     ("/folders add C:\\Users\\me\\Notes", "folders", ("add", "C:\\Users\\me\\Notes")),
     ("/exclude remove user:3", "exclude", ("remove", "user:3")),
     ("/q", "quit", ()),
-    ("/next", "more", ()),
+    ("/next", "next", ()),
+    ("/prev", "previous", ()),
     ("/frobnicate x", "frobnicate", ("x",)),
 ])
 def test_slash_commands(text, command, args):
@@ -86,7 +87,9 @@ def test_references_to_results(text, args):
 @pytest.mark.parametrize("text, kind, command", [
     ("hi", RequestKind.CHAT, None), ("Hello Syami!", RequestKind.CHAT, None), ("thanks!", RequestKind.CHAT, None),
     ("who are you?", RequestKind.CHAT, None), ("what can you do", RequestKind.COMMAND, "help"),
-    ("more", RequestKind.COMMAND, "more"), ("broader search", RequestKind.COMMAND, "broader"),
+    ("more", RequestKind.COMMAND, "more"), ("Next", RequestKind.COMMAND, "next"),
+    ("previous page", RequestKind.COMMAND, "previous"), ("previous report", RequestKind.SEARCH, None),
+    ("broader search", RequestKind.COMMAND, "broader"),
     ("exit", RequestKind.COMMAND, "quit"),
 ])
 def test_conversational_forms_and_shortcuts(text, kind, command):
