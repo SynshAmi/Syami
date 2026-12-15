@@ -32,7 +32,7 @@ altered download from a good one.
 ## 3. What your friend needs
 
 - Windows 10 or 11, 64-bit, with 8 GB of RAM or more;
-- **Python 3.12, 64-bit** from python.org (setup explains this if it is missing);
+- **Python 3.12.10, 64-bit** from python.org (setup explains this if it is missing);
 - about 3 GB free for setup, plus room for the index (a small fraction of the indexed files' size), and Syami
   always leaves 10 GB free on its drive;
 - an internet connection once, during setup.
@@ -49,7 +49,7 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 >    the one I sent you.
 > 3. Right-click the ZIP → **Extract All…** into the folder where Syami should stay, for example
 >    `Documents\Apps`. You get a folder `syami-<version>`. Don't move it later (if you do, run step 5 again).
-> 4. If you don't have Python 3.12: install it from https://www.python.org/downloads/windows/ (the latest 3.12
+> 4. If you don't have Python 3.12: install **Python 3.12.10** from https://www.python.org/downloads/release/python-31210/ (the
 >    "Windows installer (64-bit)"), and tick **"Add python.exe to PATH"** on its first screen.
 > 5. In the Syami folder, double-click **setup.cmd**. If it asks to install uv, type `yes` and press Enter. It
 >    then installs Syami's components (a few minutes, about 1.3 GB) and the search model. At the end it asks to

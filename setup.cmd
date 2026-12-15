@@ -22,8 +22,9 @@ if not defined PY (
 if not defined PY (
     echo Syami needs Python 3.12 ^(64-bit^), and it was not found.
     echo.
-    echo Install it from https://www.python.org/downloads/windows/ : pick the latest 3.12 release,
-    echo "Windows installer (64-bit)", and tick "Add python.exe to PATH". Then run setup.cmd again.
+    echo Install Python 3.12.10 from https://www.python.org/downloads/release/python-31210/
+    echo ^("Windows installer (64-bit)"; later 3.12 releases have no Windows installer^),
+    echo and tick "Add python.exe to PATH" on its first screen. Then run setup.cmd again.
     if "%~1"=="" pause
     exit /b 1
 )

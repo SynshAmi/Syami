@@ -28,6 +28,9 @@ if ($Rehearsal -and -not $PSBoundParameters.ContainsKey("Target")) {
 $Zip = (Resolve-Path $Zip).Path
 $Results = New-Object System.Collections.Generic.List[object]
 $Started = Get-Date
+$machine = ""
+$folder = ""
+$script:setupSeconds = 0
 
 function Add-Result([string]$Step, [string]$What, [bool]$Ok, [string]$Note = "", [switch]$Skipped) {
     $result = if ($Skipped) { "skipped" } elseif ($Ok) { "pass" } else { "FAIL" }
@@ -54,6 +57,30 @@ function Run-Captured([string]$File, [string[]]$Arguments, [string]$Feed = "") {
     return @{ Code = $LASTEXITCODE; Out = $out }
 }
 
+function Write-Report([string]$Ending) {
+    # Written on every ending (complete, or stopped early), named by it, next to the ZIP.
+    $failed = @($Results | Where-Object { $_.Result -eq "FAIL" }).Count
+    $skipped = @($Results | Where-Object { $_.Result -eq "skipped" }).Count
+    $setup = if ($script:setupSeconds) { "$($script:setupSeconds) s" } else { "not reached" }
+    $outcome = switch ($Ending) {
+        "python-missing" { "stopped at step 5: install Python 3.12.10, then run this script again (pass 2)" }
+        "not-clean" { "stopped: the account is not clean" }
+        default { if ($failed) { "$failed step(s) failed" } elseif ($skipped) { "no failure; $skipped step(s) skipped" } else { "every step passed" } }
+    }
+    $report = Join-Path (Split-Path $Zip) ("syami_clean_install_{0:yyyyMMdd_HHmm}_{1}.md" -f $Started, $Ending)
+    $lines = @("# Syami clean-install test", "", "| | |", "|---|---|",
+        "| Date | $($Started.ToString('yyyy-MM-dd HH:mm')) |", "| Build | $([IO.Path]::GetFileName($Zip)) |",
+        "| Machine | $machine |", "| Kind | $(if ($Rehearsal) { 'REHEARSAL (not a clean test)' } else { 'clean account or machine' }) |",
+        "| Setup time | $setup |", "| Result | $outcome |", "",
+        "| Step | What | Result | Note |", "|---|---|---|---|")
+    $lines += $Results | ForEach-Object { "| $($_.Step) | $($_.What) | $($_.Result) | $($_.Note -replace '\|', '/') |" }
+    Set-Content -Encoding UTF8 $report $lines
+    Write-Host ""
+    Write-Host "Report: $report"
+    Write-Host $outcome
+    if ($Rehearsal -and (Test-Path $folder)) { Write-Host "Rehearsal folder left for inspection: $folder" }
+}
+
 # --- 0. the machine ---------------------------------------------------------------------------------------
 $os = Get-CimInstance Win32_OperatingSystem
 $machine = "{0} {1}; {2:N1} GB RAM; {3}; {4:N0} GB free on {5}" -f $os.Caption, $os.Version,
@@ -70,6 +97,7 @@ if (-not $Rehearsal) {
     if (-not $clean) {
         # Stop: on an account that already has Syami, step 15 (delete %LOCALAPPDATA%\Syami) would remove real data.
         Write-Host "This account is not clean (it has uv, a model cache or Syami data). Stopping: run this in a new Windows account or a VM." -ForegroundColor Yellow
+        Write-Report "not-clean"
         return
     }
 }
@@ -104,7 +132,8 @@ try { & py -3.12 -c "import sys" 2>$null; if ($LASTEXITCODE -eq 0) { $py = "py -
 if (-not $py) {
     $r = Run-Captured (Join-Path $folder "setup.cmd") @() "`n"
     Add-Result "4" "without Python 3.12, setup.cmd names it and where to get it" ($r.Out -match "Python 3.12") ""
-    Ask-Person "5" "Install Python 3.12 (64-bit) from python.org, ticking 'Add python.exe to PATH'. Then close this window and run this script again in a NEW PowerShell window (delete the unzipped folder first: $folder)." "Python installs"
+    Ask-Person "5" "Install Python 3.12.10 ('Windows installer (64-bit)', python-3.12.10-amd64.exe, from https://www.python.org/downloads/release/python-31210/), ticking 'Add python.exe to PATH'. Then close this window and run this script again in a NEW PowerShell window (delete the unzipped folder first: $folder)." "Python installs"
+    Write-Report "python-missing"
     return
 }
 Add-Result "4-5" "Python 3.12 (64-bit) is installed" $true $py
@@ -113,8 +142,8 @@ Write-Host "STEP 6 - setup.cmd runs now. Answer its questions as a new user woul
 $t = Get-Date
 if ($Rehearsal) { $r = Run-Captured (Join-Path $folder "setup.cmd") @() "no`n"; $code = $r.Code }
 else { $ErrorActionPreference = "Continue"; & (Join-Path $folder "setup.cmd"); $code = $LASTEXITCODE; $ErrorActionPreference = "Stop" }  # interactive, exactly as a new user runs it
-$setupSeconds = [int]((Get-Date) - $t).TotalSeconds
-Add-Result "6" "setup.cmd completes" ($code -eq 0) "exit $code; $setupSeconds s"
+$script:setupSeconds = [int]((Get-Date) - $t).TotalSeconds
+Add-Result "6" "setup.cmd completes" ($code -eq 0) "exit $code; $($script:setupSeconds) s"
 
 # --- 7-8. check online and offline; setup again -------------------------------------------------------------
 $r = Run-Captured (Join-Path $folder "setup.cmd") @("--check")
@@ -224,18 +253,4 @@ if (-not $Rehearsal) {
     Add-Result "15v" "Syami's data folder and program folder are gone" (-not (Test-Path (Join-Path $env:LOCALAPPDATA "Syami")) -and -not (Test-Path $folder)) ""
 }
 
-# --- the report ---------------------------------------------------------------------------------------------
-$failed = @($Results | Where-Object { $_.Result -eq "FAIL" }).Count
-$skipped = @($Results | Where-Object { $_.Result -eq "skipped" }).Count
-$report = Join-Path (Split-Path $Zip) ("syami_clean_install_{0:yyyyMMdd_HHmm}.md" -f $Started)
-$lines = @("# Syami clean-install test", "", "| | |", "|---|---|",
-    "| Date | $($Started.ToString('yyyy-MM-dd HH:mm')) |", "| Build | $([IO.Path]::GetFileName($Zip)) |",
-    "| Machine | $machine |", "| Kind | $(if ($Rehearsal) { 'REHEARSAL (not a clean test)' } else { 'clean account or machine' }) |",
-    "| Setup time | $setupSeconds s |", "| Result | $(if ($failed) { "$failed step(s) failed" } elseif ($skipped) { "no failure; $skipped step(s) skipped" } else { 'every step passed' }) |", "",
-    "| Step | What | Result | Note |", "|---|---|---|---|")
-$lines += $Results | ForEach-Object { "| $($_.Step) | $($_.What) | $($_.Result) | $($_.Note -replace '\|', '/') |" }
-Set-Content -Encoding UTF8 $report $lines
-Write-Host ""
-Write-Host "Report: $report"
-Write-Host $(if ($failed) { "$failed step(s) failed" } elseif ($skipped) { "No failure; $skipped step(s) skipped (they need a person)." } else { "Every step passed." })
-if ($Rehearsal -and (Test-Path $folder)) { Write-Host "Rehearsal folder left for inspection: $folder" }
+Write-Report "complete"

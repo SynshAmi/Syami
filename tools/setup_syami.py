@@ -70,10 +70,12 @@ def check_platform() -> None:
     if sys.platform != "win32":
         raise SetupError("Syami runs on Windows 10 or 11 only.")
     if struct.calcsize("P") * 8 != 64:
-        raise SetupError("This Python is 32-bit. Install 64-bit Python 3.12 from python.org and run setup.cmd again.")
+        raise SetupError("This Python is 32-bit. Install Python 3.12.10 (\"Windows installer (64-bit)\") from "
+                         "https://www.python.org/downloads/release/python-31210/ and run setup.cmd again.")
     if sys.version_info[:2] != REQUIRED:
         raise SetupError(f"This is Python {platform.python_version()}; Syami needs Python 3.12 (64-bit). Install it "
-                         f"from python.org (\"Windows installer (64-bit)\"), then run setup.cmd again.")
+                         f"Python 3.12.10 from https://www.python.org/downloads/release/python-31210/ (\"Windows installer (64-bit)\"), then run setup.cmd "
+                         f"again.")
     say(f"  Windows {platform.release()}, Python {platform.python_version()} 64-bit: ok")
 
 
