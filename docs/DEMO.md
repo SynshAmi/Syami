@@ -30,6 +30,20 @@ $env:SYAMI_HOME = "C:\SyamiDemoHome"                         # a fresh data fold
    "Documents" mean **your real folders**, wherever the workspace is.
 2. **Read every preview before typing `yes`.** The folder line at the top of a preview names where it acts.
 
+**What the rehearsal will never do** (`tools\demo.py check`, D-128; tests: `tests/unit/test_demo_safety.py`,
+`tests/integration/test_demo_guard.py`):
+
+- start, unless its session's data folder is its own scratch folder and its only workspace is the demo folder;
+- approve anything but a file task: a line Syami would take as a yes (`yes`, `ok`, `y`, `do it` …) is answered
+  `no` when the pending action is anything else (opening a file, removing a workspace, a model, memory);
+- approve a file task with any source or destination outside the demo folder, checked after resolving `..`,
+  letter case, junctions and links;
+- approve a delete, a restore from the Recycle Bin or a move to another drive, even inside the demo folder (they
+  use the real Recycle Bin); its process also replaces the real Recycle Bin calls with a failure;
+- run a script line that names a real folder: a task line must use the demo folder's path or result numbers.
+
+None of this applies to your own typing during the recording: there, rule 2 above is the safeguard.
+
 ## 3. The script
 
 Start with `.\syami.cmd` (or `syami lockin`) in the terminal where `SYAMI_HOME` is set.

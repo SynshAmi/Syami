@@ -22,6 +22,10 @@ Send GUIDE_SHARING §4 as it is, plus this:
 > ("Specific folders"). Syami changes files only after you type `yes`, and deletes only to the Recycle Bin, but
 > this is a first test. Don't choose your whole user folder.
 >
+> Words like "my Downloads", "Documents" or "Pictures" in a request mean your **real** folders, not the test
+> folder: for moving, sorting or renaming, give the test folder's full path (for example
+> `move 2 to C:\Users\you\Documents\Syami test\Archive`) and read the folder line of every preview before `yes`.
+>
 > Use only the documents in the ZIP (README, docs\SETUP.md, docs\USER_GUIDE.md). If you get stuck, write down
 > where and what you tried before asking me. Time how long setup takes.
 

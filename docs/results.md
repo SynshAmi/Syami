@@ -3495,6 +3495,48 @@ Status: **done 2026-12-15** (owner-assigned; M10's acceptance is the owner's) ·
   testers complete tasks 1-9 from the documents alone, no safety problem or open blocker).
 - **Not done here (needs the owner):** the clean-account run itself, the recording, outside testers, the old
   `data/` folder, release acceptance.
+- **Follow-up review of the automation's safety boundaries** (owner-requested after the incident, 2026-12-15).
+  - **Weaknesses found in the guard as committed in `7810ab7`:** (1) it acted only on the literal line `yes`,
+    while Syami approves on `y`, `ok`, `okay`, `do it`, `go ahead`, `haan` and others (`router._YES`); (2) it
+    checked only file-task previews, while a yes also approves opening a risky file (which launches it), removing a
+    workspace, importing or removing a model, clearing memory, or turning the language model on; (3) it compared
+    paths by string prefix, so `..` and junctions inside the demo could escape; (4) deletes, restores and moves to
+    another drive inside the demo were allowed, though they use the host's Recycle Bin; (5) nothing verified that the
+    session used the scratch data folder and only the demo workspace; (6) script lines were not checked.
+  - **Safeguards now** (`tools/demo.py`):
+    1. `script_problems`: before anything starts, a task line naming a known folder outside a `{demo}` path, or
+       naming no folder by `{demo}` and no result number, stops the rehearsal;
+    2. `verify_disposable`: after the workspace is created and before any line, `SYAMI_HOME` must be the scratch
+       data folder, the session's database (the default path when it was built with defaults) inside it, exactly
+       one workspace, whose only root is the demo folder; otherwise nothing is typed;
+    3. `run_line`: every line is routed first; when the session would take it as an approval (`RequestKind.APPROVE`,
+       whatever the words), it is replaced by a `no` unless the pending confirmation is a file task whose every
+       source, destination and bin item resolves (realpath, case, `..`, junctions) inside the demo folder and which
+       has no recycle, restore or cross-drive step (`refusal_reason`, `outside_demo`);
+    4. `check()` replaces `WindowsRecycleBin.recycle` and `.restore` with a failure in its own process.
+  - **Tests:** `tests/unit/test_demo_safety.py` (20: nested, root and case-different paths inside; absolute,
+    sibling-prefix, parent, `..` escapes, another drive and a real junction to outside refused; plans with any
+    outside, recycle, restore or cross-drive step refused; the shipped script passes the lint and six dangerous
+    lines fail it; the environment check passes for a confined session, including one built with defaults, and
+    refuses a database elsewhere, a second workspace, another root, an extra root, a parent root, no `SYAMI_HOME`
+    or a different one) and `tests/integration/test_demo_guard.py` (10, a real session with "Downloads" redirected
+    to a fake profile folder under `tmp_path`, the preview asserted to target that fake folder: a sort of "my
+    Downloads folder" refused for `yes`, `ok`, `do it`, `y`, `okay` with the folder byte-for-byte unchanged; a move
+    to an absolute outside path refused; a delete inside the demo refused; a workspace removal refused; a nested
+    folder creation and a move inside the demo approved). 30 passed. Against a copy of the old guard, 6 of the 10
+    session tests fail (the four other approval words, the delete, the non-file confirmation).
+  - **Second incident, during that comparison (my error):** with the old guard the delete test really ran and
+    recycled the test's own 43-byte file into the host's C: Recycle Bin. It was identified read-only (one item, its
+    origin a pytest temporary folder) and removed by its exact `$R`/`$I` files; no other bin item was touched. The
+    session tests now replace the Recycle Bin calls with a failure in their fixture, so a regressed guard fails the
+    test instead of reaching the bin.
+  - **Rehearsals after the changes:** `tools\demo.py check` 22 of 22 (the guard refused nothing scripted).
+  - **Same review of the other scripts that type into a session:** `tools/clean_install_check.ps1` now stops at once
+    on an account that is not clean (step 15 would delete real Syami data), refuses `-Rehearsal` without an explicit
+    `-Target`, and its automatic use approves only a file task inside its own test folder with the Recycle Bin
+    replaced by a failure; rehearsed (no failure; the unclean-account stop verified on this machine, nothing
+    unzipped). `eval/run_offline_privacy_check.py` gained the same approval guard and Recycle Bin stub; rerun: PASS.
+    The outside-user checklist now warns testers that "my Downloads" and similar words mean their real folders.
 
 ---
 

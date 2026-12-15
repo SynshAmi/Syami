@@ -91,6 +91,28 @@ def child(base: Path, use_llm: bool) -> dict:
     from syami.interface.repl import execute
 
     log_file = configure_logging()
+    from syami.domain.request import RequestKind
+    from syami.infrastructure.filesystem import recycle_bin
+
+    def never(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("the offline check never uses the real Recycle Bin")
+    recycle_bin.WindowsRecycleBin.recycle = never  # type: ignore[method-assign]
+    recycle_bin.WindowsRecycleBin.restore = never  # type: ignore[method-assign]
+    root = os.path.normcase(os.path.realpath(fixture))
+
+    def safe() -> bool:
+        """A yes may approve only a file task whose every path is inside the fixture (D-128)."""
+        if coordinator.pending_confirmation() != "task":
+            return False
+        with coordinator._lock:
+            plan = coordinator._confirm[1].preview.plan  # type: ignore[index]
+        for op in plan.operations:
+            if getattr(op.kind, "value", op.kind) in ("recycle", "restore") or op.cross_volume:
+                return False
+            for path in (op.source, op.destination):
+                if path and os.path.commonpath([root, os.path.normcase(os.path.realpath(path))]) != root:
+                    return False
+        return True
     llm = None
     if installation is not None:
         from syami.application.llm.runtime import LLMRuntime
@@ -115,6 +137,9 @@ def child(base: Path, use_llm: bool) -> dict:
         # a full path (a relative folder name is asked, O-025); "number 1" is the exact-name search's first result
         line = line.format(archive=fixture / "Archive")
         request = coordinator.route(line)
+        if request is not None and request.kind is RequestKind.APPROVE and not safe():
+            request = coordinator.route("no")
+            turns.append({"kind": "guard refused an approval", "seconds": 0.0})
         t0 = time.time()
         outcome = execute(console, coordinator, request) if request is not None else None
         if outcome is not None:

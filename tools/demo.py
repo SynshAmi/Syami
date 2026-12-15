@@ -141,7 +141,117 @@ SCRIPT = [
 ]
 
 
+# --- safety boundaries (D-128) ------------------------------------------------------------------------------
+# The rehearsal types lines into a real session. Three boundaries keep it inside its disposable folders (and a
+# fourth, script_problems, rejects script lines that name a real folder before anything starts):
+# 1. the environment: the session's data folder is the scratch one and its only workspace is the demo folder
+#    (verify_disposable, before any line);
+# 2. every approval: a line Syami would take as a yes (whatever the words: yes, ok, do it ...) is checked against
+#    what is pending; only a file task whose every path lies inside the demo folder, and which uses no Recycle Bin,
+#    is approved. Anything else is answered no (run_line);
+# 3. the process itself: check() replaces the real Recycle Bin calls with a failure.
+
+# Words that name the user's real folders wherever the workspace is ("my Downloads"): never in a script line.
+KNOWN_FOLDER_WORDS = ("downloads", "documents", "desktop", "pictures", "music", "videos", "onedrive", "home")
+
+
+class UnsafeEnvironment(RuntimeError):
+    """The rehearsal's session is not confined to its disposable folders: nothing is typed."""
+
+
+def _real(path: str) -> str:
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def outside_demo(path: str, demo: Path) -> bool:
+    """True unless `path`, fully resolved (.., case, junctions and links), is the demo folder or inside it."""
+    root, target = _real(str(demo)), _real(path)
+    try:
+        return os.path.commonpath([root, target]) != root
+    except ValueError:  # another drive
+        return True
+
+
+def refusal_reason(plan: Any, demo: Path) -> str | None:
+    """Why the rehearsal must not approve this task plan, or None when it may."""
+    for op in plan.operations:
+        kind = getattr(op.kind, "value", op.kind)
+        if kind in ("recycle", "restore"):
+            return f"a {kind} step would use the real Recycle Bin"
+        if getattr(op, "cross_volume", False):
+            return "a move to another drive recycles its original through the real Recycle Bin"
+        for path in (op.source, op.destination, getattr(op, "bin_item", None)):
+            if path and outside_demo(path, demo):
+                return f"a {kind} step touches a path outside the demo folder"
+    return None
+
+
+def script_problems(script: list[tuple[str, set[str], str]]) -> list[str]:
+    """Script lines that could reach the user's real folders. In a task line, every folder must be a path inside
+    the demo folder (`{demo}\\...`): a known-folder word anywhere else ("my Downloads", "to Pictures") is refused,
+    and so is a task line that names no folder through `{demo}` and picks no result by number."""
+    import re
+
+    task_words = ("move", "copy", "rename", "delete", "sort", "organise", "organize", "clean up", "create folder",
+                  "number", "put", "group", "add prefix", "add suffix", "replace")
+    known = re.compile(r"\b(?:" + "|".join(KNOWN_FOLDER_WORDS) + r")\b")
+    problems = []
+    for line, _, _ in script:
+        text = line.lower()
+        if not any(text.startswith(word) or f" {word} " in f" {text} " for word in task_words):
+            continue
+        rest = re.sub(r"\{demo\}\S*", " ", text)  # the demo folder's own paths may name anything
+        if known.search(rest):
+            problems.append(f"known-folder word outside the demo folder in a task line: {line!r}")
+        elif "{demo}" not in text and not re.search(r"\d", text):
+            problems.append(f"task line without the demo folder's path or a result number: {line!r}")
+    return problems
+
+
+def verify_disposable(session: Any, home: Path, demo: Path) -> None:
+    """Raise UnsafeEnvironment unless the session's data folder is `home` and its one workspace is `demo`."""
+    configured = os.environ.get("SYAMI_HOME")
+    if not configured or _real(configured) != _real(str(home)):
+        raise UnsafeEnvironment("SYAMI_HOME is not the rehearsal's scratch data folder")
+    db = getattr(session, "db_path", None)
+    if db is None:  # a session built with defaults uses the path SYAMI_HOME gives now
+        from syami.infrastructure.runtime.paths import default_sqlite_path
+        db = default_sqlite_path()
+    if outside_demo(str(db), home):
+        raise UnsafeEnvironment(f"the session's database is not inside {home}")
+    summaries = session.workspace_summaries()
+    if len(summaries) != 1:
+        raise UnsafeEnvironment(f"expected exactly one workspace (the demo), found {len(summaries)}")
+    roots = [root.path for root in summaries[0].workspace.roots]
+    if len(roots) != 1 or _real(roots[0]) != _real(str(demo)):
+        raise UnsafeEnvironment("the workspace does not cover exactly the demo folder")
+
+
+def run_line(session: Any, text: str, demo: Path) -> tuple[Any, str | None]:
+    """Route one line; if it would approve something, approve only a safe file task in the demo folder.
+    Returns (the request to run: the line's own, or a "no" in its place; the guard's refusal or None)."""
+    from syami.domain.request import RequestKind
+
+    request = session.route(text)
+    refusal = None
+    if request is not None and request.kind is RequestKind.APPROVE:
+        pending = session.pending_confirmation()
+        if pending != "task":
+            refusal = f"a yes would approve {pending!r}, which the rehearsal never approves"
+        else:
+            with session._lock:  # the preview a yes approves (the session re-plans and compares before running)
+                confirm = session._confirm
+            plan = confirm[1].preview.plan if confirm and confirm[0] == "task" else None
+            refusal = "no pending task plan to check" if plan is None else refusal_reason(plan, demo)
+        if refusal:
+            request = session.route("no")
+    return request, refusal
+
+
 def check(base: Path) -> int:
+    problems = script_problems(SCRIPT)
+    if problems:
+        raise SystemExit("Unsafe demo script:\n  " + "\n  ".join(problems))
     base = base.resolve()
     work = base / "demo_check"
     if work.exists():
@@ -157,7 +267,8 @@ def check(base: Path) -> int:
         installation = store_installation()  # the real store, read only
     except Exception:
         installation = None
-    os.environ["SYAMI_HOME"] = str(work / "home")
+    home = work / "home"
+    os.environ["SYAMI_HOME"] = str(home)
     from syami.application.session.coordinator import SessionCoordinator
     from syami.infrastructure.runtime.logging_setup import configure_logging
     from syami.interface.console import make_console
@@ -165,13 +276,27 @@ def check(base: Path) -> int:
     from syami.interface.repl import execute
 
     configure_logging()
+    # Third boundary: this process can never reach the host's Recycle Bin, whatever the guard decides.
+    from syami.infrastructure.filesystem import recycle_bin
+
+    def never(*_args, **_kwargs):
+        raise RuntimeError("the demo rehearsal never uses the real Recycle Bin")
+    recycle_bin.WindowsRecycleBin.recycle = never  # type: ignore[method-assign]
+    recycle_bin.WindowsRecycleBin.restore = never  # type: ignore[method-assign]
     llm = None
     if installation is not None:
         from syami.application.llm.runtime import LLMRuntime
-        llm = LLMRuntime(resolve=lambda: installation, settings_file=work / "home" / "settings.json")
+        llm = LLMRuntime(resolve=lambda: installation, settings_file=home / "settings.json")
     session = SessionCoordinator(llm=llm) if llm is not None else SessionCoordinator()
     session.start()
-    session.create_workspace("Demo", [str(demo)])
+    try:
+        if session.workspace_summaries():
+            raise UnsafeEnvironment("the scratch data folder already holds a workspace")
+        session.create_workspace("Demo", [str(demo)])
+        verify_disposable(session, home, demo)
+    except UnsafeEnvironment as error:
+        session.shutdown(timeout=60)
+        raise SystemExit(f"Refusing to rehearse: {error}")
     lane = session.lane
     assert lane is not None
     started = time.time()
@@ -182,26 +307,19 @@ def check(base: Path) -> int:
     transcript = io.StringIO()
     console = make_console(file=transcript, width=130, color_system=None)
     failures = 0
-    previous: Any = None
-    inside = os.path.normcase(str(demo)) + os.sep
     for line, expected, shows in SCRIPT:
         text = line.format(demo=demo)
-        if text == "yes" and type(previous).__name__ == "TaskPreviewOutcome":
-            # Guard: approve only a plan whose every path lies inside the demo folder; otherwise refuse it.
-            paths = [p for op in previous.preview.plan.operations for p in (op.source, op.destination) if p]
-            outside = [p for p in paths if not os.path.normcase(p).startswith(inside)]
-            if outside:
-                text = "no"
-                print(f"GUARD: the preview touches {len(outside)} path(s) outside the demo folder; answered no")
         transcript.write(f"\n› {text}\n")
-        request = session.route(text)
+        request, refusal = run_line(session, text, demo)
+        if refusal:
+            print(f"GUARD: {refusal}; answered no")
+            transcript.write(f"[guard: {refusal}; answered no]\n")
         t0 = time.time()
         outcome: Any = execute(console, session, request) if request is not None else None
         if outcome is not None:
             render(console, outcome)
         kind = type(outcome).__name__
-        previous = outcome
-        ok = kind in expected and not (line == "yes" and text == "no")
+        ok = kind in expected and not refusal
         failures += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t0:5.1f} s  {text[:60]:60}  {kind:22} {shows}")
     session.shutdown(timeout=60)

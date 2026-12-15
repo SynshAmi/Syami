@@ -22,6 +22,9 @@ param(
     [switch]$Rehearsal
 )
 $ErrorActionPreference = "Stop"
+if ($Rehearsal -and -not $PSBoundParameters.ContainsKey("Target")) {
+    throw "-Rehearsal needs an explicit -Target outside your own folders (for example C:\SyamiRehearsal)."
+}
 $Zip = (Resolve-Path $Zip).Path
 $Results = New-Object System.Collections.Generic.List[object]
 $Started = Get-Date
@@ -64,7 +67,11 @@ if (-not $Rehearsal) {
     $clean = (-not $uv) -and (-not $hf) -and (-not $data)
     Add-Result "0" "a clean account: no uv, no Hugging Face cache, no Syami data" $clean `
         ("uv: {0}; HF cache: {1}; Syami data: {2}" -f [bool]$uv, $hf, $data)
-    if (-not $clean) { Write-Host "This account is not clean; the result would not be a clean-install test." -ForegroundColor Yellow }
+    if (-not $clean) {
+        # Stop: on an account that already has Syami, step 15 (delete %LOCALAPPDATA%\Syami) would remove real data.
+        Write-Host "This account is not clean (it has uv, a model cache or Syami data). Stopping: run this in a new Windows account or a VM." -ForegroundColor Yellow
+        return
+    }
 }
 
 # --- 1-2. hash and unzip ----------------------------------------------------------------------------------
@@ -142,6 +149,26 @@ def main():
     from syami.interface.render import render
     from syami.interface.repl import execute
     configure_logging()
+    from syami.domain.request import RequestKind
+    from syami.infrastructure.filesystem import recycle_bin
+    def never(*_a, **_k):
+        raise RuntimeError("the install check never uses the real Recycle Bin")
+    recycle_bin.WindowsRecycleBin.recycle = never
+    recycle_bin.WindowsRecycleBin.restore = never
+    root = os.path.normcase(os.path.realpath(scratch))
+    def safe(c):
+        # approve only a file task whose every path is inside this check's own scratch folder
+        if c.pending_confirmation() != "task":
+            return False
+        with c._lock:
+            plan = c._confirm[1].preview.plan
+        for op in plan.operations:
+            if getattr(op.kind, "value", op.kind) in ("recycle", "restore") or op.cross_volume:
+                return False
+            for p in (op.source, op.destination):
+                if p and os.path.commonpath([root, os.path.normcase(os.path.realpath(p))]) != root:
+                    return False
+        return True
     def run(lines, create):
         c = SessionCoordinator(); c.start()
         if create:
@@ -152,7 +179,11 @@ def main():
         con = make_console(file=io.StringIO(), width=120, color_system=None)
         kinds = []
         for line in lines:
-            out = execute(con, c, c.route(line.format(target=os.path.join(files, "Target"))))
+            request = c.route(line.format(target=os.path.join(files, "Target")))
+            if request is not None and request.kind is RequestKind.APPROVE and not safe(c):
+                request = c.route("no")
+                print("GUARD refused an approval outside the check's folder")
+            out = execute(con, c, request)
             if out is not None:
                 render(con, out)
             kinds.append(type(out).__name__)
