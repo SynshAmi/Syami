@@ -53,13 +53,14 @@ Task 1 · done
 - Windows 10 or 11, 64-bit; Python 3.12 (64-bit): install [Python 3.12.10](https://www.python.org/downloads/release/python-31210/) ("Windows installer (64-bit)"; later 3.12 releases have no Windows installer). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
 - About 2 GB of disk for the environment and search model; 0.6 GB more for visual search, 2.6 GB more for the language model.
 - 8 GB of RAM without the language model; about 3 GB more free with it. CPU only is fine; no GPU required.
-- A network connection once, for installation and model downloads.
+- A network connection once, for installation; later only for the optional models.
 
 ## Get started
 
 1. Unzip the release into the folder where Syami should live (or clone the repository).
 2. Double-click **`setup.cmd`**. It checks the computer, installs the pinned environment into the folder's
-   `.venv`, and downloads and checks the search model (a few minutes; it needs the network this once). Then it
+   `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included
+   in the ZIP, checking every file against its published SHA-256 (no download). Then it
    offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the
    local language model and visual search. It never touches your Syami data.
 3. Open a **new** terminal anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).

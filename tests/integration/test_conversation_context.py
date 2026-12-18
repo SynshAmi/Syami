@@ -147,6 +147,41 @@ def test_it_means_the_file_just_looked_at_and_otherwise_syami_asks(work):
     assert [os.path.basename(op.source) for op in moved] == ["budget_plan.txt"]
 
 
+def test_a_bare_folder_name_goes_in_the_workspace_after_a_yes(work):
+    """D-134: "create a folder called Moved" names no place; the workspace's one folder is it, shown before a yes."""
+    session, root = work
+    _, preview = say(session, "create a folder called Moved")
+    assert isinstance(preview, TaskPreviewOutcome) and not (root / "Moved").exists()
+    assert [op.destination for op in preview.preview.plan.operations] == [str(root / "Moved")]
+    say(session, "yes")
+    assert (root / "Moved").is_dir()
+
+
+def test_where_am_i_names_the_workspace_and_its_folder(work):
+    """D-134: "what is the current directory we are in" shows the active workspace, not search results."""
+    session, root = work
+    _, outcome = say(session, "what is the current directory we are in")
+    assert type(outcome).__name__ == "WorkspaceInfo" and outcome.summary.active
+    assert [os.path.normcase(f.path) for f in outcome.folders] == [os.path.normcase(str(root))]
+    buffer = io.StringIO()
+    render(make_console(file=buffer, width=120, color_system=None), outcome)
+    assert "Work  (active)" in buffer.getvalue()
+
+
+def test_a_move_preview_is_short(work):
+    """D-134: action, source, destination, the count and the question; no routine undo or Recycle Bin notes."""
+    session, root = work
+    say(session, "budget plan")
+    number = next(i for i, item in enumerate(session.latest().items, 1) if item.document.filename == "budget_plan.txt")
+    _, preview = say(session, f"move {number} to Projects")
+    assert isinstance(preview, TaskPreviewOutcome)
+    buffer = io.StringIO()
+    render(make_console(file=buffer, width=250, color_system=None), preview)  # wide: the temporary paths are long
+    shown = buffer.getvalue()
+    assert "budget_plan.txt" in shown and "1 item" in shown and "Type yes" in shown
+    assert "Undo moves" not in shown and "Recycle Bin on" not in shown and len(shown.splitlines()) <= 6
+
+
 def test_a_workspace_with_two_folders_asks_which_one_is_here(tmp_path, syami_home):
     one, two = tmp_path / "One", tmp_path / "Two"
     for folder in (one, two):

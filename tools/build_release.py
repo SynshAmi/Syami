@@ -4,6 +4,7 @@
     .venv\\Scripts\\python tools\\build_release.py --ref v1.0   another commit or tag
     .venv\\Scripts\\python tools\\build_release.py --worktree   a TEST build of the working tree (uncommitted
                                                                changes included; named "-worktree", not a release)
+    --model-from <folder>   where to take the search model's files from (default: Syami's model store)
 
 Output: dist\\syami-<version>-<commit>.zip and a .sha256 file next to it.
 
@@ -11,14 +12,18 @@ Reproducible: the files come from `git archive` (so .gitattributes line endings 
 written in sorted order with the commit's timestamp and fixed permissions, so the same commit always gives the
 same bytes. The ZIP holds one folder, syami-<version>\\, with only what a user needs (INCLUDE below): the
 program, its pinned lock file, the launchers (setup.cmd, syami.cmd, bin\\syami.cmd) and the user documentation
-(README, SETUP, USER_GUIDE). No models (each is fetched by its own command), no tests, evaluation data or
-development notes.
+(README, SETUP, USER_GUIDE), and the search model (D-134): the 11 files of all-MiniLM-L6-v2 that the catalog pins,
+each checked against its pinned size and SHA-256 before it goes in, beside its licence and notice (models\\). The
+optional models (language, visual) are not included: each is downloaded by its own command. No tests, evaluation
+data or development notes.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import io
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -40,10 +45,33 @@ INCLUDE = (
     "pyproject.toml",
     "uv.lock",
     "README.md",
+    "models/",  # the search model's licence and notice; build() adds its files (D-134)
     "docs/SETUP.md",
     "docs/USER_GUIDE.md",
 )  # Developer documents (DEVELOPMENT, ARCHITECTURE, ...) stay in the repository; the shipped ones link only here.
 NEVER = ("__pycache__/", ".pyc")
+BUNDLED = "all-minilm-l6-v2"  # the search model: shipped so setup needs no model download (D-134)
+CATALOG = "src/syami/application/models/catalog.json"
+
+
+def default_model_folder(entry: dict) -> Path:
+    home = Path(os.environ.get("SYAMI_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Syami")
+    return home / "models" / entry["id"] / entry["revision"].replace(":", "-").replace("/", "-")
+
+
+def bundled_model(files: dict[str, bytes], source: Path | None) -> dict[str, bytes]:
+    """The search model's pinned files from `source`, each checked against the catalog of the commit being built."""
+    entry = next(m for m in json.loads(files[CATALOG])["models"] if m["id"] == BUNDLED)
+    source = source or default_model_folder(entry)
+    out = {}
+    for pinned in entry["files"]:
+        path = source.joinpath(*pinned["path"].split("/"))
+        data = path.read_bytes() if path.is_file() else b""
+        if len(data) != pinned["size"] or hashlib.sha256(data).hexdigest() != pinned["sha256"]:
+            raise SystemExit(f"{path} is missing or is not the pinned file (size or SHA-256 differ). Install the search "
+                             "model first (syami models install search --yes) or pass --model-from <folder>.")
+        out[f"models/{BUNDLED}/{pinned['path']}"] = data
+    return out
 
 
 def included(path: str) -> bool:
@@ -78,7 +106,7 @@ def worktree_files() -> dict[str, bytes]:
     return files
 
 
-def build(ref: str, worktree: bool) -> Path:
+def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     commit = git("rev-parse", "--short=10", ref).decode().strip()
     stamp = int(git("show", "-s", "--format=%ct", ref).decode().strip())
@@ -87,6 +115,7 @@ def build(ref: str, worktree: bool) -> Path:
                                                    for name in files)]
     if missing:
         raise SystemExit(f"These release files are missing at {ref}: {', '.join(missing)} (are they committed?)")
+    files.update(bundled_model(files, model_from))
     name = f"syami-{version}-{commit}" + ("-worktree" if worktree else "")
     top = f"syami-{version}/"
     files[top + "RELEASE.txt"] = (f"Syami {version}\nCommit: {git('rev-parse', ref).decode().strip()}\n"
@@ -115,11 +144,12 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="build_release.py")
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--worktree", action="store_true", help="test build of the working tree (not a release)")
+    parser.add_argument("--model-from", type=Path, help="folder holding the search model's pinned files")
     args = parser.parse_args(argv)
     if not args.worktree and git("status", "--porcelain", "--untracked-files=no", "--", *INCLUDE).strip() \
             and args.ref == "HEAD":
         print("Note: some release files have uncommitted changes; the ZIP contains the committed versions.")
-    build(args.ref, args.worktree)
+    build(args.ref, args.worktree, args.model_from)
     return 0
 
 

@@ -42,3 +42,8 @@ eval/data/generated/
 /dist/
 # Setup log (setup.cmd)
 setup.log
+
+# the search model is added to the release ZIP by tools/build_release.py (D-134); only its licence files are kept here
+models/*/*
+!models/*/LICENSE.txt
+!models/*/NOTICE.txt

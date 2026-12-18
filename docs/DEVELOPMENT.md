@@ -27,7 +27,7 @@ licence check of the pinned distribution.
 
 ```powershell
 uv sync --frozen                                                   # .venv with the dev tools (pytest, pyrefly, xlwt)
-.venv\Scripts\python -m syami.infrastructure.embedding --download  # the search model, once
+.venv\Scripts\python -m syami.infrastructure.embedding --download  # the search model, once (= syami models install search)
 ```
 
 `uv sync --frozen` installs exactly `uv.lock` (`pyproject.toml` pins every package, D-038); add `--python 3.12` if

@@ -2626,8 +2626,13 @@ class SessionCoordinator:
 
     def _health(self, pack: str) -> tuple[bool | None, str]:
         """A real check that an installed pack works: the language model answers its self-test; the visual model
-        loads and encodes a phrase."""
+        loads and encodes a phrase; the search model loads from Syami's store, offline, and embeds a phrase."""
         try:
+            if pack == "search":
+                from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
+
+                SentenceTransformerEmbedder().embed_text("check")
+                return True, ""
             if pack == "language":
                 runtime = self.llm
                 if runtime is None:

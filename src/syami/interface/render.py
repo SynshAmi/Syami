@@ -77,7 +77,7 @@ from syami.interface.render_tasks import (
 )
 
 # Width thresholds for the result table's optional columns (working default, D-077).
-WIDE, MEDIUM, NARROW = 100, 76, 56
+WIDE, MEDIUM = 100, 76
 
 logger = logging.getLogger(__name__)
 
@@ -313,48 +313,51 @@ def _label(field: str, value, span: str = "") -> str:
     return f"{text} (“{span}”)" if span else text
 
 
-def columns_for(width: int) -> list[str]:
-    columns = ["#", "name", "folder", "type", "date", "match"]
-    if width < WIDE:
-        columns.remove("match")
-    if width < MEDIUM:
-        columns.remove("date")
-    if width < NARROW:
-        columns.remove("type")
-    return columns
+def match_cell(result: SearchResult) -> Text:
+    """The Match column (D-134): the label and the kinds of evidence, "high · name, content"; the full reasons are
+    in `what matches?` and `details`."""
+    if result.strength is None:
+        return Text(_strength_text(result), "muted")  # "exact name", "matches the file details": already short
+    label = relevance(result)
+    evidence = _match(result)
+    return Text.assemble((label, _RELEVANCE_STYLE[label]),
+                         (f" · {evidence}" if evidence not in ("-", label) else "", "muted"))
 
 
 def results_table(results: list[tuple[int, SearchResult]], width: int, date_basis: str,
                   roots: tuple[str, ...] = (), ranked: bool = True) -> Table:
-    columns = columns_for(width)
-    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
-    for column in columns:
-        if column == "#":
-            table.add_column("#", justify="right", no_wrap=True, style="muted")
-        elif column == "name":
-            table.add_column("Name", overflow="fold", min_width=8, ratio=3)
-        elif column == "folder":
-            table.add_column("Folder", overflow="fold", min_width=6, ratio=2, style="muted")
-        elif column == "type":
-            table.add_column("Type", no_wrap=True)
-        elif column == "date":
-            table.add_column("Created" if date_basis == "created" else "Modified", no_wrap=True, min_width=10)
-        else:
-            table.add_column("Match", overflow="fold", ratio=1, style="muted")
-    for number, result in results:
+    """A table from WIDE columns; narrower, one two-line card per file (D-134: dropping columns hid the match and
+    the date, and the folder still broke across lines at 80 columns)."""
+    def facts(result: SearchResult) -> dict[str, Text]:
         document = result.document
-        cells = {
-            "#": Text(str(number)),
-            "name": Text(document.filename if document else f"document {result.document_id}"),
-            "folder": Text(folder_label(document.path, roots) if document else ""),
-            "type": Text(_type(result)),
-            "date": Text(_date((document.created_at if date_basis == "created" else document.modified_at)
-                               if document else 0)),
-            "match": (Text.assemble((relevance(result), _RELEVANCE_STYLE[relevance(result)]),
-                                    (" · " + _strength_text(result), "")) if result.strength is not None
-                      else Text(_strength_text(result))),
-        }
-        table.add_row(*(cells[c] for c in columns))
+        return {"name": Text(document.filename if document else f"document {result.document_id}"),
+                "folder": Text(folder_label(document.path, roots) if document else ""),
+                "type": Text(_type(result)),
+                "date": Text(_date((document.created_at if date_basis == "created" else document.modified_at)
+                                   if document else 0)),
+                "match": match_cell(result)}
+
+    if width < WIDE:
+        cards = Table.grid(padding=(0, 1))
+        cards.add_column(justify="right", no_wrap=True, style="muted")
+        cards.add_column(overflow="fold")
+        for number, result in results:
+            cell = facts(result)
+            meta = Text(" · ", "muted").join(c for c in (cell["folder"], cell["type"], cell["date"]) if c.plain)
+            meta.stylize("muted")
+            cards.add_row(Text(str(number)), Text.assemble(cell["name"], "\n", meta, Text(" · ", "muted"),
+                                                           cell["match"]))
+        return cards
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
+    table.add_column("#", justify="right", no_wrap=True, style="muted")
+    table.add_column("Name", overflow="fold", min_width=8, ratio=3)
+    table.add_column("Folder", overflow="fold", min_width=6, ratio=2, style="muted")
+    table.add_column("Type", no_wrap=True)
+    table.add_column("Created" if date_basis == "created" else "Modified", no_wrap=True, min_width=10)
+    table.add_column("Match", overflow="fold", ratio=1)
+    for number, result in results:
+        cell = facts(result)
+        table.add_row(Text(str(number)), cell["name"], cell["folder"], cell["type"], cell["date"], cell["match"])
     return table
 
 
@@ -862,8 +865,10 @@ def remaining_words(seconds: float | None) -> str | None:
     minutes = seconds / 60
     if minutes < 2:
         return "about a minute at the recent pace"
+    if minutes < 10:  # as the progress line (D-134)
+        return f"about {round(minutes)} minutes at the recent pace"
     if minutes < 90:
-        return f"about {round(minutes / 5) * 5 or 5} minutes at the recent pace"
+        return f"about {round(minutes / 5) * 5} minutes at the recent pace"
     hours = minutes / 60
     return f"about {round(hours):,} hours at the recent pace" if hours < 48 else         f"about {round(hours / 24):,} days at the recent pace"
 
@@ -1135,7 +1140,8 @@ def render_models(console: Console, models) -> None:
 
     missing = [pack for pack, ids in PACKS.items() if not set(ids) <= present]
     if missing:
-        words = {"language": "/models install language (the local language model)",
+        words = {"search": "/models install search (search by meaning; Syami needs it)",
+                 "language": "/models install language (the local language model)",
                  "visual": "/models install visual (visual search)"}
         console.print(Text("To add: " + "; ".join(words[pack] for pack in missing) + ". Syami shows the download size "
                            "and asks first.", "muted"))
@@ -1143,11 +1149,12 @@ def render_models(console: Console, models) -> None:
                        "muted"))
 
 
-_PACK_NAMES = {"language": "the local language model", "visual": "visual search"}
+_PACK_NAMES = {"search": "search by meaning", "language": "the local language model", "visual": "visual search"}
 
 
-def render_install_preview(console: Console, plan) -> None:
-    """Before a one-step install (D-129): what it does, what it downloads and the space it needs. yes or no."""
+def render_install_preview(console: Console, plan, ask: bool = True) -> None:
+    """Before a one-step install (D-129): what it does, what it downloads and the space it needs. yes or no; `ask`
+    False when the yes was already given (`syami models install ... --yes`, as setup runs it: D-134)."""
     from syami.application.models.installer import PURPOSE
 
     name = _PACK_NAMES.get(plan.pack, plan.pack)
@@ -1165,7 +1172,8 @@ def render_install_preview(console: Console, plan) -> None:
                            "again continues."))
     console.print(Text(f"  Needs about {human_size(plan.needed_bytes)} free while installing; "
                        f"{human_size(plan.free_bytes)} free now.", "muted"))
-    console.print(Text("Type yes to install, or no.", ""))
+    if ask:
+        console.print(Text("Type yes to install, or no.", ""))
 
 
 def render_installed(console: Console, outcome) -> None:

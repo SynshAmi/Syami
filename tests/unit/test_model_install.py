@@ -29,6 +29,7 @@ class Server:
         self.drop_first_after: int | None = None
         self.ignore_range = False
         self.missing = False
+        self.redirect_to: str | None = None
         self.requests: list[str | None] = []
         owner = self
 
@@ -40,6 +41,12 @@ class Server:
                 owner.requests.append(self.headers.get("Range"))
                 if owner.missing:
                     self.send_error(404)
+                    return
+                if owner.redirect_to:  # as huggingface.co sends the weights to its CDN
+                    self.send_response(302)
+                    self.send_header("Location", owner.redirect_to)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
                     return
                 start = 0
                 ranged = self.headers.get("Range")
@@ -151,8 +158,21 @@ def manager(tmp_path, monkeypatch):
     return ModelManager(ModelStore(tmp_path / "data" / "models"), catalog), contents
 
 
+def test_an_unreachable_redirect_names_that_host_and_each_retry_is_shown(server, tmp_path):
+    """D-134: the failing host is the CDN the redirect went to, not the one asked; retries are visible."""
+    server.redirect_to = "http://localhost:9/file"  # nothing listens on the discard port
+    seen = []
+    with pytest.raises(DownloadError) as failed:
+        download(server.url, tmp_path / "m", sha256=DIGEST, size=len(PAYLOAD), sleep=no_sleep, attempts=3,
+                 progress=lambda done, total, name: seen.append(name))
+    assert "from localhost failed 3 times" in str(failed.value)
+    assert [n for n in seen if "trouble reaching localhost" in n] == ["m: trouble reaching localhost, trying again (2 of 3)",
+                                                                     "m: trouble reaching localhost, trying again (3 of 3)"]
+
+
 def test_the_packs_and_their_words():
     assert PACKS["language"] == ("llama-cpp-b12774-cpu", "qwen3.5-4b-q4km") and PACKS["visual"] == ("clip-vit-b-32-laion2b",)
+    assert PACKS["search"] == ("all-minilm-l6-v2",) and pack_name("search model") is None and pack_name("meaning") == "search"
     assert pack_name("LLM") == "language" and pack_name("vision") == "visual" and pack_name("music") is None
 
 
@@ -205,6 +225,31 @@ def test_install_downloads_extracts_only_the_pinned_files_imports_and_cleans_up(
     downloads = tmp_path / "data" / "downloads"
     assert not downloads.exists() or not any(downloads.iterdir())  # staged copies removed
     assert plan_install(mgr, "language").nothing_to_do
+
+
+def test_the_search_model_is_fetched_file_by_file_from_its_pinned_revision_and_resumes(manager):
+    """D-134: each pinned file through Syami's own downloader (timeouts, retries, resume, SHA-256), not the Hugging
+    Face client; files already complete in the staging folder are not fetched again."""
+    mgr, contents = manager
+    entry = mgr.entry("all-minilm-l6-v2")
+    fetched = []
+
+    def fake_fetch(url, destination, sha256, size, progress, cancel):
+        fetched.append(url)
+        if len(fetched) == 2 and not any("again" in u for u in fetched):
+            fetched.append("again")
+            raise DownloadError("interrupted")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(contents[(entry.id, url.rsplit(f"/{entry.source['revision']}/", 1)[1])])
+        return destination
+    with pytest.raises(ModelManagerError, match="interrupted"):
+        run_install(mgr, plan_install(mgr, "search"), fetch=fake_fetch)
+    first = fetched[0]
+    assert first == f"https://huggingface.co/{entry.source['repository']}/resolve/{entry.source['revision']}/{entry.files[0].path}"
+    fetched.clear()
+    installed = run_install(mgr, plan_install(mgr, "search"), fetch=fake_fetch)
+    assert [e.id for e in installed] == ["all-minilm-l6-v2"] and first not in fetched  # the finished file was kept
+    assert mgr.store.installed(entry) is not None
 
 
 def test_a_copy_already_on_this_computer_is_used_instead_of_downloading(manager, tmp_path):

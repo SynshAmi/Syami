@@ -366,10 +366,13 @@ def _parse_create(rest: str, plural: bool, places: Places | None = None) -> Pars
     if not rest:
         return TaskParseError(f"Name the folder. Form: {USAGE[TaskType.CREATE_FOLDER]}.")
     if places is not None:
-        # "create folder Temporary here", "create a temporary folder in my workspace" (D-129)
+        # "create folder Temporary here", "create a temporary folder in my workspace" (D-129); a bare name,
+        # "create a folder called Moved", goes in the workspace too when it has one folder (D-134)
         tail = _HERE_TAIL.search(rest)
-        if tail is not None:
-            name = re.sub(r"\s+(?:folder|directory)$", "", rest[:tail.start()], flags=re.I)
+        bare = (tail is None and places.roots and not _ABSOLUTE.match(_unquote(rest))
+                and not re.search(r"\s(?:in|inside|under|at)\s", rest, re.I))
+        if tail is not None or bare:
+            name = re.sub(r"\s+(?:folder|directory)$", "", rest[:tail.start()] if tail else rest, flags=re.I)
             name = re.sub(r"^(?:called|named)\s+", "", name, flags=re.I).strip()
             name = _unquote(name)
             if not _safe_name(name):

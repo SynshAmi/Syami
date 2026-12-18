@@ -25,8 +25,11 @@ Unzip the release (or `git clone` the repository), then **double-click `setup.cm
 
 1. checks for Windows, 64-bit Python 3.12, about 3 GB of free space and uv;
 2. installs the pinned environment into the folder's `.venv` (`uv sync --frozen --no-dev --inexact`);
-3. downloads the search model (what makes search by meaning work, 90 MB) if it is missing, and checks that it
-   loads without the network;
+3. installs the search model (what makes search by meaning work, 90 MB) if it is missing: from the copy included
+   in the ZIP's `models` folder, each file checked against its pinned SHA-256, with no network. Without that copy
+   (a `git clone`, or a file that fails its check) it downloads it from huggingface.co, showing progress; an
+   interrupted download continues where it stopped when you run setup again. Then it checks that the model loads
+   without the network;
 4. checks that Syami starts;
 5. offers **the `syami` command for any terminal**: type `yes` and it adds the folder's `bin` subfolder (which
    holds only a small `syami.cmd`) to your user PATH. Nothing else is registered. If another Syami folder's
@@ -44,8 +47,10 @@ there. It never touches Syami's data folder and never removes packages (`--inexa
 everything without changing anything or using the network. `setup.cmd --remove-command` takes the command off
 your PATH again.
 
-The search model (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) goes into the Hugging Face cache. Without it Syami
-still works: search uses names, words and dates only, and says so.
+The search model (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) goes into Syami's model store
+(`%LOCALAPPDATA%\Syami\models`). Its licence and notice are in `models\all-minilm-l6-v2` in the folder. Without
+it Syami still works: search uses names, words and dates only, and says so; `/models install search` adds it later.
+The language model and visual search are never included in the ZIP: each is downloaded only when you install it.
 
 ## 3. Start
 
@@ -180,7 +185,7 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
 | `/status` says "Search by meaning: not set up"; searches say "Limited search" | Run `setup.cmd` again (needs the network once). |
 | `/status` shows files "not read yet" after many sessions | The first indexing needs the session left open until the scan finishes and reading starts (section 3). A large folder takes hours, not minutes: on the development laptop a 65,000-file folder (mostly pictures and data files) was looked through in about 20 seconds, but reading it was estimated at about 6 hours of open sessions, using about 60 % of the processor meanwhile. |
-| The time left in `/status` jumps around | It is measured from how fast each kind of file has been read recently (pictures several per second, large text or data files seconds each), and it says "estimating time…" until it has measured enough. A kind it hasn't read yet in this folder can still change the estimate. Read it as a rough guide. |
+| The time left in `/status` jumps around | It is measured from how fast each kind of file has been read recently (pictures several per second, large text or data files seconds each), and it shows no time until it has measured enough. A kind it hasn't read yet in this folder can still change the estimate. Read it as a rough guide. |
 | `/status` says some paths couldn't be read | Usually files whose full path is 260 characters or longer, while Windows' long-path support is off (the default). Syami doesn't index them; everything else is unaffected. Moving the folder higher up (for example `C:\Data\...`) or shortening long folder names brings them in. Turning on Windows' long-path support (an administrator setting) has not been tested with Syami. |
 | `/status` says indexing is **paused** for free space | Syami stops writing before free space on its drive falls below the reserve (10 GB by default). Search still works. Free up space on that drive, then type `/scan`. An invalid `storage` setting is ignored, and `/status` says so. |
 | A folder is not indexed ("always excluded for safety") | `/exclusions why <path>` names the rule. System, program and application-data folders cannot be indexed. |
@@ -203,7 +208,7 @@ no service, scheduled task or installer. To remove Syami completely, close every
 1. **The command:** run `.\setup.cmd --remove-command` in the Syami folder (skip it if you never added it).
 2. **Syami's data** (index, history, settings, Syami's model copies): delete `%LOCALAPPDATA%\Syami`. Your own files are not touched. Undo information is lost with it.
 3. **The program:** delete the Syami folder (including `.venv`).
-4. **Optional, shared with other tools:** the downloaded models in the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`), the unzipped llama.cpp folder, and uv (`py -3.12 -m pip uninstall uv`, if setup installed it). Remove these only if no other program uses them.
+4. **Optional, shared with other tools:** models an earlier Syami downloaded into the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`), the unzipped llama.cpp folder, and uv (`py -3.12 -m pip uninstall uv`, if setup installed it). Remove these only if no other program uses them.
 
 To start fresh while keeping the program, delete only `%LOCALAPPDATA%\Syami`; the next start asks what to index again. Files in the Recycle Bin from Syami's deletes stay there until you empty the bin.
 
@@ -211,6 +216,7 @@ To start fresh while keeping the program, delete only `%LOCALAPPDATA%\Syami`; th
 
 Syami is shared as a ZIP of its source with a pinned environment: `setup.cmd` installs exactly the versions in
 `uv.lock` into the folder. There is no standalone executable: PyTorch, LanceDB's native library, the llama.cpp
-server and the models make a frozen build large and fragile. Models are never bundled; each is fetched by its own
-command from its publisher and checked against a pinned hash (MiniLM Apache-2.0, CLIP MIT, Qwen3.5 Apache-2.0,
-llama.cpp MIT). `RELEASE.txt` in the folder names the exact version and commit; quote it when reporting a problem.
+server and the models make a frozen build large and fragile. The ZIP includes one model, the 90 MB search model
+(MiniLM, Apache-2.0, unmodified, with its licence and notice), so setup needs no model download; it is checked
+against its pinned hash when installed. The optional models are never included: each is fetched by its own
+command from its publisher and checked against a pinned hash (CLIP MIT, Qwen3.5 Apache-2.0, llama.cpp MIT). `RELEASE.txt` in the folder names the exact version and commit; quote it when reporting a problem.

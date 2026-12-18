@@ -97,7 +97,9 @@ def _run_with_progress(console: Console, coordinator: SessionCoordinator, reques
     shown = companion.working("Copying and checking", extra=bar) if companion is not None else bar
     with shown:
         task = bar.add_task("Copying and checking", total=None)
-        coordinator.progress = lambda done, total, name: bar.update(task, completed=done, total=total)
+        # the file being worked on, or a retry notice from the downloader (D-134); 0 is an unknown total
+        coordinator.progress = lambda done, total, name: bar.update(task, completed=done, total=total or None,
+                                                                    description=name or "Copying and checking")
         worker = threading.Thread(target=run, name="SyamiLongCommand", daemon=True)
         worker.start()
         try:

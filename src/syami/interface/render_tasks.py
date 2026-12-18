@@ -58,7 +58,11 @@ def _operation_row(op) -> tuple[Text, Text, Text]:
     elif op.kind in (OperationKind.RECYCLE, OperationKind.REMOVE_EMPTY_FOLDER):
         where = Text(op.source or "", "muted")
     else:
-        where = Text.assemble((op.source or "", "muted"), ("\n→ ", "brand.soft"), (op.destination or "", ""))
+        # D-134: the name is in its own column, so the folders show where it goes; a new name is shown in full
+        source, destination = op.source or "", op.destination or ""
+        if source and destination and _name(source) == _name(destination):
+            source, destination = os.path.dirname(source), os.path.dirname(destination)
+        where = Text.assemble((source, "muted"), (" → ", "brand.soft"), (destination, ""))
     return Text(verb, "brand.soft"), what, where
 
 
@@ -88,13 +92,13 @@ def render_task_preview(console: Console, outcome) -> None:
         moved = [op for op in plan.operations if op.kind is not OperationKind.CREATE_FOLDER]
         if moved:
             console.print(Text(f"{len(moved)} item{'s' if len(moved) != 1 else ''}, {_size(plan.total_bytes)}.", "muted"))
+    # D-134: compact by default: the routine explanations are left out; limits, warnings and blocks stay
     if plan.selection is not None and plan.selection.handle_kind == "ranked":
-        console.print(Text("These are the results you picked by number; a search is not every matching file.", "muted"))
+        console.print(Text("Only the results you picked, not every matching file.", "muted"))
     elif plan.selection is not None and plan.selection.handle_kind == "complete":
-        console.print(Text("From a complete list: every indexed file matching its details when it was listed "
-                           "(the folders were rescanned first).", "muted"))
+        console.print(Text("Every matching file, from a complete list.", "muted"))
     for check in preview.recycle_checks:
-        if check.ok and check.capacity:
+        if check.ok and check.capacity and (check.current or 0) + check.batch >= 0.8 * check.capacity:
             console.print(Text(f"Recycle Bin on {check.drive}: {_size(check.current or 0)} used of {_size(check.capacity)}; "
                                f"this adds {_size(check.batch)} (kept {_size(check.margin)} below the limit so Windows "
                                "does not remove older items).", "muted"))
@@ -110,7 +114,9 @@ def render_task_preview(console: Console, outcome) -> None:
         console.print(line)
     if preview.availability is not None and preview.availability.value != "available":
         console.print(Text(f"Undo availability: {preview.availability.value.replace('_', ' ')}.", "warn"))
-    if preview.undo_note and preview.approvable:
+    # the undo note only where it limits undo: recycling, a move between drives, copies that can't be removed
+    if preview.undo_note and preview.approvable and (plan.task_type is TaskType.RECYCLE or "can't" in preview.undo_note
+                                                     or any(op.cross_volume for op in plan.operations)):
         console.print(Text(preview.undo_note, "muted"))
     if preview.approvable:
         console.print(Text("Type yes to do exactly this, or no. Anything else cancels it.", "brand.soft"))

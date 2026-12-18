@@ -25,10 +25,11 @@ def rig(states):
     return IndexProgress(coordinator, show_after=2.0, done_for=10.0, clock=clock), clock, queue
 
 
-def test_time_left_is_rounded_loosely_and_says_when_it_is_still_estimating():
-    assert time_left(None) == "estimating time…"
+def test_time_left_is_rounded_loosely_and_says_nothing_without_a_pace():
+    assert time_left(None) == ""
     assert time_left(20) == "less than a minute left"
     assert time_left(80) == "about a minute left"
+    assert time_left(4 * 60) == "about 4 minutes left"
     assert time_left(13 * 60) == "about 15 minutes left"
     assert time_left(5 * 3600) == "about 5 hours left"
     assert time_left(3 * 86400) == "about 3 days left"
@@ -39,9 +40,9 @@ def test_each_stage_says_what_is_happening():
     assert describe(start("first_look", files=1234))[1] == "Looking through your folders… 1,234 files found so far"
     line = describe(start("reading", files=120, waiting=75, remaining=130))[1]
     assert line is not None
-    assert line.startswith("Preparing files for search: 45 of 120 ready ") and line.endswith("about 5 minutes left")
+    assert line.startswith("Preparing files for search: 45 of 120 ready ") and line.endswith("about 2 minutes left")
     estimating = describe(start("reading", files=120, waiting=75))[1]
-    assert estimating is not None and "estimating time…" in estimating
+    assert estimating is not None and estimating.endswith("ready ▕████░░░░░░▏")
     assert describe(start("ready", files=120))[1] == "✓ All 120 files are ready to search"
     assert describe(start("ready", files=120, failed=3))[1] == ("✓ All 120 files are ready to search · 3 couldn't "
                                                                  "be read (/status)")

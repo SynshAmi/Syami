@@ -28,7 +28,7 @@ from syami.infrastructure.database.db import get_connection
 from syami.interface import cli
 from syami.interface.console import ensure_utf8_output, make_console
 from syami.interface.json_output import SCHEMA, response_to_dict
-from syami.interface.render import columns_for, folder_label, render
+from syami.interface.render import folder_label, render
 from tests.search_env import SearchEnv
 
 
@@ -219,11 +219,18 @@ def test_rendering_never_exceeds_the_width_and_shows_file_text_literally(session
     assert "[draft]" in output and "\u6771\u4eac" in output  # not markup, not mangled
 
 
-def test_columns_hide_in_the_stated_order_and_folders_are_relative():
-    assert columns_for(120) == ["#", "name", "folder", "type", "date", "match"]
-    assert columns_for(80) == ["#", "name", "folder", "type", "date"]
-    assert columns_for(60) == ["#", "name", "folder", "type"]
-    assert columns_for(40) == ["#", "name", "folder"]
+def test_narrow_windows_get_cards_with_every_fact_and_wide_ones_a_table(session):
+    """D-134: below 100 columns each file is two lines, the name, then folder · type · date · a short match."""
+    for width, table in ((80, False), (120, True)):
+        buffer = io.StringIO()
+        render(make_console(file=buffer, width=width, color_system=None), turn(session, "kalman draft"))
+        output = buffer.getvalue()
+        assert ("Match" in output) is table and ("Name" in output) is table
+        match_lines = [line for line in output.splitlines() if " · name" in line or "high" in line]
+        assert match_lines and all(len(line) <= width for line in output.splitlines())
+
+
+def test_folders_are_relative():
     assert folder_label(r"C:\Data\Work\College\NLP\a.pdf", (r"C:\Data\Work",)) == "Work \u203a College \u203a NLP"
     assert folder_label(r"C:\Data\Work\a.pdf", (r"C:\Data\Work",)) == "Work"
 

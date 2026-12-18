@@ -79,7 +79,7 @@ flowchart TD
 | Workspaces and folders | `application/workspaces.py`, `folders.py`, `status.py` | Named sets of roots; minimal scan scopes; `/status` |
 | Processing | `application/documents/processing.py` (`DocumentProcessingService`), `scheduler.py`, `chunker.py`, `lifecycle.py`, `worker.py` | Extract → chunk → embed (with reuse) → write LanceDB → record in SQLite; retries |
 | Extraction | `infrastructure/documents/` (`registry.py`, per-format processors, `isolation.py`, `limits.py`, `image_ocr.py`); `infrastructure/ocr/windows_ocr.py` | 144 extensions in an isolated child process; Windows OCR |
-| Embedding | `infrastructure/embedding/embedder.py` (`SentenceTransformerEmbedder`) | all-MiniLM-L6-v2, offline loading; explicit `--download` only |
+| Embedding | `infrastructure/embedding/embedder.py` (`SentenceTransformerEmbedder`) | all-MiniLM-L6-v2, offline loading from the model store; installed from the release's copy or by `/models install search` |
 | Vector store | `infrastructure/vector/lancedb_store.py` (`LanceDBVectorStore`), `schema.py`, `filters.py` | `chunks` and `documents` (filename) tables, vectors plus full-text indexes |
 | Consistency | `application/reconciliation.py`, `consistency.py`, `index_registry.py`, `index_rebuild.py` | Repair LanceDB from SQLite; separate-index rebuild and switch |
 | File tasks | `application/tasks/` (`TaskService`, `Executor`, `Journal`, `planning.py`, `syntax.py`, `clarify.py`, `duplicates.py`, `recovery.py`, `undo.py`); `domain/tasks.py`, `domain/organise.py`; `infrastructure/filesystem/operations.py`, `recycle_bin.py` (`WindowsRecycleBin`), `launch.py` | Preview, approval, journaled execution, recovery, undo, Recycle Bin |
@@ -114,7 +114,7 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`. It is always exclude
 - **Extraction child process** with a per-file time limit; killed and restarted on a hang or crash (D-051).
 - **`llama-server` child process**, only when the model is needed: suspended start inside a kill-on-close Job Object, `127.0.0.1` only, a random per-start API key, proxy bypassed (D-072).
 - **No generated commands:** Syami never runs generated PowerShell or shell. File operations and opening files use its own code and Windows APIs (D-088).
-- **Network:** only the explicit model-download commands (`embedding --download`, `vision --download`). Everything else is offline (invariant 11).
+- **Network:** only the explicit model installs (`/models install`, setup's fallback download of the search model, `embedding --download`, `vision --download`). Everything else is offline (invariant 11).
 
 ---
 

@@ -65,7 +65,12 @@ def run_models(args: argparse.Namespace) -> int:
     words = [w for w in (args.action, args.model, args.path) if w]
     outcome = coordinator.handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join(words), command="models",
                                          args=tuple(words)))
-    render(console, outcome)
+    if isinstance(outcome, InstallPreview) and args.yes:  # already confirmed: no "Type yes" line (D-134)
+        from syami.interface.render import render_install_preview
+
+        render_install_preview(console, outcome.plan, ask=False)
+    elif not (args.yes and isinstance(outcome, (ImportPreview, RemovePreview))):  # their question is answered
+        render(console, outcome)
     if isinstance(outcome, (ImportPreview, RemovePreview, InstallPreview)):
         if not args.yes:
             console.print("Not done: add --yes to confirm (or use /models in a session).")

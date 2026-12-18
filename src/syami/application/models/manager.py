@@ -53,13 +53,15 @@ def ollama_models() -> Path:
 
 def known_local_copy(entry: CatalogEntry) -> Path | None:
     """A copy of exactly this catalog revision in a known local location, if one exists. Unverified:
-    import checks every hash."""
+    import checks every hash. A Hugging Face snapshot counts only when every pinned file is there at its size: a
+    failed download leaves a partial one (D-134)."""
     source = entry.source
     locations = source.get("local_locations", [])
     if "huggingface_cache" in locations and source.get("repository"):
         folder = (huggingface_cache() / ("models--" + source["repository"].replace("/", "--"))
                   / "snapshots" / source.get("revision", ""))
-        if folder.is_dir():
+        if all((file := folder.joinpath(*f.path.split("/"))).is_file() and file.stat().st_size == f.size
+               for f in entry.files):
             return folder
     if "ollama_store" in locations and entry.single_file:
         blob = ollama_models() / "blobs" / f"sha256-{entry.files[0].sha256}"

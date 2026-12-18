@@ -1,5 +1,6 @@
-"""Model setup (D-057): `python -m syami.infrastructure.embedding --download` fetches the embedding
-model once; `--check` reports whether it is installed. Indexing and search never download."""
+"""Model setup (D-057, D-134): `--download` installs the search model (verified, into Syami's model store; setup
+uses the copy in the release ZIP instead); `--check` reports whether it loads offline. Indexing and search never
+download."""
 import argparse
 import sys
 
@@ -19,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=DEFAULT_MODEL)
     args = parser.parse_args(argv)
     if args.download:
-        download_model(args.model)
+        download_model()
         print(f"Downloaded '{args.model}'.")
     try:
         SentenceTransformerEmbedder(args.model).embed_text("check")  # offline load

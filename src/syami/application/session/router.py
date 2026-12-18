@@ -174,6 +174,13 @@ _STATUS_QUESTION = re.compile(
     r"|what(?:'s|\s+is)\s+(?:the\s+)?(?:indexing|index)\s+(?:status|progress)"
     r"|(?:show\s+(?:me\s+)?)?(?:the\s+)?indexing\s+(?:status|progress)"
     r")[\s?!.]*$", re.I)
+# "where am I", "what is the current directory we are in" (D-134): the active workspace, never a file search.
+_WHERE_QUESTION = re.compile(
+    r"^(?:(?:hey\s+)?syami[,\s]+)?(?:where\s+am\s+i|where\s+are\s+we"
+    r"|(?:what|which)(?:'s|\s+is)?\s+(?:the\s+|my\s+|our\s+)?(?:current|active|present)\s+"
+    r"(?:directory|folder|workspace|location)(?:\s+(?:we|i)(?:'re|\s+are|'m|\s+am)\s+in)?"
+    r"|(?:what|which)\s+(?:directory|folder|workspace)\s+(?:am\s+i|are\s+we)\s+in"
+    r")(?:\s+(?:now|right\s+now))?[\s?!.]*$", re.I)
 _HELP = re.compile(r"^(?:help|what can you do|what do you do|how do (?:i|you) use (?:this|you|syami))\b[\s?!.]*$", re.I)
 _BROADER = re.compile(r"^(?:broader|broader search|search (?:more )?broadly|widen (?:the )?search)[\s.!]*$", re.I)
 # Actions on result items (M3, §5.5): the reference after the verb must parse as a reference
@@ -265,6 +272,8 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=action)
     if _STATUS_QUESTION.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="status")
+    if _WHERE_QUESTION.match(stripped):
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="workspaces", args=("info",))
     if _HELP.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
     if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped) or _ACK.match(stripped):

@@ -6,8 +6,8 @@ measured estimate as `/status`) every few seconds; the prompt's bottom toolbar s
 drawing the prompt never waits for the database.
 
 - Looking through folders: "Looking through your folders… 1,234 files found so far".
-- Reading: "Preparing files for search: 45 of 120 ready ▕██████░░░░▏ about 5 minutes left", or "estimating
-  time…" until a pace has been measured (each kind of file at its own pace, `status.remaining_seconds`).
+- Reading: "Preparing files for search: 45 of 120 ready ▕██████░░░░▏ about 5 minutes left", with no time
+  until a pace has been measured (each kind of file at its own pace, `status.remaining_seconds`).
 - Done: "✓ All 120 files are ready to search" for a few seconds, with how many couldn't be read, if any.
 - Nothing at all when nothing waits, and nothing for work that finishes within `show_after` seconds (a small
   folder), so tiny folders don't flash a progress line.
@@ -27,16 +27,19 @@ BAR_CELLS = 10
 
 
 def time_left(seconds: float | None) -> str:
-    """The measured time left, as loosely as an estimate deserves; "estimating time…" without a pace."""
+    """The measured time left, as loosely as an estimate deserves; nothing without a measured pace (D-134: a
+    placeholder that stayed until the end of a small workspace told the user nothing; the bar shows progress)."""
     if seconds is None:
-        return "estimating time…"
+        return ""
     minutes = seconds / 60
     if minutes < 1:
         return "less than a minute left"
     if minutes < 2:
         return "about a minute left"
+    if minutes < 10:  # whole minutes: in 5-minute steps, 2 to 7 minutes all read "about 5" (D-134)
+        return f"about {round(minutes)} minutes left"
     if minutes < 90:
-        return f"about {round(minutes / 5) * 5 or 5} minutes left"
+        return f"about {round(minutes / 5) * 5} minutes left"
     hours = minutes / 60
     return f"about {round(hours):,} hours left" if hours < 48 else f"about {round(hours / 24):,} days left"
 
@@ -61,7 +64,7 @@ def describe(start: Any) -> tuple[str, str | None]:
         waiting = progress.coverage.get("waiting", 0)
         ready = max(0, files - waiting)
         return stage, (f"Preparing files for search: {ready:,} of {files:,} ready {bar(ready, files)} "
-                       f"{time_left(progress.remaining_seconds)}")
+                       f"{time_left(progress.remaining_seconds)}").rstrip()
     if stage == "ready":
         unread = progress.coverage.get("failed", 0)
         tail = f" · {unread:,} couldn't be read (/status)" if unread else ""

@@ -1,0 +1,14 @@
+Third-party model: all-MiniLM-L6-v2 (search by meaning)
+
+Source:    https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+Revision:  1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+Licence:   Apache License, Version 2.0, as declared in the model card (README.md, "license: apache-2.0").
+           The full licence text is in LICENSE.txt in this folder.
+Base model: nreimers/MiniLM-L6-H384-uncased (named in the model card).
+
+The model's eleven files in this folder are redistributed unmodified, exactly as published at the revision above.
+Syami checks each one against the size and SHA-256 pinned in src/syami/application/models/catalog.json before it
+installs them. The model card (README.md) is included as published and names the model's authors and training
+data. The model's upstream repository has no NOTICE file of its own.
+
+LICENSE.txt and this NOTICE.txt are Syami's additions; they are not model files and are not installed.

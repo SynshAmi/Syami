@@ -3778,6 +3778,53 @@ position (`Showing 1–5 of 34 matches.`) and `next` / `previous`.
 - *Also corrected:* the clean-install check's search step expected an unrelated file below the right one, so it failed on
   every build since D-132, which lists no unrelated files. It now requires the right file to be the first one listed.
 
+### D-134 The search model ships in the release; release-candidate walkthrough fixes
+
+Status: **built 2026-12-18** (owner's approval of option (b), 2026-12-18) · Amends: D-129 (model installs), D-131 (progress line), D-133 (results display)
+
+**Why.** On the release-candidate test account, setup stalled while downloading `all-MiniLM-L6-v2`. huggingface.co
+redirects the weights to its Xet CDN (`us.aws.cdn.hf.co`). From this network that host was unreachable on TCP 443 at
+times, and reachable minutes later (curl downloaded the file at about 10 MB/s, with the right SHA-256). The cause is
+outside Syami, and setting `HF_HUB_DISABLE_XET=1` did not avoid it. Setup also captured the download's output, so a
+stall looked like a silent wait.
+
+**Model delivery.**
+- *Bundled:* the release ZIP carries the 11 pinned files of the search model in `models/all-minilm-l6-v2`, with
+  `LICENSE.txt` (Apache-2.0) and `NOTICE.txt` (source, revision, unmodified). `tools/build_release.py` takes them from
+  a verified model store (`--model-from`), checks each file's size and SHA-256 against the catalog of the commit being
+  built, and stops on any mismatch. The repository holds only the licence files (`.gitignore`).
+- *Setup step 3:* `syami models import all-minilm-l6-v2 <bundle> --yes` with the network turned off. This is the
+  existing verified import: it checks every file again, then the model must load offline.
+- *Fallback:* without the bundle, or when it fails its check, setup runs `syami models install search --yes` with live
+  output. The new `search` pack fetches each pinned file through Syami's own downloader (`/resolve/<revision>/<path>`)
+  instead of `snapshot_download`. That downloader has 30 s timeouts, 4 attempts with backoff and a visible "trouble
+  reaching <host>, trying again (n of 4)" line. It resumes `.part` files with Range requests and verifies size and
+  SHA-256. Its error names the host that actually failed, after redirects. Files already complete in the staging
+  folder are not fetched again.
+- *A partial Hugging Face cache* no longer counts as a local copy: every pinned file must be there at its size.
+- *Kept optional and never bundled:* the language model and visual search.
+
+**Walkthrough fixes.**
+1. *Time left:* no placeholder until a pace is measured; whole minutes under 10, then 5-minute steps.
+2. *Match column:* the label and the kinds of evidence (`high · name, content`). The reasons stay in "what matches?"
+   and `details`.
+3. *Below 100 columns:* each result is a two-line card: the name, then folder · type · date · match. No fact is
+   dropped.
+4. *`create a folder called Moved`* with no place: the workspace's folder when it has exactly one. With several
+   folders, Syami asks which. With none, the earlier guidance. The preview and `yes` are unchanged.
+5. *"What is the current directory we are in", "where am I"* show the active workspace and its folders, not a search.
+   Searches that share the words ("current directory notes", "where are the invoices") stay searches.
+6. *Task preview:* the action, the item, its folder → destination, the count, warnings, blocks and the question. These
+   lines were removed: the routine undo note (kept for recycling, moves between drives and copies that cannot be
+   undone) and the Recycle Bin line (kept at 80 % of its limit). The complete-list note is now one line.
+7. *A redundant question:* `syami models install … --yes` no longer prints "Type yes to install".
+8. *The progress bar* shows the file name and, with no known total, an indeterminate bar instead of "0/? bytes".
+
+*Checks:* full suite 2,218 passed, 6 skipped. pyrefly 208, the baseline. `tools/demo.py check` PASS. A real fallback
+download into an empty store installed and loaded the model. The install rehearsals from the new ZIP (offline from the
+bundle; the download fallback with an interruption) are in the release record. Not tried by a person on the test
+account; the owner runs that manual validation.
+
 ---
 
 ## Provisional defaults

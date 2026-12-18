@@ -131,3 +131,33 @@ def test_setup_offers_each_optional_model_with_its_size_and_installs_only_after_
     failing = lambda command, cwd=None: SimpleNamespace(returncode=1)  # noqa: E731
     assert setup_syami.offer_extras(ask=lambda prompt: "yes", run=failing) == []
     assert "Setup is still complete" in capsys.readouterr().out
+
+
+def test_the_search_model_comes_from_the_included_copy_else_a_download(tmp_path, monkeypatch, capsys):
+    """D-134: the copy in the ZIP is imported (checked against its SHA-256) without the network; without it, or when
+    it fails its check, `syami models install search` downloads it with its progress shown; both failing stops setup."""
+    from types import SimpleNamespace
+
+    calls, codes = [], []
+
+    def run(command, cwd=None, env=None):
+        calls.append((command[1:3], env is not None and env.get("HF_HUB_OFFLINE") == "1"))
+        return SimpleNamespace(returncode=codes.pop(0))
+    monkeypatch.setattr(setup_syami, "BUNDLED_MODEL", tmp_path)
+    (tmp_path / "model.safetensors").write_bytes(b"x")
+    codes[:] = [0]
+    setup_syami.install_search_model(run=run)
+    assert calls == [(["models", "import"], True)]  # offline: only the included files
+
+    calls.clear()
+    codes[:] = [1, 0]
+    setup_syami.install_search_model(run=run)
+    assert [c[0] for c in calls] == [["models", "import"], ["models", "install"]]
+    assert "didn't pass its check" in capsys.readouterr().out
+
+    (tmp_path / "model.safetensors").unlink()
+    calls.clear()
+    codes[:] = [1]
+    with pytest.raises(setup_syami.SetupError, match="continues where it stopped"):
+        setup_syami.install_search_model(run=run)
+    assert [c[0] for c in calls] == [["models", "install"]]

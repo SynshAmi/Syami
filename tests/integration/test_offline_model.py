@@ -57,17 +57,22 @@ def installed_model(no_network):
     return embedder
 
 
-def test_loading_is_local_only_by_default_and_only_download_uses_the_hub(monkeypatch):
-    calls = []
+def test_loading_is_local_only_by_default_and_download_is_the_verified_install(monkeypatch):
+    calls, installs = [], []
 
     class Recorder:
         def __init__(self, name, **kwargs):
             calls.append((name, kwargs))
 
     monkeypatch.setattr(sentence_transformers, "SentenceTransformer", Recorder)
+    monkeypatch.setattr("syami.infrastructure.embedding.embedder._store_location", lambda _name: None)
+    import syami.application.models.installer as installer
+
+    monkeypatch.setattr(installer, "run_install", lambda manager, plan: installs.append(plan.pack))
     SentenceTransformerEmbedder()._get_model()
     download_model()
-    assert calls == [("all-MiniLM-L6-v2", {"local_files_only": True}), ("all-MiniLM-L6-v2", {"local_files_only": False})]
+    assert calls == [("all-MiniLM-L6-v2", {"local_files_only": True})]  # D-134: never the hub's own download
+    assert installs == ["search"]
 
 
 def test_an_installed_model_loads_and_embeds_with_the_network_blocked(installed_model, no_network):

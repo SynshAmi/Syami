@@ -6,7 +6,8 @@ A pack names catalog entries; for each one not installed yet:
    is downloaded twice;
 2. otherwise it is downloaded from the source the catalog pins: the llama.cpp release archive from GitHub (its
    SHA-256 pinned; only the catalog's files are taken out of it), the model weights from Ollama's registry by their
-   SHA-256 digest, or the Hugging Face repository at its pinned revision;
+   SHA-256 digest, or each pinned file of the Hugging Face repository at its pinned revision, over plain HTTPS with
+   the same resumable downloader (D-134);
 3. it is imported into Syami's model store through the same verified import as `/models import` (every file
    checked against its pinned size and SHA-256), and the downloaded copy is removed.
 Free space for the download and the store copy is checked before anything starts. A download interrupted (a lost
@@ -26,12 +27,15 @@ from syami.domain.model_catalog import CatalogEntry
 from syami.infrastructure.models.download import DownloadError, Progress, download
 
 PACKS: dict[str, tuple[str, ...]] = {
+    "search": ("all-minilm-l6-v2",),  # search by meaning: not optional; setup installs the copy in the ZIP (D-134)
     "language": ("llama-cpp-b12774-cpu", "qwen3.5-4b-q4km"),
     "visual": ("clip-vit-b-32-laion2b",),
 }
-ALIASES = {"language": "language", "llm": "language", "language-model": "language", "assistant": "language",
+ALIASES = {"search": "search", "search-model": "search", "meaning": "search",
+           "language": "language", "llm": "language", "language-model": "language", "assistant": "language",
            "visual": "visual", "vision": "visual", "visual-search": "visual", "photos": "visual"}
 PURPOSE = {
+    "search": "finds files by what they mean, not only by the words in them. Syami needs it.",
     "language": "understands requests in everyday words (\"put the first two in my Pictures folder\"), follow-up "
                 "wording and style instructions. Search works without it.",
     "visual": "finds photos by what they show (\"photos of a beach\", \"similar to 3\"). Other searches work "
@@ -129,16 +133,26 @@ def _extract(archive: Path, entry: CatalogEntry, folder: Path) -> Path:
     return folder
 
 
-def _hugging_face(entry: CatalogEntry) -> Path:
-    from huggingface_hub import snapshot_download
+def hugging_face_url(entry: CatalogEntry, path: str) -> str:
+    return f"https://huggingface.co/{entry.source['repository']}/resolve/{entry.source['revision']}/{path}"
 
-    return Path(snapshot_download(entry.source["repository"], revision=entry.source["revision"],
-                                  allow_patterns=[f.path for f in entry.files]))
+
+def _hugging_face(entry: CatalogEntry, folder: Path, fetch: Callable, progress: Progress | None,
+                  cancel: threading.Event | None) -> Path:
+    """Each pinned file of the pinned revision into `folder` (D-134). Syami's own downloader, not huggingface_hub's:
+    one that shows bytes, retries, resumes and names the server that failed (its CDN can be unreachable while
+    huggingface.co is not). A file finished in an earlier run is kept; the import checks every SHA-256."""
+    for f in entry.files:
+        target = folder.joinpath(*f.path.split("/"))
+        if target.is_file() and target.stat().st_size == f.size:
+            continue
+        fetch(hugging_face_url(entry, f.path), target, sha256=f.sha256, size=f.size, progress=progress, cancel=cancel)
+    return folder
 
 
 def run_install(manager: ModelManager, plan: InstallPlan, progress: Progress | None = None,
                 cancel: threading.Event | None = None, *, fetch: Callable = download,
-                hugging_face: Callable[[CatalogEntry], Path] = _hugging_face) -> list[CatalogEntry]:
+                hugging_face: Callable = _hugging_face) -> list[CatalogEntry]:
     """Do the plan; the entries installed now. Raises ModelManagerError with a plain reason."""
     if plan.free_bytes < plan.needed_bytes:
         raise ModelManagerError(f"Not enough free space: this needs about {plan.needed_bytes / 1e9:.1f} GB free and "
@@ -156,7 +170,7 @@ def run_install(manager: ModelManager, plan: InstallPlan, progress: Progress | N
                 if source is None:
                     raise ModelManagerError(f"The copy of {entry.name} on this computer is gone; run the install again.")
             elif entry.source.get("kind") == "huggingface":
-                source = hugging_face(entry)
+                source = staged = hugging_face(entry, staging / entry.id, fetch, progress, cancel)
             else:
                 url, sha256, size = source_url(entry)
                 if entry.source.get("kind") == "llama_cpp_release":

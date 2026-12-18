@@ -8,11 +8,12 @@
 What it changes, and nothing else:
 - this folder's `.venv` (created, or completed: `uv sync --frozen --no-dev --inexact` installs exactly the
   pinned runtime packages and never removes extra packages, so a developer's test tools stay);
-- uv's and Hugging Face's own download caches (the search model, about 90 MB, Apache-2.0);
+- uv's download cache, and Syami's model store (%LOCALAPPDATA%\\Syami\\models), which gets the search model
+  (about 90 MB, Apache-2.0) from the verified copy in this folder's `models` (D-134), or, without it, downloaded;
 - after a yes: your user PATH (HKCU\\Environment), which gets this folder's `bin` (holding only `syami.cmd`), so
   `syami lockin` works in any new terminal. Another Syami folder's `bin` already there is replaced, so the
   command always means one Syami.
-It never touches Syami's data folder (%LOCALAPPDATA%\\Syami: index, history, settings) and never installs anything
+It never touches Syami's index, history or settings (in %LOCALAPPDATA%\\Syami) and never installs anything
 outside the folder without asking (uv itself, if missing, only after a yes).
 Every step is printed and also written to setup.log in this folder.
 """
@@ -32,6 +33,8 @@ VENV = ROOT / ".venv"
 VENV_PYTHON = VENV / "Scripts" / "python.exe"
 SYAMI_EXE = VENV / "Scripts" / "syami.exe"
 LOG = ROOT / "setup.log"
+BUNDLED_MODEL = ROOT / "models" / "all-minilm-l6-v2"  # the search model's files, shipped in the release ZIP (D-134)
+SEARCH_MODEL = "all-minilm-l6-v2"
 BIN = ROOT / "bin"  # holds only syami.cmd: the folder put on the user PATH
 ENVIRONMENT_KEY = "Environment"  # under HKEY_CURRENT_USER: the user's own environment variables
 MIN_FREE_GB = 3.0  # environment about 1.3 GB, search model 90 MB, room for uv's unpacking
@@ -245,19 +248,17 @@ def setup(check_only: bool) -> None:
         run(uv + ["sync", "--frozen", "--no-dev", "--inexact"] + ([] if existing else ["--python", sys.executable]),
             "Installing Syami's components")
 
-    say("3. Search by meaning (about 90 MB, downloaded once)")
+    say("3. Search by meaning (about 90 MB)")
     if model_installed(offline_env()):
         say("  ready: ok")
     elif check_only:
-        raise SetupError("Search by meaning is not set up yet. Run setup.cmd (without --check) with a network "
-                         "connection.")
+        raise SetupError("Search by meaning is not set up yet. Run setup.cmd (without --check).")
     else:
-        say("  downloading it (from huggingface.co, where the model is published)")
-        run([str(VENV_PYTHON), "-m", "syami.infrastructure.embedding", "--download"], "Downloading search by meaning")
+        install_search_model()
         if not model_installed(offline_env()):
-            raise SetupError("Search by meaning was downloaded but doesn't start. Run setup.cmd again; if it "
+            raise SetupError("Search by meaning was installed but doesn't start. Run setup.cmd again; if it "
                              "happens again, see \"Troubleshooting\" in docs\\SETUP.md.")
-        say("  ready: ok")
+        say("  ready, and it loads without the network: ok")
 
     say("4. Syami itself")
     result = subprocess.run([str(SYAMI_EXE), "--help"], cwd=ROOT, capture_output=True, text=True)
@@ -275,6 +276,27 @@ def setup(check_only: bool) -> None:
     else:
         offer_command()
         offer_extras()
+
+
+def install_search_model(run=subprocess.run) -> None:
+    """The copy shipped in this folder, checked file by file against its pinned SHA-256 (no network: D-134); without
+    it, or if it fails its check, a download from huggingface.co with progress, retries and resume. Output is shown
+    live, so a slow or failing download is never a silent wait."""
+    if (BUNDLED_MODEL / "model.safetensors").is_file():
+        say("  installing the copy included with Syami; every file is checked against its published SHA-256")
+        result = run([str(SYAMI_EXE), "models", "import", SEARCH_MODEL, str(BUNDLED_MODEL), "--yes"], cwd=ROOT,
+                     env=offline_env())
+        if result.returncode == 0:
+            return
+        say("  the included copy didn't pass its check (the reason is above), so it will be downloaded instead")
+    else:
+        say("  this folder has no included copy, so it will be downloaded")
+    say("  downloading it from huggingface.co, where it is published (progress below)")
+    result = run([str(SYAMI_EXE), "models", "install", "search", "--yes"], cwd=ROOT, env=clean_env())
+    if result.returncode != 0:
+        raise SetupError("Search by meaning was not installed (the reason is above). Everything before it is set "
+                         "up. Check the network and run setup.cmd again: the download continues where it stopped. "
+                         "Or extract the full Syami ZIP again, which includes the model, and run setup.cmd.")
 
 
 EXTRAS = (  # (pack, what it does, sizes) - the one-step installs of `syami models install` (D-129)

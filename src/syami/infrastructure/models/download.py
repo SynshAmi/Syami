@@ -3,7 +3,8 @@
 - **HTTPS only** (plain HTTP is accepted for localhost, which the tests use).
 - **Resume:** bytes already received stay in `<file>.part`; the next attempt (a retry, or the next run after an
   interruption) asks the server for the rest with a Range request, and starts over cleanly if the server ignores it.
-- **Retries:** a dropped connection or a timeout is tried again with a growing pause; the last failure says that
+- **Retries:** a dropped connection or a timeout is tried again with a growing pause, and the progress line says so;
+  the last failure names the server that failed (the redirect target, e.g. a CDN, when there was one) and says that
   running the install again continues where it stopped.
 - **Verified:** the file is renamed into place only when its size (when known) and SHA-256 match the pinned values;
   a mismatch deletes the partial file, so a bad download is never kept or resumed.
@@ -21,7 +22,7 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 Progress = Callable[[int, int, str], None]  # bytes done, bytes total (0: unknown), file name
 CHUNK = 1 << 20
@@ -41,6 +42,15 @@ def _allowed(url: str) -> bool:
     return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1"))
 
 
+class _Redirects(HTTPRedirectHandler):
+    """Remembers where the server sent us, so a failure names the host that actually failed (D-134)."""
+    host: str | None = None
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.host = urlparse(newurl).hostname
+        return super().redirect_request(req, fp, code, msg, headers, newurl)  # keeps the Range header
+
+
 def sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -50,7 +60,7 @@ def sha256_of(path: Path) -> str:
 
 
 def download(url: str, destination: Path, *, sha256: str, size: int | None = None, progress: Progress | None = None,
-             cancel: threading.Event | None = None, attempts: int = 4, timeout: float = 60.0,
+             cancel: threading.Event | None = None, attempts: int = 4, timeout: float = 30.0,
              sleep: Callable[[float], None] = time.sleep) -> Path:
     """`url` into `destination`, verified against `sha256` (and `size` when known). Returns `destination`."""
     if not _allowed(url):
@@ -67,8 +77,9 @@ def download(url: str, destination: Path, *, sha256: str, size: int | None = Non
         headers = {"User-Agent": USER_AGENT}
         if have:
             headers["Range"] = f"bytes={have}-"
+        redirects = _Redirects()
         try:
-            with urlopen(Request(url, headers=headers), timeout=timeout) as response:
+            with build_opener(redirects).open(Request(url, headers=headers), timeout=timeout) as response:
                 if have and response.status != 206:  # the server ignored the range: start over
                     have = 0
                 length = response.headers.get("Content-Length")
@@ -101,10 +112,14 @@ def download(url: str, destination: Path, *, sha256: str, size: int | None = Non
             failure = error
         else:
             continue
+        host = redirects.host or urlparse(url).hostname
         if attempt == attempts - 1:
-            raise DownloadError(f"The download of {destination.name} was interrupted ({type(failure).__name__}). "
-                                "Check the network and run the install again: it continues where it stopped.") \
-                from failure
+            raise DownloadError(f"The download of {destination.name} from {host} failed {attempts} times "
+                                f"({type(failure).__name__}). Check the network and run the install again: it "
+                                "continues where it stopped.") from failure
+        if progress is not None:
+            progress(have, size or 0, f"{destination.name}: trouble reaching {host}, trying again "
+                                      f"({attempt + 2} of {attempts})")
         sleep(min(30.0, 2.0 ** attempt))
     if not part.exists():
         raise DownloadError(f"Nothing was received for {destination.name}.")

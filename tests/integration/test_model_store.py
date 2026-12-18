@@ -163,6 +163,10 @@ def test_known_local_copies_are_found_in_the_hugging_face_cache_and_ollamas_stor
     assert known_local_copy(hf_entry) is None
     snapshot = tmp_path / "hf" / "models--org--name" / "snapshots" / "abc"
     snapshot.mkdir(parents=True)
+    (snapshot / "weights.bin").write_bytes(FILES["weights.bin"])
+    assert known_local_copy(hf_entry) is None  # D-134: a partial cache (a failed download) is not a copy
+    (snapshot / "cfg").mkdir()
+    (snapshot / "cfg" / "config.json").write_bytes(FILES["cfg/config.json"])
     assert known_local_copy(hf_entry) == snapshot
     chat = catalog.get("tiny-chat")
     blob = tmp_path / "ollama" / "blobs" / f"sha256-{chat.files[0].sha256}"

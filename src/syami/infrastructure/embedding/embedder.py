@@ -1,17 +1,16 @@
 r"""The local embedding model (P-006; D-057).
 
 Loading is offline by default: the model is read from the local model cache and the model hub is
-never contacted, so indexing and search make no network connection (invariant 11). The only code
-that downloads is `download_model()`, an explicit setup action:
-
-    .venv\Scripts\python -m syami.infrastructure.embedding --download
+never contacted, so indexing and search make no network connection (invariant 11). Setup installs the
+copy shipped in the release ZIP (D-134); the only code here that downloads is `download_model()`, an explicit
+action (`/models install search`, or `python -m syami.infrastructure.embedding --download`).
 """
 from pathlib import Path
 import threading
 from typing import Any
 
 DEFAULT_MODEL = "all-MiniLM-L6-v2"
-DOWNLOAD_COMMAND = r".venv\Scripts\python -m syami.infrastructure.embedding --download"
+DOWNLOAD_COMMAND = "/models install search"
 
 
 class EmbeddingModelUnavailable(OSError):
@@ -21,15 +20,17 @@ class EmbeddingModelUnavailable(OSError):
 def _missing(model_name: str) -> EmbeddingModelUnavailable:
     return EmbeddingModelUnavailable(
         f"The embedding model '{model_name}' is not installed on this computer. Syami does not download "
-        f"it during indexing or search. Download it once with: {DOWNLOAD_COMMAND}")
+        f"it during indexing or search. Run setup.cmd again, or install it once with: {DOWNLOAD_COMMAND}")
 
 
-def download_model(model_name: str = DEFAULT_MODEL, cache_folder: str | Path | None = None) -> None:
-    """Setup action: fetch the model into the local cache. The only network use in Syami (D-057)."""
-    from sentence_transformers import SentenceTransformer
+def download_model() -> None:
+    """Explicit action: download, verify and install the search model into Syami's model store (D-134): the pinned
+    files of the catalog, through the same resumable downloader and SHA-256 checks as `/models install`."""
+    from syami.application.models.installer import plan_install, run_install
+    from syami.application.models.manager import ModelManager
 
-    options = {"cache_folder": str(cache_folder)} if cache_folder is not None else {}
-    SentenceTransformer(model_name, local_files_only=False, **options)
+    manager = ModelManager()
+    run_install(manager, plan_install(manager, "search"))
 
 
 def _store_location(model_name: str) -> Path | None:

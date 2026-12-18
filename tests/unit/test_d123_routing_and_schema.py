@@ -141,9 +141,19 @@ def test_status_questions_are_the_status_command(line):
 
 
 @pytest.mark.parametrize("line", [
+    "what is the current directory we are in", "where am I?", "which folder am I in", "What's the current workspace",
+    "what is my current location", "syami, where are we right now"])
+def test_where_questions_show_the_active_workspace(line):
+    """D-134: a question about where Syami is looking is never a file search."""
+    request = route(line)
+    assert request is not None and request.command == "workspaces" and request.args == ("info",)
+
+
+@pytest.mark.parametrize("line", [
     "indexing status report pdf", "how many files about raft", "is the raft notes file finished",
     "indexing notes from last week", "the finished budget report", "status of my visa application",
-    "how many files are about kalman filters"])
+    "how many files are about kalman filters", "current directory notes", "where are the invoices",
+    "what is the current folder structure of my project"])
 def test_searches_that_share_their_words_stay_searches(line):
     request = route(line)
     assert request is not None and request.kind is RequestKind.SEARCH
