@@ -375,6 +375,16 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
 
     if outcome.shown_search and not outcome.start:
         console.print(Text.assemble(("Searching: ", "muted"), (outcome.shown_search, "brand.soft")))
+    if outcome.folder and not outcome.start:  # a folder's contents (D-135): its subfolders, then its files below
+        files = len(response.results)
+        console.print(Text.assemble((outcome.folder, "brand.soft"), (" · ", "muted"),
+                                    f"{len(outcome.folders)} folder{'s' if len(outcome.folders) != 1 else ''}, "
+                                    f"{files} file{'s' if files != 1 else ''}"))
+        if outcome.folders:
+            console.print(Text("Folders: " + ", ".join(outcome.folders), "muted"))
+        if not files:
+            console.print(Text("No files directly in it.", "muted"))
+            return
     count = len(response.results)
     start = min(outcome.start, count)
     matches = match_count(response)

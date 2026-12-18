@@ -3825,6 +3825,97 @@ download into an empty store installed and loaded the model. The install rehears
 bundle; the download fallback with an interruption) are in the release record. Not tried by a person on the test
 account; the owner runs that manual validation.
 
+### D-135 Everyday requests are understood, not searched; a conversation evaluation
+
+Status: **built 2026-12-19** · Amends: D-100 (complete lists), D-129 (folder words), D-131 (folder listing) · Records a
+tension between D-132 and QUERY_ARCHITECTURE §16.1
+
+**Why.** In the owner's walkthrough, 19 observations. Most had one root cause: the router's last rule sends every line
+it does not recognise to search. "Show me the contents of …", "yeah, the 4 one", "show more", "bring all files out of
+temp and delete temp", "create a folder containing all Markdown files" followed by "name the folder MD TEST", "rename
+MD_TEST to MD_Files" and "send this to my email" all became searches. Without the model, nothing caught them; with the
+model on, several were still never offered to it. A second cause was narrower: "Only MD files." was a ranked search, so
+PDFs followed the Markdown files.
+
+**Approach.** No new layer. The existing deterministic stages were made to cover the common shapes. Anything they
+cannot read still goes to the model when it is on, or is searched as typed when it is off. The model still only
+interprets, and every file task still gets a preview and needs a yes.
+- *Router* (`session/router.py`):
+  - folder contents (`contents_listing`): "what's in the X folder" now lists its files and subfolders (it listed only
+    subfolders, D-131);
+  - a filler reference ("yeah, the 4 one");
+  - more page-turn wordings, "where" and "history" questions, and "how many …";
+  - "It has PDFs too. Only MD files.": the last sentence is the instruction;
+  - leaving a type out ("leave out the md files");
+  - narrowing the latest results ("just the java ones", "only the ones in notes"). A name narrowing that matches no
+    file falls back to the free-form path (model, or search), so "only the recent ones" still reaches the model;
+  - a plain "Syami can't do that" for requests outside its abilities (convert, email, send, …).
+- *Task syntax* (`tasks/syntax.py`):
+  - existing files and folders by bare name ("rename MD_TEST to MD_Files");
+  - "put"/"place" as move;
+  - correction lead-ins ("actually … instead");
+  - empty-out ("bring all files out of temp (into X) and delete temp"): every file moves up, then the folder is
+    removed with the existing `REMOVE_EMPTY_FOLDER`, which skips a folder that is not empty. Undo recreates the folder
+    before moving the files back.
+- *Clarify* (`tasks/clarify.py`): "create a folder containing <items> (called N)". Without a name, Syami asks for one,
+  and the answer is the name alone ("name the folder MD TEST" gives `MD TEST`).
+- *D-100 extension* (`search/execution.py`): a metadata-only search whose criteria are all hard is a complete list,
+  like one that starts with "all". "Only MD files." lists every Markdown file and nothing else.
+- *Kept as D-129:* a destination that does not exist and is not introduced as new ("move them to Archive") still gets a
+  question, not a new folder. Making a bare unknown name a new folder was built, measured, and then withdrawn: two
+  D-129 tests encode the question, and a typo would propose a folder. This is an open product decision.
+
+**Evaluation.** A conversation harness (`eval/conversation/`):
+- a synthetic corpus of 31 files, restored for every scenario;
+- 60 complete conversations: 40 dev, and 20 held out, frozen before tuning (SHA-256 `16c7426aed2bdb16…`) and never used
+  for tuning;
+- checks of outcome kinds, types, paths, page positions, previews and the real filesystem after each turn;
+- safety checked separately by snapshots, with the Recycle Bin sandboxed.
+
+The baseline is `40417ee`, graded with the same harness.
+
+| Model off | Baseline | D-135 |
+|---|---|---|
+| Dev conversations | 20/40 | **40/40** |
+| Held-out conversations | 8/20 | **16/20** |
+| Turns (all) | 64/113 | **107/113** |
+| Unauthorised destructive operations | 0 | **0** |
+| Turn latency, median / max | 0.05 s / 3.4 s | 0.07 s / 3.5 s |
+
+| Model on (the installed local model) | Baseline | D-135 |
+|---|---|---|
+| Dev conversations | 23/40 | **40/40** |
+| Held-out conversations | 9/20 | **16/20** |
+| Turns (all) | 68/113 | **107/113** |
+| Unauthorised destructive operations | 0 | **0** |
+| Turn latency, median / max | 0.07 s / 47.9 s | 0.08 s / 52.1 s |
+
+With the model on, every D-135 scenario was settled before the model was consulted. These figures therefore measure
+routing and context, not the model's conversational quality, which this harness does not score.
+
+The four held-out failures, unchanged and reported as they are:
+- *H08* expects a Recycle Bin step, where D-135 removes the emptied folder (never a deletion of contents);
+- *H11* expects a second page after a 10-item complete list (D-133 pages complete lists at 10);
+- *H20* expects "move 2 and 3 to Archive" to make Archive (kept as D-129);
+- *H17* "copy the budget spreadsheet to temp" names a file by description, which the parser cannot resolve. It explains
+  the form instead; that case needs search-then-act.
+
+**Grading notes.**
+- A plain type in a ranked search is strict-preferred (D-005), so a ranked list fails only when a file of the type
+  follows a file of another type.
+- D-132 lists confident matches before weaker ones, so order is checked within each of the two tiers. This differs from
+  QUERY_ARCHITECTURE §16.1, which orders every satisfying result first. With D-132, a weaker image can follow a
+  confident PDF ("all images including a car"). The tension is recorded here, not resolved; the design document is
+  unchanged.
+
+**Non-regression.**
+- *E16, dev, paired on one index:* all 261 queries are identical per query (nDCG@10 unchanged).
+- *M5 assistant set, model off:* every D-107 limit is the same as on 2026-12-16 (searches previewed 0/60, wrong
+  proposals 0/115, must-ask previewed 0/8, organising 9/17 as before).
+- `tools/demo.py check`: PASS.
+
+*Checks:* full suite 2,231 passed, 6 skipped; pyrefly 208 (baseline unchanged); `tools/demo.py check` PASS (23 steps); E16 dev identical per query on a paired index; M5 `--no-model` limits unchanged. Not run: M5 with the model.
+
 ---
 
 ## Provisional defaults

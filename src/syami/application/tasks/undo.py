@@ -22,7 +22,7 @@ import os
 import uuid
 
 from syami.application.tasks.journal import Journal, JournalOperation
-from syami.application.tasks.planning import TaskEnvironment, _recycle_checks, _Builder
+from syami.application.tasks.planning import TaskEnvironment, _Builder, _key, _recycle_checks
 from syami.domain.tasks import (
     Issue,
     OperationKind,
@@ -110,7 +110,7 @@ def _skip(builder: _Builder, original: JournalOperation, reason: str) -> bool:
 def _free(builder: _Builder, path: str | None, original: JournalOperation) -> bool:
     if path and os.path.lexists(path):
         return _skip(builder, original, f"something now occupies its original place ({path}); nothing is replaced")
-    if path and not os.path.isdir(os.path.dirname(path)):
+    if path and not os.path.isdir(os.path.dirname(path)) and _key(os.path.dirname(path)) not in builder.created:
         return _skip(builder, original, "its original folder no longer exists")
     return True
 
@@ -120,6 +120,12 @@ def _add(builder: _Builder, **kwargs) -> PlannedOperation:
 
 
 def _invert(builder: _Builder, op: JournalOperation, recycle_items: list) -> bool:
+    if op.kind is OperationKind.REMOVE_EMPTY_FOLDER:  # a folder emptied and removed (D-135): made again first
+        if not _free(builder, op.source, op):
+            return False
+        builder.created.add(_key(op.source or ""))
+        _add(builder, kind=OperationKind.CREATE_FOLDER, source=None, destination=op.source, is_dir=True, undo_of=op.id)
+        return True
     if op.kind is OperationKind.CREATE_FOLDER:
         current = fsops.try_fingerprint(op.destination)
         if current is None:

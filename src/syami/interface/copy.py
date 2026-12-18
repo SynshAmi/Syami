@@ -148,6 +148,9 @@ MESSAGES = {
     "tasks_locked": "Another Syami window is running file tasks, so this one won't. Use that window, or close it first.",
     "task_already_ran": "That approval was already used. Nothing ran twice.",
     "recovery_failed": "Syami couldn't check for interrupted file tasks (details in Syami's log). Nothing was changed; it checks again next start.",
+    "cant_do": ("I can't do that. Syami finds and lists your files and organises them: move, copy, rename, sort, "
+                "create folders and send to the Recycle Bin, each with a preview and your yes. It doesn't convert, edit, "
+                "send or share files."),
     "exclusion_why_none": "Nothing leaves out {path}: Syami includes it if it is inside one of your workspaces.",
 }
 

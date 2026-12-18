@@ -312,11 +312,13 @@ class SearchCoordinator:
             connection.close()
 
     def asks_for_complete_set(self, raw_query: str, answers: Mapping[int, str] | None = None) -> bool:
-        """A typed search that is a complete selection in plain words (D-100): it starts with "all"/"every"
-        and its membership is defined by file details only (no topic words, no vague signal). Cheap: plans
-        the query, touches no index."""
+        """A typed search that is a complete selection in plain words (D-100): it starts with "all"/"every", or
+        every criterion is hard ("only MD files", D-135), and its membership is defined by file details only (no
+        topic words, no vague signal). Cheap: plans the query, touches no index."""
         plan = self._plan(raw_query, dict(answers or {}))
-        return (any(s.role == "quantifier" for s in plan.spans) and plan.mode is QueryMode.METADATA_ONLY
+        selects = (any(s.role == "quantifier" for s in plan.spans)
+                   or all(c.enforcement is Enforcement.HARD for c in plan.constraints))
+        return (selects and plan.mode is QueryMode.METADATA_ONLY
                 and bool(plan.constraints) and not any(c.vague for c in plan.constraints))
 
     def complete(self, raw_query: str, answers: Mapping[int, str] | None = None) -> SearchResponse | str:

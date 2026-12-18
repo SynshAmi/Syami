@@ -126,6 +126,7 @@ class TaskSpec:
     undo_task: int | None = None  # UNDO / FINISH: the task it concerns
     sort_by: str | None = None  # SORT: one of domain.organise.SORT_KEYS
     rename_rule: "RenameRule | None" = None  # BATCH_RENAME
+    then_remove: str | None = None  # MOVE: a folder removed after the move, only if it is then empty (D-135)
 
 
 # --- fingerprints ---------------------------------------------------------------------------------

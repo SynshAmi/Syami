@@ -231,7 +231,8 @@ def test_model_requests_are_counted_by_purpose():
 
 @pytest.mark.parametrize("text, folder", [
     ("list folders", ""), ("what folders are in my workspace?", ""), ("show me the temp folder", "temp"),
-    ("what's in the My Notes folder", "My Notes"), ("list folders in Inbox", "Inbox"),
+    ("what's in the My Notes folder", None),  # D-135: its contents, files too (router.contents_listing)
+    ("list folders in Inbox", "Inbox"),
     ("show me all images in the Downloads folder", None), ("show me notes in the Inbox folder", None),
     ("show pdf files from the Work folder", None), ("folders about kalman", None), ("folder structure notes", None)])
 def test_only_a_request_for_folders_lists_folders(text, folder):

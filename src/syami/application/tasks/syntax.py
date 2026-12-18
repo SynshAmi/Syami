@@ -39,10 +39,12 @@ from syami.domain.organise import RenameRule
 from syami.domain.tasks import TaskType
 
 _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+syami[,!]?\s+|syami[,!]?\s+)?"
+                     r"(?:(?:actually|wait|sorry|oh|hmm|no,|rather)[,!]?\s+)*"  # a correction reads as the task it corrects
                      r"(?:please\s+|pls\s+|kindly\s+|can you\s+|could you\s+|would you\s+|will you\s+|just\s+)*", re.I)
 _VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "rename": TaskType.RENAME, "delete": TaskType.RECYCLE,
           "remove": TaskType.RECYCLE, "recycle": TaskType.RECYCLE, "trash": TaskType.RECYCLE,
-          "erase": TaskType.RECYCLE, "bin": TaskType.RECYCLE, "gather": TaskType.MOVE, "collect": TaskType.MOVE}
+          "erase": TaskType.RECYCLE, "bin": TaskType.RECYCLE, "gather": TaskType.MOVE, "collect": TaskType.MOVE,
+          "put": TaskType.MOVE, "place": TaskType.MOVE}
 _CREATE = re.compile(r"^(?:create|make|mkdir|new)\s+(?:an?\s+|new\s+|the\s+)*(?:(?P<plural>folders|directories)|folder|directory)?"
                      r"\s*(?:called|named)?\s*(?P<rest>.*)$", re.I)
 _DEST = re.compile(r"\s+(?:to|into|in|inside|under)\s+(?P<dest>\"[^\"]+\"|'[^']+'|[A-Za-z]:[\\/].*|\\\\.*|~[\\/].*|"
@@ -73,8 +75,9 @@ class Places:
     still apply to whatever is resolved here, and the preview shows it before any yes."""
     roots: tuple[str, ...] = ()
 
-    def folders_named(self, name: str, depth: int = 3, limit: int = 6) -> list[str]:
-        """Existing folders called `name` (any case) inside the workspace, up to `depth` levels down."""
+    def folders_named(self, name: str, depth: int = 3, limit: int = 6, files: bool = False) -> list[str]:
+        """Existing folders (and with `files`, files) called `name` (any case) inside the workspace, up to `depth`
+        levels down."""
         wanted, found = name.casefold(), []
         frontier = [(root, 0) for root in self.roots]
         while frontier and len(found) < limit:
@@ -89,6 +92,8 @@ class Places:
                         found.append(entry.path)
                     if level + 1 < depth:
                         frontier.append((entry.path, level + 1))
+                elif files and entry.is_file(follow_symlinks=False) and entry.name.casefold() == wanted:
+                    found.append(entry.path)
         return found
 
 
@@ -149,6 +154,7 @@ class ParsedTask:
     task_number: int | None = None  # undo / finish
     sort_by: str | None = None  # sort
     rename_rule: RenameRule | None = None  # batch rename
+    then_remove: str | None = None  # move: the folder to remove once the move has emptied it (D-135)
 
 
 @dataclass(frozen=True)
@@ -195,7 +201,28 @@ def resolve_known(path: str) -> str | None:
     return None
 
 
-def _items(text: str) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskParseError:
+def _named(text: str, places: Places | None) -> tuple[None, tuple[str, ...]] | TaskParseError | None:
+    """Files or folders named in the workspace ("shopping_list.md", "the Projects_Old folder", "a.txt and b.txt"):
+    their paths, a question when a name is ambiguous, or None when a name is not there (D-135)."""
+    if places is None or not places.roots:
+        return None
+    paths: list[str] = []
+    for part in re.split(r"\s*,\s*|\s+and\s+", text.strip()):
+        name = re.sub(r"^(?:the|my)\s+", "", part.strip(), flags=re.I)
+        name = re.sub(r"\s+(?:folder|directory|file)$", "", name, flags=re.I).strip()
+        if not _safe_name(name):
+            return None
+        found = places.folders_named(name, files=True)
+        if not found:
+            return None
+        if len(found) > 1:
+            return TaskParseError(f'There are {len(found)} items called "{name}" in your workspace '
+                                  f'({"; ".join(found[:4])}). Which one? Give its full path in quotes.')
+        paths.append(found[0])
+    return (None, tuple(paths)) if paths else None
+
+
+def _items(text: str, places: Places | None = None) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskParseError:
     text = text.strip()
     quoted = [a or b for a, b in _QUOTED.findall(text)]
     if quoted:
@@ -205,6 +232,8 @@ def _items(text: str) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskPa
     if _ABSOLUTE.match(text):
         return None, (os.path.normpath(os.path.expanduser(text)),)
     phrase = parse_selection(text)
+    if phrase is None and (named := _named(text, places)) is not None:
+        return named
     if phrase is None:
         return TaskParseError(f"I couldn't tell which files \"{text}\" means. Use result numbers (2, 1-3, R2.4) "
                               "or full paths in quotes.")
@@ -216,13 +245,14 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
     (the active workspace), "here", "my workspace", "a folder called X" and existing folder names resolve inside it
     (D-129)."""
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+    body = re.sub(r"[\s,]+instead$", "", body, flags=re.I)
     if not body:
         return None
     if match := _UNDO.match(body):
         return ParsedTask(TaskType.UNDO, task_number=int(match.group("id")) if match.group("id") else None)
     if match := re.match(r"^finish(?:\s+(?:task\s+|#)?(\d+))?$", body, re.I):
         return ParsedTask(TaskType.FINISH, task_number=int(match.group(1)) if match.group(1) else None)
-    organised = _parse_organise(body)
+    organised = _parse_organise(body, places)
     if organised is not None:
         return organised
     if (match := _CREATE.match(body)) and (match.group("plural") or re.search(r"\bfolder|director", body, re.I)
@@ -244,7 +274,7 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
             return TaskParseError("Do you want to send those files to the Recycle Bin, or only leave them out of the "
                                   "results? To recycle: delete 3 (Syami shows a preview first). To leave out of the "
                                   "results: exclude 3.")
-        items = _items(rest)
+        items = _items(rest, places)
         if isinstance(items, TaskParseError):
             return TaskParseError(f"{items.message} Form: {USAGE[task_type]}.")
         return ParsedTask(task_type, items[0], items[1])
@@ -252,7 +282,7 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
         match = _RENAME_TO.search(rest)
         if match is None:
             return TaskParseError(f"Say the new name. Form: {USAGE[task_type]}.")
-        items = _items(rest[:match.start()])
+        items = _items(rest[:match.start()], places)
         if isinstance(items, TaskParseError):
             return TaskParseError(f"{items.message} Form: {USAGE[task_type]}.")
         return ParsedTask(task_type, items[0], items[1], _unquote(match.group("name")))
@@ -270,7 +300,7 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
     if destination is None:
         return TaskParseError(f"I couldn't find the folder \"{_unquote(match.group('dest'))}\". Use a full path, "
                               "e.g. D:\\Archive.")
-    items = _items(items_text or "")
+    items = _items(items_text or "", places)
     if isinstance(items, TaskParseError):
         return TaskParseError(f"{items.message} Form: {USAGE[task_type]}.")
     return ParsedTask(task_type, items[0], items[1], destination)
@@ -287,6 +317,7 @@ class ScopedTask:
     destination: str | None = None  # move/copy
     folder: str | None = None  # the full path of the folder named, or None for the workspace
     stated: bool = True  # a place was stated; without one, a complete list just shown keeps its meaning
+    then_remove: bool = False  # "... and delete the folder": remove `folder` once the move has emptied it (D-135)
 
 
 _SCOPED_VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "delete": TaskType.RECYCLE,
@@ -302,6 +333,55 @@ _SCOPE_TAIL = re.compile(rf"\s+(?:in|from|across|throughout|inside|within)\s+(?:
                          r"(?:\s+folder)?)\s*$|\s+everywhere\s*$", re.I)
 
 
+_EMPTY_OUT = re.compile(
+    r"^(?:(?:bring|move|take|get|pull)\s+(?:out\s+)?(?:all\s+|every\s*)?(?:of\s+)?(?:the\s+)?"
+    r"(?:files|items|things|everything|contents|stuff)\s+(?:out\s+of|from)|empty(?:\s+out)?)\s+"
+    r"(?:the\s+|my\s+)?(?P<folder>\"[^\"]+\"|'[^']+'|[\w.&+-]+(?:\s+[\w.&+-]+){0,2}?)(?:\s+folder)?"
+    r"(?:\s+(?:in)?to\s+(?P<dest>.+?))?"
+    r"(?:\s*,?\s+(?:and|then)\s+(?:then\s+)?(?:delete|remove|recycle|trash|get\s+rid\s+of)\s+"
+    r"(?P<gone>it|that|this|the\s+folder|that\s+folder|(?:the\s+)?[\w.&+-]+(?:\s+folder)?))?$", re.I)
+_PARENT_WORDS = re.compile(r"^(?:the\s+)?(?:main|parent|outer|top|root|workspace|upper)(?:\s+(?:folder|level|workspace))?$"
+                           r"|^(?:here|its\s+parent|the\s+workspace|my\s+workspace)$", re.I)
+
+
+def is_empty_out(text: str) -> bool:
+    """`text` reads as "bring all files out of X (and delete X)" or "empty X into Y / and remove it"."""
+    match = _EMPTY_OUT.match(_POLITE.sub("", text.strip()).strip().rstrip(".!? "))
+    return match is not None and bool(match.group("gone") or match.group("dest")
+                                      or not match.group(0).lower().startswith("empty"))
+
+
+def _empty_out(body: str, places: Places) -> ScopedTask | TaskParseError | None:
+    """Every file in a folder moved out of it (to its parent unless a place is named), and the folder removed
+    afterwards when asked: one preview, one yes (D-135). The folder is only removed if it is then empty."""
+    match = _EMPTY_OUT.match(body)
+    if match is None or not is_empty_out(body):
+        return None
+    name = _unquote(match.group("folder"))
+    gone = match.group("gone")
+    if gone and not re.match(r"^(?:it|that|this|the\s+folder|that\s+folder)$", gone, re.I):
+        if re.sub(r"^the\s+|\s+folder$", "", gone, flags=re.I).casefold() != name.casefold():
+            return None  # "... and delete notes": another folder, not this form
+    found = places.folders_named(name)
+    if not found:
+        return TaskParseError(f"There's no folder called \"{name}\" in your workspace. /folders tree lists them.")
+    if len(found) > 1:
+        return TaskParseError(f"There are {len(found)} folders called \"{name}\": {', '.join(found)}. Which one?")
+    folder = found[0]
+    if any(os.path.normcase(folder) == os.path.normcase(root) for root in places.roots):
+        return TaskParseError("That is your workspace folder itself; Syami doesn't move everything out of it.")
+    destination = os.path.dirname(folder)
+    if match.group("dest") and not _PARENT_WORDS.match(match.group("dest").strip()):
+        named = _place(match.group("dest"), places) or resolve_known(match.group("dest"))
+        if named is None:
+            return TaskParseError(f"I couldn't find the folder \"{_unquote(match.group('dest'))}\". Use a full path.")
+        if isinstance(named, TaskParseError):
+            return named
+        destination = named
+    return ScopedTask(TaskType.MOVE, f'in:"{os.path.basename(folder)}"', f"everything in {name}", destination,
+                      folder, True, then_remove=bool(gone))
+
+
 def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseError | None:
     """A task on every file matching file details in the workspace or one of its folders, or None. Only with
     "all"/"every" or a stated place ("in Inbox", "in the workspace", "everywhere") and no word that points at shown
@@ -309,6 +389,9 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
     if places is None:
         return None
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+    emptied = _empty_out(body, places)
+    if emptied is not None:
+        return emptied
     match = re.match(r"^(\w+)\s+(.+)$", body, re.S)
     if match is None or match.group(1).lower() not in _SCOPED_VERBS:
         return None
@@ -445,17 +528,17 @@ def _whole(text: str) -> str:
     return f"all of {match.group(1)}" if match else text
 
 
-def _sort_items(text: str) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskParseError:
-    """A folder (full path or known folder) or result references."""
+def _sort_items(text: str, places: Places | None = None) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskParseError:
+    """A folder (full path, known folder or one named in the workspace) or result references."""
     folder = resolve_known(text)
     if folder is not None:
         return None, (folder,)
-    return _items(_whole(text))
+    return _items(_whole(text), places)
 
 
-def _parse_organise(body: str) -> ParsedTask | TaskParseError | None:
+def _parse_organise(body: str, places: Places | None = None) -> ParsedTask | TaskParseError | None:
     if match := _SORT.match(body):
-        items = _sort_items(match.group("items"))
+        items = _sort_items(match.group("items"), places)
         if isinstance(items, TaskParseError):
             return TaskParseError(f"{items.message} Form: {USAGE[TaskType.SORT]}.")
         destination = None
@@ -480,7 +563,7 @@ def _parse_organise(body: str) -> ParsedTask | TaskParseError | None:
         return None
     if rule.kind in ("prefix", "suffix", "replace") and not rule.text:
         return TaskParseError(f"Say the text. Form: {USAGE[TaskType.BATCH_RENAME]}.")
-    items = _items(_whole(items_text or ""))
+    items = _items(_whole(items_text or ""), places)
     if isinstance(items, TaskParseError):
         return TaskParseError(f"{items.message} Form: {USAGE[TaskType.BATCH_RENAME]}.")
     return ParsedTask(TaskType.BATCH_RENAME, items[0], items[1], rename_rule=rule)

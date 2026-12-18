@@ -41,6 +41,8 @@ COMMANDS = {
 
 # Whole lines that turn the page of the latest results (D-133); "the previous search" stays a reference.
 _PAGE_TURNS = {"more": "more", "show more": "more", "more results": "more", "next": "next", "next page": "next",
+               "show me more": "more", "show more results": "more", "more please": "more", "see more": "more",
+               "load more": "more", "next results": "next",
                "previous": "previous", "prev": "previous", "previous page": "previous"}
 
 # Leading words that make a request a file operation (working default; measured for misroutes in E18).
@@ -51,6 +53,7 @@ ACTION_WORDS = {
     "gather": "gather", "create": "create", "make": "create", "mkdir": "create",
 }
 _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+syami[,!]?\s+|syami[,!]?\s+)?"
+                     r"(?:(?:actually|wait|sorry|oh|hmm|no,|rather)[,!]?\s+)*"  # a correction reads as the task it corrects
                      r"(?:please\s+|pls\s+|kindly\s+|can you\s+|could you\s+|would you\s+|will you\s+)*", re.I)
 # Searching every workspace is only ever explicit (D-094): "/search all ...", or these plain forms.
 _EVERY = r"(?:all|every)\s+(?:(?:my|the)\s+)?(?:workspaces?|index(?:es)?|indices)"
@@ -108,7 +111,7 @@ def has_task_structure(text: str) -> bool:
 
 _DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
-_THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z]*$", re.I)
+_THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z'’]*$", re.I)
 # Acknowledgements (D-131): "good work", "nice one, thanks", "ok", "perfect". Whole lines only; a reply, never a search.
 _ACK = re.compile(
     r"^(?:(?:very|really|so|super)\s+)?(?:good|great|nice|awesome|cool|perfect|excellent|brilliant|amazing|sweet|"
@@ -129,9 +132,8 @@ _FOLDER_NAME = r"(?!(?:all|every|only|any)\b)(?:(?!(?:in|inside|of|from|about|wi
 _FOLDER_LIST = re.compile(
     r"^(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:list|show(?:\s+me)?|what(?:'s|\s+is|\s+are)?|which|tell\s+me)\s+"
     r"(?:all\s+)?(?:the\s+|my\s+)?(?:sub)?folders?(?:\s+(?:are|is|do\s+i\s+have|there\s+are))?"
-    r"(?:\s+(?:are\s+)?(?:in|inside|under|within)\s+(?P<in>.+?))?(?:\s+(?:are\s+there|there|exist))?[\s?.!]*$"
-    r"|^(?:list|show(?:\s+me)?|open)\s+(?:the\s+|my\s+)?(?P<named>" + _FOLDER_NAME + r")\s+folder[\s?.!]*$"
-    r"|^what(?:'s|\s+is)\s+(?:in|inside)\s+(?:the\s+|my\s+)?(?P<inside>" + _FOLDER_NAME + r")\s+folder[\s?.!]*$", re.I)
+    r"(?:\s+(?:are\s+)?(?:in|inside|under|within|of)\s+(?P<in>.+?))?(?:\s+(?:are\s+there|there|exist))?[\s?.!]*$"
+    r"|^(?:list|show(?:\s+me)?|open)\s+(?:the\s+|my\s+)?(?P<named>" + _FOLDER_NAME + r")\s+folder[\s?.!]*$", re.I)
 _WORKSPACE_PLACE = re.compile(r"^(?:the\s+|my\s+|this\s+|our\s+)?(?:whole\s+|current\s+|active\s+)?"
                               r"(?:workspace|here|this\s+folder)(?:\s+folder)?$", re.I)
 
@@ -141,10 +143,34 @@ def folder_listing(text: str) -> tuple[str] | None:
     match = _FOLDER_LIST.match(text.strip())
     if match is None:
         return None
-    place = (match.group("in") or match.group("named") or match.group("inside") or "").strip()
+    place = (match.group("in") or match.group("named") or "").strip()
     if _WORKSPACE_PLACE.match(place):
         place = ""
     return (place,)
+
+
+# A folder's contents (D-135): its files and subfolders, as a numbered list later turns can refer to. "show me the
+# contents of my workspace", "list files in the temp folder", "what's inside the docs folder", "list everything here".
+# A request for kinds of files ("list pdf files in temp") is not this: it stays a search or a complete list.
+_CONTENTS = re.compile(
+    r"^(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:show|list|display|give|tell)(?:\s+me)?\s+(?:all\s+)?(?:the\s+|what\s+is\s+)?"
+    r"(?:contents?|everything|(?:files|items)(?:\s+and\s+folders)?)\s+(?:of|in|inside|from|within|under)\s+(?P<place>.+?)[\s?.!]*$"
+    r"|^what(?:'s|\s+is|\s+are)?\s+(?:in|inside)\s+(?P<folder>(?:the\s+|my\s+)?" + _FOLDER_NAME + r"\s+folder|"
+    r"(?:the\s+|my\s+|this\s+)?(?:current\s+|active\s+)?workspace|here)[\s?.!]*$"
+    r"|^what\s+(?:files|items)\s+(?:are|do\s+i\s+have)\s+(?:in|inside)\s+(?P<files>.+?)[\s?.!]*$", re.I)
+
+
+def contents_listing(text: str) -> str | None:
+    """The place whose contents are asked for: "" for the active workspace, else the words naming a folder (the
+    session resolves them: a folder in the workspace, or the workspace's own name). None when not asked."""
+    match = _CONTENTS.match(text.strip())
+    if match is None:
+        return None
+    place = (match.group("place") or match.group("folder") or match.group("files") or "").strip()
+    place = re.sub(r"^(?:the|my)\s+", "", place, flags=re.I)
+    place = re.sub(r"\s+folder$", "", place, flags=re.I).strip()
+    return "" if _WORKSPACE_PLACE.match(place) or re.fullmatch(r"(?:this\s+)?(?:current\s+|active\s+)?workspace", place, re.I) \
+        else place
 
 
 # Why the latest results matched (D-131): their stored passages, never a model's words.
@@ -179,8 +205,18 @@ _WHERE_QUESTION = re.compile(
     r"^(?:(?:hey\s+)?syami[,\s]+)?(?:where\s+am\s+i|where\s+are\s+we"
     r"|(?:what|which)(?:'s|\s+is)?\s+(?:the\s+|my\s+|our\s+)?(?:current|active|present)\s+"
     r"(?:directory|folder|workspace|location)(?:\s+(?:we|i)(?:'re|\s+are|'m|\s+am)\s+in)?"
-    r"|(?:what|which)\s+(?:directory|folder|workspace)\s+(?:am\s+i|are\s+we)\s+in"
+    r"|(?:what|which)\s+(?:directory|folder|workspace)\s+(?:am\s+i|are\s+we)\s+(?:working\s+|currently\s+)?in"
     r")(?:\s+(?:now|right\s+now))?[\s?!.]*$", re.I)
+# What Syami just did (D-135): the task history, never a search for the words.
+_HISTORY_QUESTION = re.compile(r"^(?:so\s+)?(?:what\s+(?:did|have)\s+you\s+(?:just\s+)?(?:do|done|change|changed|move|moved)"
+                               r"|what\s+(?:just\s+)?happened|what\s+was\s+(?:just\s+)?(?:done|changed))\b[\s\w]*[?.!]*$", re.I)
+# "how many PDF files do I have" (D-135): the complete list of those files, whose count the reply states.
+_HOW_MANY = re.compile(r"^how\s+many\s+(?P<what>.+?)(?:\s+(?:do|did)\s+(?:i|we)\s+(?:have|got)|\s+are\s+there|"
+                       r"\s+have\s+i\s+got)?(?P<place>\s+(?:in|inside)\s+.+?)?[\s?.!]*$", re.I)
+# A reference after a filler word ("yeah, the 4 one"): the filler is not part of it.
+_FILLER_LEAD = re.compile(r"^(?:yeah|yes|yep|yup|ok|okay|so|um+|uh+|hmm+|and|now|right|alright)\b[,!.\s]+", re.I)
+_REFERENCE_WORD = re.compile(r"\b(?:the|one|number|no\.?|#|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
+                             r"tenth|last|\d+(?:st|nd|rd|th))\b", re.I)
 _HELP = re.compile(r"^(?:help|what can you do|what do you do|how do (?:i|you) use (?:this|you|syami))\b[\s?!.]*$", re.I)
 _BROADER = re.compile(r"^(?:broader|broader search|search (?:more )?broadly|widen (?:the )?search)[\s.!]*$", re.I)
 # Actions on result items (M3, §5.5): the reference after the verb must parse as a reference
@@ -222,7 +258,13 @@ def passage_question(text: str) -> tuple[str, str] | None:
 _DETAILS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:the\s+)?details?\s+(?:of\s+|for\s+|about\s+|on\s+)?(?P<ref>.+?)\s*$", re.I)
 _SIMILAR = re.compile(r"^(?:find\s+|show\s+(?:me\s+)?)?(?:(?:more\s+)?(?:images?|photos?|pictures?)\s+"
                       r"(?:similar\s+to|like|that\s+look\s+like)|similar\s+to)\s+(?P<ref>.+?)\s*$", re.I)
-_EXCLUDE = re.compile(r"^(?:exclude|drop|hide|skip)\s+(?P<ref>.+?)\s*$", re.I)
+_EXCLUDE = re.compile(r"^(?:exclude|drop|hide|skip|leave\s+out|remove\s+from\s+(?:the\s+)?(?:results?|list))\s+(?P<ref>.+?)\s*$",
+                      re.I)
+# Narrowing the latest results (D-135): "just the java ones", "now only the ones in notes", "only pdf ones".
+_NARROW = re.compile(r"^(?:(?:now|then|ok|okay|and|so)[,]?\s+)?(?:show\s+(?:me\s+)?)?(?:just|only)\s+(?:show\s+(?:me\s+)?)?"
+                     r"(?:the\s+)?(?:(?P<what>[\w.+#-]+(?:\s+[\w.+#-]+)?)\s+ones|ones\s+(?:(?:in|inside|under)\s+"
+                     r"(?:the\s+|my\s+)?(?P<folder>[\w .&+-]+?)(?:\s+folder)?|(?:named|called|with)\s+(?P<word>[\w.+#-]+)))"
+                     r"(?:\s+(?:of\s+(?:them|those|these)|please))?\s*$", re.I)
 _FILTER = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:only|just|all)?\s*(?:the\s+)?(?P<what>[\w.]+)\s+(?:in|from|of)\s+"
                      r"(?P<ref>[Rr]\d+|(?:the\s+)?(?:last|latest|previous|earlier)\s+(?:search|results?|list)|"
                      r"these(?:\s+results)?|those(?:\s+results)?)\s*$", re.I)
@@ -266,6 +308,8 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command=turn)
     if _BROADER.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="broader")
+    if (lead := _FILLER_LEAD.match(stripped)) and (reference := _single_reference(stripped[lead.end():])):
+        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("details", reference))
     if passage := passage_question(stripped):
         return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, stripped, args=("passage",) + passage)
     if action := _reference_action(stripped):
@@ -276,8 +320,12 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="workspaces", args=("info",))
     if _HELP.match(stripped):
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="help")
+    if _HISTORY_QUESTION.match(stripped):
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="history")
     if _GREETING.match(stripped) or _THANKS.match(stripped) or _ABOUT.match(stripped) or _ACK.match(stripped):
         return Request(RequestKind.CHAT, Source.FAST_PATH, stripped)
+    if (place := contents_listing(stripped)) is not None:
+        return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="contents", args=(place,) if place else ())
     if (listing := folder_listing(stripped)) is not None:
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="folders", args=("tree", *listing))
     if is_evidence_question(stripped):
@@ -295,8 +343,50 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="personality")
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
+    if match := _HOW_MANY.match(stripped):
+        what = re.sub(r"^(?:of\s+)?(?:my|the)\s+", "", match.group("what"), flags=re.I)
+        return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped,
+                       search_text=f"all {what}{match.group('place') or ''}")
+    sentences = re.split(r"(?<=[.!?])\s+", stripped)
+    if len(sentences) > 1 and re.match(r"^(?:but\s+)?(?:only|just)\b", sentences[-1], re.I):
+        # "It has PDFs too. Only MD files.": the last sentence is the instruction; the ones before describe the problem
+        return route(sentences[-1], pending_questions=pending_questions, pending_confirmation=pending_confirmation)
     return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=stripped,
-                   free_form=needs_model(stripped))
+                   free_form=needs_model(stripped) or not_a_search(stripped) is not None)
+
+
+def _single_reference(text: str) -> str | None:
+    """`text` when it is a whole-line reference to one result ("the 4 one", "the second"), else None."""
+    from syami.application.session.references import parse_selection
+
+    text = text.strip().rstrip(".!?").strip()
+    phrase = parse_selection(text) if _REFERENCE_WORD.search(text) else None
+    return text if phrase is not None and len(phrase.numbers) == 1 and not phrase.all_items else None
+
+
+# Not a search (D-135), for the turns no model reads: an action Syami cannot do, at the start and aimed at something
+# ("convert report.pdf to word", "book me a flight", "email the report"), or a question that names no file ("what's
+# the weather tomorrow"). The session still searches such a line when the files are about it (the D-123 evidence).
+_UNSUPPORTED = re.compile(
+    r"^(?P<verb>convert|translate|compress|zip|unzip|email|e-mail|mail|send|forward|share|upload|download|print|encrypt|decrypt|"
+    r"edit|merge|split|resize|install|uninstall|play|book|buy|order|call|text|message|schedule|remind|post|tweet|"
+    r"summari[sz]e|write|draft)\s+(?:me\s+|us\s+|a\s+|an\s+|the\s+|my\s+|this\s+|that\s+|these\s+|those\s+|it\b|"
+    r"them\b|some\s+|all\s+|\S+\.[A-Za-z0-9]{1,5}\b)", re.I)
+_FILE_WORDS = re.compile(r"\b(?:files?|folders?|documents?|docs?|workspace|director(?:y|ies)|pdfs?|notes?|reports?|decks?|"
+                         r"slides?|images?|photos?|pictures?|spreadsheets?|sheets?|presentations?|markdown|md|txt|"
+                         r"word|excel|results?)\b|\S\.[A-Za-z0-9]{1,5}\b", re.I)
+_OPEN_QUESTION = re.compile(r"^(?:what|what's|whats|how|when|who|why)\b", re.I)
+
+
+def not_a_search(text: str) -> str | None:
+    """"unsupported" (an action Syami cannot do, on files), "off_topic" (a question or an action about something
+    else), or None (the line may be a search)."""
+    body = _POLITE.sub("", text.strip()).strip()
+    if _UNSUPPORTED.match(body):
+        return "unsupported" if _FILE_WORDS.search(body) else "off_topic"
+    if _OPEN_QUESTION.match(body) and not _FILE_WORDS.search(body):
+        return "off_topic"
+    return None
 
 
 def _reference_action(text: str) -> tuple[str, ...] | None:
@@ -312,6 +402,14 @@ def _reference_action(text: str) -> tuple[str, ...] | None:
     for pattern, action in ((_DETAILS, "details"), (_OPEN, "open"), (_EXCLUDE, "exclude"), (_SIMILAR, "similar")):
         if (match := pattern.match(text)) and parse_selection(match.group("ref")) is not None:
             return (action, match.group("ref"))
+    if match := _EXCLUDE.match(text.rstrip(".!")):  # "exclude the PDFs": a type left out of the latest results
+        what = re.sub(r"^(?:the|all|any)\s+|\s+(?:files?|documents?)$", "", match.group("ref"), flags=re.I)
+        if type_family(what) is not None:
+            return ("filter", what, "", "out")
+    if match := _NARROW.match(text.rstrip(".!")):
+        if match.group("folder"):
+            return ("narrow", "folder", match.group("folder").strip())
+        return ("narrow", "name", match.group("what") or match.group("word"))  # a type word filters by type
     if (match := _FILTER.match(text)) and type_family(match.group("what")) is not None:
         reference = match.group("ref")
         handle = re.search(r"[Rr]\d+", reference)
@@ -324,6 +422,10 @@ def task_word(text: str) -> str | None:
     """The file operation a request starts with ("move these to Archive" -> "move"), or None."""
     if _DUPLICATES.search(text):
         return "find duplicates"
+    from syami.application.tasks.syntax import is_empty_out
+
+    if is_empty_out(text):  # "bring all files out of temp and delete it" (D-135)
+        return "move"
     body = _POLITE.sub("", text.strip())
     first = re.match(r"[a-z]+", body.lower())
     if first is None:
@@ -344,6 +446,8 @@ def task_word(text: str) -> str | None:
         from syami.application.tasks.syntax import is_sort_form
 
         return "sort" if is_sort_form(body) else None  # "group R2 by type" sorts; "group project report" is a search
+    if word in ("put", "place"):  # "put them in PDF_TEST": only with shown files, never "put together a budget"
+        return "move" if re.match(r"\w+\s+(?:them|these|those|it|this|that|all|everything|r?\d)", body, re.I) else None
     if word == "make" and not re.search(r"\bfolders?\b", body, re.I):
         return None  # "make" is an action here only for folders
     if word == "create" and not re.search(r"\bfolders?\b", body, re.I):

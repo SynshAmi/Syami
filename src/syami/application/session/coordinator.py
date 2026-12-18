@@ -91,6 +91,9 @@ class SearchOutcome:
     # Nothing matched while the search's files are not all prepared or found yet (S7): (files waiting to be read
     # there, whether folders there are still being looked through). A no-hit must not read as "it isn't there".
     incomplete: tuple[int, bool] | None = None
+    # A folder's contents (D-135): the folder, and its subfolders' names (shown above its files, which are the list).
+    folder: str | None = None
+    folders: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -806,6 +809,10 @@ class SessionCoordinator:
         request is dispatched like any other. Anything that goes wrong falls back to the deterministic
         path: the user's words are searched (§2 rule 4)."""
         if not self.interpreter_will_run(request):
+            if request.kind is RequestKind.SEARCH and request.source is Source.FAST_PATH:
+                honest = self._not_a_search(request)
+                if honest is not None:
+                    return honest
             return self._dispatch(request)
         from syami.application.interpreter.interpreter import InterpretationError, Interpreter
         from syami.application.llm.runtime import LLMUnavailable
@@ -853,6 +860,20 @@ class SessionCoordinator:
         if interpretation.shown_search and isinstance(outcome, SearchOutcome):
             outcome = replace(outcome, shown_search=interpretation.shown_search)
         return outcome
+
+    def _not_a_search(self, request: Request) -> Message | None:
+        """Without the model (D-135): a line that is not a search is said so plainly instead of searched, unless the
+        files are genuinely about it (the D-123 evidence). An action on files Syami cannot do names what it can do."""
+        from syami.application.session.router import not_a_search
+
+        reason = not_a_search(request.text)
+        if reason is None:
+            return None
+        if reason == "unsupported":
+            with self._lock:
+                self._confirm = self._task_question = None
+            return Message("cant_do", {"text": request.text})
+        return None if self._search_kept(request) else self._off_topic_reply(request.text, None)
 
     def _search_kept(self, request: Request) -> bool:
         """The D-123 guard's evidence for a search line the model read as chat or off-topic: never for a line that
@@ -916,7 +937,13 @@ class SessionCoordinator:
                 self._pending = None
             return Message("cancelled")
         if kind is RequestKind.REFERENCE_ACTION:
-            return self._reference(request.args)
+            if request.args[:1] != ("narrow",):
+                return self._reference(request.args)
+            outcome = self._narrow(*(request.args[1:] + ("", ""))[:2])
+            if outcome is None:  # "only the recent ones" names no file: read as typed (the model, or a search)
+                return self._interpret_and_dispatch(Request(RequestKind.SEARCH, request.source, request.text,
+                                                            search_text=request.text, free_form=True))
+            return outcome
         if kind is RequestKind.TASK:
             return self._task_from_text(request.text, request.task, request.args[0] if request.args else None)
         if kind is RequestKind.CHAT:
@@ -1331,7 +1358,7 @@ class SessionCoordinator:
             del self._result_sets[:-MAX_RESULT_SETS]
         return SearchOutcome(result_set, parent.handle, 0, self._roots())
 
-    def _filter(self, reference: str, what: str) -> Outcome:
+    def _filter(self, reference: str, what: str, leave_out: bool = False) -> Outcome:
         from syami.application.search.planning.vocabulary import type_family
 
         extensions = type_family(what)
@@ -1341,8 +1368,33 @@ class SessionCoordinator:
         if isinstance(target, Message):
             return target
         keep = [n for n, r in enumerate(target.items, 1)
-                if r.document is not None and (r.document.extension or "").lower() in extensions]
-        return self._derive(target, keep, f"{target.handle} · {what.lower()}")
+                if r.document is not None and ((r.document.extension or "").lower() in extensions) != leave_out]
+        return self._derive(target, keep, f"{target.handle} {'without' if leave_out else '·'} {what.lower()}")
+
+    def _narrow(self, how: str, words: str) -> Outcome | None:
+        """The latest results narrowed to one folder ("only the ones in notes") or to names with a word ("just the
+        java ones"), as a new handle (D-135). Never a new search: the files come only from the latest results."""
+        target = self._result_set_for("")
+        if isinstance(target, Message):
+            return target
+        word = words.strip().casefold()
+        if how == "folder":
+            folders = {_key(f) for f in self._places().folders_named(_unquote_name(words))}
+            if not folders:
+                return Message("task_help", {"message": f'There\'s no folder called "{words}" in your workspace.'})
+            keep = [n for n, r in enumerate(target.items, 1)
+                    if r.document is not None and any(ws.inside(_key(r.document.path), f) for f in folders)]
+            return self._derive(target, keep, f"{target.handle} in {words}")
+        from syami.application.search.planning.vocabulary import type_family
+
+        extensions = type_family(words)
+        if extensions and any(r.document is not None and (r.document.extension or "").lower() in extensions
+                              for r in target.items):
+            return self._filter("", words)  # "only the pdf ones"; "the java ones" in a list of PDFs means names
+        # shortcut: names only (not content); a file about Java whose name doesn't say so is left out of the subset
+        keep = [n for n, r in enumerate(target.items, 1)
+                if r.document is not None and word in os.path.basename(r.document.path).casefold()]
+        return self._derive(target, keep, f"{target.handle} · names with \"{words}\"") if keep else None
 
     def _exclude_items(self, phrase_text: str) -> Outcome:
         from syami.application.session.references import ReferenceProblem, parse_selection, resolve
@@ -1474,6 +1526,43 @@ class SessionCoordinator:
             connection.close()
         return EvidenceOutcome(latest.handle, latest.search_text, words, tuple(items), len(latest.items))
 
+    def _contents(self, name: str) -> Outcome:
+        """A folder's contents now (D-135): its subfolders, read from disk, and its files as a complete list (after the
+        rescan /list does), numbered so later turns can refer to them ("the 4 one", "move 1-3 to Archive"). `name` is
+        empty for the workspace, the workspace's own name, or a folder in it."""
+        places = self._places()
+        if not places.roots:
+            return Message("no_folders")
+        wanted = _unquote_name(name).casefold()
+        active = ws.active_workspace(self.db_path)
+        if not wanted or (active is not None and wanted == active.name.casefold()):
+            bases = list(places.roots)
+        else:
+            bases = [r for r in places.roots if os.path.basename(r.rstrip("\\/")).casefold() == wanted] \
+                or places.folders_named(_unquote_name(name))
+        if not bases:
+            return Message("task_help", {"message": f"There's no folder called \"{name}\" in your workspace. \"list "
+                                                    "folders\" shows the ones there are."})
+        if len(bases) > 1:
+            return Message("task_help", {"message": f"Which one? {'; '.join(bases[:4])}. Give its full path."})
+        folder = bases[0]
+        try:
+            folders = tuple(sorted((e.name for e in os.scandir(folder) if e.is_dir(follow_symlinks=False)
+                                    and not e.name.startswith(".")), key=str.casefold))
+        except OSError as error:
+            return Message("task_help", {"message": f"Couldn't read {folder} ({error.strerror or error})."})
+        listed = self._list(f'files in:"{os.path.basename(folder.rstrip(chr(92) + "/"))}"')
+        if not isinstance(listed, SearchOutcome):
+            return listed
+        result_set = listed.result_set
+        # in: matches the name anywhere in a path; only the files directly in this folder are its contents
+        direct = tuple(r for r in result_set.items if r.document is not None
+                       and _key(os.path.dirname(r.document.path)) == _key(folder))
+        result_set = replace(result_set, response=replace(result_set.response, results=direct))
+        with self._lock:
+            self._result_sets = [result_set if s.handle == result_set.handle else s for s in self._result_sets]
+        return replace(listed, result_set=result_set, folder=folder, folders=folders)
+
     def _folder_tree(self, name: str, depth: int = 4, limit: int = 300) -> Outcome:
         """`/folders tree [name]`, "list folders", "show me the temp folder": the folders that exist now, read from
         disk under the active workspace (D-131). A name is looked up inside the workspace (Places, as tasks do)."""
@@ -1592,7 +1681,7 @@ class SessionCoordinator:
         if action == "exclude":
             return self._exclude_items(phrase)
         if action == "filter":
-            return self._filter(args[2] if len(args) > 2 else "", phrase)
+            return self._filter(args[2] if len(args) > 2 else "", phrase, leave_out=args[3:] == ("out",))
         if action == "similar":
             return self._similar(phrase)
         if action == "passage":
@@ -1660,8 +1749,22 @@ class SessionCoordinator:
         if resolved_text is None:
             return Message("which_file", {}, error=True)
         text = resolved_text
+        from syami.application.tasks.clarify import TaskQuestion, folder_with
         from syami.application.tasks.syntax import parse_scoped
 
+        made = folder_with(text)  # "create a folder containing all Markdown files" (D-135)
+        if isinstance(made, TaskQuestion):
+            # "all Markdown files" are files described, not results shown: checked as a complete list once named
+            probe = parse_scoped(made.template.format(name="New"), self._places())
+            if isinstance(probe, TaskParseError):
+                return Message("task_help", {"message": probe.message})
+            if probe is None:
+                return self._ask_or_preview(made, text) or Message("task_help", {"message": "Name the folder's files."})
+            with self._lock:
+                self._task_question, self._pending = replace(made, text=text), None
+            return TaskQuestionOutcome(self._task_question)
+        if made is not None:
+            text = made
         scoped = parse_scoped(text, self._places())  # "move all PDFs in Inbox to temp" (D-131)
         if isinstance(scoped, TaskParseError):
             return Message("task_help", {"message": scoped.message})
@@ -1735,7 +1838,8 @@ class SessionCoordinator:
         whole = len(inside) == len(result_set.items)
         phrase = SelectionPhrase(result_set.handle, all_items=True) if whole else \
             SelectionPhrase(result_set.handle, numbers=tuple(inside))
-        outcome = self._task_preview(ParsedTask(scoped.task_type, phrase, destination=scoped.destination), text)
+        outcome = self._task_preview(ParsedTask(scoped.task_type, phrase, destination=scoped.destination,
+                                                then_remove=scoped.folder if scoped.then_remove else None), text)
         if isinstance(outcome, TaskPreviewOutcome):
             count = len(inside)
             left = f"; {there} already there left out" if there else ""
@@ -1824,6 +1928,13 @@ class SessionCoordinator:
             with self._lock:
                 self._task_question = result
             return TaskQuestionOutcome(result)
+        from syami.application.tasks.syntax import TaskParseError, parse_scoped
+
+        scoped = parse_scoped(result, self._places())  # "move all Markdown files to a new folder called X" (D-135)
+        if scoped is not None and not isinstance(scoped, TaskParseError):
+            with self._lock:
+                self._task_question = None
+            return self._scoped_task(scoped, result)
         parsed = parse_task(result, self._places())
         if not isinstance(parsed, ParsedTask):  # e.g. a folder that does not exist: asked again, nothing guessed
             problem = parsed.message if parsed is not None else "That doesn't complete a task I can do."
@@ -1890,7 +2001,8 @@ class SessionCoordinator:
                 selection = Selection(tuple(items), "handle", target.handle, target.kind,
                                       f"{target.handle} {_numbers_text(numbers)}")
             spec = TaskSpec(parsed.task_type, selection, parsed.destination, text,
-                            sort_by=getattr(parsed, "sort_by", None), rename_rule=getattr(parsed, "rename_rule", None))
+                            sort_by=getattr(parsed, "sort_by", None), rename_rule=getattr(parsed, "rename_rule", None),
+                            then_remove=getattr(parsed, "then_remove", None))
         try:
             self.tasks.set_workspace_roots(tuple(root.path for w in ws.list_workspaces(self.db_path) for root in w.roots))
             pending = self.tasks.preview(spec)
@@ -2273,6 +2385,8 @@ class SessionCoordinator:
             return self._task_preview(parsed, raw)
         if name == "folders":
             return self._folders(args)
+        if name == "contents":
+            return self._contents(" ".join(args))
         if name == "workspaces":
             return self._workspaces(args)
         if name == "search":

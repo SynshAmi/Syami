@@ -98,6 +98,7 @@ FRAME_FOLLOWERS = frozenset({
     "within", "created", "modified", "edited", "changed", "updated", "made", "saved", "written", "wrote",
     "downloaded", "last", "this", "larger", "bigger", "smaller", "over", "less", "more", "i", "maybe",
     "probably", "perhaps", "only", "named", "called", "titled", "for", "of",
+    "including", "showing", "featuring", "depicting", "having",  # D-135: "all images including a car"
 })
 STRONG_FRAME_FOLLOWERS = FRAME_FOLLOWERS | {"and", "or"}
 DETERMINERS = frozenset({"a", "an", "the", "my", "our", "some", "that", "this", "those", "these", "its", "it's"})
@@ -134,6 +135,7 @@ NON_TOPIC_WORDS = frozenset({
     "here", "some", "any", "something", "anything", "regarding", "concerning", "discussing",
     "explaining", "describing", "covering", "containing", "mentioning", "talking", "talks", "discusses",
     "explains", "describes", "covers", "contains", "mentions", "related", "relating", "through", "please",
+    "including", "includes", "showing", "shows", "featuring", "depicting", "having",
     "find", "show", "locate", "look", "looking", "need", "want", "help", "saved", "wrote",
     "written", "put", "kept", "stored", "remember", "recall", "think", "believe",
     "guess", "maybe", "probably", "perhaps", "possibly", "might", "likely", "just", "only",
@@ -146,7 +148,7 @@ COMMAND_PREFIX = (
     r"^(?:(?:hey|ok|okay)[,\s]+)?(?:please\s+)?"
     r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:help\s+me\s+)?|help\s+me\s+)?"
     r"(?:find(?:\s+me)?|search(?:\s+for)?|look\s+for|show(?:\s+me)?|locate|get\s+me|fetch|pull\s+up|bring\s+up"
-    r"|give\s+me|i\s+(?:need|want)(?:\s+to\s+(?:find|see|locate|get|open))?"
+    r"|give(?:\s+me)?|list(?:\s+out)?(?!\s+of\b)|display|i\s+(?:need|want)(?:\s+to\s+(?:find|see|locate|get|open))?"
     r"|i'?m\s+(?:looking|searching)\s+for|looking\s+for|searching\s+for"
     r"|where\s+(?:is|are|was|were)|where\s+did\s+i\s+(?:put|save|keep|store|leave|write|find))\b"
 )

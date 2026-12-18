@@ -268,7 +268,7 @@ def test_an_interpreted_task_previews_the_checked_reading_and_needs_a_yes(db, fo
     llm = ScriptedLLM(out("task", task="move", search_text="the first two", destination=str(dest)))
     session = _task_session(llm, db, folder, tmp_path)
     shown = turn(session, "/list txt files")
-    preview = turn(session, f"could you put the first two into {dest} please")
+    preview = turn(session, f"could you move the first two over into {dest} please")  # "over" defeats the parser
     assert isinstance(preview, TaskPreviewOutcome) and preview.read_as == f'move the first two to "{dest}"'
     assert len(preview.preview.plan.operations) == 2 and preview.preview.approvable
     expected = sorted(os.path.basename(r.document.path) for r in shown.result_set.items[:2])

@@ -61,6 +61,18 @@ _RULE_WORDS = {"numbering": "number", "number": "number", "numbers": "number", "
                "replacing": "replace"}
 _RENAME = re.compile(r"^rename\s+(?P<items>.+)$", re.I)
 _PLACE = re.compile(r"^(?P<verb>move|copy|gather|collect)\s+(?P<items>.+)$", re.I)
+# "create a folder containing all Markdown files", "make a folder including all named MD_TEST" (D-135): a new
+# folder with files in it is a move into a new folder; its name is asked when it is not given.
+_FOLDER_WITH = re.compile(
+    r"^(?:create|make|build|set\s+up)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)"
+    r"(?:\s+(?:called|named)\s+(?P<name>\"[^\"]+\"|'[^']+'|\S+))?"
+    r"\s+(?:containing|with|including|holding|that\s+(?:has|contains|holds)|to\s+(?:hold|keep|store))\s+(?P<items>.+?)"
+    r"(?:\s*,?\s+(?:and\s+)?(?:called|named|call\s+it|name\s+it)\s+(?P<name2>.+))?$", re.I)
+# Words around a name given as an answer ("I want you to name the folder MD TEST", "call it All_PDFs").
+_NAME_LEAD = re.compile(r"^(?:(?:i\s+(?:want|would\s+like|'d\s+like)\s+(?:you\s+)?to\s+|please\s+|let'?s\s+|just\s+)?"
+                        r"(?:name|call)\s+(?:it|the\s+(?:new\s+)?folder|that|this|them)\s+(?:as\s+)?"
+                        r"|(?:it\s+should\s+be\s+|make\s+it\s+|let\s+it\s+be\s+)?(?:called|named)\s+"
+                        r"|(?:the\s+)?name\s+(?:is|should\s+be|will\s+be)\s+)", re.I)
 
 
 @dataclass(frozen=True)
@@ -139,6 +151,23 @@ def clarify(text: str) -> TaskQuestion | str | None:
     return None
 
 
+def folder_with(text: str) -> TaskQuestion | str | None:
+    """A new folder holding files: the completed move command when the name is given, the name question when it
+    is not, or None (not this form, or the files can't be read: the usual rules apply)."""
+    match = _FOLDER_WITH.match(_body(text))
+    if match is None:
+        return None
+    items = re.sub(r"\s+(?:in|inside)\s+it$", "", match.group("items").strip(), flags=re.I)
+    if not (re.match(r"^(?:all|every)\b", items, re.I) or parse_selection(syntax._whole(items)) is not None):
+        return None  # "a folder with a long name": not files
+    name = match.group("name") or match.group("name2")
+    if name:
+        value = _text_value(name)
+        return f"move {items} to a new folder called {value}" if value else None
+    return TaskQuestion(text, f"move {items} to a new folder called {{name}}",
+                        (Slot("name", "What should the new folder be called?"),), (("items", items),))
+
+
 def _normal(reply: str) -> str:
     text = re.sub(r"[.!?,]+$", "", reply.strip().lower())
     text = re.sub(r"^(?:just\s+|please\s+|pls\s+|ok\s+|okay\s+)*(?:sort\s+|do\s+it\s+|organi[sz]e\s+)?(?:them\s+|it\s+)?",
@@ -184,7 +213,8 @@ def accepts(question: TaskQuestion, reply: str) -> bool:
 
 def _text_value(reply: str) -> str | None:
     """Free text for a command: quoted when it has spaces. A double quote inside cannot be passed on."""
-    value = syntax._unquote(reply.strip())
+    value = _NAME_LEAD.sub("", reply.strip()).strip()
+    value = syntax._unquote(re.sub(r"(?<=\S)[.!?]+$", "", value).strip())  # a sentence's end is never part of a name
     if not value or '"' in value:
         return None
     return f'"{value}"' if re.search(r"\s", value) else value

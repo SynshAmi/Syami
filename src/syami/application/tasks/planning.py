@@ -272,6 +272,14 @@ def _transfer(builder: _Builder, kind: str) -> None:
             builder.issue("no_space", "There is not enough free space at the destination for this.", folder)
     if recycle_items:
         builder.recycle_checks = _recycle_checks(builder, recycle_items, cross_move=True)
+    if spec.then_remove and kind == "move" and builder.check_path(spec.then_remove, "source"):
+        # Last, after every move: the executor removes it only if nothing is left inside (D-135), never its content.
+        fp = fsops.try_fingerprint(spec.then_remove)
+        if fp is None or not fp.is_dir:
+            builder.issue("missing", "The folder to remove is not there.", spec.then_remove)
+        else:
+            builder.add(kind=OperationKind.REMOVE_EMPTY_FOLDER, source=spec.then_remove, destination=None, is_dir=True,
+                        fingerprint=fp, outside_workspaces=builder.outside(spec.then_remove))
 
 
 def _recycle_checks(builder: _Builder, items: list[tuple[str, int]], cross_move: bool) -> list[RecycleCheck]:
