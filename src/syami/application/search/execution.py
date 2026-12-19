@@ -312,14 +312,30 @@ class SearchCoordinator:
             connection.close()
 
     def asks_for_complete_set(self, raw_query: str, answers: Mapping[int, str] | None = None) -> bool:
-        """A typed search that is a complete selection in plain words (D-100): it starts with "all"/"every", or
-        every criterion is hard ("only MD files", D-135), and its membership is defined by file details only (no
-        topic words, no vague signal). Cheap: plans the query, touches no index."""
+        """A typed search that is a complete selection (D-100, amended by D-136 with the owner's approval): its
+        membership is defined by exact file details only ("txt files in Portfolio_Site", "all images in Downloads",
+        "pdf files modified in 2024"): no topic words, no vague signal ("large", "recent"). With or without
+        "all"/"every". Cheap: plans the query, touches no index."""
         plan = self._plan(raw_query, dict(answers or {}))
-        selects = (any(s.role == "quantifier" for s in plan.spans)
-                   or all(c.enforcement is Enforcement.HARD for c in plan.constraints))
-        return (selects and plan.mode is QueryMode.METADATA_ONLY
+        return (plan.mode is QueryMode.METADATA_ONLY
                 and bool(plan.constraints) and not any(c.vague for c in plan.constraints))
+
+    def details(self, raw_query: str) -> QueryPlan:
+        """The planner's reading of a line (D-136): a refinement checks it names file details only."""
+        return self._plan(raw_query, {})
+
+    def meeting(self, plan: QueryPlan, results: Sequence[SearchResult]) -> set[int]:
+        """The ids of `results` that meet every one of `plan`'s file details (type, dates, size, folder), by the same
+        tests a search applies (D-136): a refinement narrows results already shown, never searches again."""
+        connection = get_connection(self._db_path)
+        try:
+            items = _Constraints(plan, connection).items
+            return {r.document.id for r in results if r.document is not None
+                    and all(holds(i.conditions, {"document_id": r.document.id, "extension": r.document.extension,
+                                                 "size": r.document.size, "created_at": r.document.created_at,
+                                                 "modified_at": r.document.modified_at}) for i in items)}
+        finally:
+            connection.close()
 
     def complete(self, raw_query: str, answers: Mapping[int, str] | None = None) -> SearchResponse | str:
         """A complete metadata selection (ASSISTANT_TASKS_MODELS §5.1, §8.1): every indexed file in the scope

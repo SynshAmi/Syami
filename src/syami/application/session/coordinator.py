@@ -30,7 +30,7 @@ from syami.application import workspaces as ws
 from syami.application.folders import Folder, FolderError, FolderRemoval, list_folders
 from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneSnapshot
-from syami.application.session.router import has_task_structure, route
+from syami.application.session.router import has_task_structure, refers_back, route
 from syami.application.status import IndexStatus, index_status
 from syami.domain.request import Request, RequestKind, Source
 from syami.domain.search import ResponseState, SearchResponse, SearchResult
@@ -532,6 +532,7 @@ class SessionCoordinator:
         self._started = False
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
         self._last_item: tuple[str, int] | None = None  # the one result last looked at ("it", "this file"; D-129)
+        self._last_folder: tuple[str, str] | None = None  # (folder, its listing's handle) last shown by contents (D-136)
         self._models: Any = None  # ModelManager, built on first use
         self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
         self._tasks: Any = tasks  # TaskService (M4), built on first use
@@ -808,6 +809,13 @@ class SessionCoordinator:
         """A free-form turn goes through the interpreter when the language model can run; its validated
         request is dispatched like any other. Anything that goes wrong falls back to the deterministic
         path: the user's words are searched (§2 rule 4)."""
+        if request.kind not in (RequestKind.COMMAND, RequestKind.APPROVE, RequestKind.REJECT) \
+                and (renamed := self._renamed_destination(request.text)) is not None:
+            return renamed  # "no wait, name it Selected_Files": the pending plan with that name, a new preview
+        if request.kind is RequestKind.SEARCH and not request.everywhere:
+            read = self._workspace_reading(request.text)
+            if read is not None:  # the workspace's own folders and the latest results settle it: no model needed
+                return read
         if not self.interpreter_will_run(request):
             if request.kind is RequestKind.SEARCH and request.source is Source.FAST_PATH:
                 honest = self._not_a_search(request)
@@ -846,6 +854,10 @@ class SessionCoordinator:
             # a search, whatever the model read; only the results are shown.
             logger.info("A chat or off-topic reading of a search line the user's files are about: searched instead.")
             return self._dispatch(request)
+        if request.kind is RequestKind.SEARCH and interpreted.kind is RequestKind.SEARCH \
+                and not interpretation.shown_search \
+                and (honest := self._not_a_search(request)) is not None:
+            return honest  # a new search (not a refinement) of an open question about something else: honest, as model off
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "refine_unclear":
             return Message("refine_unclear", {"previous": interpreted.args[0] if interpreted.args else ""})
         if interpreted.kind is RequestKind.COMMAND and interpreted.command == "undo_unavailable":
@@ -922,11 +934,14 @@ class SessionCoordinator:
 
             if not request.everywhere and (description := visual_query(text)) and self.vision() is not None:
                 return self._visual_search(description)  # "photos of a beach": image content (M7)
+            if not request.everywhere:
+                text = self._folder_filter(text)  # "Word documents in Archive": a folder of the workspace (D-136)
             if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(text):
-                # "all images in Downloads": a complete set, so "move them" can act on all of it (D-100).
+                # "all images in Downloads", "txt files in Notes": a complete set, so "move them" acts on all (D-100, D-136)
                 listed = self._list(text)
-                if isinstance(listed, SearchOutcome):
-                    return listed
+                if isinstance(listed, SearchOutcome) and (listed.result_set.items or listed.result_set.response.clarification
+                                                          or re.search(r"\b(?:all|every)\b", text, re.I)):
+                    return listed  # an empty list for plain details: the ranked search shows the closest files
                 if isinstance(listed, Message) and listed.code != "list_not_complete":
                     return listed  # e.g. the rescan failed: stated, never silently downgraded
             return self._run_search(text, {}, False, None, everywhere=request.everywhere)
@@ -937,9 +952,11 @@ class SessionCoordinator:
                 self._pending = None
             return Message("cancelled")
         if kind is RequestKind.REFERENCE_ACTION:
+            if request.args[:1] == ("filter",) and (refined := self._refine(request.text)) is not None:
+                return refined  # "exclude Archive": the workspace's Archive folder, not archive files (D-136)
             if request.args[:1] != ("narrow",):
                 return self._reference(request.args)
-            outcome = self._narrow(*(request.args[1:] + ("", ""))[:2])
+            outcome = self._refine(request.text) or self._narrow(*(request.args[1:] + ("", ""))[:2])
             if outcome is None:  # "only the recent ones" names no file: read as typed (the model, or a search)
                 return self._interpret_and_dispatch(Request(RequestKind.SEARCH, request.source, request.text,
                                                             search_text=request.text, free_form=True))
@@ -1101,23 +1118,41 @@ class SessionCoordinator:
             self._pending = result_set if asking else None
         return SearchOutcome(result_set, refined_from, 0, self._roots())
 
-    _IN_FOLDER = re.compile(r"\s+(?:in|inside|from|under|within)\s+(?:the\s+|my\s+)?(?P<name>\"[^\"]+\"|'[^']+'|"
-                            r"[\w.&+-]+(?:\s+[\w.&+-]+){0,2}?)(?:\s+folder)?\s*$", re.I)
+    _PLACE_WORD = re.compile(r"\"[^\"]+\"|'[^']+'|[\w.&+-]+")
+    _LEADS = ("in", "inside", "from", "under", "within")
 
-    def _folder_filter(self, text: str) -> str:
-        """"pdf files in Inbox" -> "pdf files in:"Inbox"" when a folder of that name exists in the workspace (D-131):
-        a list names its folder as a file detail. The planner alone reads a bare "in Inbox" as topic words (only
-        "in the Inbox folder" is a folder to it), so a list by folder was refused as not complete."""
-        match = self._IN_FOLDER.search(text)
-        if match is None or re.search(r"\b(?:in|folder):", text, re.I):
+    def _folder_filter(self, text: str, bare: bool = False) -> str:
+        """"pdf files in Inbox" -> "pdf files in:"Inbox"" when a folder of that name exists in the workspace (D-131;
+        any position and in searches too, D-136). The planner alone reads a bare "in Inbox" as topic words (only "in
+        the Inbox folder" is a folder to it). With `bare` (a refinement: "exclude Archive") no "in" is needed. A year
+        stays a date ("from 2024", D-011) unless "folder" follows it; a name that is also part of the workspace's own
+        path would match every file, so it is left as words. One folder per line."""
+        if re.search(r"\b(?:in|folder):", text, re.I):
             return text
-        name = match.group("name").strip("\"'")
         places = self._places()
-        found = places.folders_named(name)
-        above = any(name.casefold() in (part.casefold() for part in re.split(r"[\\/]", root)) for root in places.roots)
-        if not found or above:  # "above": the name is also in the workspace's own path, so it would match every file
+        names = _folder_names(places.roots)
+        if not names:
             return text
-        return f"{text[:match.start()]} in:\"{os.path.basename(found[0])}\""
+        above = {part.casefold() for root in places.roots for part in re.split(r"[\\/]", root)}
+        words = list(self._PLACE_WORD.finditer(text))
+        for i in range(len(words)):
+            lead = next((j for j in (i - 1, i - 2) if j >= 0 and words[j].group(0).lower() in self._LEADS
+                         and all(w.group(0).lower() in ("the", "my") for w in words[j + 1:i])), None)
+            if lead is None and not bare:
+                continue
+            for k in (3, 2, 1):
+                group = words[i:i + k]
+                if len(group) < k:
+                    continue
+                name = text[group[0].start():group[-1].end()].strip("\"'")
+                folder_said = i + k < len(words) and words[i + k].group(0).lower() == "folder"
+                if (re.fullmatch(r"(?:19|20)\d\d", name) and not folder_said) or name.casefold() in above \
+                        or name.casefold() not in names:
+                    continue
+                begin = words[lead].start() if lead is not None else group[0].start()
+                finish = words[i + k].end() if folder_said else group[-1].end()
+                return f"{text[:begin]}in:\"{names[name.casefold()]}\"{text[finish:]}"
+        return text
 
     def _rescan_scope(self, scope: Any) -> Message | None:
         """Rescan the scanned folders (scan scopes) that cover the workspace, as the background lane does, so a
@@ -1396,6 +1431,73 @@ class SessionCoordinator:
                 if r.document is not None and word in os.path.basename(r.document.path).casefold()]
         return self._derive(target, keep, f"{target.handle} · names with \"{words}\"") if keep else None
 
+    _CONTAINS = re.compile(r"^what(?:'s|\s+is|\s+are)?\s+(?:in|inside)\s+(?:the\s+|my\s+)?(?P<name>.+?)[\s?.!]*$", re.I)
+    _FILLER = frozenset("the a an ones one files file items those these them it that this of from in inside under within "
+                        "anything everything stuff what whats is are s please me show all any folder there here".split())
+
+    def _workspace_reading(self, text: str) -> Outcome | None:
+        """A line the workspace itself settles (D-136), before any model: "what's in PH120_Physics" names one of its
+        folders (its contents), or the line refines the latest results. None: read as typed."""
+        match = self._CONTAINS.match(text.strip())
+        if match is not None and _unquote_name(match.group("name")).casefold() in _folder_names(self._places().roots):
+            return self._contents(match.group("name"))
+        return self._refine(text)
+
+    def _refine(self, text: str) -> Outcome | None:
+        """A follow-up refining the latest results (D-136): "just those from Finance", "narrow to 2025", "exclude
+        Archive", "what about Word documents?", "drop the folder filter". The opening cue says how; the rest must be
+        file details only: what the planner reads (types, dates, sizes), the workspace's own folders, and a bare year
+        (created, D-011). Keeping and leaving out filter the latest set (a complete list stays complete); a switch or a
+        widening is a new search that carries the earlier details forward, and so is keeping on a ranked set (it is not
+        every match). None: not a refinement."""
+        from syami.application.session.router import refinement
+        from syami.domain.query_plan import Field
+
+        sets = self._sets()
+        found = refinement(text) if sets else None
+        if found is None:
+            return None
+        how, rest = found
+        latest = sets[-1]
+        searcher = self._searcher(self._scope(False))
+        if how == "widen":  # "everywhere, not just Reports": the same details without the folder
+            folder = re.search(r'\bin:"([^"]*)"', latest.search_text, re.I)
+            said = set(re.findall(r"[\w']+", rest.lower())) - self._FILLER - {"just", "only", "not", "filter"}
+            if folder is None or said - set(re.findall(r"[\w']+", folder.group(1).lower())):
+                return None
+            wider = re.sub(r'\s*\bin:"[^"]*"', "", latest.search_text).strip()
+            return self._dispatch(Request(RequestKind.SEARCH, Source.FAST_PATH, wider, search_text=wider))
+        details = self._folder_filter(rest, bare=True)
+        if not re.search(r"\b(?:modified|edited|changed|updated|saved|created|made)\b", details, re.I):
+            details = re.sub(r"\b(?:in\s+|from\s+)?((?:19|20)\d\d)\b", r"created in \1", details, count=1)
+        plan = searcher.details(details)
+        leftover = set(re.findall(r"[\w']+", plan.topic.lexical_text.lower())) - self._FILLER
+        if leftover or not plan.constraints or any(c.vague for c in plan.constraints) or plan.quoted_phrases:
+            return None
+        if how == "keep" and not refers_back(rest) and any(c.field is Field.TYPE for c in plan.constraints):
+            return None  # "only pdfs" alone may be a new request ("Only MD files", D-135): read as typed
+        if how == "switch":
+            fields = {c.field for c in plan.constraints}
+            earlier = searcher.details(latest.search_text)
+            kept = [c.evidence.span for c in earlier.constraints if c.field not in fields]
+            carried = " ".join(earlier.normalised[span.start:span.end] for span in kept)
+            topic = earlier.topic.lexical_text.strip()
+            new = " ".join(part for part in (details, carried, topic) if part)
+            return self._dispatch(Request(RequestKind.SEARCH, Source.FAST_PATH, new, search_text=new))
+        if how == "keep" and latest.kind != "complete":  # a ranked set is not every match: search with the detail added
+            new = f"{latest.search_text} {details}".strip()
+            return self._dispatch(Request(RequestKind.SEARCH, Source.FAST_PATH, new, search_text=new))
+        meets = searcher.meeting(plan, latest.items)
+        keep = [n for n, r in enumerate(latest.items, 1)
+                if r.document is not None and (r.document.id in meets) == (how == "keep")]
+        outcome = self._derive(latest, keep, f"{latest.handle} {'·' if how == 'keep' else 'without'} {rest.strip()}")
+        if how == "keep" and isinstance(outcome, SearchOutcome):  # its text carries the details to a later switch
+            narrowed = replace(outcome.result_set, search_text=f"{latest.search_text} {details}".strip())
+            with self._lock:
+                self._result_sets = [narrowed if s.handle == narrowed.handle else s for s in self._result_sets]
+            outcome = replace(outcome, result_set=narrowed)
+        return outcome
+
     def _exclude_items(self, phrase_text: str) -> Outcome:
         from syami.application.session.references import ReferenceProblem, parse_selection, resolve
 
@@ -1460,7 +1562,7 @@ class SessionCoordinator:
         if isinstance(single, Message):
             return single
         target, number, result = single
-        self._last_item = (target.handle, number)
+        self._last_item, self._last_folder = (target.handle, number), None
         connection = get_connection(self.db_path)
         try:
             row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
@@ -1561,6 +1663,7 @@ class SessionCoordinator:
         result_set = replace(result_set, response=replace(result_set.response, results=direct))
         with self._lock:
             self._result_sets = [result_set if s.handle == result_set.handle else s for s in self._result_sets]
+            self._last_folder = (folder, result_set.handle)  # "rename that folder", "move it to ..." next
         return replace(listed, result_set=result_set, folder=folder, folders=folders)
 
     def _folder_tree(self, name: str, depth: int = 4, limit: int = 300) -> Outcome:
@@ -1619,16 +1722,30 @@ class SessionCoordinator:
         return Places(tuple(root.path for root in active.roots) if active is not None else ())
 
     _PRONOUN = re.compile(r"^(?P<verb>(?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash))\s+"
-                          r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|the\s+file)\b", re.I)
+                          r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|"
+                          # "the file" alone is the last item; "the file trip_plan.xlsx" names one (D-136)
+                          r"the\s+file(?=\s+(?:to|as|into|in|inside|from|out|back)\b|[\s.!?]*$)|"
+                          r"(?P<folder>(?:this|that|the\s+same)\s+folder))\b", re.I)
 
     def _with_last_item(self, text: str) -> str | None:
         """"move it to …", "copy this file into …": the one file last looked at (details, open, a follow-up
         question) or the only result of the latest search, written as its reference so the preview names it
         (D-129). None when there is no such file: Syami asks which one instead of guessing."""
-        match = self._PRONOUN.match(text.strip())
+        from syami.application.tasks.syntax import task_body
+
+        body = task_body(text)  # "call this folder X" is "rename this folder to X" (D-136)
+        match = self._PRONOUN.match(body)
         if match is None:
             return text
+        text = body
         latest = self.latest()
+        shown = self._last_folder
+        it = match.group("it").lower() == "it"
+        if shown is not None and (match.group("folder") or (it and latest is not None and latest.handle == shown[1])):
+            # the folder whose contents were just listed (D-136): written as its path, which the preview checks
+            return f'{match.group("verb")} "{shown[0]}"' + text.strip()[match.end():]
+        if match.group("folder"):
+            return None
         last = self._last_item
         if last is None and latest is not None and len(latest.items) == 1:
             last = (latest.handle, 1)
@@ -1692,7 +1809,7 @@ class SessionCoordinator:
         if isinstance(single, Message):
             return single
         target, number, result = single
-        self._last_item = (target.handle, number)  # "it", "this file" in the next request (D-129)
+        self._last_item, self._last_folder = (target.handle, number), None  # "it", "this file" next (D-129)
         reference = f"{target.handle}.{number}"
         current = self._current_document(result.document_id)
         indexed_path = result.document.path if result.document is not None else None
@@ -1767,7 +1884,7 @@ class SessionCoordinator:
             text = made
         scoped = parse_scoped(text, self._places())  # "move all PDFs in Inbox to temp" (D-131)
         if isinstance(scoped, TaskParseError):
-            return Message("task_help", {"message": scoped.message})
+            return self._unsettled(text, scoped) or Message("task_help", {"message": scoped.message})
         if scoped is not None:
             return self._scoped_task(scoped, text)
         parsed = parse_task(text, self._places())
@@ -1777,14 +1894,14 @@ class SessionCoordinator:
                 return self._preview_read_as(alternative, text, canonical)
             # The model's reading with one part still missing ("sort Downloads", "add prefix to R2"): only that
             # part is asked; the question keeps the user's own words (M3, D-109).
-            asked = self._ask_or_preview(clarify(canonical), text)
+            asked = self._ask_or_preview(clarify(canonical, self._places()), text)
             if asked is not None:
                 return asked
         if parsed is None:
             return Message("task_unavailable", {"task": word or "change", "text": text})
         if isinstance(parsed, TaskParseError):
             # one missing part (a sort key, rename rule, name or destination) is asked
-            asked = self._ask_or_preview(clarify(text), text)
+            asked = self._ask_or_preview(clarify(text, self._places()), text) or self._unsettled(text, parsed)
             if asked is not None:
                 return asked
             return Message("task_help", {"message": parsed.message})
@@ -1850,6 +1967,42 @@ class SessionCoordinator:
     def _preview_read_as(self, parsed, text: str, command: str) -> Outcome:
         outcome = self._task_preview(parsed, text)
         return replace(outcome, read_as=command) if isinstance(outcome, TaskPreviewOutcome) else outcome
+
+    def _unsettled(self, text: str, error) -> Outcome | None:
+        """A place the parser could not settle, asked as a question (D-136): make a missing folder, or which of
+        several same-named items. None when the error is of another kind."""
+        from syami.application.tasks.clarify import unsettled
+
+        if self.latest() is None and self._last_item is None and refers_back(text):
+            return None  # "move these to Nowhere" with nothing shown: the files are the problem, not the place
+        if error.described:  # "copy the budget spreadsheet to temp": search for it, never guess (D-136)
+            try:
+                found = confident_first(self._searcher(self._scope(False)).search(error.phrase))
+            except Exception as failure:
+                logger.warning("Could not search for the files a task described (%s).", type(failure).__name__)
+                return None
+            from syami.application.tasks.syntax import ParsedTask, TaskType, parse_task
+
+            at = text.lower().rfind(error.phrase.lower())
+            readings = {}  # path -> the task on it; a file already in the destination folder has nowhere to go
+            for result in found.results:
+                if result.strength == "weak" or result.document is None:
+                    continue
+                path = result.document.path
+                parsed = parse_task(f'{text[:at]}"{path}"{text[at + len(error.phrase):]}', self._places())
+                if isinstance(parsed, ParsedTask) and not (
+                        parsed.task_type in (TaskType.MOVE, TaskType.COPY) and parsed.destination
+                        and os.path.normcase(os.path.dirname(path)) == os.path.normcase(parsed.destination)):
+                    readings[path] = parsed
+            if len(readings) == 1:  # one confident match: its ordinary preview, which still needs the yes
+                return self._task_preview(next(iter(readings.values())), text)
+            error = replace(error, candidates=tuple(readings)[:6])
+        question = unsettled(text, error, self._places().roots)
+        if question is None:
+            return None
+        with self._lock:
+            self._task_question, self._pending = question, None
+        return TaskQuestionOutcome(question)
 
     def _ask_or_preview(self, clarified, text: str) -> Outcome | None:
         """A follow-up question (kept pending) or, for a complete command, its preview; None if neither."""
@@ -2021,6 +2174,42 @@ class SessionCoordinator:
             return Message("reference_problem", {"message": resolved.message, "code": resolved.code}, error=True)
         return resolved  # type: ignore[return-value]
 
+    _NEW_NAME = re.compile(
+        r"^(?:(?:no|nope|wait|actually|sorry|oh|hmm|rather|ok|okay)[,!.]?\s+)*"
+        r"(?:(?:please\s+)?(?:name|call)\s+(?:it|that|the\s+(?:new\s+)?folder|that\s+folder|the\s+new\s+one)"
+        r"|(?:change|make)\s+the\s+(?:folder\s+)?name|make\s+(?:it|that\s+folder|the\s+(?:new\s+)?folder)|the\s+(?:folder\s+)?name\s+(?:should\s+be|is))\s+"
+        r"(?:to\s+)?(?P<name>\"[^\"]+\"|[^\s\"]+)(?:\s+instead)?[.!]?$", re.I)
+
+    def _renamed_destination(self, text: str) -> Outcome | None:
+        """A correction of the name in the preview waiting for a yes (D-136): the new folder it would create
+        ("no wait, name it Selected_Files") or a rename's new name ("actually call it notes.md"). The same plan with
+        that name is previewed again and needs its own yes; anything else returns None (the plan is dropped)."""
+        from syami.application.tasks.syntax import _safe_name, _unquote
+        from syami.domain.tasks import TaskType
+
+        with self._lock:
+            pending = self._confirm
+        match = self._NEW_NAME.match(text.strip())
+        if pending is None or pending[0] != "task" or match is None:
+            return None
+        task = pending[1]
+        spec, name = task.spec, _unquote(match.group("name"))
+        if spec.task_type is TaskType.RENAME:
+            destination = name
+        else:
+            created = {_key(o.destination) for o in task.preview.plan.operations
+                       if o.kind.value == "create_folder" and o.destination}
+            if spec.destination is None or _key(spec.destination) not in created:
+                return None  # only a folder this plan would make can be renamed here
+            destination = os.path.join(os.path.dirname(spec.destination), name)
+        if not _safe_name(name):
+            return Message("task_help", {"message": f'"{name}" isn\'t a name Syami can use. Use letters, numbers and '
+                                                    "spaces."})
+        fresh = self.tasks.preview(replace(spec, destination=destination, text=text))
+        with self._lock:
+            self._confirm = ("task", fresh) if fresh.preview.approvable else None
+        return TaskPreviewOutcome(fresh, read_as=f"the same {spec.task_type.value}, with the name {name}")
+
     def _run_task(self, pending) -> Outcome:
         """Approved: revalidate, then execute under the journal. Indexing pauses meanwhile (D-084)."""
         from syami.application.tasks.journal import DuplicateExecution
@@ -2034,10 +2223,19 @@ class SessionCoordinator:
         except DuplicateExecution:
             return Message("task_already_ran", error=True)
         if isinstance(outcome, StalePreview):
-            if outcome.fresh.preview.approvable:
+            fresh, reason = outcome.fresh, outcome.reason
+            gone = {_key(i.path) for i in fresh.preview.blocking if i.code == "missing" and i.path}
+            selection = fresh.spec.selection
+            if gone and selection is not None and len(gone) == len(fresh.preview.blocking):
+                # only picked files that no longer exist block it: the plan without them, said, and a new yes (D-136)
+                kept = tuple(i for i in selection.items if _key(i.path) not in gone)
+                if kept:
+                    fresh = self.tasks.preview(replace(fresh.spec, selection=replace(selection, items=kept)))
+                    reason += f"; {len(gone)} of the files {'is' if len(gone) == 1 else 'are'} gone and left out"
+            if fresh.preview.approvable:
                 with self._lock:
-                    self._confirm = ("task", outcome.fresh)
-            return TaskPreviewOutcome(outcome.fresh, outcome.reason)
+                    self._confirm = ("task", fresh)
+            return TaskPreviewOutcome(fresh, reason)
         self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
         report = TaskReportOutcome(outcome)
         self._notice_sort_habit(pending, outcome)  # after the task, never part of it (M5)
@@ -3023,6 +3221,24 @@ def _maybe_answer(text: str) -> bool:
     from syami.application.preferences import read_instructions
 
     return task_word(stripped) is None and not read_instructions(stripped)
+
+
+def _folder_names(roots: tuple[str, ...], depth: int = 3) -> dict[str, str]:
+    """Every folder name (case-folded -> as on disk) under `roots`, as deep as Places looks (D-136)."""
+    names: dict[str, str] = {}
+    frontier = [(root, 0) for root in roots]
+    while frontier:
+        folder, level = frontier.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False) and not entry.is_junction() and not entry.name.startswith("."):
+                names.setdefault(entry.name.casefold(), entry.name)
+                if level + 1 < depth:
+                    frontier.append((entry.path, level + 1))
+    return names
 
 
 def _unquote_name(text: str) -> str:

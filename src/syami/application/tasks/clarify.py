@@ -14,6 +14,7 @@ undo are unchanged. Nothing is ever guessed: no default key, rule, name or desti
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import os
 import re
 
 from syami.application.session.references import parse_selection
@@ -68,6 +69,11 @@ _FOLDER_WITH = re.compile(
     r"(?:\s+(?:called|named)\s+(?P<name>\"[^\"]+\"|'[^']+'|\S+))?"
     r"\s+(?:containing|with|including|holding|that\s+(?:has|contains|holds)|to\s+(?:hold|keep|store))\s+(?P<items>.+?)"
     r"(?:\s*,?\s+(?:and\s+)?(?:called|named|call\s+it|name\s+it)\s+(?P<name2>.+))?$", re.I)
+# "make a folder Batch_Z and move them there", "create a folder Basket and put all the pdfs from Archive in it" (D-136)
+_FOLDER_THEN = re.compile(
+    r"^(?:create|make|build|set\s+up)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)\s+(?:called\s+|named\s+)?"
+    r"(?P<name>\"[^\"]+\"|'[^']+'|[^\s,]+)\s*,?\s+(?:and\s+)?(?:then\s+)?(?P<verb>move|copy|put|place)\s+(?P<items>.+?)"
+    r"\s+(?:there|in(?:to)?\s+(?:it|there))$", re.I)
 # Words around a name given as an answer ("I want you to name the folder MD TEST", "call it All_PDFs").
 _NAME_LEAD = re.compile(r"^(?:(?:i\s+(?:want|would\s+like|'d\s+like)\s+(?:you\s+)?to\s+|please\s+|let'?s\s+|just\s+)?"
                         r"(?:name|call)\s+(?:it|the\s+(?:new\s+)?folder|that|this|them)\s+(?:as\s+)?"
@@ -98,13 +104,13 @@ class TaskQuestion:
 
 
 def _body(text: str) -> str:
-    return syntax._POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+    return syntax.task_body(text)
 
 
-def _items_ok(text: str, folders: bool = False) -> bool:
+def _items_ok(text: str, folders: bool = False, places: syntax.Places | None = None) -> bool:
     if folders:
-        return not isinstance(syntax._sort_items(text), syntax.TaskParseError)
-    return not isinstance(syntax._items(syntax._whole(text)), syntax.TaskParseError)
+        return not isinstance(syntax._sort_items(text, places), syntax.TaskParseError)
+    return not isinstance(syntax._items(syntax._whole(text), places), syntax.TaskParseError)
 
 
 def _single(items: str) -> bool:
@@ -116,26 +122,26 @@ def _single(items: str) -> bool:
     return len(phrase.numbers) == 1 and not (phrase.all_items or phrase.first or phrase.last)
 
 
-def clarify(text: str) -> TaskQuestion | str | None:
+def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | str | None:
     """The question to ask for an incomplete task in `text`, or None when nothing (or more than one thing) is
     missing, or the files themselves cannot be read: then the parser's explanation stands. A rule that needs no
     text ("rename R2 by date") gives its complete command instead."""
     body = _body(text)
     if match := (_RENAME_BY.match(body) or _ADD_AFFIX.match(body)):
         items, rule = match.group("items").strip(), _RULE_WORDS[match.group("rule").lower()]
-        if _items_ok(items):
+        if _items_ok(items, places=places):
             template, more = _RENAME_FORMS[rule]
             if not more:
                 return template.format(items=items)
             return TaskQuestion(text, template, tuple(Slot(name, prompt) for name, prompt in more), (("items", items),))
     if (match := _SORT_NO_KEY.match(body)) and not re.search(r"\bby\b", body, re.I):
         items = re.sub(r"^out\s+", "", match.group("items"), flags=re.I)
-        if _items_ok(items, folders=True):
+        if _items_ok(items, folders=True, places=places):
             return TaskQuestion(text, f"sort {items} by {{key}}",
                                 (Slot("key", f"How should I sort {items}?", SORT_KEYS),), (("items", items),))
     if (match := _RENAME.match(body)) and not syntax._RENAME_TO.search(match.group("items")):
         items = _MANNER.sub("", match.group("items")).strip()
-        if items and _items_ok(items):
+        if items and _items_ok(items, places=places):
             if _single(items):
                 return TaskQuestion(text, "rename {items} to {name}",
                                     (Slot("name", "What should the new name be?"),), (("items", items),))
@@ -143,7 +149,7 @@ def clarify(text: str) -> TaskQuestion | str | None:
                                 (("items", items),))
     if (match := _PLACE.match(body)) and syntax._DEST.search(" " + match.group("items")) is None:
         items = _VAGUE_PLACE.sub("", match.group("items")).strip()
-        if items and _items_ok(items):
+        if items and _items_ok(items, places=places):
             verb = "move" if match.group("verb").lower() in ("gather", "collect") else match.group("verb").lower()
             return TaskQuestion(text, f"{verb} {{items}} to {{dest}}",
                                 (Slot("dest", "Which folder should they go to? A full path (D:\\Archive) or a known "
@@ -151,9 +157,50 @@ def clarify(text: str) -> TaskQuestion | str | None:
     return None
 
 
+_MAKE_IT = ("make a new one", "make one", "make it", "create it", "create one", "new one", "new folder", "a new folder",
+            "make a new folder", "create a new folder", "create a new one", "create the folder", "make the folder",
+            "create that folder", "make that folder", "create it please", "yes", "yes please", "sure", "ok", "okay")
+
+
+def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -> TaskQuestion | None:
+    """A question for a place the parser could not settle (D-136), or None: a destination folder that is not there
+    (make it, a new folder by that name: D-129 asks, never creates unasked), or a name with several matches (which
+    one, answered by a folder in its path: "the one in Inbox"). The answer completes the user's own words, read by the
+    same parser: the preview and the yes are unchanged."""
+    if not error.phrase:
+        return None
+    at = text.lower().rfind(error.phrase.lower())
+    if at < 0:
+        return None
+    escaped = [part.replace("{", "{{").replace("}", "}}") for part in (text[:at], text[at + len(error.phrase):])]
+    template = escaped[0] + "{place}" + escaped[1]
+    name = syntax._unquote(error.phrase)
+    if error.described and not error.candidates:
+        return None  # files described but none found: the parser's explanation stands
+    if not error.candidates:
+        if not syntax._safe_name(name) or not roots:
+            return None
+        return TaskQuestion(text, template, (Slot("place", f'There\'s no folder called "{name}" in your workspace. Make '
+                                                          "a new one?", ((f'a new folder called "{name}"',
+                                                                          f"make a new folder called {name}", _MAKE_IT),)),))
+    options = []
+    for path in error.candidates[:6]:
+        root = next((r for r in roots if os.path.normcase(path).startswith(os.path.normcase(r.rstrip("\\/")) + os.sep)), "")
+        parts = os.path.relpath(os.path.dirname(path), root).split(os.sep) if root else []
+        words = tuple(p.lower() for p in parts if p not in (".", ""))
+        words = (words or ("workspace",)) + ((os.path.splitext(os.path.basename(path))[0].lower(),) if error.described else ())
+        options.append((f'"{path}"', os.path.relpath(path, root) if root else path, words))
+    prompt = f'Which file do you mean by "{name}"?' if error.described else f'There are {len(options)} called "{name}". Which one?'
+    return TaskQuestion(text, template, (Slot("place", prompt,
+                                              tuple(options)),))
+
+
 def folder_with(text: str) -> TaskQuestion | str | None:
     """A new folder holding files: the completed move command when the name is given, the name question when it
     is not, or None (not this form, or the files can't be read: the usual rules apply)."""
+    if then := _FOLDER_THEN.match(_body(text)):  # the folder named first, then the files put in it
+        value = _text_value(then.group("name"))
+        return f'{then.group("verb").lower()} {then.group("items")} to a new folder called {value}' if value else None
     match = _FOLDER_WITH.match(_body(text))
     if match is None:
         return None

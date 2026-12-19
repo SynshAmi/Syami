@@ -702,10 +702,13 @@ class _Planning:
             first, last = i, i
             extensions, interpretation = entry
             strong = word in V.STRONG_FORMAT_WORDS
-            if first and tokens[first - 1].lower in ("ms", "microsoft", "jupyter") and self.free(tokens[first - 1].start, token.end):
+            if first and (tokens[first - 1].lower in ("ms", "microsoft", "jupyter")
+                          or tokens[first - 1].lower == "plain" and word in ("text", "txt")) \
+                    and self.free(tokens[first - 1].start, token.end):
                 first -= 1
             has_noun = word in V.STRONG_FORMAT_WORDS and word.endswith("s") and word not in ("xls",)
-            if last + 1 < len(tokens) and tokens[last + 1].lower in (V.FILE_NOUNS | {"file", "files"}) \
+            if last + 1 < len(tokens) and (tokens[last + 1].lower in (V.FILE_NOUNS | {"file", "files"})
+                                           or word in V.NOTE_FORMAT_WORDS and tokens[last + 1].lower in ("notes", "note")) \
                     and self.free(tokens[last + 1].start, tokens[last + 1].end) \
                     and not self.text[tokens[last].end:tokens[last + 1].start].strip():
                 follower = tokens[last + 1].lower

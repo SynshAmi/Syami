@@ -172,7 +172,7 @@ def test_plain_searches_never_reach_the_model_and_refinements_do(db, folder):
     session = session_with(llm, db, folder)
     first = turn(session, "kalman filter notes")
     assert isinstance(first, SearchOutcome) and llm.calls == []  # §2 rule 2
-    second = turn(session, "only the ones from 2023")
+    second = turn(session, "only the 2023 ones my lab partner sent")  # not file details only: the model reads it (D-136)
     assert isinstance(second, SearchOutcome) and second.shown_search == "kalman filter notes 2023"
     assert second.result_set.search_text == "kalman filter notes 2023" and second.result_set.handle == "R2"
     assert 'Latest search: R1 "kalman filter notes"' in llm.calls[0][-1]["content"]
@@ -318,3 +318,11 @@ def test_the_real_model_interprets_development_phrases(tmp_path):
         assert reference.kind is RequestKind.REFERENCE_ACTION and reference.args == ("open", "2")
     finally:
         runtime.shutdown()
+
+
+def test_a_question_about_something_else_stays_honest_when_the_model_reads_a_search(db, folder):
+    # D-136: the model-off honesty rule holds whatever the model read; a refinement of shown results is untouched.
+    llm = ScriptedLLM(out("search", search_text="weather Pune today"))
+    session = session_with(llm, db, folder)
+    reply = turn(session, "what's the weather in Pune today?")
+    assert isinstance(reply, Message) and not isinstance(reply, SearchOutcome) and len(llm.calls) == 1

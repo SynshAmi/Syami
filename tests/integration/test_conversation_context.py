@@ -8,7 +8,8 @@ import time
 import pytest
 
 from syami.application.session.coordinator import (
-    Message, PassageOutcome, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskReportOutcome)
+    Message, PassageOutcome, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
+    TaskReportOutcome)
 from syami.application.session.references import parse_selection
 from syami.domain.request import RequestKind
 from syami.infrastructure.filesystem import recycle_bin
@@ -130,8 +131,8 @@ def test_move_to_an_existing_folder_name_or_a_folder_called_x_stays_in_the_works
     assert isinstance(preview, TaskPreviewOutcome)
     assert all(d.startswith(str(root)) for d in destinations(preview))
     say(session, "no")
-    _, asked = say(session, "move 1 to Nowhere")
-    assert isinstance(asked, Message) and not isinstance(asked, TaskPreviewOutcome)
+    _, asked = say(session, "move 1 to Nowhere")  # D-136: asked whether to make it, never made unasked
+    assert isinstance(asked, TaskQuestionOutcome) and not (root / "Nowhere").exists()
 
 
 def test_it_means_the_file_just_looked_at_and_otherwise_syami_asks(work):
@@ -205,4 +206,7 @@ def test_a_folder_name_never_follows_a_junction_out_of_the_workspace(work, tmp_p
     (outside / "Hidden").mkdir()
     say(session, "budget plan")
     _, asked = say(session, "move 1 to Hidden")  # only reachable through the junction
-    assert isinstance(asked, Message) and not isinstance(asked, TaskPreviewOutcome)
+    assert isinstance(asked, TaskQuestionOutcome)  # D-136: "make a new one?", a folder in the workspace
+    _, preview = say(session, "yes")
+    assert isinstance(preview, TaskPreviewOutcome)
+    assert all(d.startswith(str(root)) and "Exit" not in d for d in destinations(preview))

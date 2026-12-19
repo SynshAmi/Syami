@@ -76,6 +76,9 @@ FILE_NOUNS = frozenset({
     "presentations", "slides", "deck", "decks", "sheet", "sheets", "spreadsheet", "spreadsheets",
     "notebook", "notebooks", "page", "pages", "version", "copy", "export", "attachment",
 })
+# Formats whose files are themselves notes (D-136): "Markdown notes", "text notes" name the files; "python notes" stays
+# a topic.
+NOTE_FORMAT_WORDS = frozenset({"markdown", "md", "text", "txt"})
 # File nouns that are also a format: after a format word they join its cue ("PowerPoint slides").
 GENERIC_FILE_NOUNS = frozenset({"file", "files", "document", "documents", "doc", "docs", "notes", "note",
                                 "thing", "things", "stuff", "item", "items"})
@@ -141,6 +144,7 @@ NON_TOPIC_WORDS = frozenset({
     "guess", "maybe", "probably", "perhaps", "possibly", "might", "likely", "just", "only",
     "also", "really", "very", "content", "named", "called", "titled", "again", "that's", "inside",
     "within", "under",
+    "all", "every", "each", "last",  # D-136: "PDFs, all of them", "pdfs last changed in 2025"
 }) | GENERIC_FILE_NOUNS
 
 # Leading request wording removed as a command prefix (§5 invariant).

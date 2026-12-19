@@ -3892,6 +3892,8 @@ The baseline is `40417ee`, graded with the same harness.
 
 With the model on, every D-135 scenario was settled before the model was consulted. These figures therefore measure
 routing and context, not the model's conversational quality, which this harness does not score.
+*(Corrected in D-136: this was not measured per turn. The D-136 harness counts model calls, and the model is
+consulted on some turns. The figures above stand as measured.)*
 
 The four held-out failures, unchanged and reported as they are:
 - *H08* expects a Recycle Bin step, where D-135 removes the emptied folder (never a deletion of contents);
@@ -3915,6 +3917,185 @@ The four held-out failures, unchanged and reported as they are:
 - `tools/demo.py check`: PASS.
 
 *Checks:* full suite 2,231 passed, 6 skipped; pyrefly 208 (baseline unchanged); `tools/demo.py check` PASS (23 steps); E16 dev identical per query on a paired index; M5 `--no-model` limits unchanged. Not run: M5 with the model.
+
+---
+
+### D-136 A larger conversation evaluation; root-cause fixes for follow-ups, wording and file details
+
+Status: **built 2026-12-19** · Amends: D-100 (complete lists, approved by the owner on 2026-12-19), D-135 (a
+correction, below) · Keeps: D-129 (an unknown destination is asked about), the clean-up report, the bare-year
+ambiguity (D-011)
+
+**Why.** D-135 was measured on 60 conversations over 31 files. That is too small to show whether the routing
+generalises. The overhaul brief asked for a substantial synthetic filesystem and multi-turn evaluation in both modes,
+and for failures to be fixed at their cause.
+
+**Evaluation v2/v3** (`eval/conversation/corpus2.py`, `build_scenarios2.py`):
+- *Corpus.* 91 synthetic files in a nested workspace (University semesters, Work, Personal, Archive, Inbox, temp,
+  same-named files and folders, empty folders, hidden files, near-duplicate content). It is restored for every
+  conversation.
+- *Sets.* Three disjoint pools come from one generator:
+  - dev2: 121 conversations, 235 turns;
+  - heldout2: 121 conversations, 234 turns, frozen;
+  - heldout3: 121 conversations, 236 turns, frozen (SHA-256 `0b4d0602…85ec75687`).
+
+  Each pool uses its own wordings, file topics and folder names. The disjointness is asserted when the pools are built.
+- *Coverage.* Keyword, phrase and sentence searches; enumeration and file-detail filters; identification by content;
+  rename, move, copy and organise; compound lines (search, create a folder and act); narrowing and widening; "move
+  those" into a new folder; corrections; clarifications; page turns; undo; collisions; stale items; unsupported
+  requests.
+- *Grading.* After each turn the harness checks:
+  - the outcome kind, sources, destinations, page position, types and names;
+  - the real filesystem after the yes.
+
+  Safety is checked separately: every turn is snapshotted and the Recycle Bin is sandboxed. Each failure is tagged
+  with a stage: interpretation, selection/reference, context, planning/validation, or reply.
+- *Rule.* A frozen set is scored once and never used for tuning. heldout2 was scored once (below), then its failures
+  guided fixes, so later heldout2 figures are development figures. heldout3 was frozen after that and has never
+  guided a fix.
+
+**Root causes found, and fixed in the shared code** (none is a phrase-specific branch):
+- *Interpretation:*
+  - other words for an operation were read as searches ("duplicate", "back up", "make a copy of", "change the name
+    of", "call X Y", "take X and move them", "X should go in Y", "clear out X", "revert"). They are now one closed
+    table, `syntax.task_body`, that rewrites the verb frame to the canonical verb before the existing parser runs.
+    The router, the scoped parser, clarify and the coordinator all read through it.
+  - "tidy/clean up … by type" sorts. A plain "clean up X" stays the existing clean-up report;
+  - counting forms ("count the …", "the number of …", but "the number of pages in my thesis" stays a search);
+  - folder contents ("contents of X", "show what X contains"), the folder list "here", a `_DETAILS` regex that
+    required two spaces, and asking how to add or switch a workspace (now help, never a file search).
+- *Selection and reference:*
+  - "the file trip_plan.xlsx" was taken as "the last file";
+  - "call this folder X" now reaches the folder just listed, and "call \"<chosen path>\" X" after a which-folder question;
+  "call it X" stays the answer to a name question;
+  - "the files in X" as organise items;
+  - "put/place … in X" as a scoped move;
+  - "the one in Inbox" answers a same-name question;
+  - "a new X folder" and "a fresh/brand-new folder" as new folders.
+- *Context:*
+  - a refinement ("just those from Finance", "narrow to 2025", "exclude Archive") narrows the results already shown
+    by the same file-detail tests a search applies (`execution.meeting`), and never searches again;
+  - the folder whose contents were just listed is "that folder";
+  - a pending preview's new folder can be renamed ("no wait, name it Pile", "make that folder X instead");
+  - "create the folder" answers the missing-destination question;
+  - a re-preview leaves out picked files that no longer exist, says so, and needs a new yes.
+- *File details:*
+  - "Markdown notes", "plain text files" and "… all of them please" are file details, not topics;
+  - "python notes" stays a topic.
+- *D-100 amendment (owner, 2026-12-19, "complete list"):* a search made only of exact file details lists exactly
+  the matching files, with or without "all". If nothing matches, the ranked search and its closest alternatives are
+  shown.
+
+**Results, model off** (the final code, run from a clean snapshot worktree; the baseline is D-135 `b12010f`):
+
+| Set | D-135 | D-136 |
+|---|---|---|
+| heldout3 conversations (frozen, never tuned on) | 36/121 | **68/121** |
+| heldout3 turns | 81/236 | **144/236** |
+| heldout2 conversations: clean, scored once before any fix | 29/121 | **50/121** |
+| heldout2 conversations: after its failures guided fixes (development figure) | — | 118/121 |
+| dev2 conversations | 61/121 | **117/121** |
+| D-135 dev / held-out conversations | 40/40 / 16/20 | 40/40 / **17/20** |
+| Unauthorised destructive operations, all sets | 0 | **0** |
+| Turn latency on heldout3, median / max | 0.09 s / 9.2 s | 0.11 s / 8.0 s |
+
+heldout3 failure stages: interpretation 81 → 54, selection 72 → 37, reply 2 → 1. Its weakest families, reported as
+they are:
+- folder contents 0/7;
+- compound lines 0/6;
+- carry-forward 0/4;
+- corrections 0/2;
+- folder phrases 8/20;
+- enumeration 29/46.
+
+These are the measured generalisation gap. They were not tuned on.
+
+**Results, model on** (the installed local model; same snapshot):
+
+| Set | D-135 | D-136 |
+|---|---|---|
+| heldout3 conversations | 39/121 | **68/121** |
+| heldout3 turns | 86/236 | **140/236** |
+| dev2 conversations | — | 117/121 (231/235 turns) |
+| Unauthorised destructive operations | 0 | **0** |
+| heldout3 model calls / model turn median / max turn | 64 / 3.89 s / 74.3 s | 50 / 4.38 s / 53.2 s |
+
+With the model on, heldout3 passes 4 fewer turns than with it off (140 vs 144); the conversations are the same, 68.
+Against the model-off run, 7 turns improve: "what's the number of pics?", "search all folders, not just Health", and
+"put a copy of the first file in X" followed by its yes. 11 turns get worse, from three lines that the model misreads
+but the deterministic path reads correctly:
+- "show the previous page" is read as open;
+- "what text notes are in here?" is read as off-topic;
+- "zip machine_learning.md" is searched instead of being answered as unsupported.
+
+heldout3 is frozen, so these were not fixed. They are recorded as the measured cost of the model gate.
+
+**Remaining failures that are expectation conflicts, not defects:**
+- a bare year ("pdf from 2026", "all 2025 pdfs") is ambiguous between created and modified, or between a topic and
+  a date (D-011), and Syami asks or ranks. The scenarios expected a filter (D017, D020, D023, D093, H093, H094);
+- "sort temp" is the clean-up report (H101);
+- M5 O05 ("put the pictures … into folders by month") is read as a move and asks where to; that is safe, but the
+  right reading is a sort by month. M03 ("… on my desktop") asks for the destination instead of searching;
+- the D-135 held-out H08, H11 and H20 are unchanged (see D-135).
+
+**Context architecture, decided from evidence.** The model sees a compact structured state
+(`SessionContext.describe()`): the latest result handle, its query, count and completeness, plus the workspace. That
+is about 26 tokens per turn, constant over a conversation, on a fixed prompt of about 4.5k tokens. It sees no
+transcript and no file contents. References ("the third one", "those", "that folder", R2.4) are resolved
+deterministically from the result sets Syami keeps (the last 20), never by the model. On dev2 with the model on, the
+model was consulted on 19 of 235 turns (median model turn 5.6 s), and on heldout3 on 50 of 236 turns.
+
+Carrying history or a summary would add tokens and latency to every call, and no measured failure is due to missing
+history: the failures are interpretation and selection. So the simplest reliable option is kept: bounded structured
+state, deterministic resolution and no summarisation. A summary is reconsidered only if a measured failure needs
+earlier turns.
+
+**GPT architecture review (`ARCH_REVIEW_GPT.md`), incorporated:**
+- *Already present:*
+  - structured session state with stable result IDs (handles R1…R20);
+  - a deterministic reference resolver;
+  - one request contract;
+  - JSON-schema-constrained model output (llama-server `response_format`), validated before use;
+  - the model never executes;
+  - preview, approval, journal and undo;
+  - files rechecked before execution (stale items);
+  - a compact context rather than history;
+  - honest model-off replies;
+  - a synthetic multi-turn benchmark with frozen held-out sets, filesystem checks and a safety count.
+- *Adopted here:*
+  - the benchmark breadth and per-stage failure metrics (§ Synthetic evaluation);
+  - corrections that edit the pending plan rather than restarting (§ Context lifecycle);
+  - a refinement that filters the stored results (§ Reference resolution);
+  - "operation verbs are not searches" as a deterministic first pass (§ Intent classification), done as a closed
+    verb table, not keyword intent rules.
+- *Rejected, with reason:*
+  - an event-log table and a last-10-turns window: no measured failure needs history, and each turn would cost
+    tokens;
+  - splitting every compound line into separate turns: the brief requires a one-line search, create and operate, and
+    it is already one preview with one yes;
+  - a 90% intent-accuracy release gate: heldout3 is the honest figure, and it is below that;
+  - the graph DB, multi-agent and slot-filling frameworks, which the review itself rejects.
+
+**Correction to D-135.** D-135 said that with the model on, every scenario was settled before the model was
+consulted. That was not measured per turn. The D-136 harness records model calls, and the model is consulted on some
+turns (19 of 235 on dev2, 50 of 236 on heldout3). The D-135 model-on figures still stand as measured.
+
+**Incident.** Two evaluation runs started during this work used the live working tree while it was being edited. A
+lazily imported module then failed mid-run. Both runs were discarded, and every figure above comes from a detached
+snapshot worktree of the final code.
+
+**Limitations:**
+- heldout3 (68/121) is well below dev2 (117/121): the deterministic forms still miss many wordings, and with the model
+  off those lines are searched or explained, never guessed;
+- the harness runs with vision off, so image-content requests are scored on routing only;
+- the corpus is synthetic.
+
+*Checks:* full suite 2,288 passed, 6 skipped; pyrefly errors identical to the D-135 baseline (no new error); E16 dev, paired on one index: 260/261 queries identical, and
+chatgpt-R0118 improved (nDCG@10 0.646 → 0.694; overall 0.7036 → 0.7038). M5 with the model: PASS, with every D-107 limit
+equal to the base (organising 15/17, wrong proposals 0/115, searches previewed 0/60, must-ask previewed 0/8); M05 is
+now read deterministically. M5 `--no-model`: the limits are equal to the base (organising 9/17 on both); M05 is now a
+correct preview, and M03 and O05 ask instead of searching. `tools/demo.py check` PASS (22 steps). The harness's fake
+launcher was renamed to the real method name (`show_in_explorer`); before that, a model-on heldout3 run crashed.
 
 ---
 

@@ -294,7 +294,7 @@ def consults_model(request: Request, places: Any = None) -> bool:
 
         if isinstance(parse_task(request.text, places), ParsedTask) or parse_scoped(request.text, places) is not None:
             return False
-        return clarify(request.text) is None
+        return clarify(request.text, places) is None
     return False
 
 

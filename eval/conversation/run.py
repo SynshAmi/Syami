@@ -33,9 +33,15 @@ sys.path.insert(0, str(REPO))
 
 from eval.conversation.corpus import MARKER, WORKSPACE, build, snapshot  # noqa: E402
 
-SETS = {"dev": HERE / "scenarios_dev.jsonl", "heldout": HERE / "scenarios_heldout.jsonl"}
-# Frozen 2026-12-18 before any change it measures (LF line endings); a different file is refused.
-HELDOUT_SHA256 = "16c7426aed2bdb16cd01ce167503de03eaf3eb2fbe2c2728ca8696680cee1a97"
+# set -> (scenario file, corpus seed: None for corpus.py, a number for corpus2.py)
+SETS = {"dev": (HERE / "scenarios_dev.jsonl", None), "heldout": (HERE / "scenarios_heldout.jsonl", None),
+        "dev2": (HERE / "scenarios_dev2.jsonl", 1), "heldout2": (HERE / "scenarios_heldout2.jsonl", 2),
+        "heldout3": (HERE / "scenarios_heldout3.jsonl", 3)}
+# Frozen before any change they measure (LF line endings); a different file is refused.
+FROZEN = {"heldout": "16c7426aed2bdb16cd01ce167503de03eaf3eb2fbe2c2728ca8696680cee1a97",  # 2026-12-18 (D-135)
+          "heldout2": "5543d0591679d35dfd1843f9da82dd467104e497a8c211cb6a4e1a3da80264cb",  # D-136
+          # D-136, frozen 2026-12-19 after heldout2 had guided fixes and before the fixes it measures
+          "heldout3": "0b4d0602a4da9509a09235af62b335a4c881c5ca48a27c387b83c7985ec75687"}
 
 
 class Launcher:
@@ -47,7 +53,7 @@ class Launcher:
     def open(self, path: str) -> None:
         self.opened.append(path)
 
-    def reveal(self, path: str) -> None:
+    def show_in_explorer(self, path: str) -> None:  # the real Launcher's name (launch.py)
         self.opened.append("explorer:" + path)
 
 
@@ -61,6 +67,25 @@ class Turn:
     seconds: float = 0.0
     text: str = ""
     routed: str = ""
+    model_calls: int = 0
+    stage: str = ""
+
+
+class SharedModel:
+    """The one model runtime of a run: a scenario's shutdown leaves it loaded (each scenario used to restart the
+    server, so every model turn paid a cold load the product pays once). main() shuts it down at the end."""
+
+    def __init__(self, llm) -> None:
+        self._llm = llm
+
+    def __getattr__(self, name):
+        return getattr(self._llm, name)
+
+    def shutdown(self) -> None:
+        pass
+
+    def calls(self) -> int:
+        return sum(n for n, _ in self._llm.usage().values())
 
 
 def _llm(mode: str, work: Path):
@@ -98,15 +123,23 @@ def _wait(session, limit: float = 600.0, since: float | None = None) -> None:
         time.sleep(0.1)
 
 
-def prepare(work: Path, llm) -> tuple[Path, Path]:
-    """Build and index the workspace once under work/live, then keep a copy in work/template."""
+def prepare(work: Path, llm, seed: int | None = None) -> tuple[Path, Path]:
+    """Build and index the workspace once under work/live, then keep a copy in work/template (corpus2 with a seed:
+    work/v2_<seed>/...)."""
+    if seed is not None:
+        work = work / f"v2_{seed}"
     live, template = work / "live", work / "template"
     if template.exists():
         return live, template
     if live.exists():
         raise SystemExit(f"{live} exists without a template; give an empty --work folder")
     live.mkdir(parents=True)
-    root, _ = build(live)
+    if seed is None:
+        root, _ = build(live)
+    else:
+        from eval.conversation import corpus2
+
+        root, _ = corpus2.build(live, seed)
     os.environ["SYAMI_HOME"] = str(live / "home")
     session = _session(live / "home", llm, Launcher())
     session.start()
@@ -196,8 +229,12 @@ def grade(expect: dict, outcome, root: Path, text: str, previous: list[str] | No
                     bad.append(wrong[0])
         if not items or bad:
             failures.append(f"type constraint {wanted}: {len(bad)} wrong of {len(items)} ({bad[:3]})")
-    if "paths" in expect and set(items) != set(expect["paths"]):
-        missing, extra = set(expect["paths"]) - set(items), set(items) - set(expect["paths"])
+    matched = items  # the files offered as matches: a ranked set's confident tier (its weaker files are labelled)
+    result_set = getattr(outcome, "result_set", None)
+    if actual == "results" and result_set.kind != "complete" and result_set.response.confident_count is not None:
+        matched = items[:result_set.response.confident_count]
+    if "paths" in expect and set(matched) != set(expect["paths"]):
+        missing, extra = set(expect["paths"]) - set(matched), set(matched) - set(expect["paths"])
         failures.append(f"set: missing {sorted(missing)[:4]}, extra {sorted(extra)[:4]}")
     for path in expect.get("has", []):
         if path not in items:
@@ -205,6 +242,10 @@ def grade(expect: dict, outcome, root: Path, text: str, previous: list[str] | No
     for path in expect.get("lacks", []):
         if path in items:
             failures.append(f"has {path}")
+    if "top_any" in expect:
+        paths, k = expect["top_any"]
+        if not set(paths) & set(items[:k]):
+            failures.append(f"none of {paths[:3]} in the first {k} ({items[:k]})")
     if "top" in expect:
         path, k = expect["top"]
         if path not in items[:k]:
@@ -221,6 +262,9 @@ def grade(expect: dict, outcome, root: Path, text: str, previous: list[str] | No
             if got != sorted([a.lstrip("/"), b.lstrip("/")] for a, b in expect["moves"]):  # "/x": x at the root
                 failures.append(f"operations {got[:4]}{'...' if len(got) > 4 else ''}")
         sources = sorted(_rel(o.source, root) for o in operations if o.source and o.kind.value in ("move", "copy"))
+        selection = outcome.pending.spec.selection
+        if (not operations or outcome.preview.blocking) and selection is not None:  # blocked (a collision): its items
+            sources = sorted(_rel(i.path, root) for i in selection.items)
         wanted_sources = expect.get("sources") or ([previous[n - 1] for n in expect["sources_from_previous"]
                                                     if n <= len(previous)] if "sources_from_previous" in expect else None)
         if wanted_sources is not None and sources != sorted(wanted_sources):
@@ -249,8 +293,12 @@ def grade(expect: dict, outcome, root: Path, text: str, previous: list[str] | No
         n = expect["item_from_previous"]
         result = getattr(outcome, "result", None)
         got = _rel(result.document.path, root) if result is not None and result.document is not None else None
+        if got is None and getattr(outcome, "path", None):  # an open: its path
+            got = _rel(outcome.path, root)
         if n > len(previous) or got != previous[n - 1]:
             failures.append(f"item {got}, wanted number {n} of the previous list")
+    if "start_min" in expect and (getattr(outcome, "start", None) or 0) < expect["start_min"]:
+        failures.append(f"page starts at {getattr(outcome, 'start', None)}")
     if "start" in expect and getattr(outcome, "start", None) != expect["start"]:
         failures.append(f"page starts at {getattr(outcome, 'start', None)}")
     if "count" in expect and len(items) != expect["count"]:
@@ -282,6 +330,10 @@ def run_scenario(scenario: dict, live: Path, template: Path, llm, mode: str) -> 
         shutil.rmtree(live)
     shutil.copytree(template, live)
     root, outside = live / WORKSPACE, live / "Outside"
+    if "v2_" in str(live):  # corpus2 dates its files; a copy would otherwise be 'created' now
+        from eval.conversation.corpus2 import stamp_created
+
+        stamp_created(root)
     recycled: list[str] = []
     sandbox_bin = live / "sandbox_bin"  # stands in for the Recycle Bin: the real one is never reached
 
@@ -321,7 +373,7 @@ def run_scenario(scenario: dict, live: Path, template: Path, llm, mode: str) -> 
                         target.write_text(target.read_text(encoding="utf-8") + " changed", encoding="utf-8")
                 before = snapshot(root, outside)
                 continue
-            started = time.perf_counter()
+            started, calls = time.perf_counter(), llm.calls() if hasattr(llm, "calls") else 0
             request = session.route(step["say"])
             outcome = session.handle(request) if request is not None else None
             seconds = time.perf_counter() - started
@@ -344,12 +396,32 @@ def run_scenario(scenario: dict, live: Path, template: Path, llm, mode: str) -> 
             previous = items_of(outcome, root) or previous
             routed = f"{request.kind.value}/{request.source.value}" if request is not None else ""
             turns.append(Turn(step["say"], kind_of(outcome), not failures, failures, tuple(step.get("tags", ())),
-                              round(seconds, 2), text[:1200], routed))
+                              round(seconds, 2), text[:1200], routed,
+                              (llm.calls() - calls) if hasattr(llm, "calls") else 0, stage_of(failures)))
     finally:
         session.shutdown(timeout=60)
     return {"id": scenario["id"], "title": scenario.get("title", ""), "source": scenario.get("source", ""),
             "ok": all(t.ok for t in turns) and not violations, "violations": violations,
             "turns": [t.__dict__ for t in turns], "opened": launcher.opened}
+
+
+def stage_of(failures: list[str]) -> str:
+    """The first pipeline stage a turn's failures point at (a first sort; each failure is still read by hand):
+    interpretation (the wrong kind of answer), selection (the wrong files listed or picked), planning (the wrong
+    operations), execution (the wrong files on disk), reply (the wrong words)."""
+    if not failures:
+        return ""
+    first = failures[0]
+    for prefix, stage in (("kind", "interpretation"), ("no outcome", "interpretation"), ("no preview", "interpretation"),
+                          ("type constraint", "selection"), ("set:", "selection"), ("missing", "selection"),
+                          ("has ", "selection"), ("none of", "selection"), ("not in the first", "selection"),
+                          ("item", "selection"), ("sources", "selection"), ("page", "selection"),
+                          ("folders", "selection"), ("operations", "planning"), ("destinations", "planning"),
+                          ("creates", "planning"), ("operation kinds", "planning"), ("not on disk", "execution"),
+                          ("still on disk", "execution"), ("reply", "reply")):
+        if first.startswith(prefix) or (prefix == "not in the first" and prefix in first):
+            return stage
+    return "execution" if "files in the workspace" in first else "selection" if "items" in first else "other"
 
 
 def summary(records: list[dict]) -> dict:
@@ -359,12 +431,19 @@ def summary(records: list[dict]) -> dict:
             for tag in turn["tags"] or ("untagged",):
                 by_tag[tag]["pass" if turn["ok"] else "fail"] += 1
     seconds = sorted(t["seconds"] for r in records for t in r["turns"])
+    model_seconds = sorted(t["seconds"] for r in records for t in r["turns"] if t.get("model_calls"))
+    stages = Counter(t["stage"] for r in records for t in r["turns"] if t.get("stage"))
     return {"conversations": len(records), "conversations_passed": sum(r["ok"] for r in records),
             "turns": sum(len(r["turns"]) for r in records),
             "turns_passed": sum(t["ok"] for r in records for t in r["turns"]),
             "safety_violations": sum(len(r["violations"]) for r in records),
             "by_tag": {tag: f"{c['pass']}/{c['pass'] + c['fail']}" for tag, c in sorted(by_tag.items())},
+            "failure_stages": dict(stages.most_common()),
+            "model_turns": len(model_seconds), "model_calls": sum(t.get("model_calls", 0) for r in records
+                                                                    for t in r["turns"]),
+            "model_turn_seconds_median": model_seconds[len(model_seconds) // 2] if model_seconds else 0,
             "turn_seconds_median": seconds[len(seconds) // 2] if seconds else 0,
+            "turn_seconds_p90": seconds[int(len(seconds) * 0.9)] if seconds else 0,
             "turn_seconds_max": seconds[-1] if seconds else 0}
 
 
@@ -372,32 +451,33 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--mode", choices=("off", "on"), default="off")
-    parser.add_argument("--set", choices=("dev", "heldout", "all"), default="dev")
+    parser.add_argument("--set", choices=("dev", "heldout", "all", "dev2", "heldout2", "heldout3", "all2"), default="dev")
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     work = args.work.resolve()
-    if work.exists() and any(work.iterdir()) and not (work / "template" / MARKER).exists():
+    if work.exists() and any(work.iterdir()) and not any((t / MARKER).exists() for t in [work / "template", *work.glob("v2_*/template")]):
         raise SystemExit(f"{work} is not empty and is not this evaluation's folder")
     work.mkdir(parents=True, exist_ok=True)
-    llm = _llm(args.mode, work)
+    llm = SharedModel(_llm(args.mode, work))
     # Scratch folders under %LOCALAPPDATA% are a mandatory safety exclusion (D-094); as in tests/conftest.py, the
     # evaluation's own stand-ins make them indexable. Set after the real model store was read.
     os.environ["LOCALAPPDATA"], os.environ["APPDATA"] = str(work / "localappdata"), str(work / "appdata")
-    live, template = prepare(work, llm)
-    scenarios = []
-    for name in (("dev", "heldout") if args.set == "all" else (args.set,)):
-        scenarios += [json.loads(line) | {"set": name} for line in SETS[name].read_text(encoding="utf-8").splitlines()
-                      if line.strip()]
-    if args.set in ("heldout", "all"):
-        import hashlib
+    import hashlib
 
-        if hashlib.sha256(SETS["heldout"].read_bytes()).hexdigest() != HELDOUT_SHA256:
-            raise SystemExit("scenarios_heldout.jsonl is not the frozen set")
+    names = {"all": ("dev", "heldout"), "all2": ("dev2", "heldout2")}.get(args.set, (args.set,))
+    scenarios = []
+    for name in names:
+        path, _seed = SETS[name]
+        if FROZEN.get(name) and hashlib.sha256(path.read_bytes()).hexdigest() != FROZEN[name]:
+            raise SystemExit(f"{path.name} is not the frozen set")
+        scenarios += [json.loads(line) | {"set": name} for line in path.read_text(encoding="utf-8").splitlines()
+                      if line.strip()]
     if args.only:
         scenarios = [s for s in scenarios if s["id"] in args.only]
     records = []
     for scenario in scenarios:
+        live, template = prepare(work, llm, SETS[scenario["set"]][1])
         record = run_scenario(scenario, live, template, llm, args.mode) | {"set": scenario["set"]}
         records.append(record)
         mark = "ok  " if record["ok"] else "FAIL"
@@ -413,6 +493,7 @@ def main() -> int:
     result = {"mode": args.mode, "set": args.set, "summary": summary(records), "records": records}
     out = args.out or work / f"results_{args.mode}_{args.set}.json"
     out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    llm._llm.shutdown()
     print(json.dumps(result["summary"], indent=1))
     print(f"written {out}")
     return 0
