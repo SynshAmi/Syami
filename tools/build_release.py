@@ -45,6 +45,7 @@ INCLUDE = (
     "pyproject.toml",
     "uv.lock",
     "README.md",
+    "LICENSE",
     "RELEASE_NOTES.md",
     "QUERY_CAPABILITIES.md",
     "models/",  # the search model's licence and notice; build() adds its files (D-134)
@@ -136,7 +137,7 @@ def build(ref: str, worktree: bool, model_from: Path | None = None, output_name:
             info.create_system = 0
             archive.writestr(info, files[path])
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    (DIST / f"{name}.zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
+    (DIST / f"{name}.zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii", newline="\n")  # LF: sha256sum -c rejects CRLF
     print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(files)} files)")
     print(f"sha256 {digest}")
     return target

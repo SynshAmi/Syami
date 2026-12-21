@@ -8,7 +8,7 @@ A local-first assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
-**Download:** [latest release](https://github.com/SynshAmi/Syami/releases) · **Status:** v0.1.0, first public release candidate · Windows 10/11, 64-bit
+**Download:** [Syami-v0.1.0-Windows.zip](https://github.com/SynshAmi/Syami/releases/download/v0.1.0/Syami-v0.1.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v0.1.0)) · **Status:** v0.1.0, first public release · Windows 10/11, 64-bit
 
 ## The problem
 
@@ -97,7 +97,7 @@ The model is installed only if you choose it, and is on by default once installe
 
 ## Install and first run
 
-1. **Download** `Syami-v0.1.0-Windows.zip` (and its `.sha256` file) from the [Releases page](https://github.com/SynshAmi/Syami/releases). Optionally check it in PowerShell: `Get-FileHash .\Syami-v0.1.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
+1. **Download** [`Syami-v0.1.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v0.1.0/Syami-v0.1.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v0.1.0/Syami-v0.1.0-Windows.zip.sha256) from the [v0.1.0 release](https://github.com/SynshAmi/Syami/releases/tag/v0.1.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v0.1.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
 2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
 3. **Double-click `setup.cmd`** in the extracted `syami-0.1.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
 4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
@@ -148,3 +148,7 @@ Syami organises files; it does not change what is inside them. It answers these 
 ## Reporting a problem
 
 Open an issue on [GitHub Issues](https://github.com/SynshAmi/Syami/issues) with your Windows version, the Syami version (in `RELEASE.txt` in the Syami folder), what you typed and what happened. For a setup problem, include the output of `setup.cmd --check` and the end of `setup.log` from the Syami folder. Please remove any file names or paths you would rather not share.
+
+## License
+
+Syami is released under the [MIT License](LICENSE). Third-party components keep their own licences: the bundled search model (all-MiniLM-L6-v2) is Apache-2.0, with its `LICENSE.txt` and `NOTICE.txt` in `models\all-minilm-l6-v2\`; the optional downloads (the Qwen3.5 language model, llama.cpp, the CLIP image model) and the Python packages setup installs are under their own licences.
