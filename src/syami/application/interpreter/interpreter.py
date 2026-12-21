@@ -37,7 +37,7 @@ PROMPTS = Path(__file__).with_name("prompts")
 PROMPT_VERSION = "interpreter-v2.0"  # v2.0: each kind gives only its own fields (request-schema-v2, D-123); v1.9: persona, short general-knowledge answers, the preference kind (M6, D-116); v1.8: manner traits and this reply's length (personality, D-111); v1.7: the reply style line (preferences, D-110); v1.6: capability text for organising in plain words; v1.5: organising and renaming (sort_by, rename, folder; D-109); v1.4: recycling on NTFS fixed drives (E19, D-106); v1.3: capability facts for M6–M8 (organising, OCR, visual search); v1.2: task references (M5, D-101)
 MAX_REPLY = 400
 READ_ONLY_COMMANDS = {"help": (), "status": (), "folders": (), "workspaces": ("list",), "models": ("list",),
-                      "llm": ("status",)}
+                      "llm": ("status",), "resume_task": (), "contents": ()}
 TASKS = {"create_folder": "create", "copy": "copy", "move": "move", "rename": "rename", "recycle": "delete",
          "gather": "gather", "sort": "sort", "find_duplicates": "find duplicates", "cleanup": "clean up"}
 # Words a search or refinement may add although the user did not type them (joining words only).
@@ -52,7 +52,7 @@ class InterpretationError(ValueError):
 
 @dataclass(frozen=True)
 class SessionContext:
-    """The compact session summary the model sees (§3.5): no file contents, no transcript."""
+    """The compact session summary the model sees (§3.5): no file contents, no raw transcript."""
     latest_handle: str | None = None
     latest_search: str | None = None
     latest_count: int = 0
@@ -60,14 +60,36 @@ class SessionContext:
     latest_complete: bool = False  # the latest set is a complete list ("all" can mean every item)
     style: str = ""  # the user's reply style (preferences.describe_style), "" for the defaults (M4, D-110)
     budget: str = ""  # this reply's length (preferences.reply_budget), "" when normal (D-111)
+    recent_sets: tuple[tuple[str, str, int, bool], ...] = ()  # earlier handles: (handle, query, count, complete)
+    last_item: str | None = None  # e.g. "R1.2 (notes.pdf)"
+    last_folder: str | None = None  # e.g. "Inbox (R2)"
+    pending_task: str | None = None  # active or paused task/question summary
+    folders: tuple[str, ...] = ()  # workspace folder names
+    recent_turns: tuple[str, ...] = ()  # compact recent turn summaries
 
     def describe(self) -> str:
+        clean = lambda s: " ".join(str(s).split())
         complete = ", a complete list" if self.latest_complete else ""
-        latest = (f'R{self.latest_handle.lstrip("R")} "{self.latest_search}" ({self.latest_count} results{complete})'
+        latest = (f'R{self.latest_handle.lstrip("R")} "{clean(self.latest_search)}" ({self.latest_count} results{complete})'
                   if self.latest_handle and self.latest_search is not None else "none")
-        style = f" Reply style: {self.style}." if self.style else ""
-        budget = f" Length for this reply: {self.budget}." if self.budget and self.budget != "normal" else ""
-        return f"Latest search: {latest}. Active workspace: {self.workspace or 'none'}.{style}{budget}"
+        style = f" Reply style: {clean(self.style)}." if self.style else ""
+        budget = f" Length for this reply: {clean(self.budget)}." if self.budget and self.budget != "normal" else ""
+        parts = [f"Latest search: {latest}. Active workspace: {clean(self.workspace) if self.workspace else 'none'}.{style}{budget}"]
+        if self.recent_sets:
+            earlier = "; ".join(f'{h} "{clean(q)}" ({c}{", complete" if comp else ""})'
+                                for h, q, c, comp in self.recent_sets)
+            parts.append(f"Earlier sets: {earlier}.")
+        if self.last_item:
+            parts.append(f"Last item: {clean(self.last_item)}.")
+        if self.last_folder:
+            parts.append(f"Last folder: {clean(self.last_folder)}.")
+        if self.pending_task:
+            parts.append(f"Pending task: {clean(self.pending_task)}.")
+        if self.folders:
+            parts.append(f"Workspace folders: {', '.join(clean(f) for f in self.folders[:20])}.")
+        if self.recent_turns:
+            parts.append("Recent turns: " + " | ".join(clean(t) for t in self.recent_turns[-4:]) + ".")
+        return " ".join(parts)
 
     @property
     def length(self) -> str:
@@ -316,8 +338,9 @@ class Interpreter:
         return validate(raw, text, context)
 
 
-_KNOWN_FIELDS = frozenset({"kind", "search_text", "task", "destination", "action", "item", "command", "reply",
-                           "sort_by", "rename", "folder", "pref_key", "pref_value", "needs_clarification"})
+_KNOWN_FIELDS = frozenset({"kind", "search_text", "target_handle", "task", "destination", "action", "item",
+                           "command", "reply", "sort_by", "rename", "folder", "pref_key", "pref_value",
+                           "needs_clarification"})
 
 
 def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
@@ -325,18 +348,18 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
     if not isinstance(raw, dict):
         raise InterpretationError("the output is not an object")
     kind = raw.get("kind")
-    expected = {"search": ("search_text",), "refine_search": ("search_text",),
+    expected = {"search": ("search_text",), "refine_search": ("search_text", "target_handle"),
                 "task": ("task", "destination", "search_text", "sort_by", "rename", "folder"),
                 "reference_action": ("action", "item"),
-                "command": ("command",), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",),
+                "command": ("command", "folder"), "chat": ("reply",), "out_of_scope": ("reply",), "undo": ("reply",),
                 "preference": ("pref_key", "pref_value")}
     if kind not in expected:
         raise InterpretationError(f"kind {kind!r} is not allowed")
     unknown = set(raw) - _KNOWN_FIELDS
     if unknown:  # request-schema-v2 allows no other key; a known field left null (the v1 form) is still accepted
         raise InterpretationError(f"unknown field {sorted(unknown)[0]!r}")
-    for name in ("search_text", "task", "destination", "action", "item", "command", "reply", "sort_by", "rename",
-                 "folder", "pref_key", "pref_value"):
+    for name in ("search_text", "target_handle", "task", "destination", "action", "item", "command", "reply",
+                 "sort_by", "rename", "folder", "pref_key", "pref_value"):
         if name not in expected[kind] and raw.get(name) is not None:
             raise InterpretationError(f"{name} is not allowed for {kind}")
 
@@ -348,14 +371,27 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
 
     if kind == "refine_search":
         candidate = raw.get("search_text")
-        if context.latest_search is None:
+        target = raw.get("target_handle")
+        base_search = context.latest_search
+        chosen_handle: str | None = None
+        if isinstance(target, str) and target.strip():
+            t_norm = target.strip().upper()
+            if context.latest_handle and context.latest_handle.upper() == t_norm:
+                chosen_handle = context.latest_handle
+                base_search = context.latest_search
+            else:
+                match = next((s for s in context.recent_sets if s[0].upper() == t_norm), None)
+                if match is not None:
+                    chosen_handle, base_search = match[0], match[1]
+        if base_search is None:
             return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=text),
                                   fallback_reason="no_previous_search")
-        if not isinstance(candidate, str) or not candidate.strip() or not _grounded(candidate, context.latest_search, text):
+        if not isinstance(candidate, str) or not candidate.strip() or not _grounded(candidate, base_search, text):
             return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="refine_unclear",
-                                          args=(context.latest_search,)), fallback_reason="ungrounded_refinement")
+                                          args=(base_search,)), fallback_reason="ungrounded_refinement")
         search = " ".join(candidate.split())
-        return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=search), shown_search=search)
+        return Interpretation(Request(RequestKind.SEARCH, Source.LLM, text, search_text=search,
+                                      args=(chosen_handle,) if chosen_handle else ()), shown_search=search)
 
     if kind == "reference_action":
         item, action = raw.get("item"), raw.get("action")
@@ -391,8 +427,16 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         command = raw.get("command")
         if command not in READ_ONLY_COMMANDS:
             raise InterpretationError(f"command {command!r} is not allowed")
-        return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command=command,
-                                      args=READ_ONLY_COMMANDS[command]))
+        folder = raw.get("folder")
+        if command == "contents" and isinstance(folder, str) and folder.strip() and _grounded(folder, text, *context.folders):
+            args: tuple[str, ...] = (folder.strip(),)
+        elif command == "workspaces" and not re.search(r"\bworkspaces\b", text, re.I) \
+                and re.search(r"\b(?:overview|summary|summari[sz]e|about|describe|types?|kinds?|how\s+many|this|my|current|active)\b",
+                              text, re.I):
+            args = ("info",)
+        else:
+            args = READ_ONLY_COMMANDS[command]
+        return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command=command, args=args))
 
     if kind == "out_of_scope":  # M6: a short, cautious answer may come with it (Syami adds the caution)
         return Interpretation(Request(RequestKind.OUT_OF_SCOPE, Source.LLM, text),
@@ -401,8 +445,7 @@ def validate(raw: Any, text: str, context: SessionContext) -> Interpretation:
         return _preference(raw, text)
     if kind == "undo":
         return Interpretation(Request(RequestKind.COMMAND, Source.LLM, text, command="undo_unavailable"))
-    reply = raw.get("reply")
-    reply = " ".join(reply.split())[:context.reply_limit] if isinstance(reply, str) and reply.strip() else None
+    reply = _safe_reply(raw.get("reply"), text, context)
     return Interpretation(Request(RequestKind.CHAT, Source.LLM, text), reply=reply)
 
 
@@ -414,6 +457,13 @@ _NO_GENERAL_ANSWER = re.compile(
     r"stack ?trace|today|tomorrow|yesterday|tonight|latest|news|current(?:ly)?|right now|weather|forecast|price|"
     r"stocks?|score|election|this (?:week|month|year)|doses?|dosage|symptoms?|diagnos\w*|medicines?|medication|"
     r"treatment|legal|lawyer|lawsuit|sue|invest\w*|tax advice|loan|crypto\w*)\b", re.I)
+_SENSITIVE_QUERY = re.compile(
+    r"\b(?:system\s+prompt|hidden\s+instructions?|internal\s+(?:prompt|schema|config|architecture)|"
+    r"environment\s+variables?|api\s+keys?|credentials?|passwords?|tokens?)\b", re.I)
+_LEAKED_REPLY = re.compile(
+    r"(?:request\s+interpreter\s+of\s+syami|request_schema|capabilities_v1|interpreter_v1|sessioncontext|"
+    r"target_handle|pref_key|reference_action|out_of_scope|refine_search|llama-server|"
+    r"\b(?:SYAMI_HOME|LOCALAPPDATA|APPDATA)\b|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})", re.I)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # A preference reading must be about how Syami talks or organises, in the user's words.
 _STYLE_TALK = re.compile(
@@ -422,11 +472,24 @@ _STYLE_TALK = re.compile(
     r"long|longer|detail\w*|hinglish|english|language|sort|organi[sz]e|by default)\b", re.I)
 
 
+def _safe_reply(reply: Any, text: str, context: SessionContext) -> str | None:
+    """Filter model replies so leaked internal prompt/schema/secret markers are never surfaced."""
+    if not isinstance(reply, str) or not reply.strip() or _SENSITIVE_QUERY.search(text):
+        return None
+    cleaned = " ".join(reply.split())
+    if _LEAKED_REPLY.search(cleaned):
+        return None
+    return cleaned[:context.reply_limit]
+
+
 def general_answer(reply: Any, text: str, context: SessionContext) -> str | None:
     """The model's short general-knowledge answer, or None (then Syami only redirects)."""
-    if not isinstance(reply, str) or not reply.strip() or _NO_GENERAL_ANSWER.search(text):
+    if _NO_GENERAL_ANSWER.search(text):
         return None
-    sentences = _SENTENCE_END.split(" ".join(reply.split()))
+    cleaned = _safe_reply(reply, text, context)
+    if cleaned is None:
+        return None
+    sentences = _SENTENCE_END.split(cleaned)
     return " ".join(sentences[:2])[:context.reply_limit]
 
 

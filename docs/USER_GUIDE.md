@@ -1,8 +1,8 @@
 # Syami User Guide
 
-Syami finds and organises the files on your Windows computer. You type to it in a terminal window, in your own words. It works entirely on this computer: nothing is uploaded, and there is no account.
+**Syami** is a local-first assistant that helps you find and organise files on your Windows computer using everyday language. Everything runs on your own machine—no cloud service, no account, and no file uploads.
 
-This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command below is real. `/help` in a session lists them all.
+This guide is written for first-time Windows users. Every command and example below matches the current application (`/help` inside a session lists them all).
 
 **The three rules to know:**
 
@@ -12,9 +12,21 @@ This guide assumes Syami is installed ([SETUP.md](SETUP.md)). Every command belo
 
 ---
 
-## 1. First-time setup
+## 1. Installation & First-Time Setup
 
-1. Start Syami: open a terminal (Windows Terminal or PowerShell) and type `syami lockin`. Without the command set up ([SETUP.md](SETUP.md), section 2), double-click `syami.cmd` in the Syami folder instead.
+### Before you start
+- **Operating system:** Windows 10 or 11 (64-bit) with [Python 3.12.10 (64-bit)](https://www.python.org/downloads/release/python-31210/).
+- **Disk space:** About 1.4 GB for the environment and bundled search model (setup checks for about 3 GB of free space during installation); +0.6 GB if you add visual photo search; +2.7 GB (about 6 GB free temporarily during download) if you add the optional local language model.
+- **Memory:** 8 GB RAM (or >8 GB RAM to run the optional language model smoothly).
+
+### Installing from the Windows ZIP
+1. Download `Syami-Windows-Installer-v0.1.0.zip` (and optionally verify its `.sha256` checksum).
+2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-0.1.0`).
+3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
+4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
+
+### Choosing your folders (First-Time Setup)
+1. Start Syami (`syami lockin` or `syami.cmd`).
 2. Syami asks **"Which files should I get ready for searching?"**:
    - *Specific folders* (where the choice starts): choose them in a Windows folder window, one at a time; it opens in Documents;
    - *Common locations*: Documents, Downloads, Desktop, Pictures and so on; type the numbers you want (none are filled in);
@@ -61,6 +73,12 @@ list folders                      every folder inside them, read from disk now (
 ```
 
 A file in two workspaces is prepared once.
+
+**Exploring your workspace in plain English:** you don't need slash commands to inspect what Syami has indexed:
+- *Overview & file types:* `describe this workspace`, `tell me about my workspace`, `what file types do I have?`, `how many files and folders do I have?`
+- *Folders:* `what folders do I have?`, `what subdirectories exist here?`
+- *Folder contents:* `explore Research`, `what is inside University?`, `show me what's in Messaging App`
+- *All files:* `show me every file in the workspace` (paginated, across all folders in the active workspace)
 
 ## 4. Keeping your files ready for search
 
@@ -156,9 +174,9 @@ With the optional language model installed (setup offers it; later, `/models ins
 - "Downloads ko type ke hisaab se sort kar do"
 - "what is a haiku?" (a short answer, marked "General knowledge; may be wrong", then back to files)
 
-The model only **reads** your request. Syami checks what it understood, rebuilds it as an ordinary command (shown as "Read as: …"), and previews it. It can't change files on its own. It doesn't answer coding requests, anything that changes over time (news, weather, prices), or medical, legal or financial questions.
+The model only **reads** your request. Retrieved file contents never enter model prompts, though filenames and workspace folder names may reach the model as session context (for example, to resolve references). Syami checks what it understood, rebuilds it as an ordinary command (shown as "Read as: …"), and previews it. It can't change files on its own. It doesn't answer coding requests, anything that changes over time (news, weather, prices), or medical, legal or financial questions.
 
-The first answer after starting takes longer (20–40 s on a laptop CPU) while the model reads Syami's instructions for the first time. `/llm status` shows its state and how many requests this session made; `/llm off` and `/llm on` switch it (saved); `/llm unload` frees its memory now. Without it, everything in this guide except free-form wording still works.
+The optional language model warms up in the background once indexing finishes (on machines with more than 8 GB of RAM). When warmed up, replies take ~2 seconds; if a request runs before warm-up completes, the first reply can take 20–40 seconds on a CPU. `/llm status` shows its state and how many requests this session made; `/llm off` and `/llm on` switch it (saved); `/llm unload` frees its memory now. Without it, everything in this guide except free-form conversational wording still works.
 
 ## 8. Organising, moving, copying, renaming
 

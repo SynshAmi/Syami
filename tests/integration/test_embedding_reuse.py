@@ -87,7 +87,7 @@ def assert_vectors_match_their_text(env, document_id):
     """Every stored vector is exactly what the model gives for that row's text."""
     reference = FakeEmbedder(env.embedder.model_id)
     for row in env.rows(document_id):
-        assert np.allclose(row["vector"], reference.embed_text(row["text"]), atol=1e-6), row["chunk_index"]
+        assert np.allclose(row["vector"], np.asarray(reference.embed_text(row["text"]), dtype=np.float16), atol=1e-6), row["chunk_index"]
 
 
 def test_editing_one_paragraph_embeds_only_that_chunk(env):

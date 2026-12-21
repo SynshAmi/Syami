@@ -14,6 +14,9 @@
      },
      "search_text": {
       "type": "string"
+     },
+     "target_handle": {
+      "type": "string"
      }
     },
     "required": [
@@ -131,8 +134,13 @@
        "folders",
        "workspaces",
        "models",
-       "llm"
+       "llm",
+       "resume_task",
+       "contents"
       ]
+     },
+     "folder": {
+      "type": "string"
      }
     },
     "required": [

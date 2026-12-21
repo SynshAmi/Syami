@@ -36,6 +36,10 @@ RENAME_RULES = (
     ("suffix", "add the same text at the end", ("suffix", "add suffix", "add a suffix", "end", "peeche")),
     ("replace", "replace some text in the names", ("replace", "replace text", "replacing", "swap out")),
 )
+OP_CHOICE = (
+    ("copy", "copy (keep the originals)", ("copy", "duplicate", "keep", "keep originals", "keep the originals", "1")),
+    ("move", "move (remove from original location)", ("move", "relocate", "remove", "delete originals", "2")),
+)
 # The rename form for each rule, and the text it still needs (slot name, question).
 _RENAME_FORMS = {
     "number": ("number {items} as {text}", (("text", "Number them as what? (e.g. Trip gives Trip 01, Trip 02, ...)"),)),
@@ -72,7 +76,9 @@ _FOLDER_WITH = re.compile(
 # "make a folder Batch_Z and move them there", "create a folder Basket and put all the pdfs from Archive in it" (D-136)
 _FOLDER_THEN = re.compile(
     r"^(?:create|make|build|set\s+up)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)\s+(?:called\s+|named\s+)?"
-    r"(?P<name>\"[^\"]+\"|'[^']+'|[^\s,]+)\s*,?\s+(?:and\s+)?(?:then\s+)?(?P<verb>move|copy|put|place)\s+(?P<items>.+?)"
+    r"(?P<name>\"[^\"]+\"|'[^']+'|[^\s,]+)"
+    r"(?:\s+(?:in|inside|under)\s+(?P<parent>\"[^\"]+\"|'[^']+'|(?!and\b|then\b)[^\s,]+(?:\s+(?!and\b|then\b)[^\s,]+)?))?"
+    r"\s*,?\s+(?:and\s+)?(?:then\s+)?(?P<verb>move|copy|put|place)\s+(?P<items>.+?)"
     r"\s+(?:there|in(?:to)?\s+(?:it|there))$", re.I)
 # Words around a name given as an answer ("I want you to name the folder MD TEST", "call it All_PDFs").
 _NAME_LEAD = re.compile(r"^(?:(?:i\s+(?:want|would\s+like|'d\s+like)\s+(?:you\s+)?to\s+|please\s+|let'?s\s+|just\s+)?"
@@ -126,6 +132,15 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
     """The question to ask for an incomplete task in `text`, or None when nothing (or more than one thing) is
     missing, or the files themselves cannot be read: then the parser's explanation stands. A rule that needs no
     text ("rename R2 by date") gives its complete command instead."""
+    if (rest := syntax.move_copy_conflict(text)) is not None:
+        match = syntax._DEST.search(" " + rest)
+        items = (" " + rest)[:match.start()].strip() if match is not None else rest
+        return TaskQuestion(
+            text,
+            f"{{op}} {rest}",
+            (Slot("op", "You asked to move, but also to keep the originals. Should I copy them (keep originals) or move them?", OP_CHOICE),),
+            (("items", items),) if items else (),
+        )
     body = _body(text)
     if match := (_RENAME_BY.match(body) or _ADD_AFFIX.match(body)):
         items, rule = match.group("items").strip(), _RULE_WORDS[match.group("rule").lower()]
@@ -148,9 +163,13 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
             return TaskQuestion(text, "", (Slot("rule", "How should I rename them?", RENAME_RULES),),
                                 (("items", items),))
     if (match := _PLACE.match(body)) and syntax._DEST.search(" " + match.group("items")) is None:
+        vague = _VAGUE_PLACE.search(match.group("items"))
         items = _VAGUE_PLACE.sub("", match.group("items")).strip()
         if items and _items_ok(items, places=places):
             verb = "move" if match.group("verb").lower() in ("gather", "collect") else match.group("verb").lower()
+            if vague and re.search(r"\b(?:new|fresh)\b", vague.group(0), re.I):
+                return TaskQuestion(text, f"{verb} {{items}} to a new folder called {{name}}",
+                                    (Slot("name", "What should the new folder be called?"),), (("items", items),))
             return TaskQuestion(text, f"{verb} {{items}} to {{dest}}",
                                 (Slot("dest", "Which folder should they go to? A full path (D:\\Archive) or a known "
                                               "folder (Documents, Pictures\\Trips, ...)."),), (("items", items),))
@@ -169,7 +188,8 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
     same parser: the preview and the yes are unchanged."""
     if not error.phrase:
         return None
-    at = text.lower().rfind(error.phrase.lower())
+    hit = re.search(rf"(?<![\w.-]){re.escape(error.phrase)}(?![\w.-])", text, re.I)
+    at = hit.start() if hit is not None else text.lower().rfind(error.phrase.lower())
     if at < 0:
         return None
     escaped = [part.replace("{", "{{").replace("}", "}}") for part in (text[:at], text[at + len(error.phrase):])]
@@ -195,12 +215,22 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
                                               tuple(options)),))
 
 
-def folder_with(text: str) -> TaskQuestion | str | None:
+def folder_with(text: str, places: syntax.Places | None = None) -> TaskQuestion | str | None:
     """A new folder holding files: the completed move command when the name is given, the name question when it
     is not, or None (not this form, or the files can't be read: the usual rules apply)."""
     if then := _FOLDER_THEN.match(_body(text)):  # the folder named first, then the files put in it
         value = _text_value(then.group("name"))
-        return f'{then.group("verb").lower()} {then.group("items")} to a new folder called {value}' if value else None
+        if not value:
+            return None
+        verb = then.group("verb").lower()
+        parent = then.group("parent")
+        if parent and places is not None:
+            resolved = syntax._place(parent, places) or syntax.resolve_known(parent)
+            if isinstance(resolved, str):
+                dest = os.path.join(resolved, syntax._unquote(value))
+                return f'{verb} {then.group("items")} to "{dest}"'
+            return None
+        return f'{verb} {then.group("items")} to a new folder called {value}'
     match = _FOLDER_WITH.match(_body(text))
     if match is None:
         return None
@@ -248,6 +278,10 @@ def accepts(question: TaskQuestion, reply: str) -> bool:
     if not stripped or stripped.startswith("/"):
         return False
     if question.slot.options:  # "by colour" is a wrong answer (asked again), not a new search
+        if question.slot.name == "op" and task_word(stripped) is not None and not re.match(
+            r"^(?:just\s+|please\s+)?(?:copy|move)(?:\s+(?:it|them|these|those))?[\s.!]*$", stripped, re.I
+        ):
+            return False
         return (choose(question.slot, stripped) is not None or stripped.isdigit()
                 or re.match(r"^(?:just\s+|sort\s+(?:them\s+|it\s+)?)?by\s+\w", stripped, re.I) is not None)
     lowered = stripped.lower().rstrip(".!")

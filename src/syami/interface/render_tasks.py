@@ -129,20 +129,37 @@ def render_task_report(console: Console, outcome) -> None:
     state = _TASK_STATE_WORDS.get(report.state, report.state.value)
     kind = {TaskType.UNDO: "Undo", TaskType.FINISH: "Finish"}.get(report.task_type, "Task")
     style = "ok" if report.state in (TaskState.DONE, TaskState.UNDONE) else "warn"
-    console.print(Text.assemble((f"{kind} {report.task_id}", "bold"), (" · ", "muted"), (state, style)))
-    for result in report.results:
-        word, word_style = _STATE_WORDS.get(result.state, (result.state.value, ""))
-        verb = _VERBS.get(result.kind, result.kind.value)
-        if result.kind is OperationKind.MOVE and result.source and result.destination \
-                and os.path.dirname(result.source).lower() == os.path.dirname(result.destination).lower():
+    routine_ok = report.state in (TaskState.DONE, TaskState.UNDONE)
+    if routine_ok and len(report.results) == 1 and report.results[0].state is OpState.DONE:
+        r = report.results[0]
+        verb = _VERBS.get(r.kind, r.kind.value)
+        if r.kind is OperationKind.MOVE and r.source and r.destination \
+                and os.path.dirname(r.source).lower() == os.path.dirname(r.destination).lower():
             verb = "rename"
-        line = Text.assemble((f"  {word:<12}", word_style), (verb + " ", "muted"),
-                             (_name(result.source or result.destination), ""))
-        if result.destination and result.kind not in (OperationKind.CREATE_FOLDER,):
-            line.append(f" → {result.destination}", "muted")
-        if result.detail:
-            line.append(f"  ({result.detail})", "muted")
+        line = Text.assemble((f"{kind} {report.task_id}", "bold"), (" · ", "muted"),
+                             (verb + " ", "ok"), (_name(r.source or r.destination), ""))
+        if r.destination and r.kind not in (OperationKind.CREATE_FOLDER,):
+            line.append(f" → {r.destination}", "muted")
+        if r.detail:
+            line.append(f"  ({r.detail})", "muted")
         console.print(line)
+    else:
+        console.print(Text.assemble((f"{kind} {report.task_id}", "bold"), (" · ", "muted"), (state, style)))
+        for result in report.results:
+            word, word_style = _STATE_WORDS.get(result.state, (result.state.value, ""))
+            verb = _VERBS.get(result.kind, result.kind.value)
+            if result.kind is OperationKind.MOVE and result.source and result.destination \
+                    and os.path.dirname(result.source).lower() == os.path.dirname(result.destination).lower():
+                verb = "rename"
+            prefix = ("  " if (routine_ok and result.state is OpState.DONE) else f"  {word:<12}")
+            prefix_style = "" if (routine_ok and result.state is OpState.DONE) else word_style
+            line = Text.assemble((prefix, prefix_style), (verb + " ", "muted"),
+                                 (_name(result.source or result.destination), ""))
+            if result.destination and result.kind not in (OperationKind.CREATE_FOLDER,):
+                line.append(f" → {result.destination}", "muted")
+            if result.detail:
+                line.append(f"  ({result.detail})", "muted")
+            console.print(line)
     if any(r.state is OpState.PERMANENTLY_DELETED for r in report.results):
         console.print(Text("Windows deleted an item permanently instead of recycling it. Syami stopped the task there; "
                            "the item cannot be restored by Syami.", "error"))

@@ -216,6 +216,7 @@ class LLMRuntime:
                 began = self._clock()
                 server.start()
                 server.warm_up()
+                self._warm_interpreter_prefix(server)
                 self._load_seconds = self._clock() - began
             except LLMError as error:
                 server.stop()
@@ -252,6 +253,33 @@ class LLMRuntime:
             raise LLMUnavailable(LLMState.UNAVAILABLE,
                                  f"there isn't enough free memory to load it (it needs about {need_mb / 1024:.1f} GB, "
                                  f"an estimate; {free_mb / 1024:.1f} GB is free). Close some programs and try again")
+
+    def warm_up_background(self) -> bool:
+        """Start and pre-warm the server + interpreter prompt/schema when enabled and not on a low-memory machine."""
+        try:
+            if not self.enabled() or self.low_memory_machine():
+                return False
+            for _ in range(20):
+                if not self._indexing():
+                    break
+                time.sleep(0.25)
+            if self._indexing():
+                return False
+            self.ensure_ready()
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _warm_interpreter_prefix(server: Any) -> None:
+        """Prefill the interpreter system prompt and compile its JSON schema grammar so the first real turn is fast."""
+        try:
+            from syami.application.interpreter.interpreter import SessionContext, build_messages, load_prompt
+
+            _, schema, _ = load_prompt()
+            server.chat(build_messages("status", SessionContext()), schema=schema, max_tokens=1, temperature=0.0)
+        except Exception:
+            pass
 
     def usable(self) -> bool:
         """Worth trying for a free-form turn: installed, on, and not freshly failed. Loads nothing."""

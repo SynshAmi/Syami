@@ -1,5 +1,6 @@
 # Python
 .venv/
+.pytest_cache/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -37,6 +38,11 @@ eval/data/generated/
 
 # Mascot reference artwork: private until usage rights are confirmed (D-094). Never commit.
 /Syami-Mascot.*
+
+# Session handoffs and external-agent engineering reports: local working records that hold machine-specific
+# paths. Kept on disk, not published; their outcomes are recorded in docs/results.md.
+/docs/archive/engineering/
+/docs/archive/handoffs/
 
 # Release builds (tools/build_release.py)
 /dist/

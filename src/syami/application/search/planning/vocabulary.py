@@ -139,8 +139,8 @@ NON_TOPIC_WORDS = frozenset({
     "explaining", "describing", "covering", "containing", "mentioning", "talking", "talks", "discusses",
     "explains", "describes", "covers", "contains", "mentions", "related", "relating", "through", "please",
     "including", "includes", "showing", "shows", "featuring", "depicting", "having",
-    "find", "show", "locate", "look", "looking", "need", "want", "help", "saved", "wrote",
-    "written", "put", "kept", "stored", "remember", "recall", "think", "believe",
+    "find", "show", "locate", "located", "look", "looking", "need", "want", "help", "saved", "wrote",
+    "written", "put", "placed", "kept", "stored", "remember", "recall", "think", "believe",
     "guess", "maybe", "probably", "perhaps", "possibly", "might", "likely", "just", "only",
     "also", "really", "very", "content", "named", "called", "titled", "again", "that's", "inside",
     "within", "under",
@@ -159,7 +159,7 @@ COMMAND_PREFIX = (
 
 # A leading exhaustive quantifier ("all", "every", "all of my"), right after the command prefix. It is not a
 # topic word; a metadata-only query that carries it asks for a complete set (D-100).
-QUANTIFIER = r"\s*(?:all|every)(?:\s+(?:of\s+)?(?:the|my|our))?\b"
+QUANTIFIER = r"\s*(?:all|every)(?:\s+single)?(?:\s+one)?(?:\s+(?:of\s+)?(?:the|my|our))?\b"
 
 # --- dates (§9, D-010, D-011) -----------------------------------------------------------------------
 

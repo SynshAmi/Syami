@@ -284,7 +284,7 @@ def test_an_unparsable_task_verb_asks_the_model_and_never_becomes_a_search(db, f
     dest.mkdir()
     llm = ScriptedLLM(out("task", task="copy", search_text="the first two", destination=str(dest)),
                       out("search", search_text="kalman"),
-                      out("task", task="copy", search_text="3", destination=str(dest)))
+                      out("task", task="copy", search_text="the last one", destination=str(dest)))
     session = _task_session(llm, db, folder, tmp_path)
     turn(session, "/list txt files")
     preview = turn(session, f"copy the first two over to {dest}")  # "over" defeats the parser

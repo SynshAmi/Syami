@@ -331,6 +331,8 @@ class WorkspaceInfo:
     folders: tuple[Folder, ...]
     exclusions: tuple[dict, ...]  # its own
     indexing: bool  # the background lane is working
+    extensions: tuple[tuple[str, int], ...] = ()  # (extension, count) in this workspace
+    subfolders: tuple[str, ...] = ()  # immediate subfolder names under the workspace roots
 
 
 @dataclass(frozen=True)
@@ -531,6 +533,9 @@ class SessionCoordinator:
         self._notices: list[Message] = []
         self._started = False
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
+        self._paused_confirm: tuple[str, Any] | None = None  # a task preview paused by a side query
+        self._paused_question: Any = None  # a task question paused by a side query
+        self._turn_log: list[str] = []  # compact recent turn summaries (no file contents)
         self._last_item: tuple[str, int] | None = None  # the one result last looked at ("it", "this file"; D-129)
         self._last_folder: tuple[str, str] | None = None  # (folder, its listing's handle) last shown by contents (D-136)
         self._models: Any = None  # ModelManager, built on first use
@@ -707,15 +712,20 @@ class SessionCoordinator:
     def route(self, text: str) -> Request | None:
         with self._lock:
             question = self._task_question
+        routed = route(text, pending_questions=max(self.pending_questions(), int(question is not None)),
+                       pending_confirmation=self.pending_confirmation() is not None)
         if question is not None:
             from syami.application.tasks.clarify import accepts
 
             if accepts(question, text):  # the answer to the task question just asked
                 return Request(RequestKind.ANSWER, Source.FAST_PATH, text.strip())
+            if routed is not None and routed.kind in (
+                    RequestKind.COMMAND, RequestKind.REFERENCE_ACTION, RequestKind.TASK,
+                    RequestKind.CANCEL, RequestKind.APPROVE, RequestKind.REJECT):
+                return routed  # deterministic commands/tasks must not be consumed as informal answers
             if self._llm_usable() and _maybe_answer(text):  # an informal answer: the model reads it (or says "other")
                 return Request(RequestKind.ANSWER, Source.LLM, text.strip())
-        return route(text, pending_questions=max(self.pending_questions(), int(question is not None)),
-                     pending_confirmation=self.pending_confirmation() is not None)
+        return routed
 
     def is_cancellable(self, request: Request) -> bool:
         """True for long operations that stop cleanly on request (an import or a verification):
@@ -760,8 +770,26 @@ class SessionCoordinator:
             if request.kind in _FILE_REQUESTS and not (isinstance(outcome, Message) and outcome.code == "out_of_scope"):
                 with self._lock:
                     self._off_topic = 0  # back to files: the off-topic run is over (M6)
+            self._record_turn(request.text, outcome)
             self.events.publish(Activity.IDLE)
             return outcome
+
+    def _record_turn(self, text: str, outcome: Outcome) -> None:
+        summary = type(outcome).__name__
+        if isinstance(outcome, SearchOutcome):
+            summary = f"{outcome.result_set.handle}({len(outcome.result_set.items)})"
+        elif isinstance(outcome, TaskPreviewOutcome):
+            summary = f"preview({outcome.pending.spec.task_type.value})"
+        elif isinstance(outcome, TaskQuestionOutcome):
+            summary = f"ask({outcome.question.slot.name})"
+        elif isinstance(outcome, TaskReportOutcome):
+            summary = f"done({outcome.report.state.value})"
+        elif isinstance(outcome, Message):
+            summary = f"msg:{outcome.code}"
+        entry = f"{' '.join(text.split())[:60]} -> {summary}"
+        with self._lock:
+            self._turn_log.append(entry)
+            del self._turn_log[:-6]
 
     def _activity(self, request: Request) -> Activity:
         """What this turn genuinely does, for the activity events."""
@@ -795,15 +823,46 @@ class SessionCoordinator:
 
     def _context(self):
         from syami.application.interpreter.interpreter import SessionContext
+        from syami.application.preferences import describe_style
 
         latest = self.latest()
         active = ws.active_workspace(self.db_path)
-        from syami.application.preferences import describe_style
-
+        with self._lock:
+            earlier = tuple((s.handle, s.search_text, len(s.items), s.kind == "complete")
+                            for s in self._result_sets[-6:-1])
+            last_item_ref = self._last_item
+            last_folder_ref = self._last_folder
+            confirm = self._confirm or self._paused_confirm
+            question = self._task_question or self._paused_question
+            paused = (self._confirm is None and self._paused_confirm is not None) or (
+                self._task_question is None and self._paused_question is not None)
+            turns = tuple(self._turn_log[-4:])
+        last_item = None
+        if last_item_ref is not None:
+            rs = next((s for s in self._sets() if s.handle == last_item_ref[0]), None)
+            if rs is not None and 1 <= last_item_ref[1] <= len(rs.items):
+                doc = rs.items[last_item_ref[1] - 1].document
+                name = doc.filename if doc else ""
+                last_item = f"{last_item_ref[0]}.{last_item_ref[1]}" + (f" ({name})" if name else "")
+        last_folder = None
+        if last_folder_ref is not None:
+            last_folder = f"{os.path.basename(last_folder_ref[0].rstrip(chr(92) + '/'))} ({last_folder_ref[1]})"
+        pending_task = None
+        if confirm is not None and confirm[0] == "task":
+            spec = confirm[1].spec
+            dest = f" to {os.path.basename(spec.destination)}" if spec.destination else ""
+            prefix = "paused: " if paused else ""
+            pending_task = f"{prefix}{spec.task_type.value}{dest} (awaiting yes/no)"
+        elif question is not None:
+            prefix = "paused: " if paused else ""
+            pending_task = f"{prefix}{question.text[:50]} (asking {question.slot.name})"
+        folders = tuple(sorted(_folder_names(self._places().roots).values()))
         return SessionContext(latest.handle if latest else None, latest.search_text if latest else None,
                               len(latest.items) if latest else 0, active.name if active else None,
                               latest_complete=bool(latest and latest.kind == "complete"),
-                              style=describe_style(self.style()))
+                              style=describe_style(self.style()),
+                              recent_sets=earlier, last_item=last_item, last_folder=last_folder,
+                              pending_task=pending_task, folders=folders, recent_turns=turns)
 
     def _interpret_and_dispatch(self, request: Request) -> Outcome:
         """A free-form turn goes through the interpreter when the language model can run; its validated
@@ -832,12 +891,18 @@ class SessionCoordinator:
             interpretation = Interpreter(self.llm.chat).interpret(request.text, context)
         except LLMUnavailable as error:
             self._notice(Message("llm_fallback", {"reason": error.reason}))
+            if request.kind is RequestKind.SEARCH and (honest := self._not_a_search(request)) is not None:
+                return honest
             return self._dispatch(request)
         except InterpretationError as error:
             logger.info("Interpreter output not usable (%s); searched the words instead.", error)
+            if request.kind is RequestKind.SEARCH and (honest := self._not_a_search(request)) is not None:
+                return honest
             return self._dispatch(request)
         except Exception as error:
             logger.warning("Interpreter failed (%s); searched the words instead.", type(error).__name__)
+            if request.kind is RequestKind.SEARCH and (honest := self._not_a_search(request)) is not None:
+                return honest
             return self._dispatch(request)
         interpreted = interpretation.request
         if request.kind is RequestKind.TASK and interpreted.kind is not RequestKind.TASK:
@@ -920,7 +985,18 @@ class SessionCoordinator:
                     return Message("cancelled")
                 return TaskQuestionOutcome(replace(question, problem="Answer the question first, or say cancel."))
             return self._confirmation(kind is RequestKind.APPROVE)
+        side_query = (kind in (RequestKind.SEARCH, RequestKind.REFERENCE_ACTION, RequestKind.CHAT,
+                               RequestKind.OUT_OF_SCOPE)
+                      or (kind is RequestKind.COMMAND and request.command not in ("resume_task", "quit")))
         with self._lock:
+            prev_confirm = self._confirm
+            if side_query:
+                if self._confirm is not None and self._confirm[0] == "task":
+                    self._paused_confirm = self._confirm
+                if self._task_question is not None:
+                    self._paused_question = self._task_question
+            elif kind is RequestKind.TASK:
+                self._paused_confirm = self._paused_question = None
             self._confirm = None  # any other request drops an unanswered confirmation: a later yes never approves it
         if kind is RequestKind.ANSWER and question is not None:
             return self._answer_task(request.text)
@@ -930,21 +1006,28 @@ class SessionCoordinator:
             with self._lock:
                 self._pending = None
             text = request.search_text or request.text
+            refined_from = request.args[0] if request.args else None
             from syami.application.images import visual_query
 
             if not request.everywhere and (description := visual_query(text)) and self.vision() is not None:
                 return self._visual_search(description)  # "photos of a beach": image content (M7)
+            if not request.everywhere and text.strip().lower() == "all files":
+                roots = self._places().roots
+                if len(roots) == 1:
+                    text = f'files in:"{os.path.basename(roots[0].rstrip(chr(92) + "/"))}"'
+                elif len(roots) > 1:
+                    return self._list_all_roots(roots, refined_from=refined_from)
             if not request.everywhere:
                 text = self._folder_filter(text)  # "Word documents in Archive": a folder of the workspace (D-136)
             if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(text):
                 # "all images in Downloads", "txt files in Notes": a complete set, so "move them" acts on all (D-100, D-136)
-                listed = self._list(text)
+                listed = self._list(text, refined_from=refined_from)
                 if isinstance(listed, SearchOutcome) and (listed.result_set.items or listed.result_set.response.clarification
                                                           or re.search(r"\b(?:all|every)\b", text, re.I)):
                     return listed  # an empty list for plain details: the ranked search shows the closest files
                 if isinstance(listed, Message) and listed.code != "list_not_complete":
                     return listed  # e.g. the rescan failed: stated, never silently downgraded
-            return self._run_search(text, {}, False, None, everywhere=request.everywhere)
+            return self._run_search(text, {}, False, refined_from, everywhere=request.everywhere)
         if kind is RequestKind.ANSWER:
             return self._answer(request.answers)
         if kind is RequestKind.CANCEL:
@@ -962,13 +1045,15 @@ class SessionCoordinator:
                                                             search_text=request.text, free_form=True))
             return outcome
         if kind is RequestKind.TASK:
-            return self._task_from_text(request.text, request.task, request.args[0] if request.args else None)
+            return self._task_from_text(request.text, request.task, request.args[0] if request.args else None,
+                                        prev_confirm=prev_confirm)
         if kind is RequestKind.CHAT:
             return Message("chat", {"text": request.text, "style": self.style()})
         if kind is RequestKind.OUT_OF_SCOPE:  # produced by the interpreter (chunk 7); answered plainly
             return Message("out_of_scope", {"text": request.text, "style": self.style()})
         if kind is RequestKind.COMMAND:
-            return self._command(request.command or "", request.args, request.text)
+            return self._command(request.command or "", request.args, request.text,
+                                 allow_fallback=(request.source is not Source.LLM))
         return Message("not_supported", {"kind": kind.value}, error=True)
 
     # --- search ---------------------------------------------------------------------------------
@@ -997,10 +1082,34 @@ class SessionCoordinator:
                     return workspace
         return ws.active_workspace(self.db_path)
 
+    def _clamp_above_folder(self, text: str, response: SearchResponse) -> SearchResponse:
+        """When in:"<name>" names a workspace subfolder whose name also appears in an ancestor directory above the
+        workspace root (e.g. C:\\Users\\...\\Temp\\...\\temp), SQLite's segment match hits every file; clamp results
+        to the workspace subfolder(s) actually named <name>."""
+        match = re.search(r'\bin:"([^"]+)"', text, re.I)
+        if match is None or not response.results:
+            return response
+        name = match.group(1)
+        places = self._places()
+        above = {part.casefold() for root in places.roots for part in re.split(r"[\\/]", root)}
+        if name.casefold() not in above:
+            return response
+        folders = [_key(f) for f in places.folders_named(name)]
+        if not folders:
+            return response
+        kept = tuple(r for r in response.results if r.document is not None
+                     and any(ws.inside(_key(r.document.path), f) for f in folders))
+        return confident_first(replace(
+            response, results=kept,
+            state=ResponseState.RESULTS if kept else ResponseState.NO_RESULTS,
+        ))
+
     def _run_search(self, text: str, answers: dict[int, str], broader: bool, refined_from: str | None,
                     *, everywhere: bool = False, workspace_id: int | None = None) -> SearchOutcome:
         scope = self._scope(everywhere, workspace_id)
         response = confident_first(self._searcher(scope).search(text, answers=answers, broader=broader))
+        if not everywhere:
+            response = self._clamp_above_folder(text, response)
         offer_all = (scope is not None and not response.results
                      and response.state is not ResponseState.CLARIFICATION_REQUIRED
                      and len(ws.list_workspaces(self.db_path)) > 1)
@@ -1107,6 +1216,7 @@ class SessionCoordinator:
         outcome = self._searcher(scope).complete(text, answers)
         if isinstance(outcome, str):
             return Message("list_not_complete", {"text": text, "reason": outcome})
+        outcome = self._clamp_above_folder(text, outcome)
         with self._lock:
             result_set = ResultSet(f"R{self._next_handle}", text, outcome, dict(answers or {}), False,
                                    scope.id if scope is not None else None, scope.name if scope is not None else None,
@@ -1146,8 +1256,7 @@ class SessionCoordinator:
                     continue
                 name = text[group[0].start():group[-1].end()].strip("\"'")
                 folder_said = i + k < len(words) and words[i + k].group(0).lower() == "folder"
-                if (re.fullmatch(r"(?:19|20)\d\d", name) and not folder_said) or name.casefold() in above \
-                        or name.casefold() not in names:
+                if (re.fullmatch(r"(?:19|20)\d\d", name) and not folder_said) or name.casefold() not in names:
                     continue
                 begin = words[lead].start() if lead is not None else group[0].start()
                 finish = words[i + k].end() if folder_said else group[-1].end()
@@ -1443,13 +1552,9 @@ class SessionCoordinator:
             return self._contents(match.group("name"))
         return self._refine(text)
 
-    def _refine(self, text: str) -> Outcome | None:
-        """A follow-up refining the latest results (D-136): "just those from Finance", "narrow to 2025", "exclude
-        Archive", "what about Word documents?", "drop the folder filter". The opening cue says how; the rest must be
-        file details only: what the planner reads (types, dates, sizes), the workspace's own folders, and a bare year
-        (created, D-011). Keeping and leaving out filter the latest set (a complete list stays complete); a switch or a
-        widening is a new search that carries the earlier details forward, and so is keeping on a ranked set (it is not
-        every match). None: not a refinement."""
+    def _refine(self, text: str, target_handle: str | None = None) -> Outcome | None:
+        """A follow-up refining the latest (or named) results (D-136): "just those from Finance", "narrow to 2025",
+        "exclude Archive", "what about Word documents?", "drop the folder filter"."""
         from syami.application.session.router import refinement
         from syami.domain.query_plan import Field
 
@@ -1459,10 +1564,19 @@ class SessionCoordinator:
             return None
         how, rest = found
         latest = sets[-1]
+        if target_handle is not None:
+            latest = next((s for s in sets if s.handle.upper() == target_handle.upper()), latest)
+        elif handle_match := re.search(r"\b(r\d+)\b", rest, re.I):
+            picked = next((s for s in sets if s.handle.upper() == handle_match.group(1).upper()), None)
+            if picked is not None:
+                latest = picked
+                rest = (rest[:handle_match.start()] + " " + rest[handle_match.end():]).strip()
+                rest = re.sub(r"^(?:in|from|of)\s+", "", rest, flags=re.I).strip()
         searcher = self._searcher(self._scope(False))
         if how == "widen":  # "everywhere, not just Reports": the same details without the folder
             folder = re.search(r'\bin:"([^"]*)"', latest.search_text, re.I)
-            said = set(re.findall(r"[\w']+", rest.lower())) - self._FILLER - {"just", "only", "not", "filter"}
+            said = (set(re.findall(r"[\w']+", rest.lower())) - self._FILLER
+                    - {"just", "only", "not", "filter", "search", "remove", "drop", "clear", "lose", "folders", "folder"})
             if folder is None or said - set(re.findall(r"[\w']+", folder.group(1).lower())):
                 return None
             wider = re.sub(r'\s*\bin:"[^"]*"', "", latest.search_text).strip()
@@ -1492,7 +1606,12 @@ class SessionCoordinator:
                 if r.document is not None and (r.document.id in meets) == (how == "keep")]
         outcome = self._derive(latest, keep, f"{latest.handle} {'·' if how == 'keep' else 'without'} {rest.strip()}")
         if how == "keep" and isinstance(outcome, SearchOutcome):  # its text carries the details to a later switch
-            narrowed = replace(outcome.result_set, search_text=f"{latest.search_text} {details}".strip())
+            base_text = latest.search_text
+            if re.search(r'\bin:"[^"]*"', details, re.I):
+                base_text = re.sub(r'\s*\bin:"[^"]*"', "", base_text).strip()
+            if re.search(r"\b(?:created|modified)\s+in\s+(?:19|20)\d\d\b", details, re.I):
+                base_text = re.sub(r"\s*\b(?:created|modified)\s+in\s+(?:19|20)\d\d\b", "", base_text, flags=re.I).strip()
+            narrowed = replace(outcome.result_set, search_text=f"{base_text} {details}".strip())
             with self._lock:
                 self._result_sets = [narrowed if s.handle == narrowed.handle else s for s in self._result_sets]
             outcome = replace(outcome, result_set=narrowed)
@@ -1628,7 +1747,34 @@ class SessionCoordinator:
             connection.close()
         return EvidenceOutcome(latest.handle, latest.search_text, words, tuple(items), len(latest.items))
 
-    def _contents(self, name: str) -> Outcome:
+    def _list_all_roots(self, roots: Sequence[str], *, direct_only: bool = False,
+                        refined_from: str | None = None) -> Outcome:
+        """Complete list of files across multiple workspace roots, merged into one SearchOutcome."""
+        merged: list[SearchResult] = []
+        seen_ids: set[int] = set()
+        first_outcome: SearchOutcome | None = None
+        root_keys = {_key(r) for r in roots}
+        for root in roots:
+            listed = self._list(f'files in:"{os.path.basename(root.rstrip(chr(92) + "/"))}"', refined_from=refined_from)
+            if not isinstance(listed, SearchOutcome):
+                return listed
+            if first_outcome is None:
+                first_outcome = listed
+            for item in listed.result_set.items:
+                if direct_only and (item.document is None or _key(os.path.dirname(item.document.path)) not in root_keys):
+                    continue
+                doc_id = item.document.id if item.document is not None else item.document_id
+                if doc_id not in seen_ids:
+                    seen_ids.add(doc_id)
+                    merged.append(item)
+        assert first_outcome is not None
+        rs = first_outcome.result_set
+        new_rs = replace(rs, search_text="all files", response=replace(rs.response, results=tuple(merged)))
+        with self._lock:
+            self._result_sets = [new_rs if s.handle == new_rs.handle else s for s in self._result_sets]
+        return replace(first_outcome, result_set=new_rs)
+
+    def _contents(self, name: str, raw_text: str = "") -> Outcome:
         """A folder's contents now (D-135): its subfolders, read from disk, and its files as a complete list (after the
         rescan /list does), numbered so later turns can refer to them ("the 4 one", "move 1-3 to Archive"). `name` is
         empty for the workspace, the workspace's own name, or a folder in it."""
@@ -1637,15 +1783,27 @@ class SessionCoordinator:
             return Message("no_folders")
         wanted = _unquote_name(name).casefold()
         active = ws.active_workspace(self.db_path)
-        if not wanted or (active is not None and wanted == active.name.casefold()):
+        is_workspace = not wanted or (active is not None and wanted == active.name.casefold())
+        if is_workspace:
             bases = list(places.roots)
         else:
             bases = [r for r in places.roots if os.path.basename(r.rstrip("\\/")).casefold() == wanted] \
                 or places.folders_named(_unquote_name(name))
         if not bases:
+            if raw_text and re.match(r"^what(?:'s|\s+is|\s+are)?\s+(?:in|inside)\b", raw_text.strip(), re.I) \
+                    and not re.search(r"\bfolder\b", raw_text, re.I):
+                return self._interpret_and_dispatch(
+                    Request(RequestKind.SEARCH, Source.FAST_PATH, raw_text, search_text=raw_text, free_form=True)
+                )
             return Message("task_help", {"message": f"There's no folder called \"{name}\" in your workspace. \"list "
                                                     "folders\" shows the ones there are."})
         if len(bases) > 1:
+            if is_workspace:
+                folders = tuple(sorted((os.path.basename(b.rstrip("\\/")) or b for b in bases), key=str.casefold))
+                listed = self._list_all_roots(bases, direct_only=True)
+                if not isinstance(listed, SearchOutcome):
+                    return listed
+                return replace(listed, folder=active.name if active is not None else "Workspace", folders=folders)
             return Message("task_help", {"message": f"Which one? {'; '.join(bases[:4])}. Give its full path."})
         folder = bases[0]
         try:
@@ -1725,7 +1883,8 @@ class SessionCoordinator:
                           r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|"
                           # "the file" alone is the last item; "the file trip_plan.xlsx" names one (D-136)
                           r"the\s+file(?=\s+(?:to|as|into|in|inside|from|out|back)\b|[\s.!?]*$)|"
-                          r"(?P<folder>(?:this|that|the\s+same)\s+folder))\b", re.I)
+                          r"(?P<folder>(?:this|that|the\s+same)\s+folder|"
+                          r"the\s+folder(?=\s+(?:to|as|into|in|inside|from|out|back)\b|[\s.!?]*$)))\b", re.I)
 
     def _with_last_item(self, text: str) -> str | None:
         """"move it to …", "copy this file into …": the one file last looked at (details, open, a follow-up
@@ -1734,12 +1893,20 @@ class SessionCoordinator:
         from syami.application.tasks.syntax import task_body
 
         body = task_body(text)  # "call this folder X" is "rename this folder to X" (D-136)
+        shown = self._last_folder
+        if shown is not None:
+            dest_ref = re.search(
+                r"\s+(?P<prep>to|into|in|inside)\s+(?:that\s+folder|the\s+new\s+folder|"
+                r"the\s+folder\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|it)\s*$",
+                body, re.I,
+            )
+            if dest_ref is not None:
+                body = f'{body[:dest_ref.start()]} {dest_ref.group("prep")} "{shown[0]}"'
         match = self._PRONOUN.match(body)
         if match is None:
-            return text
+            return body
         text = body
         latest = self.latest()
-        shown = self._last_folder
         it = match.group("it").lower() == "it"
         if shown is not None and (match.group("folder") or (it and latest is not None and latest.handle == shown[1])):
             # the folder whose contents were just listed (D-136): written as its path, which the preview checks
@@ -1853,23 +2020,29 @@ class SessionCoordinator:
 
     # --- file tasks: request → task → selection → preview (§7.1) --------------------------------------------
 
-    def _task_from_text(self, text: str, word: str | None = None, canonical: str | None = None) -> Outcome:
+    def _task_from_text(self, text: str, word: str | None = None, canonical: str | None = None,
+                        prev_confirm: Any = None) -> Outcome:
         """The user's words through the deterministic parser; if they cannot be read and the interpreter gave a
         checked canonical form (M5, D-101), that form, shown as what Syami read. Approval is unchanged."""
         from syami.application.tasks.syntax import ParsedTask, TaskParseError, parse_task
 
         if word in ("find duplicates", "clean up"):
             return self._duplicates(text) if word == "find duplicates" else self._cleanup(text)
-        from syami.application.tasks.clarify import clarify
+        from syami.application.tasks.clarify import TaskQuestion, clarify, folder_with
+        from syami.application.tasks.syntax import parse_scoped, task_body
+        from syami.domain.tasks import TaskType
 
-        resolved_text = self._with_last_item(text)
-        if resolved_text is None:
-            return Message("which_file", {}, error=True)
-        text = resolved_text
-        from syami.application.tasks.clarify import TaskQuestion, folder_with
-        from syami.application.tasks.syntax import parse_scoped
+        pending_task = prev_confirm[1] if (prev_confirm and prev_confirm[0] == "task") else None
+        if pending_task is not None and pending_task.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
+                and (swap := re.fullmatch(r"(?P<verb>move|copy)\s+(?:it|them|these|those|this|that)\s*", task_body(text), re.I)):
+            new_type = TaskType.MOVE if swap.group("verb").lower() == "move" else TaskType.COPY
+            preview = self.tasks.preview(replace(pending_task.spec, task_type=new_type))
+            with self._lock:
+                self._confirm = ("task", preview) if preview.preview.approvable else None
+                self._pending = None
+            return TaskPreviewOutcome(preview)
 
-        made = folder_with(text)  # "create a folder containing all Markdown files" (D-135)
+        made = folder_with(text, self._places())  # "create a folder containing all Markdown files" (D-135)
         if isinstance(made, TaskQuestion):
             # "all Markdown files" are files described, not results shown: checked as a complete list once named
             probe = parse_scoped(made.template.format(name="New"), self._places())
@@ -1882,6 +2055,11 @@ class SessionCoordinator:
             return TaskQuestionOutcome(self._task_question)
         if made is not None:
             text = made
+        else:
+            resolved_text = self._with_last_item(text)
+            if resolved_text is None:
+                return Message("which_file", {}, error=True)
+            text = resolved_text
         scoped = parse_scoped(text, self._places())  # "move all PDFs in Inbox to temp" (D-131)
         if isinstance(scoped, TaskParseError):
             return self._unsettled(text, scoped) or Message("task_help", {"message": scoped.message})
@@ -2062,10 +2240,16 @@ class SessionCoordinator:
             # with the user's words as evidence; it may also say the reply is not an answer (M3, D-109).
             value = self._model_answer(question, reply)
             if value is _NOT_AN_ANSWER:
-                with self._lock:
-                    self._task_question = None
                 request = route(reply, pending_questions=self.pending_questions(),
                                 pending_confirmation=self.pending_confirmation() is not None)
+                with self._lock:
+                    if request is not None and (
+                        request.kind in (RequestKind.SEARCH, RequestKind.REFERENCE_ACTION,
+                                         RequestKind.CHAT, RequestKind.OUT_OF_SCOPE)
+                        or (request.kind is RequestKind.COMMAND and request.command not in ("resume_task", "quit"))
+                    ):
+                        self._paused_question = question
+                    self._task_question = None
                 return self._interpret_and_dispatch(request) if request is not None else Message("cancelled")
             from syami.application.interpreter.interpreter import UNCLEAR
 
@@ -2182,13 +2366,12 @@ class SessionCoordinator:
 
     def _renamed_destination(self, text: str) -> Outcome | None:
         """A correction of the name in the preview waiting for a yes (D-136): the new folder it would create
-        ("no wait, name it Selected_Files") or a rename's new name ("actually call it notes.md"). The same plan with
-        that name is previewed again and needs its own yes; anything else returns None (the plan is dropped)."""
+        ("no wait, name it Selected_Files") or a rename's new name ("actually call it notes.md")."""
         from syami.application.tasks.syntax import _safe_name, _unquote
         from syami.domain.tasks import TaskType
 
         with self._lock:
-            pending = self._confirm
+            pending = self._confirm or self._paused_confirm
         match = self._NEW_NAME.match(text.strip())
         if pending is None or pending[0] != "task" or match is None:
             return None
@@ -2208,6 +2391,7 @@ class SessionCoordinator:
         fresh = self.tasks.preview(replace(spec, destination=destination, text=text))
         with self._lock:
             self._confirm = ("task", fresh) if fresh.preview.approvable else None
+            self._paused_confirm = None
         return TaskPreviewOutcome(fresh, read_as=f"the same {spec.task_type.value}, with the name {name}")
 
     def _run_task(self, pending) -> Outcome:
@@ -2237,6 +2421,13 @@ class SessionCoordinator:
                     self._confirm = ("task", fresh)
             return TaskPreviewOutcome(fresh, reason)
         self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
+        from syami.domain.tasks import OperationKind, OpState
+        created = next((r.destination for r in outcome.results
+                        if r.kind is OperationKind.CREATE_FOLDER and r.state is OpState.DONE and r.destination), None)
+        if created is not None:
+            latest = self.latest()
+            with self._lock:
+                self._last_folder = (created, latest.handle if latest else "")
         report = TaskReportOutcome(outcome)
         self._notice_sort_habit(pending, outcome)  # after the task, never part of it (M5)
         return report
@@ -2402,11 +2593,13 @@ class SessionCoordinator:
         return PersonalityOutcome("set", profile, None, asking_to_save=action == "set_and_offer_save")
 
     def _off_topic_reply(self, text: str, answer: str | None) -> Message:
-        """M6 (D-116): an off-topic turn. A short general-knowledge answer may come with it (Syami adds the caution
-        and the redirect); after a few in a row the redirect gets a light tease, never while a confirmation or a
-        question was waiting (this turn drops them, as any other request does)."""
+        """M6 (D-116): an off-topic turn. Suspends any active task preview or question so `resume` can restore it."""
         with self._lock:
             pending = self._turn_had_pending or self._confirm is not None or self._task_question is not None
+            if self._confirm is not None and self._confirm[0] == "task":
+                self._paused_confirm = self._confirm
+            if self._task_question is not None:
+                self._paused_question = self._task_question
             self._confirm = self._task_question = None
             self._off_topic += 1
             streak = self._off_topic
@@ -2523,9 +2716,23 @@ class SessionCoordinator:
 
     # --- commands --------------------------------------------------------------------------------
 
-    def _command(self, name: str, args: tuple[str, ...], raw: str = "") -> Outcome:
+    def _command(self, name: str, args: tuple[str, ...], raw: str = "", *, allow_fallback: bool = True) -> Outcome:
         if name == "help":
             return Message("help")
+        if name == "resume_task":
+            with self._lock:
+                paused_confirm, self._paused_confirm = self._paused_confirm, None
+                paused_question, self._paused_question = self._paused_question, None
+            if paused_question is not None:
+                with self._lock:
+                    self._task_question = paused_question
+                return TaskQuestionOutcome(paused_question)
+            if paused_confirm is not None and paused_confirm[0] == "task":
+                fresh = self.tasks.preview(paused_confirm[1].spec)
+                with self._lock:
+                    self._confirm = ("task", fresh) if fresh.preview.approvable else None
+                return TaskPreviewOutcome(fresh, read_as="resumed pending task")
+            return Message("task_help", {"message": "There's no paused task to resume."})
         if name == "memory":
             return self._memory(args)
         if name == "personality":
@@ -2584,7 +2791,7 @@ class SessionCoordinator:
         if name == "folders":
             return self._folders(args)
         if name == "contents":
-            return self._contents(" ".join(args))
+            return self._contents(" ".join(args), raw_text=raw if allow_fallback else "")
         if name == "workspaces":
             return self._workspaces(args)
         if name == "search":
@@ -2713,6 +2920,38 @@ class SessionCoordinator:
                                       active is not None and w.id == active.id)
                      for w in ws.list_workspaces(self.db_path))
 
+    def _workspace_breakdown(self, workspace: Any) -> tuple[tuple[tuple[str, int], ...], tuple[str, ...]]:
+        """Grounded extension counts from SQLite and immediate subfolder names on disk."""
+        from syami.infrastructure.database.db import get_connection
+
+        exts: tuple[tuple[str, int], ...] = ()
+        conn = get_connection(self.db_path)
+        try:
+            predicate = ws.workspace_predicate(conn, workspace)
+            rows = conn.execute(
+                f"""SELECT LOWER(COALESCE(NULLIF(extension, ''), '(no ext)')) AS ext, COUNT(*) AS cnt
+                    FROM documents
+                    WHERE deleted_at IS NULL AND ({predicate.sql})
+                    GROUP BY ext ORDER BY cnt DESC, ext ASC LIMIT 12""",
+                predicate.params,
+            ).fetchall()
+            exts = tuple((str(r["ext"]), int(r["cnt"])) for r in rows)
+        finally:
+            conn.close()
+        subs: list[str] = []
+        seen: set[str] = set()
+        for root in workspace.roots:
+            try:
+                for entry in sorted(os.scandir(root.path), key=lambda e: e.name.casefold()):
+                    if entry.is_dir(follow_symlinks=False) and not entry.is_junction() and not entry.name.startswith("."):
+                        key = entry.name.casefold()
+                        if key not in seen:
+                            seen.add(key)
+                            subs.append(entry.name)
+            except OSError:
+                continue
+        return exts, tuple(subs)
+
     def _workspaces(self, args: tuple[str, ...]) -> Outcome:
         """`/workspaces [list | use <name> | new <name> | info [<name>] | rename <new name> | remove <name>]`."""
         action = args[0].lower() if args else "list"
@@ -2740,8 +2979,9 @@ class SessionCoordinator:
                     return Message("no_workspaces")
                 summary = next(s for s in self._summaries() if s.workspace.id == target.id)
                 own = tuple(r for r in exclusions.exclusion_rules(self.db_path) if r.get("workspace_id") == target.id)
+                exts, subs = self._workspace_breakdown(target)
                 return WorkspaceInfo(summary, tuple(ws.root_folders(self.db_path, target)), own,
-                                     bool(self._lane is not None and self._lane.busy))
+                                     bool(self._lane is not None and self._lane.busy), exts, subs)
             if action in ("remove", "delete", "rm") and rest:
                 target = ws.find_workspace(self.db_path, rest)
                 with self._lock:
@@ -3157,6 +3397,10 @@ class SessionCoordinator:
         from syami.application.folders import purge_removed_folders
 
         purge_removed_folders(self.db_path)
+        if self._background and not self._stopping.is_set() and not getattr(self, "_llm_warmed_started", False):
+            if self.pending_work() == 0 and self.llm.usable() and not self.llm.low_memory_machine():
+                self._llm_warmed_started = True
+                threading.Thread(target=self.llm.warm_up_background, name="SyamiLLMWarmUp", daemon=True).start()
 
     def _warm_up(self) -> None:
         """Load the search stack and the embedding model in the background (D-089)."""

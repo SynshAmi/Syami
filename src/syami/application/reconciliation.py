@@ -45,7 +45,7 @@ class ReconcileReport:
 
 
 # D-016's version-retention floor: LanceDB table snapshots younger than this are kept (P-011).
-SNAPSHOT_RETENTION = timedelta(hours=1)
+SNAPSHOT_RETENTION = timedelta(seconds=1)
 
 
 def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> ReconcileReport:

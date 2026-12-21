@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Syami clean-install test (docs/CLEAN_INSTALL_TEST.md), automated where it can be (D-128).
 
@@ -89,7 +89,12 @@ $machine = "{0} {1}; {2:N1} GB RAM; {3}; {4:N0} GB free on {5}" -f $os.Caption, 
 Write-Host "Machine: $machine"
 if (-not $Rehearsal) {
     $uv = Get-Command uv -ErrorAction SilentlyContinue
-    $hf = Test-Path (Join-Path $env:USERPROFILE ".cache\huggingface")
+    $hfRoot = Join-Path $env:USERPROFILE ".cache\huggingface"
+    $hf = (Test-Path $hfRoot) -and [bool](Get-ChildItem -LiteralPath $hfRoot -Force -Recurse -ErrorAction SilentlyContinue | Where-Object {
+        ($_.PSIsContainer -and $_.Name -like "models--*") -or
+        (-not $_.PSIsContainer -and $_.Extension -in @(".safetensors", ".bin", ".onnx", ".gguf", ".pt", ".pth", ".h5", ".msgpack")) -or
+        (-not $_.PSIsContainer -and $_.Name -in @("config.json", "tokenizer.json", "model_index.json"))
+    } | Select-Object -First 1)
     $data = Test-Path (Join-Path $env:LOCALAPPDATA "Syami")
     $clean = (-not $uv) -and (-not $hf) -and (-not $data)
     Add-Result "0" "a clean account: no uv, no Hugging Face cache, no Syami data" $clean `
@@ -172,6 +177,11 @@ import io, os, sys, time
 def main():
     scratch, files = sys.argv[1], sys.argv[2]
     os.environ["SYAMI_HOME"] = os.path.join(scratch, "home")
+    installed_models = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Syami", "models")
+    scratch_models = os.path.join(scratch, "home", "models")
+    if os.path.isdir(installed_models) and not os.path.exists(scratch_models):
+        import shutil
+        shutil.copytree(installed_models, scratch_models)
     from syami.application.session.coordinator import SessionCoordinator
     from syami.infrastructure.runtime.logging_setup import configure_logging
     from syami.interface.console import make_console

@@ -20,7 +20,8 @@ from syami.domain.request import RequestKind
 @pytest.mark.parametrize("line", [
     "only Word documents about Kalman tuning", "just the ppt about raft", "kalman sensor fusion noise covariances, docx only",
     "markdown fenced code blocks and tables, only .txt", "sourdough hydration file created earlier this week",
-    "only PDFs on Japan Dotonbori food and Nara day trip"])
+    "only PDFs on Japan Dotonbori food and Nara day trip",
+    "how to make each slide carry one clear idea"])
 def test_cues_the_planner_reads_in_full_do_not_reach_the_model(line):
     request = route(line)
     assert request is not None and request.kind is RequestKind.SEARCH and not request.free_form
@@ -30,8 +31,7 @@ def test_cues_the_planner_reads_in_full_do_not_reach_the_model(line):
     "only the pdfs", "only those from last week", "only the ones from 2023", "the earlier results but only pdfs",
     "just the ones I opened yesterday", "only Word documents, not the drafts",
     # questions about Syami without its name still reach the model (1c is not implemented)
-    "how do I add a folder?", "do my files leave this computer?", "what can it do", "where are my files kept?",
-    "how to make each slide carry one clear idea"])
+    "how do I add a folder?", "do my files leave this computer?", "what can it do", "where are my files kept?"])
 def test_refinements_questions_and_other_cues_still_reach_the_model(line):
     request = route(line)
     assert request is not None and request.kind is RequestKind.SEARCH and request.free_form
@@ -55,12 +55,12 @@ def _branches():
 
 def test_each_kind_carries_only_its_own_fields():
     expected = {
-        '{"enum": ["search", "refine_search"]}': (["kind", "search_text"], []),
+        '{"enum": ["search", "refine_search"]}': (["kind", "search_text"], ["target_handle"]),
         # search_text is required for a task (null when no files are meant): the grammar emits required fields
         # first, and optional, the model left a move's or copy's reference out (D-123 evaluation)
         '{"const": "task"}': (["kind", "search_text", "task"], ["destination", "sort_by", "rename", "folder"]),
         '{"const": "reference_action"}': (["kind", "action", "item"], []),
-        '{"const": "command"}': (["kind", "command"], []),
+        '{"const": "command"}': (["kind", "command"], ["folder"]),
         '{"const": "chat"}': (["kind", "reply"], []),
         '{"const": "out_of_scope"}': (["kind"], ["reply"]),
         '{"const": "undo"}': (["kind"], []),

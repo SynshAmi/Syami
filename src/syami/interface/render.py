@@ -1276,8 +1276,16 @@ def render_workspace_info(console: Console, info: WorkspaceInfo) -> None:
     if summary.active:
         title.append("  (active)", "brand.soft")
     console.print(title)
-    console.print(Text(f"{summary.documents} files" + (" · preparing files for search" if info.indexing else ""),
+    sub_note = f" · {len(info.subfolders)} top-level folder{'s' if len(info.subfolders) != 1 else ''}" if info.subfolders else ""
+    console.print(Text(f"{summary.documents} files{sub_note}" + (" · preparing files for search" if info.indexing else ""),
                        "muted"))
+    if info.subfolders:
+        shown = ", ".join(info.subfolders[:15])
+        extra = f" (+{len(info.subfolders) - 15} more)" if len(info.subfolders) > 15 else ""
+        console.print(Text.assemble(("Folders: ", "brand.soft"), (shown + extra, "")))
+    if info.extensions:
+        types = ", ".join(f"{ext} ({cnt})" for ext, cnt in info.extensions[:10])
+        console.print(Text.assemble(("File types: ", "brand.soft"), (types, "")))
     render_folders(console, info.folders)
     if info.exclusions:
         console.print(Text("Left out of this workspace only:", "brand.soft"))

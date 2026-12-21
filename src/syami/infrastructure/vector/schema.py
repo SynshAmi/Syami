@@ -12,7 +12,7 @@ EMBEDDING_DIMENSIONS = 384  # all-MiniLM-L6-v2 (P-006)
 EMBEDDING_MODEL_ID = "all-MiniLM-L6-v2"  # the model every vector in an index must come from
 # The table layout and full-text configuration. A change, like a model change, needs a separate
 # index (D-050): old and new rows cannot share a table.
-VECTOR_SCHEMA_VERSION = 2
+VECTOR_SCHEMA_VERSION = 3
 
 # D-048 as amended in S4 M2: positions for phrase candidates, stop words kept, case and accent
 # folding, and no stemming. With stemming on, the index stems accented words before folding them,
@@ -20,7 +20,7 @@ VECTOR_SCHEMA_VERSION = 2
 FTS_CONFIG = {"with_position": True, "stem": False, "remove_stop_words": False, "lower_case": True,
               "ascii_folding": True}
 
-_VECTOR = pa.list_(pa.float32(), EMBEDDING_DIMENSIONS)
+_VECTOR = pa.list_(pa.float16(), EMBEDDING_DIMENSIONS)
 _COPIED_METADATA = [
     pa.field("extension", pa.string()),
     pa.field("size", pa.int64()),

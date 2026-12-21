@@ -45,6 +45,8 @@ INCLUDE = (
     "pyproject.toml",
     "uv.lock",
     "README.md",
+    "RELEASE_NOTES.md",
+    "QUERY_CAPABILITIES.md",
     "models/",  # the search model's licence and notice; build() adds its files (D-134)
     "docs/SETUP.md",
     "docs/USER_GUIDE.md",
@@ -106,7 +108,7 @@ def worktree_files() -> dict[str, bytes]:
     return files
 
 
-def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
+def build(ref: str, worktree: bool, model_from: Path | None = None, output_name: str | None = None) -> Path:
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     commit = git("rev-parse", "--short=10", ref).decode().strip()
     stamp = int(git("show", "-s", "--format=%ct", ref).decode().strip())
@@ -116,7 +118,7 @@ def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
     if missing:
         raise SystemExit(f"These release files are missing at {ref}: {', '.join(missing)} (are they committed?)")
     files.update(bundled_model(files, model_from))
-    name = f"syami-{version}-{commit}" + ("-worktree" if worktree else "")
+    name = output_name or (f"syami-{version}-{commit}" + ("-worktree" if worktree else ""))
     top = f"syami-{version}/"
     files[top + "RELEASE.txt"] = (f"Syami {version}\nCommit: {git('rev-parse', ref).decode().strip()}\n"
                                   f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
@@ -145,11 +147,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--worktree", action="store_true", help="test build of the working tree (not a release)")
     parser.add_argument("--model-from", type=Path, help="folder holding the search model's pinned files")
+    parser.add_argument("--output-name", help="override the output ZIP base name (without .zip)")
     args = parser.parse_args(argv)
     if not args.worktree and git("status", "--porcelain", "--untracked-files=no", "--", *INCLUDE).strip() \
             and args.ref == "HEAD":
         print("Note: some release files have uncommitted changes; the ZIP contains the committed versions.")
-    build(args.ref, args.worktree, args.model_from)
+    build(args.ref, args.worktree, args.model_from, args.output_name)
     return 0
 
 

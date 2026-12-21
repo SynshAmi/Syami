@@ -39,7 +39,7 @@ from syami.domain.organise import RenameRule
 from syami.domain.tasks import TaskType
 
 _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+syami[,!]?\s+|syami[,!]?\s+)?"
-                     r"(?:(?:actually|wait|sorry|oh|hmm|no,|rather)[,!]?\s+)*"  # a correction reads as the task it corrects
+                     r"(?:(?:actually|wait|sorry|oh|hmm|no,|rather|now|then|so|first)[,!]?\s+)*"
                      r"(?:please\s+|pls\s+|kindly\s+|can you\s+|could you\s+|would you\s+|will you\s+|just\s+)*", re.I)
 _VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "rename": TaskType.RENAME, "delete": TaskType.RECYCLE,
           "remove": TaskType.RECYCLE, "recycle": TaskType.RECYCLE, "trash": TaskType.RECYCLE,
@@ -49,11 +49,40 @@ _CREATE = re.compile(r"^(?:create|make|mkdir|new)\s+(?:an?\s+|new\s+|the\s+)*(?:
                      r"\s*(?:called|named)?\s*(?P<rest>.*)$", re.I)
 _DEST = re.compile(r"\s+(?:to|into|in|inside|under)\s+(?P<dest>\"[^\"]+\"|'[^']+'|[A-Za-z]:[\\/].*|\\\\.*|~[\\/].*|"
                    r"(?:my\s+|the\s+)?(?:desktop|documents|downloads|pictures|music|videos)(?:\s+folder)?(?:[\\/].*)?)\s*$", re.I)
-_RENAME_TO = re.compile(r"\s+(?:to|as)\s+(?P<name>\"[^\"]+\"|'[^']+'|\S.*?)\s*$", re.I)
+_RENAME_TO = re.compile(r"(?:\s+(?:to|as)\s+|(?<=\")\s+)(?P<name>\"[^\"]+\"|'[^']+'|\S.*?)\s*$", re.I)
 _QUOTED = re.compile(r"\"([^\"]+)\"|'([^']+)'")
 _ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|~[\\/])")
 _FROM_RESULTS = re.compile(r"\bfrom\s+(?:the\s+|my\s+|these\s+|this\s+)?(?:results?|list|search(?:es)?)\b", re.I)
 _RECYCLE_TAIL = re.compile(r"\s+(?:to|into|in)\s+(?:the\s+)?(?:recycle\s*bin|trash|bin)\s*$", re.I)
+_RECYCLE_PHRASE = re.compile(
+    r"^(?:move|send|put|place|throw|toss|dump)\s+(?P<items>.+?)\s+(?:to|into|in)\s+(?:the\s+)?(?:recycle\s*bin|trash(?:\s*bin)?)$",
+    re.I,
+)
+_KEEP_ORIGINALS = re.compile(
+    r"(?:\s*,\s*|\s+(?:but|and)\s+|\s+)"
+    r"(?:"
+    r"(?:(?:leave|keep|leaving|keeping)\s+(?:the\s+)?(?:originals?|source(?:\s+files?)?)\s*(?:intact|alone|unchanged|as\s+they\s+are|where\s+they\s+are|there)?)|"
+    r"(?:(?:leave|keep|leaving|keeping)\s+(?:them|it)\s+(?:intact|alone|unchanged|as\s+they\s+are|where\s+they\s+are|there))|"
+    r"without\s+(?:deleting|removing|erasing|touching|modifying|altering)\s+(?:the\s+)?(?:originals?|source(?:\s+files?)?|them|it|anything)"
+    r")\s*$",
+    re.I,
+)
+_PRESERVE_CONTENTS = re.compile(
+    r"(?:\s*,\s*|\s+(?:but|and)\s+|\s+)"
+    r"(?:preserve|keep|preserving|keeping)\s+(?:all\s+)?(?:its|their|the)\s+contents?\s*$",
+    re.I,
+)
+_MOVE_VERB = re.compile(r"^(?:move|put|place|relocate|shift|transfer)\s+(?P<rest>.+)$", re.I)
+
+
+def move_copy_conflict(text: str) -> str | None:
+    """When a move-like request also asks to keep/preserve the originals, return the target+destination remainder
+    so the caller can ask whether COPY or MOVE was intended; otherwise None."""
+    body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
+    body = re.sub(r"[\s,]+instead$", "", body, flags=re.I)
+    if (m := _MOVE_VERB.match(body)) and _KEEP_ORIGINALS.search(body):
+        return _KEEP_ORIGINALS.sub("", m.group("rest")).strip()
+    return None
 _UNDO = re.compile(r"^undo(?:\s+(?:task\s+|#)?(?P<id>\d+)|\s+(?:that|it|this|the\s+last\s+(?:task|one|change|thing)|last|"
                    r"what you (?:just )?did))?[\s.!]*$", re.I)
 KNOWN = ("desktop", "documents", "downloads", "pictures", "music", "videos")
@@ -68,7 +97,7 @@ _CHANGE_NAME = re.compile(r"^change\s+(?:the\s+)?name\s+of\s+(?=\S)", re.I)
 # frames, never whole requests. Everything after the verb is parsed and checked as usual.
 _SAME_AS = (
     (_CHANGE_NAME, "rename "),
-    (re.compile(r"^(?:duplicate|back\s+up|(?:make|create)\s+(?:a\s+)?cop(?:y|ies)\s+of)\s+(?=\S)", re.I), "copy "),
+    (re.compile(r"^(?:duplicate|back\s+up|(?:make|create|put)\s+(?:a\s+)?cop(?:y|ies)\s+of)\s+(?=\S)", re.I), "copy "),
     # tidying "by type" sorts; plain "clean up temp" stays the clean-up report
     (re.compile(r"^(?:tidy|clean)(?:\s+up)?\s+(?!out\b)(?=.+\bby\s+(?:file\s+)?(?:type|kind|extension|ext|year|month|date|size)s?$)",
                 re.I), "organise "),
@@ -86,6 +115,10 @@ def task_body(text: str) -> str:
     """`text` without politeness or a trailing "instead", its operation said with Syami's own verb."""
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
     body = re.sub(r"[\s,]+instead$", "", body, flags=re.I)
+    body = _PRESERVE_CONTENTS.sub("", body).strip()
+    if not _MOVE_VERB.match(body):
+        body = _KEEP_ORIGINALS.sub("", body).strip()
+    body = _RECYCLE_PHRASE.sub(r"delete \g<items>", body)
     for pattern, verb in _SAME_AS:
         body = pattern.sub(verb, body, count=1)
     return body
@@ -279,7 +312,11 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
     """The task in `text`, an explanation of what is missing, or None when `text` is not a task. With `places`
     (the active workspace), "here", "my workspace", "a folder called X" and existing folder names resolve inside it
     (D-129)."""
+    if move_copy_conflict(text) is not None:
+        return TaskParseError("You asked to move, but also to keep the originals. Should I copy them (keep originals) or move them?")
     body = task_body(text)
+    body = re.sub(r"\s+\b(?:that|which)\s+(?:are|were|is)\s+(?=(?:in|inside|under|from|within|modified|created|edited|changed)\b)",
+                  " ", body, flags=re.I)
     if not body:
         return None
     if match := _UNDO.match(body):
@@ -356,7 +393,8 @@ class ScopedTask:
 
 _SCOPED_VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "delete": TaskType.RECYCLE,
                  "remove": TaskType.RECYCLE, "recycle": TaskType.RECYCLE, "trash": TaskType.RECYCLE,
-                 "erase": TaskType.RECYCLE, "put": TaskType.MOVE, "place": TaskType.MOVE}
+                 "erase": TaskType.RECYCLE, "put": TaskType.MOVE, "place": TaskType.MOVE,
+                 "gather": TaskType.MOVE, "collect": TaskType.MOVE}
 # Words that point at shown results: with any of them the files are a result reference, as before.
 _RESULT_WORDS = re.compile(r"\b(?:these|those|them|they|it|this|that|its|their|r\d+(?:\.\d+)?|results?|ones|list|"
                            r"first|second|third|fourth|fifth|last|top|previous|earlier|above|shown|found|of\s+them|"
@@ -420,9 +458,11 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
     """A task on every file matching file details in the workspace or one of its folders, or None. Only with
     "all"/"every" or a stated place ("in Inbox", "in the workspace", "everywhere") and no word that points at shown
     results ("these", "them", "R3", "the first two"): those keep acting on the results, as before."""
-    if places is None:
+    if places is None or move_copy_conflict(text) is not None:
         return None
     body = task_body(text)
+    body = re.sub(r"\s+\b(?:that|which)\s+(?:are|were|is)\s+(?=(?:in|inside|under|from|within|modified|created|edited|changed)\b)",
+                  " ", body, flags=re.I)
     emptied = _empty_out(body, places)
     if emptied is not None:
         return emptied
@@ -435,7 +475,7 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
         rest = _RECYCLE_TAIL.sub("", rest)
         items = rest
     else:
-        split = re.match(r"^(?P<items>.*\S)\s+(?:to|into)\s+(?P<dest>.+?)$", rest, re.I | re.S)
+        split = re.match(r"^(?P<items>.*\S)\s+(?:to|into|in(?=\s+(?:a|an|the)\s+(?:(?:brand[\s-]+)?new|fresh|separate)\s+folder\b))\s+(?P<dest>.+?)$", rest, re.I | re.S)
         if split is None:
             return None
         items = split.group("items")
