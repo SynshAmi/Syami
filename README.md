@@ -8,6 +8,8 @@ A local-first assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
+**Download:** [latest release](https://github.com/SynshAmi/Syami/releases) · **Status:** v0.1.0, first public release candidate · Windows 10/11, 64-bit
+
 ## The problem
 
 People remember files by fragments ("the Kalman filter notes", "that invoice screenshot"), not by exact names and folders. Built-in search matches names well and meaning poorly. Cloud assistants understand meaning only by uploading your files. Syami brings meaning-aware search and safe organising to your own machine, and treats every file change as something to show, confirm, record and be able to reverse.
@@ -45,30 +47,69 @@ Task 1 · done
 - **Visual search** (optional model): `photos of a beach`, `similar to 3`.
 - **File tasks:** create folder, copy, move, rename, delete (always to the Recycle Bin), move across drives (copy, verify, recycle the original). Every change is previewed, needs your `yes`, is recorded, finishes safely after a crash, and can be undone (`/undo`, `/history`).
 - **Organising:** sort by type, extension, year, month or size; batch rename; exact duplicates; guided clean-up.
-- **Workspaces:** named sets of folders, kept ready for search in the background while you work.
+- **Workspaces:** named sets of folders, kept ready for search in the background while you work. Ask for an overview, a folder's contents or every file of a type.
+- **Conversation:** follow-ups on earlier results ("only the PDFs", "go back to R1"), a side question in the middle of a task and `resume`, corrections of a pending preview ("actually copy it instead").
 - **Optional language model**, running on your computer: requests in everyday English or Hinglish, style preferences and custom personalities, short general-knowledge answers. Everything it proposes goes through the same checks and preview.
 
-## Platform and requirements
+What to type, with examples and what works with and without the language model: **[QUERY_CAPABILITIES.md](QUERY_CAPABILITIES.md)**.
+
+## How it works
+
+```text
+your words → deterministic router (commands, references, file tasks, searches)
+           → optional local language model: reads free-form wording into the same request, checked by code
+           → search: planner → keyword + meaning retrieval → filters → ranking with evidence
+           → file task: preview → your "yes" → journaled execution → crash recovery → undo
+background: scan your folders → read files in an isolated process → index → keep up to date
+```
+
+- **Deterministic where it matters.** Search planning, ranking, task planning and validation are plain code: the same input gives the same output. The language model is an optional reader of requests, never the authority; a line that isn't shaped like an instruction never becomes a file task, whatever the model reads.
+- **SQLite is the authority; the search index (LanceDB) is derived** and can be rebuilt from it.
+- **Measured, not guessed:** ranking constants, safety margins and model choices come from recorded experiments.
+
+More: [technical overview](https://github.com/SynshAmi/Syami/blob/master/docs/TECHNICAL_OVERVIEW.md) · [architecture](https://github.com/SynshAmi/Syami/blob/master/docs/ARCHITECTURE.md) · [decision and evidence log](https://github.com/SynshAmi/Syami/blob/master/docs/results.md).
+
+## Privacy
+
+- Everything runs on your computer: indexing, search, OCR and the optional models. No cloud service, no account, no telemetry.
+- The network is used only to install: the Python environment during setup, and an optional model when you choose to add it (shown with its size, after your `yes`). Every model file is checked against a pinned SHA-256.
+- Syami's index lives in `%LOCALAPPDATA%\Syami`. It skips system folders, application data and credential files (such as `.env`, keys and certificates) by rule.
+- With the language model on, your request and session context (recent requests, file and folder names) are given to the model, which runs locally. File contents found by search are never put into the model's prompt.
+
+## With and without the language model
+
+| | Without the model | With the model (optional, local, Qwen3.5 4B) |
+|---|---|---|
+| Search, file details, OCR, visual search | yes | yes |
+| File tasks with preview, `yes` and undo | yes, with Syami's phrasing (`move 1-3 to Archive`, `organise temp`) | yes, also in free wording; shown as "Read as: …" before the preview |
+| Follow-ups, workspace questions, `resume` | common phrasings | more phrasings |
+| Everyday English / Hinglish, personalities, short answers | no | yes |
+| Extra download and memory | none | about 2.7 GB disk, about 3 GB more free memory |
+
+The model is installed only if you choose it, and is on by default once installed on computers with more than 8 GB of memory (`/llm off` turns it off). Replies take a few seconds once it has warmed up in the background; a request before that can take 20–40 s on a CPU. It can misread a request, but nothing changes without your `yes`.
+
+## Requirements
 
 - Windows 10 or 11, 64-bit; Python 3.12 (64-bit): install [Python 3.12.10](https://www.python.org/downloads/release/python-31210/) ("Windows installer (64-bit)"; later 3.12 releases have no Windows installer). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
-- About 2 GB of disk for the environment and search model; 0.6 GB more for visual search, 2.6 GB more for the language model.
+- About 1.4 GB of disk for the environment and search model (setup checks for about 3 GB free during installation); 0.6 GB more for visual search, 2.7 GB more for the language model.
 - 8 GB of RAM without the language model; about 3 GB more free with it. CPU only is fine; no GPU required.
 - A network connection once, for installation; later only for the optional models.
 
-## Get started
+## Install and first run
 
-1. Unzip the release into the folder where Syami should live (or clone the repository).
-2. Double-click **`setup.cmd`**. It checks the computer, installs the pinned environment into the folder's
-   `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included
-   in the ZIP, checking every file against its published SHA-256 (no download). Then it
-   offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the
-   local language model and visual search. It never touches your Syami data.
-3. Open a **new** terminal anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
+1. **Download** `Syami-v0.1.0-Windows.zip` (and its `.sha256` file) from the [Releases page](https://github.com/SynshAmi/Syami/releases). Optionally check it in PowerShell: `Get-FileHash .\Syami-v0.1.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
+2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
+3. **Double-click `setup.cmd`** in the extracted `syami-0.1.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
+4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
 
-The first start asks which folders to index, then indexes them in the background. Type what you remember about a file; `/help` lists everything; `/quit` leaves.
+The first start asks which folders to index, then indexes them in the background. Type what you remember about a file; `/help` lists everything; `/status` shows progress; `/quit` leaves.
+
+Developers can also `git clone` the repository and run `setup.cmd`; without the ZIP's bundled copy it downloads the search model instead.
 
 - Installation, optional models, data locations, troubleshooting, uninstalling: **[docs/SETUP.md](docs/SETUP.md)**
 - Using Syami, step by step: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
+- Supported requests and capabilities: **[QUERY_CAPABILITIES.md](QUERY_CAPABILITIES.md)**
+- Release notes: **[RELEASE_NOTES.md](RELEASE_NOTES.md)**
 
 ## Keeping your files safe
 
@@ -77,6 +118,10 @@ The first start asks which folders to index, then indexes them in the background
 - If anything changes between the preview and your `yes`, the approval is void and a fresh preview is shown.
 - Every step is recorded before it happens, so a task cut short (a crash, a power cut) is finished or undone safely at the next start. Undo works for 30 days, as long as nothing else has taken an item's place.
 
+## What it does not do
+
+Syami organises files; it does not change what is inside them. It answers these plainly instead of trying: creating or editing file contents, converting, compressing or extracting archives, merging folders, e-mailing, sharing or uploading files, permanent deletion and emptying the Recycle Bin.
+
 ## Current limitations
 
 - Windows only; terminal interface only; no installer: Syami is a folder you set up with `setup.cmd`.
@@ -84,16 +129,22 @@ The first start asks which folders to index, then indexes them in the background
 - Files Syami can't read (unsupported or damaged) are found by their name (words of it, `name:` or the exact name), not by their contents.
 - The first indexing of a large folder needs the session left open for a while: hours for tens of thousands of files, with the processor busy meanwhile.
 - Files whose full path is 260 characters or longer aren't indexed while Windows' long-path support is off (the default).
-- The optional language model is installed only if you choose it (setup offers it; `/models install language` adds it later). Once installed it is on by default on computers with more than 8 GB of memory. It can misread a request, but nothing changes without your `yes`. Answers take a few seconds, and 20–40 s the first time.
+- Without the language model, requests need Syami's phrasing more often; with it, the model can still misread unusual wording (you see what it understood before anything happens).
 - A quoted phrase is matched inside one passage of a file, so a phrase that runs across a line or paragraph break can be missed.
 - Visual matches are ranked, not a verified list. OCR can misread, and scanned PDFs are read for their first 50 pages.
 - Deleting to the Recycle Bin has been tested on one kind of drive setup (NTFS with the default bin size).
 
-## Help
+## Documentation
 
 | Read | For |
 |---|---|
 | [docs/SETUP.md](docs/SETUP.md) | Installing, optional extras, where data lives, troubleshooting, removing Syami |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Using Syami, step by step |
+| [QUERY_CAPABILITIES.md](QUERY_CAPABILITIES.md) | What to type, and what works with and without the language model |
+| [RELEASE_NOTES.md](RELEASE_NOTES.md) | What is in this release |
+| [docs/DEVELOPMENT.md](https://github.com/SynshAmi/Syami/blob/master/docs/DEVELOPMENT.md) | Building, testing and releasing Syami (in the source repository) |
+| [docs/TECHNICAL_OVERVIEW.md](https://github.com/SynshAmi/Syami/blob/master/docs/TECHNICAL_OVERVIEW.md) | How it works and why |
 
-Developers and the curious: [docs/DEVELOPMENT.md](https://github.com/SynshAmi/Syami/blob/master/docs/DEVELOPMENT.md) in the source repository (how Syami is built, tests, releases, sharing it).
+## Reporting a problem
+
+Open an issue on [GitHub Issues](https://github.com/SynshAmi/Syami/issues) with your Windows version, the Syami version (in `RELEASE.txt` in the Syami folder), what you typed and what happened. For a setup problem, include the output of `setup.cmd --check` and the end of `setup.log` from the Syami folder. Please remove any file names or paths you would rather not share.

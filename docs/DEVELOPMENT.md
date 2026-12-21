@@ -1,7 +1,8 @@
 # Developing Syami
 
 For contributors and the curious. Users need only [README.md](../README.md), [SETUP.md](SETUP.md) and
-[USER_GUIDE.md](USER_GUIDE.md), which are also the only documents in the release ZIP.
+[USER_GUIDE.md](USER_GUIDE.md); these, with [RELEASE_NOTES.md](../RELEASE_NOTES.md) and
+[QUERY_CAPABILITIES.md](../QUERY_CAPABILITIES.md), are the only documents in the release ZIP.
 
 ## Architecture at a glance
 
@@ -64,8 +65,8 @@ always run inside `disk_guard.py` (60 GB free-space floor, per-run budget, watch
    ```
 
    The ZIP holds one folder, `syami-<version>\`, with `src\syami`, `pyproject.toml`, `uv.lock`, `setup.cmd`,
-   `syami.cmd`, `bin\syami.cmd`, `tools\setup_syami.py`, README, SETUP, USER_GUIDE and `RELEASE.txt` (version and
-   commit). The list is `INCLUDE` in `tools/build_release.py`.
+   `syami.cmd`, `bin\syami.cmd`, `tools\setup_syami.py`, README, SETUP, USER_GUIDE, RELEASE_NOTES, QUERY_CAPABILITIES,
+   the search model (`models\`) and `RELEASE.txt` (version and commit). The list is `INCLUDE` in `tools/build_release.py`.
 3. Run the clean-install test ([CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md)) on a fresh Windows account and
    record the result there.
 4. Share it: [GUIDE_SHARING.md](GUIDE_SHARING.md).

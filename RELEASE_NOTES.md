@@ -1,0 +1,31 @@
+# Syami v0.1.0 Release Notes
+
+**Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs in a terminal, entirely on your computer: no cloud service, no account, no telemetry. This is the first public release.
+
+## Highlights
+
+- **Search across 144 file types** by words, by meaning and by file details: PDF, Word, PowerPoint, Excel, OpenDocument, Markdown, text, source code, configuration files, HTML, RTF, e-mail (`.eml`), EPUB and Jupyter notebooks. Built-in Windows OCR for screenshots, photos of documents and scanned PDFs. Optional visual photo search.
+- **Safe file management:** create folders, move, copy, rename, sort, batch rename, find duplicates, clean up and delete (Recycle Bin only). Every change is previewed, needs an explicit `yes`, is journaled, is finished or rolled back safely after a crash, and can be undone with `/undo` for 30 days.
+- **Multi-step and conversational requests:** `create a folder Notes inside University and move all markdown files there`, follow-ups such as `move 1 to that folder` or `actually copy it instead`, a side question in the middle of a task and `resume`. A request to move while keeping the originals asks whether you meant copy or move.
+- **Workspace exploration:** overviews, file-type breakdowns, folder trees, folder contents and full listings, in workspaces with one or several folders.
+- **Compact index:** half-precision vectors and quick removal of old index snapshots keep the search index small.
+- **Optional local language model (Qwen3.5 4B):** reads requests in everyday English or Hinglish. Its output is validated by code and goes through the same preview and `yes`; it warms up in the background after indexing.
+
+## Install
+
+1. Download `Syami-v0.1.0-Windows.zip` and check its SHA-256 (published with the release).
+2. Unblock the ZIP (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-0.1.0` folder.
+3. Open a new terminal and type `syami lockin`.
+
+Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Details: `docs/SETUP.md`.
+
+## Known Limitations
+
+- Windows 10/11 (64-bit) only, terminal interface (`syami lockin`); Syami is a folder set up with `setup.cmd`, not an installer.
+- Search quality has been measured on test collections, not yet on many people's real files.
+- Syami organises files but does not create or edit their contents, convert, compress or extract archives, merge folders, or send files anywhere; such requests get a plain answer instead.
+- Full paths of 260 characters or more are skipped unless Windows long-path support is enabled.
+- Scanned PDFs are OCR-processed up to the first 50 pages.
+- Recycle Bin deletion and cross-drive moves require NTFS internal drives with the Recycle Bin enabled and enough free margin.
+- Background warm-up of the language model is skipped on systems with 8 GB of RAM or less; everything except free-form wording works without the model.
+- With the language model on, file and workspace folder names may reach the (local) model as session context; file contents found by search never enter its prompts.
