@@ -23,6 +23,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from syami.application.exclusion import policy as exclusions

@@ -9,7 +9,7 @@ For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 | Need | Detail |
 |---|---|
 | Windows 10 or 11, 64-bit | Syami is Windows-only (Windows APIs for the Recycle Bin, file identity, OCR, opening files). |
-| Python 3.12, 64-bit | Check with `py -3.12 --version`. If missing, install **Python 3.12.10** from [python.org](https://www.python.org/downloads/release/python-31210/): "Windows installer (64-bit)", and tick "Add python.exe to PATH". Later 3.12 releases are source-only, with no Windows installer. |
+| Python 3.12, 64-bit | Check with `py -3.12 --version`. If it is missing, `setup.cmd` offers to install **Python 3.12.10** for your user and does so only after you type `yes`: it downloads the official installer from python.org, runs it only if both its published SHA-256 and the Python Software Foundation's digital signature check out, installs it in `%LOCALAPPDATA%\Programs\Python\Python312` without administrator rights, and leaves PATH, the `py` launcher, file associations and any other Python unchanged (remove it in Settings > Apps). If a Python 3.12 is already registered but does not start, setup does not touch it. To install it yourself instead: [python.org](https://www.python.org/downloads/release/python-31210/), "Windows installer (64-bit)", tick "Add python.exe to PATH". Later 3.12 releases are source-only, with no Windows installer. |
 | [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. If it is missing, `setup.cmd` offers to install it for your user (`pip install --user uv`) and does so only after you type `yes`. |
 | Disk | About 1.3 GB for the environment (mostly PyTorch, CPU build) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
 | Memory | 8 GB of RAM is enough without the language model. With it, about 3 GB more must be free. |
@@ -23,7 +23,8 @@ No GPU is needed. Everything runs on the CPU (see section 4.3 for the optional G
 Unzip the release (or `git clone` the repository), then **double-click `setup.cmd`** in that folder, or run
 `.\setup.cmd` from PowerShell there. It:
 
-1. checks for Windows, 64-bit Python 3.12, about 3 GB of free space and uv;
+1. checks for Windows, 64-bit Python 3.12 (offering to install it, after a `yes`, if it is missing), about 3 GB of
+   free space and uv;
 2. installs the pinned environment into the folder's `.venv` (`uv sync --frozen --no-dev --inexact`);
 3. installs the search model (what makes search by meaning work, 90 MB) if it is missing: from the copy included
    in the ZIP's `models` folder, each file checked against its pinned SHA-256, with no network. Without that copy
@@ -67,7 +68,7 @@ open and points to the log.
 
 **First start:** Syami asks what to index: folders you pick in a Windows folder window (where the choice starts), common locations (Documents, Downloads, Desktop, Pictures…), your whole user folder, or "not now" (add folders later with `/folders add <path>`). It names the workspace, shows a short summary, and asks you to **type** `yes` to start: nothing is read before that, and pressing Enter alone does not answer it. It then says how many files it is preparing; while it works, a line under the input shows progress and the time left. Indexing runs in the background; `/status` shows progress. Later starts name the restored workspace, its folders and what Syami is doing.
 
-**A new copy of Syami uses your existing data:** every copy on this computer shares `%LOCALAPPDATA%\Syami`, so a fresh install restores your workspace instead of asking again. To try a first start without touching it, set `SYAMI_HOME` to an empty folder in that terminal first (section 5).
+**A new copy of Syami uses your existing data:** every copy unpacked from the release ZIP shares `%LOCALAPPDATA%\Syami`, so a fresh install restores your workspace instead of asking again. (A `git clone` is a development copy: it uses `%LOCALAPPDATA%\Syami-dev` instead, so development never touches an installed copy's data.) To try a first start without touching it, set `SYAMI_HOME` to an empty folder in that terminal first (section 5).
 
 **First indexing takes a while:** each background cycle first looks through the folders, then reads the files. Looking through is quick (about 20 s for 65,000 files on the development laptop); reading takes much longer, from minutes for a few hundred documents to hours for tens of thousands of files, and keeps the processor busy meanwhile. Files can be found by their exact name as soon as they are found, and by their contents once read. Leave the session open until `/status` says all files are ready; quitting earlier is safe: the next start continues.
 

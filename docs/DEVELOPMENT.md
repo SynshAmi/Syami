@@ -36,8 +36,9 @@ uv picks another Python. `setup.cmd` does the runtime part of this for users (`-
 removes the dev tools) and offers the `syami` command on the user PATH (`bin\syami.cmd`).
 
 **Keep test data away from your real data.** Tests and benchmarks use temporary folders and set `SYAMI_HOME`
-themselves; they never touch `%LOCALAPPDATA%\Syami`. To try a development build by hand without your real index,
-set `SYAMI_HOME` first:
+themselves; they never touch `%LOCALAPPDATA%\Syami`. A run from this git checkout without `SYAMI_HOME` (for example
+`.\syami.cmd`) uses `%LOCALAPPDATA%\Syami-dev`, never the installed product's `%LOCALAPPDATA%\Syami`: the code
+detects the checkout by its `.git` (`runtime/paths.py`). For a throwaway data folder instead, set `SYAMI_HOME`:
 
 ```powershell
 $env:SYAMI_HOME = "$env:TEMP\syami-dev"; .\syami.cmd     # a throwaway data folder for this terminal only

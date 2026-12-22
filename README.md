@@ -90,7 +90,7 @@ The model is installed only if you choose it, and is on by default once installe
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit; Python 3.12 (64-bit): install [Python 3.12.10](https://www.python.org/downloads/release/python-31210/) ("Windows installer (64-bit)"; later 3.12 releases have no Windows installer). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
+- Windows 10 or 11, 64-bit; Python 3.12 (64-bit): if it is missing, setup offers to install [Python 3.12.10](https://www.python.org/downloads/release/python-31210/) for your user after asking (or install it yourself: "Windows installer (64-bit)"; later 3.12 releases have no Windows installer). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
 - About 1.4 GB of disk for the environment and search model (setup checks for about 3 GB free during installation); 0.6 GB more for visual search, 2.7 GB more for the language model.
 - 8 GB of RAM without the language model; about 3 GB more free with it. CPU only is fine; no GPU required.
 - A network connection once, for installation; later only for the optional models.

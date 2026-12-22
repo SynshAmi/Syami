@@ -39,6 +39,7 @@ DIST = ROOT / "dist"
 INCLUDE = (
     "src/syami/",
     "tools/setup_syami.py",
+    "tools/install_python.ps1",  # setup.cmd offers it when Python 3.12 is missing
     "setup.cmd",
     "syami.cmd",
     "bin/syami.cmd",
@@ -58,7 +59,9 @@ CATALOG = "src/syami/application/models/catalog.json"
 
 
 def default_model_folder(entry: dict) -> Path:
-    home = Path(os.environ.get("SYAMI_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Syami")
+    # The build runs from a git checkout, whose default data folder is Syami-dev (runtime/paths.py), not the
+    # installed product's %LOCALAPPDATA%\Syami.
+    home = Path(os.environ.get("SYAMI_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Syami-dev")
     return home / "models" / entry["id"] / entry["revision"].replace(":", "-").replace("/", "-")
 
 

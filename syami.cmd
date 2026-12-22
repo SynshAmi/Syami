@@ -26,7 +26,7 @@ if "%~1"=="" (
 set "CODE=%ERRORLEVEL%"
 if "%~1"=="" if not "%CODE%"=="0" (
     echo.
-    echo Syami stopped with an error ^(exit code %CODE%^). Details: the log under %%LOCALAPPDATA%%\Syami\logs
+    echo Syami stopped with an error ^(exit code %CODE%^). Details: the log in Syami's data folder ^(%%LOCALAPPDATA%%\Syami\logs^)
     pause
 )
 exit /b %CODE%

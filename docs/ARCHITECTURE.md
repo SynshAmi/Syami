@@ -103,7 +103,7 @@ flowchart TD
 | Session memory | process | Result sets, pending question, pending preview, session personality and instructions | Discarded at session end (D-064) |
 | Hugging Face cache | outside (`HF_HOME`) | Downloaded MiniLM and CLIP | Read offline only |
 
-The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`. It is always excluded from scanning.
+The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defaults to `%LOCALAPPDATA%\Syami-dev`, so development never shares an installed copy's data. It is always excluded from scanning.
 
 ---
 

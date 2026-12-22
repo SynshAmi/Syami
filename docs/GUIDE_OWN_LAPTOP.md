@@ -94,7 +94,9 @@ Syami pauses on its own if indexing would leave less than 10 GB free on its driv
 
 - Tests and benchmarks never use `%LOCALAPPDATA%\Syami`: every test sets `SYAMI_HOME` to a temporary folder
   (`tests/conftest.py`), and benchmarks write only to scratch folders under their disk guard.
-- To try a development change by hand without touching your real index:
+- A run from the git checkout without `SYAMI_HOME` uses `%LOCALAPPDATA%\Syami-dev`, never the installed copy's
+  `%LOCALAPPDATA%\Syami` (a checkout is recognised by its `.git`).
+- To try a development change by hand with a throwaway data folder:
   `$env:SYAMI_HOME = "$env:TEMP\syami-dev"; .\syami.cmd` (that terminal only).
 - `SYAMI_HOME` is the only setting that moves the data folder. Do not set it permanently unless you mean to.
 - An old `data\` folder inside the repository (git-ignored) is not used by Syami unless `SYAMI_HOME` points at it.
