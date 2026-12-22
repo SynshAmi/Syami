@@ -17,6 +17,7 @@ from pathlib import Path
 import pickle
 import sys
 import threading
+from collections.abc import Mapping
 from typing import Any
 
 from syami.domain.document import ProcessedDocument
@@ -216,3 +217,94 @@ class IsolatedExtractor:
                 child.process.kill()
                 child.process.join(5)
             child.connection.close()
+
+
+# Parallel extraction (indexing performance pass, 2026-12-22). Measured on an i5-13450HX: Windows OCR reads
+# 4.9 images/s in one process and 16.4 in four, and text extraction is idle time for the parent while it embeds.
+MAX_EXTRACTION_WORKERS = 4
+WORKERS_ENVIRONMENT = "SYAMI_EXTRACTION_WORKERS"
+
+
+def extraction_workers(cpu_count: int | None = None, total_memory_bytes: int | None = None,
+                       environ: Mapping[str, str] | None = None) -> int:
+    """How many extraction processes to run: one per four logical processors, at most MAX_EXTRACTION_WORKERS,
+    at most two below 8 GB of memory and one below 6 GB (each process holds the parsers, roughly 100 MB). The
+    embedding model keeps the remaining processors. `SYAMI_EXTRACTION_WORKERS` (1-8) overrides it."""
+    override = (os.environ if environ is None else environ).get(WORKERS_ENVIRONMENT, "").strip()
+    if override.isdigit() and 1 <= int(override) <= 8:
+        return int(override)
+    cpus = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
+    workers = max(1, min(MAX_EXTRACTION_WORKERS, cpus // 4))
+    if total_memory_bytes is None:
+        from syami.infrastructure.llm.system import memory_status
+
+        status = memory_status()
+        total_memory_bytes = status.total_bytes if status is not None else None
+    if total_memory_bytes is not None:
+        gib = total_memory_bytes / 1024 ** 3
+        workers = 1 if gib < 6 else min(workers, 2) if gib < 8 else workers
+    return workers
+
+
+class ExtractorPool:
+    """Callable like IsolatedExtractor, backed by `workers` of them, that can also extract ahead (`submit`).
+
+    The worker submits the files it has claimed; they are extracted in parallel, each in its own child process with
+    the same per-file time limit, kill and restart semantics as IsolatedExtractor, while the parent chunks, embeds
+    and publishes the ones before. Calling it for a submitted file returns that file's result (or raises its error);
+    for any other file it extracts on the next free child. Submitted files that will not be processed are
+    `discard`ed: their results are dropped (an extraction already running finishes in its child, nothing else).
+    Children start on first use."""
+
+    def __init__(self, workers: int = 1, factory=IsolatedExtractor):
+        from concurrent.futures import ThreadPoolExecutor
+        import queue
+
+        self.workers = max(1, int(workers))
+        self._free: Any = queue.SimpleQueue()
+        self._extractors = [factory() for _ in range(self.workers)]
+        for extractor in self._extractors:
+            self._free.put(extractor)
+        self._executor = ThreadPoolExecutor(self.workers, thread_name_prefix="syami-extract")
+        self._futures: dict[tuple[int, str], Any] = {}
+        self._lock = threading.Lock()
+
+    def _run(self, document_id: int, source_path: str) -> ProcessedDocument:
+        extractor = self._free.get()
+        try:
+            return extractor(document_id, source_path)
+        finally:
+            self._free.put(extractor)
+
+    def submit(self, document_id: int, source_path: str) -> None:
+        key = (document_id, source_path)
+        with self._lock:
+            if key not in self._futures:
+                self._futures[key] = self._executor.submit(self._run, document_id, source_path)
+
+    def discard(self, document_ids) -> None:
+        wanted = set(document_ids)
+        with self._lock:
+            for key in [key for key in self._futures if key[0] in wanted]:
+                self._futures.pop(key).cancel()
+
+    @property
+    def pending(self) -> int:
+        with self._lock:
+            return len(self._futures)
+
+    def __call__(self, document_id: int, source_path: str) -> ProcessedDocument:
+        with self._lock:
+            future = self._futures.pop((document_id, source_path), None)
+        if future is None or future.cancelled():
+            return self._run(document_id, source_path)
+        return future.result()
+
+    def close(self) -> None:
+        with self._lock:
+            for future in self._futures.values():
+                future.cancel()
+            self._futures.clear()
+        self._executor.shutdown(wait=True, cancel_futures=True)
+        for extractor in self._extractors:
+            extractor.close()

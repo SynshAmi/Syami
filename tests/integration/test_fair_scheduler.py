@@ -142,3 +142,42 @@ def test_stopping_the_lane_inside_a_sweep_ends_the_cycle_and_the_next_cycle_resu
     assert rows(db, "SELECT runs, outcome FROM scan_sessions WHERE id = ?", (first[0]["id"],))[0] == {
         "runs": 2, "outcome": "completed"}
     assert rows(db, "SELECT COUNT(*) AS n FROM documents WHERE processing_status = 'completed'")[0]["n"] == 60
+
+
+def test_interim_work_runs_between_drain_slices_and_never_stops_the_cycle(tmp_path, monkeypatch):
+    """Visual encoding (the interim work) gets its share while a long queue is read, not only after it."""
+    root = tmp_path / "files"
+    make_folder(root, 2, 30)
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    index_directory(str(root), db_path=db, vector_store=active_store(db))  # all 60 waiting: the drain reads them
+    order: list = []
+    calls: list = []
+
+    def interim(proceed):
+        calls.append(proceed())
+        order.append("interim")
+        if len(calls) == 1:
+            raise RuntimeError("an addition never breaks indexing")
+
+    scheduler = scheduler_for(db, order, [], process_slice_seconds=0.001, scan_slice_seconds=0.05)
+    scheduler._interim_work = interim
+    result = scheduler.run_cycle(lambda stage: True)
+    assert result["processing"]["completed"] == 60 and "stopped" not in result
+    reads = [i for i, o in enumerate(order) if o == "read"]
+    interims = [i for i, o in enumerate(order) if o == "interim"]
+    assert len(interims) > 1 and reads[0] < interims[0] < reads[-1]  # between slices, not after the drain
+    assert calls[0] is True  # its proceed allows work at the start of its share
+
+
+def test_interim_work_stops_when_the_lane_must_yield(tmp_path):
+    root = tmp_path / "files"
+    make_folder(root, 1, 5)
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    index_directory(str(root), db_path=db, vector_store=active_store(db))
+    seen: list = []
+    scheduler = scheduler_for(db, [], [], process_slice_seconds=0.001, scan_slice_seconds=0.05)
+    scheduler._interim_work = lambda proceed: seen.append(proceed())
+    scheduler.run_cycle(lambda stage: stage != "images")
+    assert seen and not any(seen)  # the checkpoint for "images" is asked; it says yield, so no encoding

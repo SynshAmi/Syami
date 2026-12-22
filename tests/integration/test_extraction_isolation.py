@@ -1,5 +1,6 @@
 """Isolated extraction (D-051): a per-file time limit and crash containment in a child process, and
 how its outcomes reach SQLite through the processing service."""
+import os
 import time
 
 import pytest
@@ -11,7 +12,12 @@ from syami.application.index_registry import active_store, ensure_registry
 from syami.application.indexing import index_directory
 from syami.domain.document import NoIndexableText
 from syami.infrastructure.database.db import get_connection
-from syami.infrastructure.documents.isolation import ExtractionTimeout, ExtractorCrashed, IsolatedExtractor
+from syami.infrastructure.documents.isolation import (
+    ExtractionTimeout,
+    ExtractorCrashed,
+    ExtractorPool,
+    IsolatedExtractor,
+)
 from tests.integration.test_index_versions import FakeEmbedder
 
 TARGET = "tests.extraction_targets:behave"
@@ -114,4 +120,117 @@ def test_the_scheduler_extracts_in_isolation_by_default(tmp_path):
     from syami.application.documents.scheduler import DocumentProcessingScheduler
 
     scheduler = DocumentProcessingScheduler(db_path=tmp_path / "s.db", embedder=FakeEmbedder("all-MiniLM-L6-v2"))
-    assert isinstance(scheduler._worker._processing_service._isolated_extractor, IsolatedExtractor)
+    pool = scheduler._worker._processing_service._isolated_extractor
+    # A pool of isolated extractors (one per four logical processors, at most four).
+    assert isinstance(pool, ExtractorPool) and 1 <= pool.workers <= 4
+    assert all(isinstance(extractor, IsolatedExtractor) for extractor in pool._extractors)
+
+
+# --- the extraction pool (indexing performance pass, 2026-12-22) -------------------------------------------------
+
+def _pool_service(tmp_path, pool, names: dict[str, str]):
+    root = tmp_path / "files"
+    root.mkdir()
+    for name, text in names.items():
+        (root / name).write_text(text, encoding="utf-8")
+    db = tmp_path / "s.db"
+    ensure_registry(db)
+    index_directory(str(root), db_path=db, vector_store=active_store(db))
+    embedder = FakeEmbedder("all-MiniLM-L6-v2")
+    service = DocumentProcessingService(chunker=DocumentChunker(count_tokens=embedder.count_tokens),
+                                        embedder=embedder, db_path=db,  # type: ignore[arg-type]
+                                        isolated_extractor=pool)
+    return root, db, service
+
+
+def _rows(db):
+    with get_connection(db) as connection:
+        return {r["filename"]: r for r in connection.execute("SELECT * FROM documents")}
+
+
+def test_the_pool_extracts_submitted_files_in_parallel_processes(tmp_path):
+    pool = ExtractorPool(2, factory=lambda: IsolatedExtractor(timeout_seconds=30, target=TARGET))
+    try:
+        for index in range(4):
+            pool.submit(index, str(tmp_path / f"slow{index}.txt"))
+        titles = [pool(index, str(tmp_path / f"slow{index}.txt")).title for index in range(4)]
+        assert pool.pending == 0
+    finally:
+        pool.close()
+    assert len(set(titles)) == 2  # two children, each extracting while the other did
+
+
+def test_the_worker_extracts_its_batch_ahead_and_records_every_outcome(tmp_path):
+    pool = ExtractorPool(2, factory=lambda: IsolatedExtractor(timeout_seconds=3, target=TARGET))
+    try:
+        _, db, service = _pool_service(tmp_path, pool, {
+            "hang.txt": "never read", "crash.txt": "never read", "fine.txt": "alphaword",
+            "slow1.txt": "x", "slow2.txt": "x", "locked.txt": "x"})
+        started = time.monotonic()
+        stats = DocumentProcessingWorker(processing_service=service, db_path=db).run()
+        elapsed = time.monotonic() - started
+        assert pool.pending == 0 and service._ahead == {}
+    finally:
+        pool.close()
+    assert stats["completed"] == 4 and stats["failed"] == 2
+    rows = _rows(db)
+    assert (rows["hang.txt"]["processing_status"], rows["hang.txt"]["content_state_reason"]) == ("failed", "timeout")
+    assert rows["crash.txt"]["processing_status"] == "failed"
+    assert "ExtractorCrashed" in rows["crash.txt"]["processing_error"]
+    assert rows["fine.txt"]["content_state"] == rows["slow1.txt"]["content_state"] == "content_indexed"
+    assert (rows["locked.txt"]["content_state"], rows["locked.txt"]["content_state_reason"]) == (
+        "metadata_only", "encrypted")
+    # The 3 s timeout ran alongside the other files instead of after them (sequentially: 3 s + child restarts).
+    assert elapsed < 30
+
+
+def test_a_file_changed_after_it_was_submitted_ahead_is_not_published(tmp_path):
+    pool = ExtractorPool(1, factory=lambda: IsolatedExtractor(timeout_seconds=30, target=TARGET))
+    try:
+        root, db, service = _pool_service(tmp_path, pool, {"slow_notes.txt": "first version"})
+        worker = DocumentProcessingWorker(processing_service=service, db_path=db, publisher="single")
+        claims = worker.claim_documents(10)
+        assert len(claims) == 1
+        assert service.prefetch([claims[0].document_id]) == 1
+        time.sleep(0.1)  # the child is reading it
+        # Rewritten with the same bytes: the content hash still matches, so only the fingerprint taken before the
+        # read (at submission) can tell that the file was written while it was read.
+        target = root / "slow_notes.txt"
+        target.write_text("first version", encoding="utf-8")
+        stamp = target.stat().st_mtime + 5
+        os.utime(target, (stamp, stamp))
+        with pytest.raises(Exception, match="changed|modified"):
+            service.process_document(claims[0].document_id, claim=claims[0])
+    finally:
+        pool.close()
+    row = _rows(db)["slow_notes.txt"]
+    assert row["content_state"] != "content_indexed" and row["attempt_count"] == 0  # uses no attempt (G1.3)
+
+
+def test_claims_given_back_on_a_yield_drop_their_extractions(tmp_path):
+    pool = ExtractorPool(2, factory=lambda: IsolatedExtractor(timeout_seconds=30, target=TARGET))
+    try:
+        _, db, service = _pool_service(tmp_path, pool, {f"slow{i}.txt": "x" for i in range(5)})
+        worker = DocumentProcessingWorker(processing_service=service, db_path=db)
+        stats = worker.run_once(batch_size=5, will_yield=lambda: True)
+        worker.flush("test")
+        assert pool.pending == 0 and service._ahead == {}
+    finally:
+        pool.close()
+    assert stats["released"] == 4
+    statuses = sorted(row["processing_status"] for row in _rows(db).values())
+    assert statuses == ["completed", "pending", "pending", "pending", "pending"]
+
+
+def test_extraction_workers_follow_processors_memory_and_the_override():
+    from syami.infrastructure.documents.isolation import extraction_workers
+
+    gib = 1024 ** 3
+    assert extraction_workers(16, 24 * gib, environ={}) == 4
+    assert extraction_workers(8, 16 * gib, environ={}) == 2
+    assert extraction_workers(4, 16 * gib, environ={}) == 1
+    assert extraction_workers(32, 64 * gib, environ={}) == 4  # at most four
+    assert extraction_workers(16, 7 * gib, environ={}) == 2
+    assert extraction_workers(16, 4 * gib, environ={}) == 1
+    assert extraction_workers(16, 24 * gib, environ={"SYAMI_EXTRACTION_WORKERS": "6"}) == 6
+    assert extraction_workers(16, 24 * gib, environ={"SYAMI_EXTRACTION_WORKERS": "0"}) == 4  # ignored

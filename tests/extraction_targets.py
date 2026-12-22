@@ -18,6 +18,10 @@ def behave(document_id: int, source_path: str) -> ProcessedDocument:
         raise NoIndexableText("encrypted")
     if name.startswith("unpicklable"):
         raise _Unpicklable(lambda: None)
+    if name.startswith("slow"):  # a slow extraction (e.g. OCR), long enough for two to overlap
+        time.sleep(0.6)
+        return ProcessedDocument(document_id=document_id, source_path=source_path, document_type="text",
+                                 title=str(os.getpid()), units=[ContentUnit(text=name, unit_type="line", unit_index=1)])
     with open(source_path, encoding="utf-8") as file:
         text = file.read()
     return ProcessedDocument(document_id=document_id, source_path=source_path, document_type="text",

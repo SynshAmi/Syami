@@ -59,12 +59,19 @@ class DocumentProcessingScheduler:
         space_guard: StorageGuard | None = None,
         process_slice_seconds: float = 20.0,
         scan_slice_seconds: float = 20.0,
+        interim_work: Callable[[Callable[[], bool]], Any] | None = None,
+        interim_share: float = 0.25,
     ):
         self._db_path = db_path
         self._space_guard = space_guard
         # The lane's fair loop (S6): processing and folder sweeping take turns in slices of at most this long.
         self._process_slice_seconds = process_slice_seconds
         self._scan_slice_seconds = scan_slice_seconds
+        # Work that should not wait for the whole queue (the session's image encoding for visual search): after each
+        # processing slice of the lane's cycle it runs while its `proceed()` allows, at most `interim_share` of a
+        # slice. Before, images were encoded only once every waiting document had been read (2026-12-22).
+        self._interim_work = interim_work
+        self._interim_seconds = process_slice_seconds * interim_share
 
         # One embedding model serves processing and the reconciler's filename re-embedding.
         # It loads lazily, on first use.
@@ -82,11 +89,12 @@ class DocumentProcessingScheduler:
 
         service = None
         if worker is None:
-            # Extraction of untrusted files runs in a child process with a per-file time limit (D-051).
-            from syami.infrastructure.documents.isolation import IsolatedExtractor
+            # Extraction of untrusted files runs in child processes with a per-file time limit (D-051); a pool of
+            # them extracts each claimed batch ahead, in parallel, while this process embeds (2026-12-22).
+            from syami.infrastructure.documents.isolation import ExtractorPool, extraction_workers
 
             service = DocumentProcessingService(embedder=embedder, vector_store=vector_store, db_path=db_path,
-                                                isolated_extractor=IsolatedExtractor())
+                                                isolated_extractor=ExtractorPool(extraction_workers()))
             worker = DocumentProcessingWorker(processing_service=service, db_path=db_path)
         self._worker = worker
 
@@ -268,7 +276,19 @@ class DocumentProcessingScheduler:
             result["processing"] = _sum_counts(result["processing"], batch)
             if "storage" in batch:
                 result["stopped"], result["storage"] = "storage", batch["storage"]
+            if "stopped" not in result:
+                interim()
             return "stopped" not in result
+
+        def interim() -> None:
+            """The interim work's share after a processing slice (lane only); it asks the checkpoint itself."""
+            if self._interim_work is None or checkpoint is None:
+                return
+            until = time.monotonic() + self._interim_seconds
+            try:
+                self._interim_work(lambda: time.monotonic() < until and checkpoint("images"))
+            except Exception as error:  # an addition: never stops the cycle
+                logger.warning("Interim work failed (%s); retried after the next slice.", type(error).__name__)
 
         store = self._store()
         interleaved = checkpoint is not None and self._scan_takes_checkpoint
@@ -320,7 +340,16 @@ class DocumentProcessingScheduler:
         if not maintain():
             return result
         if self._index_ready(result):
-            if not process(None):
+            if checkpoint is not None and self._interim_work is not None:
+                # The drain in slices, so the interim work keeps its share while a long queue is read.
+                while True:
+                    claimed = (result["processing"] or {}).get("claimed", 0)
+                    if not process(time.monotonic() + self._process_slice_seconds):
+                        return result
+                    # Ends like the unsliced drain: nothing left, or a slice that claimed nothing (no spin).
+                    if (result["processing"] or {}).get("claimed", 0) == claimed or not self._claimable_work():
+                        break
+            elif not process(None):
                 return result
             if not self._publish_names(proceed if checkpoint is not None else None, result):
                 return result

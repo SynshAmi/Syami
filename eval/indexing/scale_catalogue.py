@@ -131,14 +131,15 @@ def measure(db: Path, repeat: int) -> dict:
         return len(ids)
 
     from syami.application.documents.worker import _CLAIMABLE_POSITIONAL
+    from syami.infrastructure.database.migrations import CLAIM_TIER
     c = get_connection(db)
     # S8: the claim's two index-driven queries (worker.claim_documents); before S8 it was one full-table sort.
     plan = {"outside": [tuple(r)[-1] for r in c.execute(
-        f"EXPLAIN QUERY PLAN SELECT id FROM documents INDEXED BY idx_documents_claim_id WHERE {_CLAIMABLE_POSITIONAL} "
-        "AND NOT (path >= ? AND path < ?) ORDER BY id LIMIT 10", (0, 5, 1e12, "a\\", "a]"))],
+        f"EXPLAIN QUERY PLAN SELECT id FROM documents INDEXED BY idx_documents_claim_tier WHERE {_CLAIMABLE_POSITIONAL} "
+        f"AND NOT (path >= ? AND path < ?) ORDER BY {CLAIM_TIER}, id LIMIT 10", (0, 5, 1e12, "a\\", "a]"))],
             "inside": [tuple(r)[-1] for r in c.execute(
-        f"EXPLAIN QUERY PLAN SELECT id FROM documents INDEXED BY idx_documents_claim_path WHERE {_CLAIMABLE_POSITIONAL} "
-        "AND path >= ? AND path < ? ORDER BY id LIMIT 10", (0, 5, 1e12, "a\\", "a]"))]}
+        f"EXPLAIN QUERY PLAN SELECT id FROM documents INDEXED BY idx_documents_claim_tier_path WHERE {_CLAIMABLE_POSITIONAL} "
+        f"AND {CLAIM_TIER} = 0 AND path >= ? AND path < ? ORDER BY id LIMIT 10", (0, 5, 1e12, "a\\", "a]"))]}
     c.close()
     workspaces = {w.name: w for w in ws.list_workspaces(db)}
     before = winmetrics.sample_process(os.getpid())

@@ -3373,7 +3373,9 @@ class SessionCoordinator:
         # The cycle is the scheduler's fair loop (S6): reading what is already found and sweeping the folders
         # take turns in short slices, and an interrupted sweep resumes where it stopped, so a short session
         # still makes progress on both.
-        kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder}
+        kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder,
+                                  # visual search grows while documents are read, not after all of them
+                                  "interim_work": self._encode_images}
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)

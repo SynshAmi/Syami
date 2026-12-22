@@ -110,8 +110,8 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defau
 ## 5. Process model
 
 - **One process per session**, started by the user; no service, no daemon (D-021). `SessionCoordinator.start()` returns at once; the embedding model loads on a thread (D-089).
-- **Background lane** (`session/lane.py`): one thread runs cycles. Each cycle scans every scope, maintains the index, processes the queue, reconciles, then encodes images. Cycles run at start, on `/scan` or a new folder, and every 30 minutes. A step is never interrupted. Between steps the lane yields to interactive turns, waits while an exclusive section runs, and stops at the next checkpoint on `/quit`.
-- **Extraction child process** with a per-file time limit; killed and restarted on a hang or crash (D-051).
+- **Background lane** (`session/lane.py`): one thread runs cycles. Each cycle scans every scope, maintains the index, processes the queue, reconciles, then encodes images; while a long queue is processed, image encoding also gets a bounded share (a quarter of a slice) after every processing slice, so visual search grows with the rest. Cycles run at start, on `/scan` or a new folder, and every 30 minutes. A step is never interrupted. Between steps the lane yields to interactive turns, waits while an exclusive section runs, and stops at the next checkpoint on `/quit`.
+- **Extraction child processes** (`ExtractorPool`, 1–4 by processors and memory, `SYAMI_EXTRACTION_WORKERS` overrides): each claimed batch is extracted ahead in parallel while the parent embeds; each child has the per-file time limit and is killed and restarted on a hang or crash (D-051). The file's fingerprint is taken before its extraction starts and must still match at publication.
 - **`llama-server` child process**, only when the model is needed: suspended start inside a kill-on-close Job Object, `127.0.0.1` only, a random per-start API key, proxy bypassed (D-072).
 - **No generated commands:** Syami never runs generated PowerShell or shell. File operations and opening files use its own code and Windows APIs (D-088).
 - **Network:** only the explicit model installs (`/models install`, setup's fallback download of the search model, `embedding --download`, `vision --download`). Everything else is offline (invariant 11).
@@ -126,7 +126,8 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defau
 scan scope → scanner (no links, once per folder, no cloud reads) → exclusion policy
   → SQLite row per file (identity, metadata) → moves by identity → confirmed deletions
   → content-indexed types queued (no contents read; processing hashes them)
-  → scheduler → isolated extraction → chunker (≤ 256 tokens) → embedder (reuse unchanged texts)
+  → scheduler: claims by cost tier (documents and small text, then images, then larger data, then the largest; schema 15)
+  → isolated extraction, a batch ahead in parallel → chunker (≤ 256 tokens) → embedder (one call per file, reuse unchanged texts)
   → LanceDB rows written (new before old retired) → SQLite records live versions
   → reconciliation repairs any difference → image encoding (CLIP) for images
 ```

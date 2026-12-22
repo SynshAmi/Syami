@@ -529,6 +529,37 @@ def _migration_14_claim_and_status_indexes(connection: sqlite3.Connection) -> No
     connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_processed_at ON documents(processed_at)")
 
 
+# Claim order by cost (indexing performance pass, 2026-12-22): the claim takes cheap, high-value files first, so
+# documents and notes become searchable before the long tail of images to OCR and large code or data files to embed.
+# 0: documents (PDF, Office, OpenDocument, HTML, notebooks, RTF, e-mail, EPUB), notes and prose up to 256 KiB, and
+#    any other file up to 16 KiB; 1: images (OCR; extracted in parallel); 2: other text, code and data files up to
+#    1 MiB (embedding time grows with their size: a 40 KB JSON file is ~250 passages, ~3 s on a laptop CPU); 3: the
+#    rest. Measured: 3,414 / 30,967 / 6,156 / 9 waiting files of a 140,280-file benchmark.
+# The expression is fixed here: the indexes below are built from it and the worker's claim queries name them with
+# INDEXED BY, which fails if the text differs. Changing it needs a new migration that rebuilds both indexes.
+_CLAIM_TIER_DOCUMENTS = ("'.pdf','.docx','.docm','.dotx','.dotm','.pptx','.pptm','.ppsx','.ppsm','.potx','.potm',"
+                         "'.html','.htm','.xhtml','.ipynb','.rtf','.eml','.xlsx','.xlsm','.xltx','.xltm','.xls',"
+                         "'.odt','.ott','.ods','.ots','.odp','.otp','.epub'")
+_CLAIM_TIER_IMAGES = "'.png','.jpg','.jpeg','.bmp','.gif','.tif','.tiff','.webp'"
+_CLAIM_TIER_PROSE = "'.txt','.md','.markdown','.rst','.org','.tex','.rmd','.qmd','.mdx','.adoc','.text'"
+CLAIM_TIER = (f"(CASE WHEN lower(extension) IN ({_CLAIM_TIER_DOCUMENTS}) THEN 0 "
+              f"WHEN lower(extension) IN ({_CLAIM_TIER_IMAGES}) THEN 1 WHEN size <= 16384 THEN 0 "
+              f"WHEN lower(extension) IN ({_CLAIM_TIER_PROSE}) AND size <= 262144 THEN 0 "
+              f"WHEN size <= 1048576 THEN 2 ELSE 3 END)")
+CLAIM_TIERS = (0, 1, 2, 3)
+
+
+def _migration_15_claim_by_cost(connection: sqlite3.Connection) -> None:
+    """Claims in cost order (CLAIM_TIER), oldest first within a tier. The two claim indexes of migration 14 are
+    replaced by the same partial, covering indexes led by the tier: in tier and id order, and by tier and folder."""
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_tier ON documents({CLAIM_TIER}, id, path, "
+                       f"{_CLAIM_COLUMNS}) WHERE {CLAIMABLE_INDEX_WHERE}")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_tier_path ON documents({CLAIM_TIER}, path, id, "
+                       f"{_CLAIM_COLUMNS}) WHERE {CLAIMABLE_INDEX_WHERE}")
+    connection.execute("DROP INDEX IF EXISTS idx_documents_claim_id")
+    connection.execute("DROP INDEX IF EXISTS idx_documents_claim_path")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_base_schema_and_identity_keys),
     (2, _migration_2_lifecycle),
@@ -544,6 +575,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (12, _migration_12_absence_holds),
     (13, _migration_13_scan_frontier),
     (14, _migration_14_claim_and_status_indexes),
+    (15, _migration_15_claim_by_cost),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

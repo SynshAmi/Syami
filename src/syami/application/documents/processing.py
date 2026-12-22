@@ -204,6 +204,9 @@ class DocumentProcessingService:
         self._chunker = chunker or DocumentChunker(count_tokens=lambda text: self._embedder.count_tokens(text))
         # None: use the active index from the registry, resolved when a document is processed.
         self._vector_store = vector_store
+        # Files submitted for extraction ahead of their turn (`prefetch`): document id -> (path, the file's
+        # fingerprint taken before the extraction could start reading it).
+        self._ahead: dict[int, tuple[str, tuple[int, int, int, int] | None]] = {}
 
     @property
     def embedder(self) -> Any:
@@ -221,6 +224,45 @@ class DocumentProcessingService:
         if index_model is not None and model is not None and index_model != model:
             raise IncompatibleIndex(f"the index holds {index_model} vectors; this embedder is {model}")
         return store
+
+    def prefetch(self, document_ids: list[int]) -> int:
+        """Start extracting claimed documents ahead of their turn, when the extractor can (isolation.ExtractorPool).
+
+        Each file's fingerprint is taken before its extraction is submitted, so the check after the read (G1.3:
+        size, modified time and identity unchanged, content hash as recorded) covers the whole read, as when the
+        file is extracted in turn. Files that are unsupported or only in the cloud are left to `prepare`, which
+        records them as before. Returns how many were submitted."""
+        submit = getattr(self._isolated_extractor, "submit", None)
+        if submit is None or not document_ids:
+            return 0
+        connection = get_connection(self._db_path)
+        try:
+            marks = ", ".join("?" * len(document_ids))
+            rows = connection.execute(f"SELECT id, path FROM documents WHERE id IN ({marks})", document_ids).fetchall()
+        finally:
+            connection.close()
+        paths = {row["id"]: row["path"] for row in rows}
+        submitted = 0
+        for document_id in document_ids:
+            path = paths.get(document_id)
+            if path is None or Path(path).suffix.lower() not in self._processors:
+                continue
+            try:
+                ensure_local(path)
+            except (CloudOnlyFile, OSError):
+                continue
+            self._ahead[document_id] = (path, _stat_fingerprint(path))
+            submit(document_id, path)
+            submitted += 1
+        return submitted
+
+    def discard_prefetched(self, document_ids) -> None:
+        """Forget extractions started ahead for documents that will not be prepared (given back, or finished
+        without extraction)."""
+        ids = [document_id for document_id in document_ids if self._ahead.pop(document_id, None) is not None]
+        discard = getattr(self._isolated_extractor, "discard", None)
+        if ids and discard is not None:
+            discard(ids)
 
     def _reusable(self, source: ReuseSource | None, document_id: int
                   ) -> tuple[dict[str, list[float]], tuple[str, list[float]] | None]:
@@ -276,7 +318,9 @@ class DocumentProcessingService:
         expected = document["content_hash"]
         if expected is None:
             expected = observed if observed is not None else self._hash_file(document["path"])
-        before = _stat_fingerprint(document["path"])
+        ahead = self._ahead.pop(document["id"], None)
+        # Taken before the read started: when the file was submitted ahead (`prefetch`), at submission.
+        before = ahead[1] if ahead is not None and ahead[0] == document["path"] else _stat_fingerprint(document["path"])
         activity.step("extracting")
         try:
             if self._isolated_extractor is not None:
@@ -297,8 +341,14 @@ class DocumentProcessingService:
         }
         stored_chunks, stored_name = self._reusable(reuse, document["id"])
         missing = [text for text in dict.fromkeys(c.text for c in chunks) if text not in stored_chunks]
+        name_text = filename_text(document["filename"])
+        name_reused = stored_name is not None and stored_name[0] == name_text
         activity.step("embedding", passages=len(missing))
-        fresh = dict(zip(missing, self._embedder.embed_chunks(missing))) if missing else {}
+        # One model call per document: the new chunk texts and, unless its stored vector is reused, the filename
+        # text (a separate call cost one more model pass per file, about 6 ms measured).
+        texts = missing if name_reused or not name_text else missing + [name_text]
+        vectors = self._embedder.embed_chunks(texts) if texts else []
+        fresh = dict(zip(missing, vectors[:len(missing)]))
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
         if chunks:
@@ -316,11 +366,10 @@ class DocumentProcessingService:
                     "unit_type": str(chunk.source_metadata.get("unit_type", "")),
                     "locator": _locator(chunk.source_metadata),
                 })
-        name_text = filename_text(document["filename"])
-        if stored_name is not None and stored_name[0] == name_text:
+        if name_reused and stored_name is not None:
             name_vector, reused = stored_name[1], reused + 1
         else:
-            name_vector, embedded = self._embedder.embed_text(name_text), embedded + 1
+            name_vector, embedded = (vectors[len(missing)] if len(vectors) > len(missing) else []), embedded + 1
         document_record = {"document_id": document["id"], "filename_text": name_text,
                            "filename_vector": name_vector, **copied}
 

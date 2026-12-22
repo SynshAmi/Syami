@@ -4099,6 +4099,51 @@ launcher was renamed to the real method name (`show_in_explorer`); before that, 
 
 ---
 
+### D-137 Indexing performance: parallel extraction, cost-ordered claims, one model call per file, images alongside
+
+Status: **built and measured 2026-12-22** (owner brief: indexing pipeline performance optimisation) · Schema 15
+(index-only migration) · Keeps: D-051 (isolated extraction, per-file limit), G1.3 (a file changed during its
+preparation is not published), S7/S8 (workspace first, background share), D-094
+
+**Why.** The 2026-12-22 real-folder run (installed v0.1.0, 140,280 files) completed 14,082 files in 94 minutes and then
+slowed to a crawl on machine-generated data (3,905 IDD-AW label files, 908 MB of JSON). Images were not visually
+searchable until every waiting document had been read. Stage profile (i5-13450HX, CPU-only torch): embedding is about
+77 chunks/s and dominates text; OCR is 4.9 images/s in one process and scales almost linearly across processes;
+extraction ran strictly between embeddings in a single child.
+
+**Built.**
+1. `ExtractorPool` (`isolation.py`): 1–4 isolated children (one per four logical processors; at most 2 below 8 GB of
+   memory, 1 below 6 GB; `SYAMI_EXTRACTION_WORKERS` overrides). Each claimed batch is extracted ahead while the parent
+   embeds. The fingerprint is taken before extraction is submitted, so a file changed meanwhile is still refused;
+   given-back claims drop their extraction.
+2. Claim order by cost tier (migration 15, `CLAIM_TIER`): documents and small or prose files, then images, then data
+   up to 1 MB, then larger. Workspace-first and the background share are unchanged. Two partial covering indexes
+   replace the two claim indexes.
+3. One embedding call per file (chunks plus filename), instead of a second call for the filename.
+4. The drain runs in slices; image encoding (CLIP) gets a bounded share (a quarter of a slice) after each.
+
+**Results** (controlled: copies of real folders, fresh data folders, baseline 595dd6e vs new, same machine; raw
+data in `docs/archive/engineering/indexing-optimisation-2026-12-22/`, git-ignored):
+
+| Workload | Files | Total time base → new | Half of the files searchable | Visually searchable (all images) |
+|---|---|---|---|---|
+| PDF/Office | 1,205 | 78.8 s → 72.9 s | 43 s → 39 s | — |
+| Text/Markdown | 1,263 | 365/269 s → 377/319 s (noise; see A/B) | 166 s → 180 s | — |
+| Text A/B, 500 files × 3 alternating | 500 | 84.7 s → 84.7 s (1 child: 84.0 s) | — | — |
+| Images (photos + screenshots) | 420 | 185.6 s → 93.1 s | 87 s → 37 s | 181 s → 88 s |
+| Mixed (docs, notes, photos, IDD-AW JSON, site JS) | 1,011 | 1,567 s → 1,467 s | 1,275 s → 63 s | 1,561 s → 50 s |
+
+Search: the same top five for all 34 queries in both versions. SQLite integrity ok in every run; same failures (one
+Word lock file). Hard kill at 40 s, resume, then edits/additions/deletions/renames: all correct (renamed files keep
+their identity and are not re-read; no other file re-read). Peak extra memory on the mixed workload: 1.7 → 2.3 GB.
+
+**Trade-offs and limitations.** Text-heavy throughput is bound by CPU embedding and is unchanged. Large
+machine-generated JSON still takes about 6 s per file, last instead of first. Whether such data should be indexed
+in full is an owner decision (a proposal is in the report). The tier expression is frozen in the index: changing
+it needs a new migration.
+
+---
+
 ## Provisional defaults
 
 Each is used until the named experiment decides it. Code and documents mark these values as provisional.

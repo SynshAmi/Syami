@@ -109,6 +109,47 @@ def test_continuous_work_in_the_active_workspace_does_not_starve_the_others(two_
     assert done_elsewhere == 4  # one in every BACKGROUND_TURN batches
 
 
+# --- claim order by cost (indexing performance pass, 2026-12-22) ------------------------------------------------
+
+def _mixed_folder(folder):
+    """Files found in this order (so oldest first): large data, an image, small code, a note, a PDF, large notes."""
+    folder.mkdir(parents=True)
+    (folder / "a_data.json").write_text("[" + ",".join(["1.25"] * 8000) + "]", encoding="utf-8")  # ~40 KB
+    (folder / "b_photo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    (folder / "c_tool.py").write_text("print('small')", encoding="utf-8")
+    (folder / "d_notes.md").write_text("notes " * 2000, encoding="utf-8")  # 12 KB of prose
+    (folder / "e_paper.pdf").write_bytes(b"%PDF-1.4 not really")
+    (folder / "f_huge.xml").write_text("x" * (1100 * 1024), encoding="utf-8")  # over 1 MiB
+
+
+@pytest.mark.parametrize("window", [2000, 1])
+def test_claims_take_documents_and_notes_before_images_and_large_data(tmp_path, monkeypatch, window):
+    from syami.application.documents import worker as worker_module
+
+    monkeypatch.setattr(worker_module, "CLAIM_WINDOW", window)  # 1: the per-tier folder ranges decide
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    inside, outside = tmp_path / "inside", tmp_path / "outside"
+    _mixed_folder(inside)
+    _mixed_folder(outside)
+    active = ws.create_workspace(db, "Inside", [str(inside)])
+    ws.create_workspace(db, "Outside", [str(outside)])
+    ws.sync_scan_scopes(db, active_store(db))
+    ws.set_active(db, active)
+    for folder in (inside, outside):
+        index_directory(str(folder), db_path=db, vector_store=active_store(db))
+    worker = worker_for(db)
+    order = []
+    while claims := worker.claim_documents(1):
+        row = sql(db, "SELECT path FROM documents WHERE id = ?", (claims[0].document_id,))[0]
+        order.append((os.path.basename(os.path.dirname(row["path"])), os.path.basename(row["path"])))
+    cost_order = ["c_tool.py", "d_notes.md", "e_paper.pdf", "b_photo.png", "a_data.json", "f_huge.xml"]
+    assert [name for folder, name in order if folder == "inside"] == cost_order
+    assert [name for folder, name in order if folder == "outside"] == cost_order
+    # Every BACKGROUND_TURN-th claim still goes to the other workspace first (S7).
+    assert [folder for folder, _ in order[:BACKGROUND_TURN]] == ["inside"] * (BACKGROUND_TURN - 1) + ["outside"]
+
+
 # --- sweeping: the active workspace's folders first ------------------------------------------------------------
 
 @pytest.fixture

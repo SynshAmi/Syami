@@ -7,6 +7,7 @@ from syami.application.documents.lifecycle import LEASE_SECONDS, MAX_ATTEMPTS
 from syami.application.documents.processing import AttemptRejected, Claim, DocumentProcessingService, ReadyDocument
 from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.migrations import CLAIM_TIER, CLAIM_TIERS
 from syami.infrastructure.runtime import test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
 from syami.infrastructure.vector.errors import StoragePressure
@@ -36,30 +37,36 @@ def _active_ranges(connection) -> list[tuple[str, str]]:
     return ranges
 
 
-# The oldest claimable rows a claim looks through first for the active workspace's files (S8).
+# The first claimable rows (in claim order) a claim looks through first for the active workspace's files (S8).
 CLAIM_WINDOW = 2000
 
 
-def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> set[int]:
-    """The ids of the `batch_size` oldest claimable files in the active workspace. First among the CLAIM_WINDOW
-    oldest claimable rows (exact when they hold enough: no older workspace file can lie outside them); otherwise
-    from each folder's range of the path index, sorted by id. Both read only the covering indexes."""
+def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> list[int]:
+    """The ids of the first `batch_size` claimable files in the active workspace, in claim order: cost tier
+    (migrations.CLAIM_TIER), then oldest first. First among the CLAIM_WINDOW first claimable rows (exact when they
+    hold enough: no earlier workspace file can lie outside them); otherwise from each tier's range of each folder in
+    the tier-and-path index. Both read only the covering indexes."""
     within = " OR ".join("(path >= ? AND path < ?)" for _ in ranges)
     bounds = [bound for pair in ranges for bound in pair]
     window = [row["id"] for row in connection.execute(
-        f"SELECT id FROM (SELECT id, path FROM documents INDEXED BY idx_documents_claim_id "
-        f"WHERE {_CLAIMABLE_POSITIONAL} ORDER BY id LIMIT ?) WHERE {within} ORDER BY id LIMIT ?",
+        f"SELECT id FROM (SELECT id, path, {CLAIM_TIER} AS tier FROM documents INDEXED BY idx_documents_claim_tier "
+        f"WHERE {_CLAIMABLE_POSITIONAL} ORDER BY {CLAIM_TIER}, id LIMIT ?) WHERE {within} ORDER BY tier, id LIMIT ?",
         (parameters["lease_cutoff"], parameters["max_attempts"], parameters["now"], CLAIM_WINDOW, *bounds,
          batch_size))]
     if len(window) == batch_size:
-        return set(window)
-    inside: set[int] = set()
-    for low, high in ranges:
-        inside.update(row["id"] for row in connection.execute(
-            f"SELECT id FROM documents INDEXED BY idx_documents_claim_path WHERE {_CLAIMABLE} "
-            "AND path >= :low AND path < :high ORDER BY id LIMIT :batch_size",
-            {**parameters, "low": low, "high": high}))
-    return set(sorted(inside)[:batch_size])
+        return window
+    chosen: list[int] = []
+    for tier in CLAIM_TIERS:
+        found: set[int] = set()
+        for low, high in ranges:
+            found.update(row["id"] for row in connection.execute(
+                f"SELECT id FROM documents INDEXED BY idx_documents_claim_tier_path WHERE {_CLAIMABLE} "
+                f"AND {CLAIM_TIER} = :tier AND path >= :low AND path < :high ORDER BY id LIMIT :batch_size",
+                {**parameters, "tier": tier, "low": low, "high": high}))
+        chosen.extend(sorted(found)[:batch_size - len(chosen)])
+        if len(chosen) >= batch_size:
+            break
+    return chosen
 
 
 # Fair claims (S7): the active workspace's files go first, but every BACKGROUND_TURN-th claim takes the other files
@@ -71,7 +78,8 @@ class DocumentProcessingWorker:
     """Claims pending documents and processes them.
 
     Free space (Group 0): nothing is claimed while the data folder's guard refuses publication, and each
-    document is checked again before its (expensive) extraction. When space runs out mid-batch, the document
+    document is checked again before it is prepared (its extraction may already have started ahead, in a child
+    process that writes nothing to the data folder). When space runs out mid-batch, the document
     being processed and the rest of the batch go back to pending unchanged: no attempt is used, nothing new is
     live, and the earlier version of each stays searchable. The result then carries `storage` (the refusal).
 
@@ -87,8 +95,9 @@ class DocumentProcessingWorker:
     the claims it has not prepared yet as soon as the lane is asked to yield, so a user turn waits for at most
     one document's preparation and one flush.
 
-    Claim order (D-094, S7): the active workspace's files first, oldest first; every BACKGROUND_TURN-th claim
-    takes the files outside it first (a guaranteed share for the others; the workspace's own fill any room left).
+    Claim order (D-094, S7): the active workspace's files first; every BACKGROUND_TURN-th claim takes the files
+    outside it first (a guaranteed share for the others; the workspace's own fill any room left). Within each, by
+    cost tier (migrations.CLAIM_TIER: documents and notes, then images, then large code and data), oldest first.
     """
 
     def __init__(
@@ -183,14 +192,14 @@ class DocumentProcessingWorker:
             ranges = _active_ranges(connection)
             # The active workspace's files (D-094), and the rest, each oldest first, from the claimable-rows
             # indexes (S8): a claim reads a few index entries, not the whole table.
-            inside = _inside_claimable(connection, ranges, parameters, batch_size) if ranges else set()
+            inside = _inside_claimable(connection, ranges, parameters, batch_size) if ranges else []
             elsewhere = " AND ".join("NOT (path >= ? AND path < ?)" for _ in ranges) or "1"
             outside = [row["id"] for row in connection.execute(
-                f"SELECT id FROM documents INDEXED BY idx_documents_claim_id WHERE {_CLAIMABLE_POSITIONAL} "
-                f"AND {elsewhere} ORDER BY id LIMIT ?",
+                f"SELECT id FROM documents INDEXED BY idx_documents_claim_tier WHERE {_CLAIMABLE_POSITIONAL} "
+                f"AND {elsewhere} ORDER BY {CLAIM_TIER}, id LIMIT ?",
                 (now - LEASE_SECONDS, MAX_ATTEMPTS, now, *[bound for pair in ranges for bound in pair], batch_size))]
             # The workspace first; the other way round on a background turn (S7).
-            first, second = (outside, sorted(inside)) if background_turn else (sorted(inside), outside)
+            first, second = (outside, inside) if background_turn else (inside, outside)
             chosen = (first + second)[:batch_size]
             rows = []
             if chosen:
@@ -287,9 +296,19 @@ class DocumentProcessingWorker:
         assert publisher is not None
         stats: dict[str, Any] = {"claimed": len(document_ids), "completed": 0, "unsupported": 0, "failed": 0}
 
+        service = self._processing_service
+        prefetch = getattr(service, "prefetch", None)
+        discard = getattr(service, "discard_prefetched", None)
+
         def give_back(rest: list[int]) -> None:
+            if discard is not None:
+                discard(rest)
             stats["released"] = stats.get("released", 0) + self.release_claimed(rest)
 
+        if prefetch is not None:
+            # Extraction of the whole claimed batch starts now, in parallel where the extractor allows; each
+            # document is still prepared and published in claim order below.
+            prefetch([document_id for document_id in document_ids if document_id in self._claims])
         for position, document_id in enumerate(document_ids):
             verdict = self.space_guard.check("publish", PUBLISH_PEAK_BYTES)
             if not verdict.ok:
@@ -320,6 +339,9 @@ class DocumentProcessingWorker:
             except Exception as error:
                 stats["failed"] += 1
                 logger.warning("Processing failed for document %s (%s).", document_id, type(error).__name__)
+            finally:
+                if discard is not None:
+                    discard([document_id])  # finished without using its extraction (unchanged, unsupported, failed)
             _merge_flush(stats, publisher.flush_if_due())
             if "storage" in stats:  # a flush was refused for space: its claims went back; so do the rest
                 give_back(document_ids[position + 1:])
