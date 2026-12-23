@@ -194,9 +194,14 @@ class IsolatedExtractor:
                                         daemon=True, name="syami-extractor")
         process.start()
         child_end.close()
-        if not parent_end.poll(STARTUP_TIMEOUT_SECONDS):
-            process.kill()
-            raise ExtractorCrashed("the extraction process did not start")
+        deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+        while not parent_end.poll(STOP_CHECK_SECONDS):
+            if self.stopping():
+                process.kill()
+                raise ProcessingStopped
+            if time.monotonic() >= deadline:
+                process.kill()
+                raise ExtractorCrashed("the extraction process did not start")
         try:
             _relay(parent_end.recv()[2])
         except (EOFError, OSError):
@@ -288,18 +293,22 @@ class ExtractorPool:
         for extractor in self._extractors:
             extractor.stopping = stopping
 
-    def _run(self, document_id: int, source_path: str) -> ProcessedDocument:
+    def _run(self, document_id: int, source_path: str, wanted: Callable[[], bool] | None = None) -> Any:
         extractor = self._free.get()
         try:
+            if wanted is not None and not wanted():
+                return None
             return extractor(document_id, source_path)
         finally:
             self._free.put(extractor)
 
-    def submit(self, document_id: int, source_path: str) -> None:
+    def submit(self, document_id: int, source_path: str, wanted: Callable[[], bool] | None = None) -> None:
+        """Extract ahead. `wanted()` is asked when the file's turn comes, just before it is opened: a file left out
+        while it waited is not read."""
         key = (document_id, source_path)
         with self._lock:
             if key not in self._futures:
-                self._futures[key] = self._executor.submit(self._run, document_id, source_path)
+                self._futures[key] = self._executor.submit(self._run, document_id, source_path, wanted)
 
     def discard(self, document_ids) -> None:
         wanted = set(document_ids)
@@ -317,7 +326,8 @@ class ExtractorPool:
             future = self._futures.pop((document_id, source_path), None)
         if future is None or future.cancelled():
             return self._run(document_id, source_path)
-        return future.result()
+        result = future.result()
+        return result if result is not None else self._run(document_id, source_path)  # wanted again since
 
     def close(self) -> None:
         with self._lock:

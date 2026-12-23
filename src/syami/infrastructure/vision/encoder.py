@@ -6,6 +6,7 @@ Pillow under explicit limits; a file that cannot be decoded is reported, never r
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 import threading
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 CATALOG_ID = "clip-vit-b-32-laion2b"
 MODEL_ID = "laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
 MAX_FILE_BYTES = 50 * 1024 * 1024  # larger image files are not decoded
+NOT_WANTED = "not wanted"  # the result of a file `wanted` turned down: not opened, nothing to record
 MAX_PIXELS = 80_000_000  # Pillow's decompression-bomb guard, tightened
 
 
@@ -75,13 +77,18 @@ class ClipEncoder:
     def encode_text(self, texts: list[str]):
         return self._load().encode(texts, normalize_embeddings=True, convert_to_numpy=True)
 
-    def encode_images(self, paths: list[str]) -> list[tuple[str, Any | None, str | None]]:
-        """(path, vector or None, error or None) per path, in order. Undecodable files get an error."""
+    def encode_images(self, paths: list[str], wanted: Callable[[str], bool] = lambda path: True
+                      ) -> list[tuple[str, Any | None, str | None]]:
+        """(path, vector or None, error or None) per path, in order. Undecodable files get an error. `wanted(path)` is
+        asked just before each file is opened: one left out meanwhile is not read (NOT_WANTED)."""
         from PIL import Image
 
         Image.MAX_IMAGE_PIXELS = MAX_PIXELS
         images, slots, out = [], [], []
         for path in paths:
+            if not wanted(path):
+                out.append((path, None, NOT_WANTED))
+                continue
             try:
                 if Path(path).stat().st_size > MAX_FILE_BYTES:
                     out.append((path, None, "larger than 50 MB"))

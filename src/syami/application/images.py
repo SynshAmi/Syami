@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.vision.encoder import NOT_WANTED
 
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff"})
 BATCH = 16
@@ -64,6 +65,15 @@ def counts(db_path, model_id: str, within: Collection[int] | None = None) -> tup
     return len(images), sum(document_id in encoded for document_id in images)
 
 
+def _is_included(db_path, document_id: int) -> bool:
+    connection = get_connection(db_path)
+    try:
+        return connection.execute("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NULL",
+                                  (document_id,)).fetchone() is not None
+    finally:
+        connection.close()
+
+
 def encode_pending(db_path, encoder, proceed: Callable[[], bool] = lambda: True, max_batches: int = 1000) -> int:
     """Encode pending images in batches while `proceed()` allows; returns how many were recorded. An image that
     cannot be decoded is recorded with its error (no vector), so it is not retried until the file changes."""
@@ -74,11 +84,14 @@ def encode_pending(db_path, encoder, proceed: Callable[[], bool] = lambda: True,
         batch = pending(db_path, encoder.model_id)
         if not batch:
             break
-        results = encoder.encode_images([path for _, path, _, _ in batch])
+        ids = {path: document_id for document_id, path, _, _ in batch}
+        results = encoder.encode_images(list(ids), wanted=lambda path: _is_included(db_path, ids[path]))
         connection = get_connection(db_path)
         try:
             with connection:
                 for (document_id, _path, size, modified_at), (_, vector, error) in zip(batch, results):
+                    if error == NOT_WANTED:
+                        continue
                     blob = np.asarray(vector, dtype=np.float32).tobytes() if vector is not None else None
                     connection.execute(  # not for an image removed or left out while it was being encoded
                         "INSERT OR REPLACE INTO image_vectors (document_id, model_id, size, modified_at, vector, error, "

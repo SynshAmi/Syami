@@ -19,7 +19,7 @@ from typing import Any
 
 from syami.application.documents.lifecycle import MAX_ATTEMPTS, retry_delay_seconds, uses_no_attempt
 from syami.application.documents.upkeep import upkeep_for
-from syami.application.documents.processing import DOCUMENT_COLUMNS, DocumentProcessingService, ReuseSource
+from syami.application.documents.processing import DOCUMENT_COLUMNS, AttemptRejected, DocumentProcessingService, ReuseSource
 from syami.application.index_registry import (
     CURRENT_SPEC,
     IndexRecord,
@@ -304,6 +304,8 @@ def _prepare_build(db_path, build: IndexRecord, store: LanceDBVectorStore, servi
             return "storage"
         except ProcessingStopped:
             return "stopped"  # Syami is closing: nothing recorded, the file stays due
+        except AttemptRejected:
+            return "gone"
         except Exception as error:
             if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)
@@ -345,6 +347,8 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
             return "storage"  # nothing recorded: the file stays due and is built after a fresh space check
         except ProcessingStopped:
             return "stopped"
+        except AttemptRejected:  # left out while it was read
+            return "gone"
         except Exception as error:
             if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)

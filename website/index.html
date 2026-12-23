@@ -467,7 +467,7 @@ Switched to Hoard.</pre>
 C:\Windows is left out by windows_and_programs, a safety exclusion (always on)</pre>
             <dl>
               <div><dt>When to use it</dt><dd>For a folder or a kind of file it should never read.</dd></div>
-              <div><dt>What happens</dt><dd>It works at once: what you leave out is no longer searched or read. Your files stay where they are. <code>/exclusions</code> lists every rule, and <code>/exclusions why</code> tells you which one leaves a path out.</dd></div>
+              <div><dt>What happens</dt><dd>It works at once: what you leave out is no longer searched, and no more of it is read. A file being read at that moment is finished, then thrown away. Your files stay where they are. <code>/exclusions</code> lists every rule, and <code>/exclusions why</code> tells you which one leaves a path out.</dd></div>
               <div><dt>Good to know</dt><dd>Types work too: <code>/exclusions add *.iso</code>. <code>list folders</code> still shows a left-out folder, marked as such. Keys, passwords and <code>.env</code> files are always left out.</dd></div>
             </dl>
           </details>

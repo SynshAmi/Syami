@@ -14,6 +14,7 @@ import pytest
 
 from syami.application.images import encode_pending, pending, visual_query
 from syami.application.session.coordinator import Message, SearchOutcome, SessionCoordinator
+from syami.infrastructure.vision.encoder import NOT_WANTED
 from syami.interface.console import make_console
 from syami.interface.render import render
 from tests.search_env import SearchEnv
@@ -35,9 +36,12 @@ class FakeEncoder:
     def encode_text(self, texts):
         return np.vstack([_vector(t) for t in texts])
 
-    def encode_images(self, paths):
+    def encode_images(self, paths, wanted=lambda path: True):
         out = []
         for path in paths:
+            if not wanted(path):
+                out.append((path, None, NOT_WANTED))
+                continue
             self.encoded.append(os.path.basename(path))
             if open(path, "rb").read().startswith(b"BROKEN"):
                 out.append((path, None, "could not be decoded (UnidentifiedImageError)"))

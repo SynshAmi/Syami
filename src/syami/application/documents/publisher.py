@@ -271,6 +271,9 @@ class Publisher:
             return report
 
     def _publish(self, items: list[_Item], report: FlushReport) -> None:
+        items = self._still_included(items, report)
+        if not items:
+            return
         store, index_id = items[0].store, items[0].index_id
         if self._isolate > 0 and len(items) == 1:
             self._isolate -= 1
@@ -305,7 +308,8 @@ class Publisher:
             self._write_failed(items, store, wrote, batch_version, error, report)
             self._close_journal(batch_id)
             return
-        report.admitted, report.rejected = admitted, rejected
+        report.admitted = admitted
+        report.rejected += rejected
         test_barrier.barrier(test_barrier.ADMITTED)
 
         # Retire. Not live either way: a failure leaves rows the reconciler removes.
@@ -324,6 +328,20 @@ class Publisher:
         self._close_journal(batch_id)
         if rejected:
             logger.info("%d document(s) of a batch were superseded meanwhile and discarded.", len(rejected))
+
+    def _still_included(self, items: list[_Item], report: FlushReport) -> list[_Item]:
+        """Without the documents left out or removed while they waited: their text is never written to the index.
+        (Admission checks it again, for a change made during the write.)"""
+        connection = get_connection(self._db_path)
+        try:
+            marks = ", ".join("?" * len(items))
+            gone = {row["id"] for row in connection.execute(
+                f"SELECT id FROM documents WHERE id IN ({marks}) AND deleted_at IS NOT NULL",
+                [item.document_id for item in items])}
+        finally:
+            connection.close()
+        report.rejected += [item.document_id for item in items if item.document_id in gone]
+        return [item for item in items if item.document_id not in gone]
 
     def _open_journal(self, items: list[_Item], index_id: int | None, batch_version: int) -> int | None:
         """Journal the batch before any LanceDB write. A store given directly (tools, tests) has no registry

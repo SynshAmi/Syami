@@ -2,6 +2,10 @@
 is lost, claimed or counted as a failure. Real lane, scheduler, publisher and extraction; a deterministic embedder."""
 import io
 import os
+from pathlib import Path
+import re
+import subprocess
+import sys
 import threading
 import time
 
@@ -288,3 +292,68 @@ def test_a_rebuild_puts_a_file_down_and_leaves_it_due(world):
     service.stop_when(lambda: False)
     assert build_step(world.db, service)["done"] == 3
     assert os.listdir(world.folder)
+
+
+# --- whole windows in processes of their own (tests/closing_child.py) ------------------------------------------------
+
+def window(world, keys, limit=30.0, mode="", hold=None):
+    env = {**os.environ, "SYAMI_HOME": str(world.db.parent), "PYTHONUTF8": "1"}
+    if hold:  # this step never ends
+        barriers = world.db.parent.parent / "barriers"
+        barriers.mkdir(exist_ok=True)
+        env |= {"SYAMI_TEST_BARRIER_DIR": str(barriers), "SYAMI_TEST_BARRIERS": hold}
+    return subprocess.Popen([sys.executable, "-m", "tests.closing_child", keys, str(limit), mode], env=env,
+                            cwd=Path(__file__).resolve().parents[2], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8")
+
+
+def closed(process):
+    """(what the user saw, seconds from typing to the end of the session), once the process has really ended."""
+    out, err = process.communicate(timeout=90)
+    match = re.search(r"CLOSED ([\d.]+)", out)
+    assert process.returncode == 0 and match, out[-500:] + err[-1500:]
+    return out, float(match.group(1))
+
+
+def consistent(db):
+    assert rows(db, "PRAGMA integrity_check") == [("ok",)]
+    assert all(attempts == 0 for _, attempts in rows(db))
+
+
+@pytest.mark.parametrize("mode,hold", [("long-embed", None), ("long-hash", None), ("", "chunks_appended"), ("", "admitted")])
+def test_a_step_longer_than_the_limit_is_cut_and_done_again_next_time(world, mode, hold):
+    world.fill(6)
+    text, seconds = closed(window(world, r"/quit\rSTOP\r", 3, mode, hold))
+    assert "Closed before the current step was finished. Nothing is lost" in text and "Stopped." not in text
+    assert 2.5 <= seconds < 8
+    consistent(world.db)
+    closed(window(world, r"/quit\r\r"))  # the next start: Enter, or nothing left to ask about
+    consistent(world.db)
+    assert rows(world.db) == [("completed", 0)] * 6
+    assert rows(world.db, "SELECT COUNT(*) FROM publication_batches") == [(0,)]
+    held = active_store(world.db).version_summary()  # the interrupted write left nothing behind
+    for document_id, chunk, name in rows(world.db, "SELECT id, indexed_chunk_version, indexed_filename_version FROM documents"):
+        assert set(held.pop(document_id)["chunks"]) == {chunk} and chunk == name
+    assert not held
+
+
+def test_a_file_that_never_finishes_extracting_does_not_hold_up_closing(world):
+    world.fill(3)
+    (world.folder / "hang.txt").write_text("x", encoding="utf-8")
+    text, seconds = closed(window(world, r"/quit\rSTOP\r", 30, "hang-extract"))
+    assert "Stopped. Syami prepares the rest" in text and seconds < 8
+    consistent(world.db)
+    assert not [state for state, _ in rows(world.db) if state == "processing"]
+
+
+def test_closing_a_second_window_leaves_the_first_ones_work_running(world):
+    world.fill(60)
+    first = window(world, r"/quit\r\r", 30, "slow")
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline and not any(state == "completed" for state, _ in rows(world.db)):
+        time.sleep(0.1)
+    text, seconds = closed(window(world, r"/quit\r"))
+    assert "Another Syami window is preparing your files" in text and "STOP" not in text and seconds < 8
+    text, _ = closed(first)
+    assert "Your files are ready. Closing Syami." in text
+    assert rows(world.db) == [("completed", 0)] * 60
