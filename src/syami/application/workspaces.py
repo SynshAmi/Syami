@@ -228,9 +228,27 @@ def _valid_root(db_path, path: str) -> WorkspaceRoot:
     return WorkspaceRoot(folder_key(absolute), absolute)
 
 
-def create_workspace(db_path, name: str, paths: Sequence[str] = ()) -> Workspace:
+def validate_left_out(path: str, roots: Sequence[str]) -> tuple[str, str]:
+    """(match type, the path as spelled on disk) of a file or folder to leave out of a workspace that covers `roots`,
+    or WorkspaceError with the reason it can't be."""
+    text = path.strip().strip('"')
+    absolute = true_case(os.path.abspath(os.path.expanduser(text))) if text else ""
+    if not text or not os.path.exists(absolute):
+        raise WorkspaceError("That file or folder does not exist.")
+    key, keys = folder_key(absolute), [folder_key(root) for root in roots]
+    if key in keys:
+        raise WorkspaceError("That is one of the folders you chose. To leave all of it out, don't choose it.")
+    if not any(inside(key, root) for root in keys):
+        raise WorkspaceError("That isn't inside the folders you chose, so it isn't included anyway.")
+    return ("directory" if os.path.isdir(absolute) else "file"), absolute
+
+
+def create_workspace(db_path, name: str, paths: Sequence[str] = (), left_out: Sequence[str] = ()) -> Workspace:
     """Record a new workspace with its roots. Scanning them is the caller's next step
-    (`sync_scan_scopes`, then the background lane)."""
+    (`sync_scan_scopes`, then the background lane).
+
+    `left_out`: files and folders inside the roots to leave out of this workspace only. They are saved in the same
+    transaction as the workspace, so no scan can ever see it without them."""
     init_db(db_path)
     text = _valid_name(db_path, name)
     roots: list[WorkspaceRoot] = []
@@ -239,6 +257,7 @@ def create_workspace(db_path, name: str, paths: Sequence[str] = ()) -> Workspace
         if any(inside(root.key, kept.key) for kept in roots):
             continue  # already covered by another root of this workspace
         roots = [kept for kept in roots if not inside(kept.key, root.key)] + [root]
+    exclusions = [validate_left_out(path, [root.path for root in roots]) for path in left_out]
     connection = get_connection(db_path)
     try:
         now = time.time()
@@ -247,6 +266,13 @@ def create_workspace(db_path, name: str, paths: Sequence[str] = ()) -> Workspace
         for root in roots:
             connection.execute("INSERT INTO workspace_roots (workspace_id, path, display_path, added_at) "
                                "VALUES (?, ?, ?, ?)", (workspace_id, root.key, root.path, now))
+        if exclusions:
+            from syami.application.exclusion.policy import rules_changed
+
+            connection.executemany("INSERT INTO user_exclusions (pattern, match_type, enabled, created_at, workspace_id) "
+                                   "VALUES (?, ?, 1, ?, ?)",
+                                   [(path, match_type, now, workspace_id) for match_type, path in dict.fromkeys(exclusions)])
+            rules_changed(connection)
         connection.commit()
     finally:
         connection.close()
