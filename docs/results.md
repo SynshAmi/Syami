@@ -4176,8 +4176,10 @@ the 8 mixed queries against 595dd6e.
 
 Reading: the new tiers leave total time unchanged and bring code files forward; the PDF/Office difference is a single
 run each and is not claimed as a gain. The figures are lower than D-137's mostly because the machine was faster that day:
-unchanged code took 1,567 s then and 1,104 s now on the mixed folder. Compare versions within one day only. Raw data:
-`docs/archive/engineering/indexing-rerun-2026-12-23/` (git-ignored).
+unchanged code took 1,567 s then and 1,104 s now on the mixed folder. Compare versions within one day only.
+"Half of the files searchable" is a halfway point, not the end of indexing: the mixed folder needs about 45 s for half of
+its files and about 18 minutes for all of them. Raw data without file names, scripts and queries:
+`eval/indexing/benchmark/`.
 
 **Two default exclusion rules.** `tagged_cache_directories`: a folder holding `CACHEDIR.TAG`. `hidden_tool_output`:
 `cache`, `dist` or `build` inside a hidden folder that also holds a config or project file (`.vitepress/cache`). Both
