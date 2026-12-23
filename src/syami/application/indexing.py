@@ -42,6 +42,7 @@ from syami.domain.document import (
 from syami.domain.search import generate_identity_keys
 from syami.infrastructure.database.db import (
     get_connection,
+    index_write,
     init_db,
 )
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
@@ -797,13 +798,16 @@ def _sync_vector_store(
     try:
         for document_id, updates in moved:
             try:
-                vector_store.update_document_metadata(document_id, updates)
+                with index_write(db_path, [document_id]) as included:
+                    if included:  # not left out or removed meanwhile
+                        vector_store.update_document_metadata(document_id, updates)
             except VectorStoreError as error:
                 report.vector_sync_failures += 1
                 connection.execute(
                     "UPDATE documents SET vector_sync_pending = 1 WHERE id = ?",
                     (document_id,),
                 )
+                connection.commit()  # the next file's write needs the lock
                 logger.warning(
                     "Could not update vector metadata for document %s (%s); flagged for reconciliation.",
                     document_id,
@@ -1047,6 +1051,9 @@ def index_directory(
             verdict = boundary(0)  # a folder ends a batch only by time
             if verdict != "go":
                 ended = verdict
+
+        if rejudge[0]:  # found under older rules and not recorded yet: a later rule may leave them out
+            new_files = [f for f in new_files if rules[0].covering_rule(f.path, root_key) is None]
 
         if ended is not None:
             # Rows not seen yet are simply unvisited: nothing is deleted or moved for them. New files without an

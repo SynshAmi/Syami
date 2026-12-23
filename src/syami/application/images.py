@@ -65,11 +65,15 @@ def counts(db_path, model_id: str, within: Collection[int] | None = None) -> tup
     return len(images), sum(document_id in encoded for document_id in images)
 
 
-def _is_included(db_path, document_id: int) -> bool:
+# Still included, and still the same file: the row of a file left out is deleted, and SQLite can give its id again.
+_SAME_IMAGE = "id = ? AND COALESCE(display_path, path) = ? AND deleted_at IS NULL"
+
+
+def _is_included(db_path, document_id: int, path: str) -> bool:
     connection = get_connection(db_path)
     try:
-        return connection.execute("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NULL",
-                                  (document_id,)).fetchone() is not None
+        return connection.execute(f"SELECT 1 FROM documents WHERE {_SAME_IMAGE}",
+                                  (document_id, path)).fetchone() is not None
     finally:
         connection.close()
 
@@ -85,18 +89,18 @@ def encode_pending(db_path, encoder, proceed: Callable[[], bool] = lambda: True,
         if not batch:
             break
         ids = {path: document_id for document_id, path, _, _ in batch}
-        results = encoder.encode_images(list(ids), wanted=lambda path: _is_included(db_path, ids[path]))
+        results = encoder.encode_images(list(ids), wanted=lambda path: _is_included(db_path, ids[path], path))
         connection = get_connection(db_path)
         try:
             with connection:
-                for (document_id, _path, size, modified_at), (_, vector, error) in zip(batch, results):
+                for (document_id, path, size, modified_at), (_, vector, error) in zip(batch, results):
                     if error == NOT_WANTED:
                         continue
                     blob = np.asarray(vector, dtype=np.float32).tobytes() if vector is not None else None
                     connection.execute(  # not for an image removed or left out while it was being encoded
                         "INSERT OR REPLACE INTO image_vectors (document_id, model_id, size, modified_at, vector, error, "
-                        "encoded_at) SELECT id, ?, ?, ?, ?, ?, ? FROM documents WHERE id = ? AND deleted_at IS NULL",
-                        (encoder.model_id, size, modified_at, blob, error, time.time(), document_id))
+                        f"encoded_at) SELECT id, ?, ?, ?, ?, ?, ? FROM documents WHERE {_SAME_IMAGE}",
+                        (encoder.model_id, size, modified_at, blob, error, time.time(), document_id, path))
         finally:
             connection.close()
         recorded += len(batch)

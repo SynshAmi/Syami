@@ -56,7 +56,7 @@ from syami.application.documents.processing import (
     ReadyDocument,
     publish_values,
 )
-from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.db import get_connection, index_write
 from syami.infrastructure.runtime import settings_file, test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
 from syami.infrastructure.vector.errors import StoragePressure, VectorStoreError
@@ -287,18 +287,23 @@ class Publisher:
         batch_version = time.time_ns()
         batch_id: int | None = None
         wrote: list[str] = []
+        ids = [item.document_id for item in items]
         try:
             batch_id = self._open_journal(items, index_id, batch_version)
             test_barrier.barrier(test_barrier.JOURNAL_COMMITTED)
-            chunks = [i.chunks for i in items if i.chunks is not None]
+            with index_write(self._db_path, ids) as included:
+                chunks = [i.chunks for i in items if i.chunks is not None and i.document_id in included]
+                if chunks:
+                    store.append_rows("chunks", pa.concat_tables(chunks), batch_version)
             if chunks:
-                store.append_rows("chunks", pa.concat_tables(chunks), batch_version)
                 wrote.append("chunks")
                 report.commits += 1
                 test_barrier.barrier(test_barrier.CHUNKS_APPENDED)
-            filenames = [i.filenames for i in items if i.filenames is not None]
+            with index_write(self._db_path, ids) as included:
+                filenames = [i.filenames for i in items if i.filenames is not None and i.document_id in included]
+                if filenames:
+                    store.append_rows("filenames", pa.concat_tables(filenames), batch_version)
             if filenames:
-                store.append_rows("filenames", pa.concat_tables(filenames), batch_version)
                 wrote.append("filenames")
                 report.commits += 1
                 test_barrier.barrier(test_barrier.FILENAMES_APPENDED)
@@ -330,8 +335,8 @@ class Publisher:
             logger.info("%d document(s) of a batch were superseded meanwhile and discarded.", len(rejected))
 
     def _still_included(self, items: list[_Item], report: FlushReport) -> list[_Item]:
-        """Without the documents left out or removed while they waited: their text is never written to the index.
-        (Admission checks it again, for a change made during the write.)"""
+        """Without the documents left out or removed while they waited. (Each append checks again under the write
+        lock, `index_write`, and so does admission.)"""
         connection = get_connection(self._db_path)
         try:
             marks = ", ".join("?" * len(items))
