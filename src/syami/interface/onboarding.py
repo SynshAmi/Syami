@@ -1,8 +1,9 @@
 """Onboarding and the interactive workspace menus (D-094).
 
 - **First run** (no workspace yet): choose what to index (specific folders through the Windows folder
-  window, common locations, or the whole user folder), name it, see exactly what is included and left
-  out, and confirm. Nothing is read before the confirmation.
+  window, common locations, or the whole user folder), leave out any files or folders inside it (asked, "No"
+  first), name it, see exactly what is included and left out, and confirm. Nothing is read before the
+  confirmation, and what is left out is saved together with the workspace. Syami suggests nothing to leave out.
 - **No broad default** (D-121): Enter alone never chooses the whole user folder. The first question
   starts on specific folders, the folder window opens in Documents, common locations have no numbers
   filled in, an empty choice asks again, and a choice that covers the whole user folder (or a whole
@@ -25,7 +26,7 @@ from rich.console import Console
 from rich.text import Text
 
 from syami.infrastructure.filesystem.known_folders import common_locations, other_fixed_drives, user_folder
-from syami.interface.folder_picker import PickerUnavailable, pick_folder
+from syami.interface.folder_picker import PickerUnavailable, pick_file, pick_folder
 
 Options = Sequence[tuple[str, str]]
 
@@ -38,6 +39,8 @@ class Prompts:
     # An explicit yes or no, typed: "yes" or "no" (D-129). Never answered by Enter alone, so a key pressed for the
     # question before cannot answer it. None: built from `ask`.
     confirm: Callable[[str], str] | None = None
+    # The window for something to leave out: "folder" or "file", and the folder it opens in. None: typed paths.
+    pick_left_out: Callable[[str, str], str | None] | None = None
 
 
 YES_WORDS, NO_WORDS = ("yes", "y"), ("no", "n")
@@ -68,7 +71,11 @@ def terminal_prompts() -> Prompts:
     def ask(message: str, default: str = "") -> str:
         return prompt(message + " ", default=default)
 
-    return Prompts(choose, ask, lambda: pick_folder(initial=picker_start()))  # confirm: typed, from ask
+    def pick_left_out(kind: str, start: str) -> str | None:
+        return (pick_folder if kind == "folder" else pick_file)(f"Choose a {kind} to leave out", start)
+
+    return Prompts(choose, ask, lambda: pick_folder(initial=picker_start()),  # confirm: typed, from ask
+                   pick_left_out=pick_left_out)
 
 
 def picker_start() -> str | None:
@@ -123,6 +130,46 @@ def _choose_folders(console: Console, coordinator, prompts: Prompts) -> list[str
                                   "done" if chosen else "more")
             if more == "done":
                 return chosen
+
+
+def _choose_left_out(console: Console, coordinator, prompts: Prompts, roots: list[str]) -> list[str]:
+    """Files and folders inside `roots` to leave out, one at a time. None unless the user asks for it."""
+    if prompts.choose("Leave anything out of " + ("this folder?" if len(roots) == 1 else "these folders?"),
+                      [("no", "No, include everything in " + ("it" if len(roots) == 1 else "them")),
+                       ("yes", "Yes, choose files or folders to leave out")], "no") != "yes":
+        return []
+    from syami.application.folders import folder_key
+    from syami.application.workspaces import inside
+
+    chosen: list[str] = []
+    window = prompts.pick_left_out
+    while True:
+        path: str | None
+        if window is not None:
+            kind = prompts.choose("Leave out:", [("folder", "A folder, with everything in it"), ("file", "A file"),
+                                                 ("done", "That's all")], "done" if chosen else "folder")
+            if kind == "done":
+                return chosen
+            try:
+                path = window(kind, roots[0])
+            except PickerUnavailable:
+                window = None
+                _say(console, "The window can't open here; type or paste the path instead.", "muted")
+                continue
+            if not path:
+                continue
+        else:
+            path = prompts.ask("File or folder to leave out (Enter when done):", "").strip().strip('"')
+            if not path:
+                return chosen
+        shown, problem = coordinator.check_left_out(path, roots)
+        if problem:
+            _say(console, problem, "error")
+        elif any(inside(folder_key(shown), folder_key(kept)) for kept in chosen):
+            _say(console, "That is already left out.", "muted")
+        else:
+            chosen = [kept for kept in chosen if not inside(folder_key(kept), folder_key(shown))] + [shown]
+            _say(console, f"  - {shown}")
 
 
 def _choose_common(console: Console, prompts: Prompts) -> list[str]:
@@ -188,6 +235,7 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
                 break
             _say(console, "No folders chosen yet. Choose again, or "
                           f"{'Not now' if first_run else 'Cancel'} to leave without changing anything.", "muted")
+        left_out = _choose_left_out(console, coordinator, prompts, checked)
         default_name = {"user": "My user files", "common": "My folders"}.get(kind, "My folders")
         taken = {s.workspace.name.casefold() for s in coordinator.workspace_summaries()}
         if default_name.casefold() in taken:
@@ -202,8 +250,14 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
                                                                           f"{'s' if len(checked) != 1 else ''}", "muted")))
         for root in checked:
             _say(console, f"  {root}")
-        _say(console, "Syami will read the files in these folders so you can search them. System and app folders, "
-                      "secrets and developer folders (like node_modules) are left out; /exclusions shows the details.",
+        if left_out:
+            _say(console, "Left out (they stay on your disk; Syami won't read or search them):")
+            for path in left_out:
+                _say(console, f"  - {path}")
+        _say(console, f"Syami will read the {'other ' if left_out else ''}files in these folders so you can search them. "
+                      "System and app folders, "
+                      "secrets and developer folders (like node_modules) are left out too. /exclusions shows the details, "
+                      "and changes what is left out at any time.",
              "muted")
         broad = next((whole for whole in map(_whole, checked) if whole), None)
         if broad:
@@ -220,7 +274,7 @@ def create_flow(console: Console, coordinator, prompts: Prompts, first_run: bool
 
     from syami.interface.render import render
 
-    outcome = coordinator.create_workspace(name, checked)
+    outcome = coordinator.create_workspace(name, checked, left_out)
     if getattr(outcome, "changed", None) != "created":
         render(console, outcome)
         return False

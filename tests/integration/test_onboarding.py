@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 
 from syami.application import workspaces as ws
+from syami.application.indexing import index_directory
 from syami.application.session.coordinator import SessionCoordinator
+from syami.infrastructure.database.db import get_connection
 from syami.infrastructure.filesystem.known_folders import Location
 from syami.interface import onboarding
 from syami.interface.console import make_console
@@ -18,7 +20,9 @@ from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, wo
 class Script:
     """Answers in order: each is the value to return, or an exception to raise."""
 
-    def __init__(self, choices=(), texts=(), picks=()):
+    def __init__(self, choices=(), texts=(), picks=(), left_out=None):
+        """`left_out`: answers of the window for something to leave out. None: that question gets Enter ("No")."""
+        self.left_out = None if left_out is None else list(left_out)
         self.choices, self.texts, self.picks = list(choices), list(texts), list(picks)
         self.asked: list[str] = []
         self.shown: list[tuple[str, list[str], str | None]] = []  # (message, option values, default): what Enter picks
@@ -32,6 +36,8 @@ class Script:
 
     def _choose(self, message, options, default=None):
         self.shown.append((message, [value for value, _ in options], default))
+        if self.left_out is None and message.startswith("Leave anything out"):
+            return default
         return self._next(self.choices, message)
 
     def _ask(self, message, default=""):
@@ -45,7 +51,8 @@ class Script:
 
     def prompts(self) -> Prompts:
         return Prompts(choose=self._choose, ask=self._ask, pick=lambda: self._next(self.picks, "pick"),
-                       confirm=self._confirm)
+                       confirm=self._confirm,
+                       pick_left_out=lambda kind, start: self._next(self.left_out, (kind, start)))
 
 
 @pytest.fixture
@@ -87,6 +94,104 @@ def test_my_user_files_shows_what_is_left_out_and_indexes_after_yes(session, hom
     text = buffer.getvalue()
     assert str(home) in text and "left out" in text and "/exclusions" in text
     assert "Workspace My user files created" in text  # said once, after the yes (D-129)
+
+
+def left_out_of(session):
+    connection = get_connection(session.db_path)
+    try:
+        return [tuple(row) for row in connection.execute(
+            "SELECT e.pattern, e.match_type, w.name FROM user_exclusions e JOIN workspaces w ON w.id = e.workspace_id "
+            "ORDER BY e.id")]
+    finally:
+        connection.close()
+
+
+def test_leaving_files_out_is_asked_before_the_name_and_enter_means_no(session, home, out):
+    console, buffer = out
+    script = Script(choices=["folders", "done", "yes"], texts=["College"], picks=[str(home / "College")])
+    assert create_flow(console, session, script.prompts(), first_run=True)
+    asked = [message for message, _, _ in script.shown]
+    question = next(i for i, message in enumerate(asked) if message.startswith("Leave anything out"))
+    assert script.shown[question][1:] == (["no", "yes"], "no")
+    assert asked[question + 1].startswith("Name this workspace")
+    assert left_out_of(session) == [] and "Left out (" not in buffer.getvalue()
+
+
+def test_chosen_files_and_folders_are_checked_shown_and_saved_with_the_workspace(session, home, out):
+    console, buffer = out
+    college = home / "College"
+    (college / "dataset" / "inner").mkdir(parents=True)
+    (college / "dataset" / "big.csv").write_text("kalman", encoding="utf-8")
+    script = Script(
+        choices=["folders", "done", "yes", "folder", "folder", "folder", "folder", "file", "file", "folder", "done", "yes"],
+        texts=["College"], picks=[str(college)],
+        left_out=[str(home / "Documents"), str(college), str(college / "dataset" / "inner"),
+                  None, str(college / "note.txt"), str(college / "gone.txt"), str(college / "dataset")])
+    assert create_flow(console, session, script.prompts(), first_run=True)
+    text = buffer.getvalue()
+    assert "isn't inside the folders you chose" in text and "one of the folders you chose" in text
+    assert "does not exist" in text
+    summary = text[text.index("Workspace College"):]
+    assert f"- {college / 'note.txt'}" in summary and f"- {college / 'dataset'}\n" in summary
+    assert "inner" not in summary  # covered by the folder chosen later
+    assert "stay on your disk" in summary and "changes what is left out at any time" in summary
+    assert left_out_of(session) == [(str(college / "note.txt"), "file", "College"),
+                                    (str(college / "dataset"), "directory", "College")]
+    assert (college / "dataset" / "big.csv").exists()
+
+
+def test_what_is_left_out_is_never_found_by_the_first_scan(session, home, out):
+    console, _ = out
+    college = home / "College"
+    (college / "dataset").mkdir()
+    (college / "dataset" / "big.csv").write_text("kalman", encoding="utf-8")
+    script = Script(choices=["folders", "done", "yes", "folder", "done", "yes"], texts=["College"],
+                    picks=[str(college)], left_out=[str(college / "dataset")])
+    assert create_flow(console, session, script.prompts(), first_run=True)
+    index_directory(str(college), db_path=session.db_path)
+    connection = get_connection(session.db_path)
+    names = [row["filename"] for row in connection.execute("SELECT filename FROM documents")]  # deleted ones too
+    connection.close()
+    assert names == ["note.txt"]
+
+
+def test_nothing_is_saved_when_it_is_declined_or_a_left_out_file_is_gone(session, home, out, monkeypatch):
+    console, buffer = out
+    college = home / "College"
+
+    def script(last):
+        return Script(choices=["folders", "done", "yes", "file", "done", last], texts=["College"], picks=[str(college)],
+                      left_out=[str(college / "note.txt")])
+    assert not create_flow(console, session, script("no").prompts(), first_run=True)
+    assert ws.list_workspaces(session.db_path) == [] and left_out_of(session) == []
+    real = session.create_workspace
+
+    def gone(*args):
+        (college / "note.txt").unlink()
+        return real(*args)
+    monkeypatch.setattr(session, "create_workspace", gone)
+    assert not create_flow(console, session, script("yes").prompts(), first_run=True)
+    assert ws.list_workspaces(session.db_path) == [] and "does not exist" in buffer.getvalue()
+
+
+def test_a_crash_while_saving_leaves_neither_the_workspace_nor_its_exclusions(session, home, monkeypatch):
+    from syami.application.exclusion import policy
+
+    def crash(_connection):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(policy, "rules_changed", crash)
+    with pytest.raises(RuntimeError):
+        ws.create_workspace(session.db_path, "College", [str(home / "College")], [str(home / "College" / "note.txt")])
+    assert ws.list_workspaces(session.db_path) == [] and left_out_of(session) == []
+
+
+def test_typed_paths_to_leave_out_when_no_window_can_open(session, home, out):
+    console, _ = out
+    script = Script(choices=["folders", "yes", "folder", "yes"], left_out=[PickerUnavailable("no desktop")],
+                    texts=[str(home / "College"), "", f'"{home / "College" / "note.txt"}"', "", "College"],
+                    picks=[PickerUnavailable("no desktop")])
+    assert create_flow(console, session, script.prompts(), first_run=True)
+    assert left_out_of(session) == [(str(home / "College" / "note.txt"), "file", "College")]
 
 
 def test_specific_folders_through_the_folder_window(session, home, out):

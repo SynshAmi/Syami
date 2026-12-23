@@ -2968,10 +2968,19 @@ class SessionCoordinator:
             return None, str(error)
         return root.path, None
 
-    def create_workspace(self, name: str, paths: tuple[str, ...] | list[str]) -> Outcome:
-        """Create a workspace with its folders, make it active and start indexing it."""
+    def check_left_out(self, path: str, roots: list[str]) -> tuple[str | None, str | None]:
+        """(the file or folder as spelled on disk, None) if it can be left out of a workspace covering `roots`, else
+        (None, the reason)."""
         try:
-            created = ws.create_workspace(self.db_path, name, paths)
+            return ws.validate_left_out(path, roots)[1], None
+        except ws.WorkspaceError as error:
+            return None, str(error)
+
+    def create_workspace(self, name: str, paths: tuple[str, ...] | list[str],
+                         left_out: tuple[str, ...] | list[str] = ()) -> Outcome:
+        """Create a workspace with its folders and what is left out of them, make it active and start indexing it."""
+        try:
+            created = ws.create_workspace(self.db_path, name, paths, left_out)
         except ws.WorkspaceError as error:
             return Message("workspace_error", {"reason": str(error)}, error=True)
         ws.set_active(self.db_path, created)

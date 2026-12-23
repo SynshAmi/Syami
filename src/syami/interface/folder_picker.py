@@ -15,6 +15,15 @@ class PickerUnavailable(RuntimeError):
 
 def pick_folder(title: str = "Choose a folder for Syami to index", initial: str | None = None) -> str | None:
     """The folder the user chose, or None if they cancelled."""
+    return _dialog("askdirectory", title, initial, mustexist=True)
+
+
+def pick_file(title: str, initial: str | None = None) -> str | None:
+    """The file the user chose (nothing is opened or read), or None if they cancelled."""
+    return _dialog("askopenfilename", title, initial)
+
+
+def _dialog(name: str, title: str, initial: str | None, **options) -> str | None:
     try:
         import tkinter
         from tkinter import filedialog
@@ -27,8 +36,8 @@ def pick_folder(title: str = "Choose a folder for Syami to index", initial: str 
     try:
         root.withdraw()
         root.attributes("-topmost", True)
-        chosen = filedialog.askdirectory(parent=root, title=title, initialdir=initial or os.path.expanduser("~"),
-                                         mustexist=True)
+        chosen = getattr(filedialog, name)(parent=root, title=title, initialdir=initial or os.path.expanduser("~"),
+                                           **options)
     except tkinter.TclError as error:
         raise PickerUnavailable(str(error)) from error
     finally:
