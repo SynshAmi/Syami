@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -29,6 +30,23 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
 
     return connection
+
+
+@contextmanager
+def index_write(db_path, document_ids: Iterable[int]) -> Iterator[set[int]]:
+    """Around one LanceDB write: which of these documents may still be written (not left out or removed), with the
+    database's write lock held until the write is over. Saving an exclusion needs the same lock, so a rule another
+    window saves comes either before this check or after the write: nothing of a file is written once the rule that
+    leaves it out is saved. Not to be used while the caller has uncommitted changes of its own."""
+    ids = [int(i) for i in document_ids]
+    connection = get_connection(db_path)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        yield {row["id"] for row in connection.execute(
+            f"SELECT id FROM documents WHERE id IN ({', '.join('?' * len(ids))}) AND deleted_at IS NULL", ids)}
+    finally:
+        connection.rollback()  # nothing was changed: this only lets go of the lock
+        connection.close()
 
 
 def init_db(db_path: Path | str | None = None) -> None:

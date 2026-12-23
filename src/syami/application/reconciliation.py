@@ -24,7 +24,7 @@ import logging
 from typing import Any
 
 from syami.domain.document import ContentState, ExtractionStatus
-from syami.infrastructure.database.db import get_connection, init_db
+from syami.infrastructure.database.db import get_connection, index_write, init_db
 from syami.infrastructure.vector.errors import VectorStoreError
 from syami.infrastructure.vector.schema import PROJECTION_COLUMNS, projection
 
@@ -70,7 +70,7 @@ def reconcile(db_path=None, vector_store: Any = None, embedder: Any = None) -> R
             report.errors += 1
             logger.warning("Reconciliation could not read the vector store (%s); skipped.", type(error).__name__)
             return report
-        _repair_projections(connection, vector_store, embedder, summary, report)
+        _repair_projections(connection, db_path, vector_store, embedder, summary, report)
         try:
             summary = vector_store.version_summary()  # repairs above wrote and retired rows
         except VectorStoreError as error:
@@ -123,7 +123,7 @@ def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -
         report.tombstones_finished += 1
 
 
-def _repair_projections(connection, vector_store: Any, embedder: Any, summary: dict,
+def _repair_projections(connection, db_path, vector_store: Any, embedder: Any, summary: dict,
                         report: ReconcileReport) -> None:
     """Bring flagged documents' LanceDB copies in line with SQLite.
 
@@ -147,16 +147,22 @@ def _repair_projections(connection, vector_store: Any, embedder: Any, summary: d
         names = summary.get(row["id"], {}).get("filenames", {})
         renamed = live_name is not None and names.get(live_name, {}).get("filename_text") != expected["filename_text"]
         try:
-            vector_store.update_document_metadata(row["id"], copied)
+            with index_write(db_path, [row["id"]]) as included:
+                if not included:  # left out or removed meanwhile
+                    continue
+                vector_store.update_document_metadata(row["id"], copied)
             if renamed and embedder is None:
                 report.projections_waiting += 1  # the flag stays until the filename is re-embedded
                 continue
             if renamed:
                 vector = embedder.embed_text(expected["filename_text"])
-                version = vector_store.write_filename(row["id"], {
-                    "document_id": row["id"], "filename_text": expected["filename_text"],
-                    "filename_vector": vector, **copied,
-                })
+                with index_write(db_path, [row["id"]]) as included:
+                    if not included:  # left out or removed meanwhile
+                        continue
+                    version = vector_store.write_filename(row["id"], {
+                        "document_id": row["id"], "filename_text": expected["filename_text"],
+                        "filename_vector": vector, **copied,
+                    })
                 recorded = connection.execute(
                     "UPDATE documents SET indexed_filename_version = ?, vector_sync_pending = 0 "
                     "WHERE id = ? AND indexed_filename_version IS ? AND deleted_at IS NULL",

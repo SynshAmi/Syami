@@ -30,7 +30,7 @@ import time
 from typing import Any, Callable
 
 from syami.domain.document import ExtractionStatus
-from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.db import get_connection, index_write
 from syami.infrastructure.vector.schema import PROJECTION_COLUMNS, projection
 
 logger = logging.getLogger(__name__)
@@ -96,8 +96,13 @@ def _publish_group(db_path, store: Any, embedder: Any, rows: list[dict[str, Any]
 
     version = time.time_ns()
     try:
-        store.append_rows("filenames", pa.concat_tables([store.arrow_rows("filenames", [r]) for r in records]),
-                          version)
+        with index_write(db_path, [r["id"] for r in rows]) as included:  # without those left out meanwhile
+            rows = [r for r in rows if r["id"] in included]
+            records = [r for r in records if r["document_id"] in included]
+            if not rows:
+                return 0
+            store.append_rows("filenames", pa.concat_tables([store.arrow_rows("filenames", [r]) for r in records]),
+                              version)
     except Exception as error:  # storage refused or unreachable: nothing is live; the next cycle tries again
         logger.warning("Filename rows not written (%s); retried next cycle.", type(error).__name__)
         skipped.update(r["id"] for r in rows)

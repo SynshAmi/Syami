@@ -24,7 +24,7 @@ from syami.domain.document import (
     NoIndexableText,
     ProcessedDocument,
 )
-from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.db import get_connection, index_write
 from syami.infrastructure.documents.isolation import ProcessingStopped
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
@@ -585,8 +585,11 @@ class DocumentProcessingService:
         try:
             test_barrier.barrier(test_barrier.PREPARED)
             # 1. Add the new version; the previous version stays live until SQLite says otherwise.
-            version = store.write_document(document_id=document["id"], document_record=prepared.document_record,
-                                           chunk_records=prepared.chunk_records)
+            with index_write(self._db_path, [document_id]) as included:
+                if not included:
+                    raise AttemptRejected(f"document {document_id}: removed from the index before it was written")
+                version = store.write_document(document_id=document["id"], document_record=prepared.document_record,
+                                               chunk_records=prepared.chunk_records)
             test_barrier.barrier(test_barrier.WRITTEN)
             chunk_version = version if prepared.chunk_records else None
             # 2. Record the new version as live (search admits only live versions), only if this attempt still
