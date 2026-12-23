@@ -1,7 +1,10 @@
 """The session's background lane (D-084): pausable, stoppable, yields to the user's turn, gives way to an
 exclusive section, and never lets a failing cycle stop the session."""
+import signal
 import threading
 import time
+
+import pytest
 
 from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneState
@@ -201,3 +204,25 @@ def test_pausing_mid_cycle_reports_idle_and_resuming_reports_indexing_again():
     assert wait_for(lambda: lane.snapshot().cycles == 1)
     lane.stop(2)
     assert seen[-1] is Activity.IDLE
+
+
+def test_ctrl_c_ends_the_wait_for_a_long_step_at_once():
+    """On Windows a plain join(30) isn't interrupted by Ctrl+C until its time is up."""
+    entered, release = threading.Event(), threading.Event()
+
+    def cycle(checkpoint):
+        entered.set()
+        release.wait(20)
+        return {}
+    lane = make(cycle)
+    lane.start()
+    assert entered.wait(5)
+    threading.Timer(0.3, signal.raise_signal, [signal.SIGINT]).start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            lane.stop(6)
+        assert time.monotonic() - began < 3
+    finally:
+        release.set()
+    assert lane.stop(5)
