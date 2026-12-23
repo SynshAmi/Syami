@@ -1,6 +1,6 @@
 # Syami — User Query & Conversational Capability Guide
 
-This guide documents what Syami v0.1.0 supports, how to phrase requests for the best results, and what limitations remain, with the language model off and on. The ratings come from the project's automated tests and the multi-turn conversation evaluations recorded in [docs/results.md](https://github.com/SynshAmi/Syami/blob/master/docs/results.md); they are not a guarantee for every wording.
+This guide documents what Syami v0.2.0 supports, how to phrase requests for the best results, and what limitations remain, with the language model off and on. The ratings come from the project's automated tests and the multi-turn conversation evaluations recorded in [docs/results.md](https://github.com/SynshAmi/Syami/blob/master/docs/results.md); they are not a guarantee for every wording.
 
 Classifications:
 - **Supported**: Works consistently across varied phrasings.

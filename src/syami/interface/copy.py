@@ -77,7 +77,7 @@ HELP_ADVANCED: tuple[tuple[str, str], ...] = (
     ("/exclusions", "what Syami leaves out  ·  add [-w] <path|*.ext> (-w: this workspace only)  ·  remove user:<n>  ·  "
                     "on|off <rule>  ·  why <path>"),
     ("/pause, /resume", "pause or resume preparing files in the background"),
-    ("/models", "optional models  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
+    ("/models", "optional models  ·  /models install language|visual  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/llm", "the optional language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
 )
 
@@ -111,7 +111,7 @@ MESSAGES = {
     "folder_error": "{reason}",
     "exclusion_error": "{reason}",
     "usage": "That's not quite the form for /{command}. /help shows it.",
-    "vision_missing": "Visual search needs the image model, which isn't installed. Install it once with: /models import clip-vit-b-32-laion2b (it stays on this computer).",
+    "vision_missing": "Visual search needs the image model, which isn't installed. Install it once with: /models install visual (it stays on this computer).",
     "vision_partial": "Visual search so far covers {done} of {total} pictures; the rest are being prepared in the background.",
     "vision_not_image": "{reference} isn't an image, so there is nothing to compare it with visually.",
     "vision_not_encoded": "Syami hasn't looked at {reference} as a picture yet (or couldn't open it). Try again in a few minutes.",

@@ -82,7 +82,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | `src/syami/` | The program: `domain`, `application` (search, indexing, tasks, session), `infrastructure` (SQLite, LanceDB, models, files), `interface` (CLI, REPL) |
 | `tests/` | unit and integration tests; `process_harness.py` and `process_child.py` run real processes for kill tests |
-| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) and `clean_install_check.ps1` (the clean-install test, automated where it can be) |
+| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
 | `experiments/`, `spikes/`, `scratch/` | earlier experiments and measurements cited in `docs/results.md`; not part of the program |

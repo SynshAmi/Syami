@@ -8,7 +8,7 @@
   a person at a terminal, asks pass or fail for each, and writes a report (Markdown) next to the ZIP.
 
   Start it in PowerShell (the policy change applies to this one process only):
-      powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\syami-<version>-<commit>.zip
+      powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\Syami-v<version>-Windows.zip
 
   -Rehearsal is for the developer: it skips the clean-machine preconditions, uses -Target, answers "no" to setup's
   questions, and skips the steps that need a person. It is not a clean-install test.
@@ -63,7 +63,7 @@ function Write-Report([string]$Ending) {
     $skipped = @($Results | Where-Object { $_.Result -eq "skipped" }).Count
     $setup = if ($script:setupSeconds) { "$($script:setupSeconds) s" } else { "not reached" }
     $outcome = switch ($Ending) {
-        "python-missing" { "stopped at step 5: install Python 3.12.10, then run this script again (pass 2)" }
+        "setup-failed" { "stopped: setup did not finish (step 6)" }
         "not-clean" { "stopped: the account is not clean" }
         default { if ($failed) { "$failed step(s) failed" } elseif ($skipped) { "no failure; $skipped step(s) skipped" } else { "every step passed" } }
     }
@@ -117,12 +117,14 @@ if (Test-Path $shaFile) {
     Add-Result "1" "the ZIP's SHA-256 matches its .sha256 file" $false "no $shaFile next to the ZIP"
 }
 New-Item -ItemType Directory -Force $Target | Out-Null
-$name = [IO.Path]::GetFileNameWithoutExtension($Zip)
-$version = ($name -split '-')[0..1] -join '-'
-$folder = Join-Path $Target $version
+# The ZIP holds one folder, syami-<version>, whatever the ZIP itself is called.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+try { $top = ($archive.Entries[0].FullName -split '[\\/]')[0] } finally { $archive.Dispose() }
+$folder = Join-Path $Target $top
 if (Test-Path $folder) { throw "$folder already exists: remove it or choose another -Target." }
 Expand-Archive -LiteralPath $Zip -DestinationPath $Target
-$expected = "setup.cmd", "syami.cmd", "bin", "src", "docs", "RELEASE.txt"
+$expected = "setup.cmd", "syami.cmd", "uninstall.cmd", "bin", "src", "docs", "RELEASE.txt"
 $missing = $expected | Where-Object { -not (Test-Path (Join-Path $folder $_)) }
 Add-Result "2" "unzipped to a path with a space; the expected contents are there" (-not $missing) `
     $(if ($missing) { "missing: $($missing -join ', ')" } else { $folder })
@@ -132,23 +134,23 @@ $r = Run-Captured (Join-Path $folder "syami.cmd") @() "`n"
 Add-Result "3" "syami.cmd before setup says to run setup.cmd" (($r.Code -ne 0) -and ($r.Out -match "not set up")) "exit $($r.Code)"
 
 # --- 4-6. Python and setup --------------------------------------------------------------------------------
+# The places setup.cmd looks in, so "it was missing" is only reported when setup really had to install it.
 $py = $null
-try { & py -3.12 -c "import sys" 2>$null; if ($LASTEXITCODE -eq 0) { $py = "py -3.12" } } catch { }
-if (-not $py) {
-    $r = Run-Captured (Join-Path $folder "setup.cmd") @() "`n"
-    Add-Result "4" "without Python 3.12, setup.cmd names it and where to get it" ($r.Out -match "Python 3.12") ""
-    Ask-Person "5" "Install Python 3.12.10 ('Windows installer (64-bit)', python-3.12.10-amd64.exe, from https://www.python.org/downloads/release/python-31210/), ticking 'Add python.exe to PATH'. Then close this window and run this script again in a NEW PowerShell window (delete the unzipped folder first: $folder)." "Python installs"
-    Write-Report "python-missing"
-    return
+foreach ($try in @("py", "-3.12"), @("python"), @("$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"), @("$env:ProgramFiles\Python312\python.exe")) {
+    $first = @($try | Select-Object -Skip 1) + @("-c", "import sys; print(sys.version_info[:2] == (3, 12))")
+    try { if (-not $py -and ((& $try[0] @first 2>$null) -eq "True")) { $py = $try -join " " } } catch { }
 }
-Add-Result "4-5" "Python 3.12 (64-bit) is installed" $true $py
+if ($py) { Add-Result "4-5" "setup.cmd installs Python 3.12 when it is missing" $true "already installed here ($py)" -Skipped }
 Write-Host ""
-Write-Host "STEP 6 - setup.cmd runs now. Answer its questions as a new user would (type yes to install uv if asked, yes for the syami command; for the optional language model and visual search, yes tests a one-step install with a download, Enter skips)." -ForegroundColor Cyan
+Write-Host "STEP 6 - setup.cmd runs now. Answer its questions as a new user would (type yes to install Python and uv if asked, yes for the syami command; for the optional language model and visual search, yes tests a one-step install with a download, Enter skips)." -ForegroundColor Cyan
 $t = Get-Date
 if ($Rehearsal) { $r = Run-Captured (Join-Path $folder "setup.cmd") @() "no`n"; $code = $r.Code }
 else { $ErrorActionPreference = "Continue"; & (Join-Path $folder "setup.cmd"); $code = $LASTEXITCODE; $ErrorActionPreference = "Stop" }  # interactive, exactly as a new user runs it
 $script:setupSeconds = [int]((Get-Date) - $t).TotalSeconds
+$python = Join-Path $folder ".venv\Scripts\python.exe"
+if (-not $py) { Add-Result "4-5" "setup.cmd installs Python 3.12 when it is missing" (Test-Path $python) "it was not installed before" }
 Add-Result "6" "setup.cmd completes" ($code -eq 0) "exit $code; $($script:setupSeconds) s"
+if ($code -ne 0) { Write-Report "setup-failed"; return }
 
 # --- 7-8. check online and offline; setup again -------------------------------------------------------------
 $r = Run-Captured (Join-Path $folder "setup.cmd") @("--check")
@@ -260,7 +262,7 @@ if __name__ == "__main__":
 $walkFile = Join-Path $scratch "walk.py"
 Set-Content -Encoding UTF8 $walkFile $walk
 $ErrorActionPreference = "Continue"  # the model loader writes progress to stderr
-$out = & (Join-Path $folder ".venv\Scripts\python.exe") $walkFile $scratch $files 2>$null | Out-String
+$out = & $python $walkFile $scratch $files 2>$null | Out-String
 $ErrorActionPreference = "Stop"
 Add-Result "auto" "the installed copy indexes a test folder" ($out -match "READY") (($out -split "`n" | Where-Object { $_ -match "^READY" }) -join "")
 Add-Result "auto" "a search by meaning finds the right file first" ($out -match "SEARCH True") ""
@@ -278,7 +280,7 @@ Ask-Person "11" "Search for one of the files by what it is about, not by its exa
 Ask-Person "12" "move <a result number> to <another folder, full path>, type yes, then /undo and yes" "A preview, done; an undo preview, undone"
 Ask-Person "13" "/quit, then double-click syami.cmd in $folder" "Welcome back, the restored workspace; a search works at once"
 Ask-Person "14" "Add a bigger folder (/folders add <path>), and while /status shows files waiting, close the window with the X. Start Syami again" "It continues; /status shows no error"
-Ask-Person "15" "Uninstall per docs\SETUP.md section 9: .\setup.cmd --remove-command in $folder, close all Syami windows, delete %LOCALAPPDATA%\Syami and $folder" "A new terminal no longer knows 'syami'"
+Ask-Person "15" "Close all Syami windows and any Explorer window or terminal in $folder. Double-click uninstall.cmd there and type yes to both questions" "It lists what it removes before asking; a new terminal no longer knows 'syami'; your test files are still there"
 if (-not $Rehearsal) {
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     Add-Result "15v" "the syami command is gone from the user PATH" (-not ($userPath -match [regex]::Escape($folder))) ""

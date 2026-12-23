@@ -15,13 +15,13 @@ This guide is written for first-time Windows users. Every command and example be
 ## 1. Installation & First-Time Setup
 
 ### Before you start
-- **Operating system:** Windows 10 or 11 (64-bit) with [Python 3.12.10 (64-bit)](https://www.python.org/downloads/release/python-31210/).
+- **Operating system:** Windows 10 or 11 (64-bit). Syami needs Python 3.12 (64-bit); if it is missing, setup offers to install it for you.
 - **Disk space:** About 1.4 GB for the environment and bundled search model (setup checks for about 3 GB of free space during installation); +0.6 GB if you add visual photo search; +2.7 GB (about 6 GB free temporarily during download) if you add the optional local language model.
 - **Memory:** 8 GB RAM (or >8 GB RAM to run the optional language model smoothly).
 
 ### Installing from the Windows ZIP
-1. Download `Syami-Windows-Installer-v0.1.0.zip` (and optionally verify its `.sha256` checksum).
-2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-0.1.0`).
+1. Download `Syami-v0.2.0-Windows.zip` (and optionally verify its `.sha256` checksum).
+2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-0.2.0`).
 3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
 4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
 
@@ -276,7 +276,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 
 - Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands.
 - What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
-- To remove everything Syami knows, close it and delete `%LOCALAPPDATA%\Syami` ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
+- To remove everything Syami knows but keep the program, close it and delete `%LOCALAPPDATA%\Syami`. To remove Syami itself, double-click `uninstall.cmd` in its folder ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
 
 ## 13. Troubleshooting
 

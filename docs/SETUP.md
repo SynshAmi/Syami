@@ -46,7 +46,7 @@ folder. If something is missing it stops with a plain explanation, plus the end 
 that helps. Running it again is safe: it completes or repairs the environment and skips what is already
 there. It never touches Syami's data folder and never removes packages (`--inexact`). `setup.cmd --check` verifies
 everything without changing anything or using the network. `setup.cmd --remove-command` takes the command off
-your PATH again.
+your PATH again; `uninstall.cmd` removes Syami altogether (section 9).
 
 The search model (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) goes into Syami's model store
 (`%LOCALAPPDATA%\Syami\models`). Its licence and notice are in `models\all-minilm-l6-v2` in the folder. Without
@@ -177,11 +177,11 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `syami` is not recognised as a command | Open a **new** terminal (a terminal that was already open keeps the old PATH). If it still isn't found, run `setup.cmd` again and type `yes` at step 5; `.\setup.cmd --check` says whether the command is set up. Until then, use `syami.cmd` in the Syami folder. |
 | `syami` starts a different copy of Syami | Run `setup.cmd` in the folder you want: it points the command there and removes the other copy's entry. |
 | `syami` says Syami is not set up | Double-click `setup.cmd` in the folder it names. |
-| `setup.cmd` says Python 3.12 was not found | Install Python 3.12.10 from [python.org](https://www.python.org/downloads/release/python-31210/) ("Windows installer (64-bit)", tick "Add python.exe to PATH"), then open a new terminal and run `setup.cmd` again. Other versions (3.13, 3.14) are not used. |
+| `setup.cmd` says Python 3.12 was not found | Type `yes` and setup installs it for your user (section 1). To do it yourself: install Python 3.12.10 from [python.org](https://www.python.org/downloads/release/python-31210/) ("Windows installer (64-bit)", tick "Add python.exe to PATH"), then open a new terminal and run `setup.cmd` again. Other versions (3.13, 3.14) are not used. |
 | `setup.cmd` stopped at "Installing Syami's components" | Usually the network or a proxy. Check the connection and run `setup.cmd` again (it continues). `setup.log` has the installer's full message. |
 | `setup.cmd` stopped at "Search by meaning" | The download needs the network once (huggingface.co). Run `setup.cmd` again when online. Without it Syami still runs, with name, word and date search only. |
 | `setup.cmd` says there is not enough space | It needs about 3 GB on the drive of the Syami folder. |
-| `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. |
+| `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. If `py` is not recognised either, use the full path to Python (section 9). |
 | `uv sync` picks another Python | `uv sync --frozen --python 3.12`. |
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
 | `/status` says "Search by meaning: not set up"; searches say "Limited search" | Run `setup.cmd` again (needs the network once). |
@@ -204,12 +204,28 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 ## 9. Uninstall and clean up
 
 The only thing registered with Windows is the optional `syami` command (one entry in your user PATH); there is
-no service, scheduled task or installer. To remove Syami completely, close every session, then:
+no service, scheduled task or installer. To remove Syami, close every session, open the Syami folder and
+**double-click `uninstall.cmd`** (or run `.\uninstall.cmd` in PowerShell). It lists what it will remove, then asks:
 
-1. **The command:** run `.\setup.cmd --remove-command` in the Syami folder (skip it if you never added it).
-2. **Syami's data** (index, history, settings, Syami's model copies): delete `%LOCALAPPDATA%\Syami`. Your own files are not touched. Undo information is lost with it.
-3. **The program:** delete the Syami folder (including `.venv`).
-4. **Optional, shared with other tools:** models an earlier Syami downloaded into the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`), the unzipped llama.cpp folder, and uv (`py -3.12 -m pip uninstall uv`, if setup installed it). Remove these only if no other program uses them.
+1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`) and the folder's `syami`
+   command from your user PATH. Anything else changes nothing.
+2. **`Delete this data too?`** `yes` also removes Syami's data in `%LOCALAPPDATA%\Syami`: the index, settings, task
+   history and downloaded models. `/undo` can then no longer reverse earlier changes. Press Enter to keep it: a later
+   install carries on with it.
+
+It removes only the files and folders Syami itself creates, by name. Files you added to the Syami folder stay,
+and are named, except inside folders Syami made itself (`.venv`, `src\syami`, and `models`, `downloads` and `logs` in its data). The folders you indexed are never touched. It stops without removing anything if Syami is still running,
+or if the folder is a `git clone`. If something could not be removed it says what, and can be run again.
+
+**What stays, because other programs may use it** (remove it only if none does):
+
+- uv and its download cache, if setup installed it: `py -3.12 -m uv cache clean`, then `py -3.12 -m pip uninstall uv`.
+  If `py` is not recognised, write `& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"` instead of `py -3.12`.
+- Python 3.12, if setup installed it for you: Windows Settings > Apps. Remove uv first.
+- Data kept in another place with `SYAMI_HOME` (section 5): delete that folder yourself.
+- Models an earlier Syami downloaded into the Hugging Face cache (`models--sentence-transformers--all-MiniLM-L6-v2` and the CLIP model under `%USERPROFILE%\.cache\huggingface\hub`), the Ollama model (`ollama rm qwen3.5:4b`) and an llama.cpp folder you unzipped yourself.
+
+**A release without `uninstall.cmd` (v0.1.0):** run `.\setup.cmd --remove-command` in its folder, then delete that folder and, if you want the data gone too, `%LOCALAPPDATA%\Syami`.
 
 To start fresh while keeping the program, delete only `%LOCALAPPDATA%\Syami`; the next start asks what to index again. Files in the Recycle Bin from Syami's deletes stay there until you empty the bin.
 

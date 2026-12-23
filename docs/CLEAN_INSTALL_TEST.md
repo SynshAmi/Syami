@@ -8,18 +8,16 @@ when every step passed on a machine that never had Syami, uv or its caches.
 machine, then in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\syami-<version>-<commit>.zip
+powershell -ExecutionPolicy Bypass -File .\clean_install_check.ps1 -Zip .\Syami-v<version>-Windows.zip
 ```
 
 It checks the machine is clean, runs steps 1-3, 6-8 itself (you answer setup's questions), uses the installed copy
 once on a test folder of its own (index, a search by meaning, a move with undo, a restart: a separate data folder,
 so your first run in step 9 is still a first run), walks you through steps 9-15 asking pass or fail, checks the
 uninstall, and writes `syami_clean_install_<time>_<ending>.md` next to the ZIP on every ending: `complete`,
-`python-missing` (pass 1 on a machine without Python: install Python 3.12.10, delete the unzipped folder, run it
-again in a new window) or `not-clean`. `-ExecutionPolicy Bypass` applies to that one
-process. If Python is missing it stops after step 4 and tells you to install it and start again. **It stops at once
-on an account that is not clean** (uv, a model cache or Syami data present), because step 15 deletes Syami's data
-folder. Its own automatic use approves only a move inside its own test folder and never uses the Recycle Bin.
+`setup-failed` (setup did not finish, for example because its offer to install Python was declined) or `not-clean`.
+`-ExecutionPolicy Bypass` applies to that one process. Python need not be installed: setup offers it. **It stops at once
+on an account that is not clean** (uv, a model cache or Syami data present), because step 15 deletes Syami's data. Its own automatic use approves only a move inside its own test folder and never uses the Recycle Bin.
 `-Rehearsal` (developers only) needs an explicit `-Target` outside your own folders.
 
 ## Machine
@@ -38,10 +36,9 @@ to test.
 | # | Do | Expected |
 |---|---|---|
 | 1 | Copy the release ZIP and its `.sha256` to the machine. In PowerShell: `Get-FileHash <zip>` | The hash equals the one in the `.sha256` file |
-| 2 | Unzip to a folder with a space in its path, for example `Documents\My Apps\syami` | One folder, `syami-<version>`, containing `setup.cmd`, `syami.cmd`, `bin`, `src`, `docs`, `RELEASE.txt` |
+| 2 | Unzip to a folder with a space in its path, for example `Documents\My Apps\syami` | One folder, `syami-<version>`, containing `setup.cmd`, `syami.cmd`, `uninstall.cmd`, `bin`, `src`, `docs`, `RELEASE.txt` |
 | 3 | Double-click `syami.cmd` **before** setup | "Syami is not set up in this folder yet … Double-click setup.cmd", then it waits for a key |
-| 4 | If Python 3.12 is not installed: double-click `setup.cmd` | "Syami needs Python 3.12 (64-bit), and it was not found", with the download link |
-| 5 | Install Python 3.12.10 from https://www.python.org/downloads/release/python-31210/ ("Windows installer (64-bit)", file `python-3.12.10-amd64.exe`; tick "Add python.exe to PATH", then Install Now) | |
+| 4-5 | If Python 3.12 is not installed: double-click `setup.cmd` and type `yes` when it offers Python | It says Python 3.12 was not found and what it will install, downloads it from python.org, reports the checksum and signature as ok, installs it for this user, and carries on with step 6 |
 | 6 | Double-click `setup.cmd` | Step 1 ok. If uv is missing it asks to install it: type `yes`. Step 2 installs about 66 packages; step 3 installs the search model from the included copy ("ready, and it loads without the network: ok", no download); step 4 ok; step 5 asks to add the `syami` command: type `yes`; step 6 offers the language model (about 2.7 GB) and visual search (about 610 MB): type `yes` to test a one-step install (it downloads), or Enter to skip; "Setup complete". Time it |
 | 7 | Run `.\setup.cmd --check` in PowerShell, then once more with the network off | Step 5 "set up: ok"; "Everything is in place." both times; exit code 0 |
 | 8 | Run `setup.cmd` again | It finishes quickly, changes nothing important, "Setup complete" |
@@ -51,7 +48,7 @@ to test.
 | 12 | Run a small task: `move <a file> to <another test folder>`, type `yes`, then `/undo` | Preview, done, undone |
 | 13 | `/quit`, then double-click `syami.cmd` in the Syami folder | "Welcome back"; the index is still there; searching works at once |
 | 14 | Close the window with the X during indexing (add a bigger folder first), then start again | It continues; `/status` shows no error |
-| 15 | Uninstall per SETUP §9: `.\setup.cmd --remove-command`, then delete `%LOCALAPPDATA%\Syami` and the folder | A new terminal no longer knows `syami`; nothing of Syami remains apart from uv's and Hugging Face's caches (§9 item 4) |
+| 15 | Close Syami, double-click `uninstall.cmd`, type `yes` twice | It lists what it removes first; afterwards the Syami folder and `%LOCALAPPDATA%\Syami` are gone, a new terminal no longer knows `syami`, and the test files are untouched. What stays (Python, uv) is named (SETUP §9) |
 
 Note anything confusing in the wording, as well as failures: the test also checks the instructions.
 

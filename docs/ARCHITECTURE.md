@@ -126,7 +126,7 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defau
 scan scope → scanner (no links, once per folder, no cloud reads) → exclusion policy
   → SQLite row per file (identity, metadata) → moves by identity → confirmed deletions
   → content-indexed types queued (no contents read; processing hashes them)
-  → scheduler: claims by cost tier (documents and small text, then images, then larger data, then the largest; schema 15)
+  → scheduler: claims by cost tier (everyday documents and small text, then images, then larger code and documents, then bulk data and the largest; schema 16)
   → isolated extraction, a batch ahead in parallel → chunker (≤ 256 tokens) → embedder (one call per file, reuse unchanged texts)
   → LanceDB rows written (new before old retired) → SQLite records live versions
   → reconciliation repairs any difference → image encoding (CLIP) for images

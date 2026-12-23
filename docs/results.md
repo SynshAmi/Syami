@@ -4144,6 +4144,31 @@ it needs a new migration.
 
 ---
 
+### D-138 v0.2.0: refined claim tiers, generated-folder rules, uninstall
+
+Status: **built 2026-12-23** (owner brief: final development, verification and release preparation) · Schema 16
+(index-only migration) · Keeps: D-137 (order only; every supported file is still fully indexed)
+
+**Claim tiers (migration 16, amends D-137 point 2).** Tier 0: documents up to 2 MiB, prose up to 256 KiB, any file up
+to 16 KiB. Tier 1: images. Tier 2: documents up to 10 MiB, other non-data files up to 1 MiB. Tier 3: `.json`, `.jsonc`,
+`.xml` and `.geojson` above 16 KiB, and everything larger. Reason: one multi-megabyte PDF or a mid-size data file no
+longer waits ahead of notes and photos. The D-137 benchmark was not rerun with these tiers; its numbers are for schema 15.
+
+**Two default exclusion rules.** `tagged_cache_directories`: a folder holding `CACHEDIR.TAG`. `hidden_tool_output`:
+`cache`, `dist` or `build` inside a hidden folder that also holds a config or project file (`.vitepress/cache`). Both
+can be switched off. Known gap: a hidden tool folder without such a file is still read, by tier.
+
+**Uninstall.** `uninstall.cmd` runs `tools/uninstall.ps1`: a typed `yes` removes the program and its PATH entry, a second
+one the data folder. It works from explicit lists of names, never follows links, and leaves and names everything
+else. PowerShell, not Python, because it removes the `.venv` it would run from. Trade-off: a new file written by setup
+or the app must be added to the lists; `test_uninstall.py` checks them against `INCLUDE` in `build_release.py`. Python, uv and the
+Hugging Face cache are shared and only named.
+
+**Known limitation found while checking the commands.** `only the word files in R1` is searched as text; `only the docx
+in R1` and `/filter R1 word` narrow the list. Not changed here.
+
+---
+
 ## Provisional defaults
 
 Each is used until the named experiment decides it. Code and documents mark these values as provisional.

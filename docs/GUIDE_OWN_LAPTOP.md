@@ -14,8 +14,8 @@ Your development folder already has `.venv`. It can be your everyday copy:
 `.\setup.cmd --check` confirms everything, including the command, without changing anything.
 
 If you would rather keep daily use separate from development, unzip a release into its own folder (for example
-`%USERPROFILE%\Apps\syami`) and run `setup.cmd` there instead: the command then points at that copy. Both copies
-use the same data folder, so your index and history carry over either way.
+`%USERPROFILE%\Apps\syami`) and run `setup.cmd` there instead: the command then points at that copy. The two
+keep their data apart: a `git clone` uses `%LOCALAPPDATA%\Syami-dev`, an unzipped release `%LOCALAPPDATA%\Syami`.
 
 ## 2. Start and stop
 
@@ -27,7 +27,7 @@ use the same data folder, so your index and history carry over either way.
 
 ## 3. Your existing data comes along
 
-Syami keeps everything in `%LOCALAPPDATA%\Syami`, not in the program folder. If you have used Syami before, the
+Syami keeps everything in its data folder (`%LOCALAPPDATA%\Syami`, or `Syami-dev` for a `git clone`), not in the program folder. If you have used Syami before, the
 next start opens the same workspaces and continues indexing them. If this version has a newer database layout, the
 first start keeps a full copy first (`syami.db.pre<NN>.bak`, shown under "Backup" in `/status`) and then upgrades;
 [SETUP.md](SETUP.md), section 7a, explains how to go back.

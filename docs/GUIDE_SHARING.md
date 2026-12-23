@@ -32,7 +32,7 @@ altered download from a good one.
 ## 3. What your friend needs
 
 - Windows 10 or 11, 64-bit, with 8 GB of RAM or more;
-- **Python 3.12.10, 64-bit** from python.org (setup explains this if it is missing);
+- Python 3.12, 64-bit (setup offers to install it if it is missing);
 - about 3 GB free for setup, plus room for the index (a small fraction of the indexed files' size), and Syami
   always leaves 10 GB free on its drive;
 - an internet connection once, during setup.
@@ -48,10 +48,9 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 > 2. Optional, to check the download: in PowerShell, `Get-FileHash <path to the zip>`; the long number must match
 >    the one I sent you.
 > 3. Right-click the ZIP → **Extract All…** into the folder where Syami should stay, for example
->    `Documents\Apps`. You get a folder `syami-<version>`. Don't move it later (if you do, run step 5 again).
-> 4. If you don't have Python 3.12: install **Python 3.12.10** from https://www.python.org/downloads/release/python-31210/ (the
->    "Windows installer (64-bit)"), and tick **"Add python.exe to PATH"** on its first screen.
-> 5. In the Syami folder, double-click **setup.cmd**. If it asks to install uv, type `yes` and press Enter. It
+>    `Documents\Apps`. You get a folder `syami-<version>`. Don't move it later (if you do, run setup.cmd again).
+> 4. In the Syami folder, double-click **setup.cmd**.
+> 5. If it asks to install Python 3.12 or uv, type `yes` and press Enter. It
 >    then installs Syami's components (a few minutes, about 1.3 GB) and the search model. Then it asks to add the
 >    `syami` command: type `yes`. Last, it offers two optional extras with their sizes: the local language model
 >    (about 2.7 GB) and visual search (about 610 MB); type `yes` for the ones you want, or press Enter to skip.
@@ -74,8 +73,8 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 > **Your data** stays on your computer, in `%LOCALAPPDATA%\Syami`. Nothing is uploaded and there is no account.
 > Syami only reads your files, and changes them only after your `yes`; deletes go to the Recycle Bin.
 >
-> **Removing it:** in the Syami folder run `.\setup.cmd --remove-command`, then delete the Syami folder and
-> `%LOCALAPPDATA%\Syami`.
+> **Removing it:** close Syami and double-click **uninstall.cmd** in the Syami folder. It says what it removes and asks
+> before it does; your own files are not touched.
 
 ## 5. Known limitations to mention
 
@@ -86,15 +85,15 @@ No GPU, no account, no other software. Setup installs uv (a package installer) f
 - Files whose full path is 260 characters or longer are not indexed while Windows' long-path support is off.
 - A quoted phrase that runs across a line or paragraph break can be missed; quote part of one line instead.
 - OCR needs a Windows display language with OCR support; scanned PDFs are read for their first 50 pages.
-- Visual search and the local language model are optional extras with extra downloads (SETUP section 4); the
-  language model needs a manual download of two pieces and is not needed for searching.
+- Visual search and the local language model are optional extras with extra downloads (SETUP section 4);
+  neither is needed for searching.
 - Tested on one laptop (24 GB of RAM); 8 GB and 16 GB machines, the GPU and other drive setups are not yet measured.
 
 ## 6. When a friend has a problem
 
 | They see | Tell them |
 |---|---|
-| "Syami needs Python 3.12 (64-bit)" | Step 4, then setup.cmd again |
+| "Syami needs Python 3.12 (64-bit)" | Type `yes` to let setup install it, or install it from python.org and run setup.cmd again |
 | Setup stopped while installing | Usually the network; run setup.cmd again, it continues |
 | `syami` is not recognised | Open a new terminal; or run setup.cmd again and type `yes` at the last step; or double-click `syami.cmd` in the folder |
 | "Windows protected your PC" or "Do you want to run this file?" | The ZIP came from the internet; choose Run (or Unblock the ZIP before extracting, step 1) |

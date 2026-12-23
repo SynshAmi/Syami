@@ -40,6 +40,8 @@ INCLUDE = (
     "src/syami/",
     "tools/setup_syami.py",
     "tools/install_python.ps1",  # setup.cmd offers it when Python 3.12 is missing
+    "tools/uninstall.ps1",
+    "uninstall.cmd",
     "setup.cmd",
     "syami.cmd",
     "bin/syami.cmd",
