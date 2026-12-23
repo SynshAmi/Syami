@@ -10,6 +10,8 @@ Modes:
   This is the raw scheduler, without a session: it takes no index lock (tools and tests only). It prints an
   `append` event (document ids, time) after each LanceDB append. `no-file-id`: the drive gives no file identity.
 - `exclude <path>`: another window's `/exclusions add <path>`. Prints a `saved` event once the rule is committed.
+- `request <text> <word> <file>`: a one-shot request, as typed. Prints a `read` event before each file is hashed, and
+  waits before the first one whose name holds <word> until <file> exists. The result: the text shown, and the files listed.
 - `session <retry seconds> <run seconds> [search]`: an interactive session (SessionCoordinator, background
   lane, index ownership, G1.1) for <run seconds> (0: until killed). Prints a JSON event line when it starts
   (`started`: pid, owner, the start-up recovery report of G1.4), when it becomes the owner (`owner`, with its
@@ -67,6 +69,37 @@ def _report_appends() -> None:
         done = time.time()
         _event("append", table=table_name, ids=sorted(set(rows.column("document_id").to_pylist())), done=done)
     LanceDBVectorStore._append = reported  # type: ignore[method-assign]
+
+
+def _request(db: Path, text: str, word: str, release: str) -> dict:
+    import io
+    import time
+
+    from syami.application.session.coordinator import SessionCoordinator
+    from syami.infrastructure.filesystem import operations as fsops
+    from syami.interface.console import make_console
+    from syami.interface.render import render
+    from tests.search_env import BagOfWordsEmbedder
+
+    window = SessionCoordinator(db, background=False, embedder=BagOfWordsEmbedder(), vision=None)
+    window.start()
+    read, hold = fsops.sha256_file, [True]
+
+    def reading(path):
+        _event("read", file=os.path.basename(path))
+        if hold[0] and word in os.path.basename(path):
+            hold[0] = False
+            deadline = time.monotonic() + 60
+            while not os.path.exists(release) and time.monotonic() < deadline:
+                time.sleep(0.02)
+        return read(path)
+    fsops.sha256_file = reading
+    outcome = window.handle(window.route(text))
+    shown = io.StringIO()
+    render(make_console(file=shown, width=400), outcome)
+    sets = window._sets()
+    window.shutdown()
+    return {"shown": shown.getvalue(), "listed": sorted({r.document.filename for s in sets for r in s.items})}
 
 
 def _session(db: Path, retry: float, run_seconds: float, search: bool) -> dict:
@@ -152,6 +185,8 @@ def main(argv: list[str]) -> int:
         outcome = window.handle(window.route(f"/exclusions add {argv[2]}"))
         _event("saved")
         result = type(outcome).__name__
+    elif mode == "request":
+        result = _request(db, *argv[2:5])
     elif mode == "session":
         result = _session(db, float(argv[2]), float(argv[3]), len(argv) > 4 and argv[4] == "search")
     elif mode == "search":

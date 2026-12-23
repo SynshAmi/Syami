@@ -61,11 +61,24 @@ class DuplicateReport:
     def reclaimable(self) -> int:
         return sum(g.reclaimable for g in self.groups)
 
+    def keep_only(self, candidates: Iterable[Candidate]) -> None:
+        """Drop every other file from the groups: the oldest one left is kept, and one file alone is no duplicate."""
+        wanted = {c.document_id for c in candidates}
+        left = [(g, [c for c in (g.kept, *g.copies) if c.document_id in wanted]) for g in self.groups]
+        self.groups = _ordered([DuplicateGroup(g.digest, g.size, files[0], tuple(files[1:]))
+                                for g, files in left if len(files) > 1])
+
+
+def _ordered(groups: list[DuplicateGroup]) -> list[DuplicateGroup]:
+    return sorted(groups, key=lambda g: (-g.reclaimable, g.kept.path.lower()))
+
 
 def find_duplicates(candidates: Iterable[Candidate], digest: Callable[[str], str] = fsops.content_digest,
                     identity: Callable[[str], tuple[int, int] | None] | None = None,
-                    cancelled: Callable[[], bool] = lambda: False) -> DuplicateReport:
-    """Groups of identical files among `candidates` (size prefilter, then SHA-256 of the bytes on disk)."""
+                    cancelled: Callable[[], bool] = lambda: False,
+                    wanted: Callable[[Candidate], bool] = lambda candidate: True) -> DuplicateReport:
+    """Groups of identical files among `candidates` (size prefilter, then SHA-256 of the bytes on disk). `wanted` is
+    asked right before each file is opened; a file it refuses is passed over."""
     identity = identity or _identity
     report = DuplicateReport()
     by_size: dict[int, list[Candidate]] = defaultdict(list)
@@ -80,6 +93,8 @@ def find_duplicates(candidates: Iterable[Candidate], digest: Callable[[str], str
         for candidate in same_size:
             if cancelled():
                 return report
+            if not wanted(candidate):
+                continue
             if cloud.is_cloud_only(candidate.path):
                 report.placeholders += 1
                 continue
@@ -104,7 +119,7 @@ def find_duplicates(candidates: Iterable[Candidate], digest: Callable[[str], str
             if len(files) > 1:
                 ordered = sorted(files, key=lambda c: (c.modified_at, len(c.path), c.path.lower()))
                 report.groups.append(DuplicateGroup(value, size, ordered[0], tuple(ordered[1:])))
-    report.groups.sort(key=lambda g: (-g.reclaimable, g.kept.path.lower()))
+    report.groups = _ordered(report.groups)
     return report
 
 
