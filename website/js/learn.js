@@ -1,0 +1,59 @@
+/* Explore Syami: the commands are written once, in the page. "Explore myself" shows one topic of them at a time; the
+   guided mode walks through some of the same entries, with Syami talking. */
+(() => {
+  const $ = id => document.getElementById(id);
+  const LESSONS = [
+    ['Start', 'c-lockin', 'Two words and I’m up', 'Open PowerShell, type this and press Enter. You type, I answer. That’s all there is to it.', 'happy', null],
+    ['Folders', 'c-add', 'Show me where to look', 'I only know the folders you give me. You picked some at the start; here’s how to add another.', 'curious', 'folder'],
+    ['Reading', 'c-status', 'Then I read', 'I go through your files in the background. Ask me how far I am whenever you like.', 'look', 'page'],
+    ['Search', 'c-search', 'Now ask me something', 'Don’t worry about the file’s name. Tell me what you remember, however you’d say it.', 'curious', 'lens'],
+    ['Why', 'c-why', 'Don’t take my word for it', 'Not sure I got it right? Ask, and I’ll show you the words I found.', 'look', 'lens'],
+    ['Filters', 'c-filters', 'When you know exactly', 'A type, a folder, a size. Filters are for when you’d rather not leave it to me.', 'idle', 'lens'],
+    ['Change', 'c-move', 'I can carry things, too', 'Use the numbers from the list. I tell you my plan first, and I don’t touch a thing.', 'look', 'folder'],
+    ['Say yes', 'c-yes', 'Your word, not mine', 'I wait for a yes. A maybe is a no.', 'proud', null],
+    ['Undo', 'c-undo', 'Oops is fine', 'I write down everything I do, so I can put it back.', 'happy', 'folder'],
+    ['Tidy', 'c-sort', 'My favourite part', 'Give me a messy folder and stand back. Well, read the plan, say yes, then stand back.', 'proud', 'folder'],
+    ['Leave', 'c-quit', 'Off you go', 'You know enough to use me now. The rest is here whenever you’re curious.', 'happy', null],
+  ];
+  const lesson = $('lesson'), commands = $('commands'), modes = $('learn-mode'), card = $('lesson-card'), bubble = $('lesson-bubble'), next = $('lesson-next'), back = $('lesson-back'), strip = $('lesson-stops'), pet = SyamiDragon($('lesson-pet'));
+  const topics = [...$('topics').querySelectorAll('a')], sections = [...commands.querySelectorAll('section')];
+  let at = 0;
+
+  // --- guided
+  strip.innerHTML = LESSONS.map(([name], i) => `<li><button type="button" data-lesson="${i}">${name}</button></li>`).join('');
+  const stops = [...strip.children];
+  for (const [, id] of LESSONS) {
+    const entry = $(id), page = document.createElement('div'), title = document.createElement('h3'), what = document.createElement('p');
+    title.append(entry.querySelector('summary code').cloneNode(true)); what.textContent = entry.querySelector('summary span').textContent;
+    page.append(title, what, ...[...entry.children].slice(1).map(el => el.cloneNode(true))); card.append(page);
+  }
+  function show(i, moved = true) {
+    at = Math.max(0, Math.min(LESSONS.length - 1, i)); const [, , title, text, mood, prop] = LESSONS[at];
+    [...card.children].forEach((c, j) => { c.hidden = j !== at; });
+    $('lesson-title').textContent = title; $('lesson-text').textContent = text;
+    stops.forEach((li, j) => { li.classList.toggle('done', j < at); const b = li.firstChild; j === at ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'); });
+    const li = stops[at]; if (strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: li.offsetLeft - strip.clientWidth / 2 + li.clientWidth / 2, behavior: 'smooth' });
+    back.disabled = at === 0; next.textContent = at === LESSONS.length - 1 ? 'See the rest' : 'Next';
+    if (!moved) return;
+    bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop'); pet.prop(prop); mood === 'idle' ? pet.set('idle') : pet.react(mood, 1800);
+    const top = lesson.getBoundingClientRect().top; if (top < 80) scrollBy({ top: top - 90 });
+  }
+  next.onclick = () => { if (at === LESSONS.length - 1) { mode(true); topics[0].focus({ preventScroll: true }); $('learn').scrollIntoView(); } else show(at + 1); };
+  back.onclick = () => { show(at - 1); if (back.disabled) next.focus({ preventScroll: true }); };
+  strip.onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.lesson); };
+
+  // --- on your own: one topic at a time
+  function topic(id) {
+    sections.forEach(s => { s.hidden = s.id !== id; });
+    topics.forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+    const list = [...$(id).querySelectorAll('details')]; if (!list.some(d => d.open)) list[0].open = true;
+  }
+  $('topics').onclick = e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); topic(a.getAttribute('href').slice(1)); const top = commands.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 90 }); };
+  function mode(free) { lesson.hidden = free; commands.hidden = !free; for (const b of modes.children) b.setAttribute('aria-pressed', String((b.dataset.mode === 'free') === free)); }
+  modes.onclick = e => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode === 'free'); };
+
+  // a link to a topic or a command opens it
+  function reveal(hash) { const el = /^#[lc]-[a-z]+$/.test(hash) && $(hash.slice(1)); if (!el || !commands.contains(el)) return; mode(true); topic(el.closest('section').id); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); }
+  addEventListener('hashchange', () => reveal(location.hash));
+  modes.hidden = false; mode(false); topic('l-start'); show(0, false); reveal(location.hash);
+})();

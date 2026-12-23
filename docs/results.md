@@ -4164,6 +4164,10 @@ else. PowerShell, not Python, because it removes the `.venv` it would run from. 
 or the app must be added to the lists; `test_uninstall.py` checks them against `INCLUDE` in `build_release.py`. Python, uv and the
 Hugging Face cache are shared and only named.
 
+**Evidence.** Full suite 2,371 passed, 7 skipped (before the independent review's fixes); afterwards the uninstall (20),
+migration, tier, claim and ownership tests passed again. pyrefly: the same 2 errors as before. Final ZIP
+installed with empty caches, used and uninstalled: CLEAN_INSTALL_TEST.md, 2026-12-23. The test on a separate Windows account is still to be done.
+
 **Known limitation found while checking the commands.** `only the word files in R1` is searched as text; `only the docx
 in R1` and `/filter R1 word` narrow the list. Not changed here.
 
