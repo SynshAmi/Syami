@@ -1479,9 +1479,41 @@ class SessionCoordinator:
             del self._result_sets[:-MAX_RESULT_SETS]
         return result_set
 
-    def _duplicates(self, text: str) -> Outcome:
+    def _find_duplicates(self, scope: Any, folder: str | None):
+        """(the files looked at, the duplicates among them). Reading them can take minutes, and another window may
+        save an exclusion meanwhile: from then on no file it leaves out is opened, and none is in what is returned."""
         from syami.application.tasks.duplicates import find_duplicates
+        from syami.infrastructure.database.db import get_connection
 
+        policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)  # before the list is read
+        listed_under = policy.generation
+        candidates = self._candidates(scope, folder)
+        connection = get_connection(self.db_path)
+        try:
+            def current() -> bool:
+                """False if the rules changed since `policy` was read, which is then read again."""
+                nonlocal policy
+                if exclusions.exclusion_generation(connection) == policy.generation:
+                    return True
+                policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)
+                return False
+
+            def wanted(candidate) -> bool:
+                current()
+                return policy.generation == listed_under or policy.left_out(candidate.path) is None
+
+            report = find_duplicates(candidates, wanted=wanted)
+            current()
+            while policy.generation != listed_under:
+                candidates = [c for c in candidates if policy.left_out(c.path) is None]
+                report.keep_only(candidates)
+                if current():  # no other rule was saved while these were judged
+                    break
+        finally:
+            connection.close()
+        return candidates, report
+
+    def _duplicates(self, text: str) -> Outcome:
         where = self._organise_scope(text)
         if isinstance(where, Message):
             return where
@@ -1489,14 +1521,14 @@ class SessionCoordinator:
         failed = self._rescan_scope(scope)
         if failed is not None:
             return failed
-        report = find_duplicates(self._candidates(scope, folder))
+        _, report = self._find_duplicates(scope, folder)
         result_set = self._complete_set(f"duplicates in {label}: the extra copies", report.copies, scope) if report.groups else None
         return DuplicatesOutcome(report, result_set, label)
 
     def _cleanup(self, text: str) -> Outcome:
         import time
 
-        from syami.application.tasks.duplicates import LARGE_BYTES, OLD_DAYS, find_duplicates, large_files, old_files
+        from syami.application.tasks.duplicates import LARGE_BYTES, OLD_DAYS, large_files, old_files
 
         where = self._organise_scope(text)
         if isinstance(where, Message):
@@ -1505,8 +1537,7 @@ class SessionCoordinator:
         failed = self._rescan_scope(scope)
         if failed is not None:
             return failed
-        candidates = self._candidates(scope, folder)
-        report = find_duplicates(candidates)
+        candidates, report = self._find_duplicates(scope, folder)
         sections = []
         for title, chosen in ((f"files of {LARGE_BYTES // (1024 * 1024)} MB or more", large_files(candidates)),
                               (f"files not modified for {OLD_DAYS // 365} years", old_files(candidates, time.time())),

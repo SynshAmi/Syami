@@ -36,6 +36,7 @@ class Race:
     def __init__(self, tmp_path):
         self.run, self.home, self.files = tmp_path / "run", tmp_path / "home", tmp_path / "files"
         self.db = self.home / "syami.db"
+        self.children = []
         self.private = self.files / "A_Private"  # found, claimed and read before the others
         self.private.mkdir(parents=True)
         (self.files / "Open").mkdir()
@@ -49,7 +50,8 @@ class Race:
             (self.files / "Open" / f"open{n}.txt").write_text(f"open kalman notes number {n}")
 
     def child(self, name, **kwargs):
-        return SyamiChild(self.run, self.home, name, **kwargs)
+        self.children.append(SyamiChild(self.run, self.home, name, **kwargs))
+        return self.children[-1]
 
     def cycle(self, name="cycle", *args):
         """A whole cycle with nobody interfering: in this process, unless it needs a child's option."""
@@ -88,7 +90,11 @@ def exclude(home, path):
 
 @pytest.fixture
 def race(tmp_path):
-    return Race(tmp_path)
+    race = Race(tmp_path)
+    yield race
+    for child in race.children:  # a failed test leaves its window held
+        if child.process is not None and child.process.poll() is None:
+            child.kill()
 
 
 def finish_race(race, stage, *args, **options):
@@ -294,3 +300,34 @@ def test_a_picture_being_encoded(race, reused):
             return out
     encode_pending(race.db, Encoder(), max_batches=1)
     assert query(race.db, "SELECT * FROM image_vectors") == []
+
+
+# --- a duplicate search or clean-up already running: nothing is written, but files are read and listed --------------
+
+@pytest.mark.parametrize("rule", ["", "-w "])
+@pytest.mark.parametrize("text", ["find duplicates", "clean up"])
+def test_a_duplicate_search_that_is_already_running(race, text, rule):
+    """A's search is held while it reads a file; B saves the rule and does not wait for A. A then opens no file the
+    rule leaves out and shows none, also not those it had read before."""
+    long_ago = 1_400_000_000  # the oldest copy is kept, and "clean up" lists old files
+    for size, names in ((400, ("A_Private/private_kept", "Open/open_one", "Open/open_two")),
+                        (300, ("A_Private/private_pair1", "A_Private/private_pair2")),
+                        (200, ("Open/hold1", "Open/hold2")),
+                        (150, ("A_Private/private_late1", "A_Private/private_late2"))):
+        for name in names:  # the largest are read first
+            (race.files / f"{name}.txt").write_text("x" * size)
+            if "private" in name:
+                os.utime(race.files / f"{name}.txt", (long_ago, long_ago))
+    release = race.run / "go"
+    a = race.child("a").start("request", text, "hold", str(release))
+    a.wait_event("read", where=lambda event: event["file"].startswith("hold"))
+    before = {e["file"] for e in a.events("read")}
+    assert {"private_kept.txt", "private_pair1.txt"} <= before and "private_late1.txt" not in before
+    saved = exclude(race.home, f"{rule}{race.private}")
+    release.write_text("go")
+    result = a.wait()
+    assert result.returncode == 0, result.output[-2000:]
+    assert not [e["file"] for e in a.events("read") if e["t"] > saved and "private" in e["file"]]
+    shown, listed = result.result["result"]["shown"], result.result["result"]["listed"]
+    assert "private" not in shown.lower() and not [name for name in listed if "private" in name]
+    assert {"open_two.txt", "hold2.txt"} <= set(listed) and "open_one.txt" not in listed  # the oldest one left is kept
