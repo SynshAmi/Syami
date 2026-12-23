@@ -4144,15 +4144,40 @@ it needs a new migration.
 
 ---
 
-### D-138 v0.2.0: refined claim tiers, generated-folder rules, uninstall
+### D-138 v1.0.0: refined claim tiers, generated-folder rules, uninstall
 
-Status: **built 2026-12-23** (owner brief: final development, verification and release preparation) · Schema 16
+Status: **built 2026-12-23** (owner brief: final development, verification and release preparation; first built as 0.2.0, never published; the owner named the release 1.0.0) · Schema 16
 (index-only migration) · Keeps: D-137 (order only; every supported file is still fully indexed)
 
 **Claim tiers (migration 16, amends D-137 point 2).** Tier 0: documents up to 2 MiB, prose up to 256 KiB, any file up
 to 16 KiB. Tier 1: images. Tier 2: documents up to 10 MiB, other non-data files up to 1 MiB. Tier 3: `.json`, `.jsonc`,
 `.xml` and `.geojson` above 16 KiB, and everything larger. Reason: one multi-megabyte PDF or a mid-size data file no
-longer waits ahead of notes and photos. The D-137 benchmark was not rerun with these tiers; its numbers are for schema 15.
+longer waits ahead of notes and photos.
+
+**Benchmark rerun (2026-12-23).** Same workloads, driver and queries as D-137; all versions run on the same day, one at a
+time, on fresh data folders. 595dd6e is the code before the indexing work, bdbe054 is D-137, "now" is this version.
+
+| Workload | Files | Measure | 595dd6e | bdbe054 | now |
+|---|---|---|---|---|---|
+| Mixed | 1,011 | total time | 1,104 s | 1,076 s | 1,082 s |
+| Mixed | 1,011 | half of the files searchable | 891 s | 43–45 s (3 runs) | 45 s (3 runs) |
+| Mixed | 1,011 | all photos visually searchable | 1,098 s | 26–48 s (3 runs) | 26 s (3 runs) |
+| Mixed | 1,011 | 90% of code files searchable | 1,081 s | 1,043 s | 176 s |
+| Mixed | 1,011 | large JSON, median | 369 s | 424 s | 552 s (last, by design) |
+| PDF/Office | 1,205 | total time | not rerun | 72.7 s | 62.7 s |
+| Images | 420 | total time | not rerun | 66.5 s | 64.5 s |
+| Text/Markdown | 1,263 | total time | not rerun | 238 s | 240 s |
+| Text A/B | 500 | total time (2 runs each) | not rerun | 74.6 s | 74.6 s |
+
+Throughput now: PDF/Office 19.2, images 6.5, text 5.3, mixed 0.93 files/s. Peak extra memory (system-wide, so noisy):
+documents 1.0, images 1.1, text 0.8, mixed 1.2–1.6 GB; bdbe054 mixed 1.3–2.0 GB. Coverage: the same files completed and
+failed (one Word lock file) in every full run. Search: the same top five for all 34 queries against bdbe054, and for
+the 8 mixed queries against 595dd6e.
+
+Reading: the new tiers leave total time unchanged and bring code files forward; the PDF/Office difference is a single
+run each and is not claimed as a gain. The figures are lower than D-137's mostly because the machine was faster that day:
+unchanged code took 1,567 s then and 1,104 s now on the mixed folder. Compare versions within one day only. Raw data:
+`docs/archive/engineering/indexing-rerun-2026-12-23/` (git-ignored).
 
 **Two default exclusion rules.** `tagged_cache_directories`: a folder holding `CACHEDIR.TAG`. `hidden_tool_output`:
 `cache`, `dist` or `build` inside a hidden folder that also holds a config or project file (`.vitepress/cache`). Both
@@ -4164,8 +4189,7 @@ else. PowerShell, not Python, because it removes the `.venv` it would run from. 
 or the app must be added to the lists; `test_uninstall.py` checks them against `INCLUDE` in `build_release.py`. Python, uv and the
 Hugging Face cache are shared and only named.
 
-**Evidence.** Full suite 2,371 passed, 7 skipped (before the independent review's fixes); afterwards the uninstall (20),
-migration, tier, claim and ownership tests passed again. pyrefly: the same 2 errors as before. Final ZIP
+**Evidence.** Full suite for 1.0.0: 2,373 passed, 7 skipped, 0 failed. pyrefly: the same 2 errors as before. Final ZIP
 installed with empty caches, used and uninstalled: CLEAN_INSTALL_TEST.md, 2026-12-23. The test on a separate Windows account is still to be done.
 
 **Known limitation found while checking the commands.** `only the word files in R1` is searched as text; `only the docx

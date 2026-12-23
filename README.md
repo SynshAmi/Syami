@@ -8,7 +8,7 @@ A local-first assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
-**Download:** [Syami-v0.2.0-Windows.zip](https://github.com/SynshAmi/Syami/releases/download/v0.2.0/Syami-v0.2.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v0.2.0)) · **Status:** v0.2.0 · Windows 10/11, 64-bit
+**Download:** [Syami-v1.0.0-Windows.zip](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0)) · **Status:** v1.0.0 · Windows 10/11, 64-bit
 
 ## The problem
 
@@ -97,9 +97,9 @@ The model is installed only if you choose it, and is on by default once installe
 
 ## Install and first run
 
-1. **Download** [`Syami-v0.2.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v0.2.0/Syami-v0.2.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v0.2.0/Syami-v0.2.0-Windows.zip.sha256) from the [v0.2.0 release](https://github.com/SynshAmi/Syami/releases/tag/v0.2.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v0.2.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
+1. **Download** [`Syami-v1.0.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip.sha256) from the [v1.0.0 release](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
 2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
-3. **Double-click `setup.cmd`** in the extracted `syami-0.2.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
+3. **Double-click `setup.cmd`** in the extracted `syami-1.0.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
 4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
 
 To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first.

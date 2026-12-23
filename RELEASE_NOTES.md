@@ -1,10 +1,10 @@
-# Syami v0.2.0 Release Notes
+# Syami v1.0.0 Release Notes
 
 **Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs in a terminal, entirely on your computer: no cloud service, no account, no telemetry.
 
-## New in v0.2.0
+## New in v1.0.0
 
-- **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. On a mixed test folder of 1,011 files, half were searchable after about 1 minute instead of 21, before this version's last refinement of the order (not timed separately). The total time for text-heavy folders is about the same. Large generated data files still take long; they simply come last.
+- **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. On a mixed test folder of 1,011 files, half were searchable after about 45 seconds instead of about 15 minutes (measured on one laptop, same day, before and after the change). The total time for that folder is about the same. Large generated data files still take long; they simply come last.
 - **More generated clutter is left out by default:** folders marked as caches (`CACHEDIR.TAG`), and `cache`, `dist` and `build` folders inside a hidden tool folder. `/exclusions` shows both rules and can switch them off.
 - **Setup can install Python 3.12 for you.** If it is missing, `setup.cmd` offers the official installer, checks its published SHA-256 and signature, and installs it for your user only.
 - **A simple uninstall.** Double-click `uninstall.cmd`. It shows what it removes, asks first, and asks separately about your index, settings and models. Your own files are never touched.
@@ -22,8 +22,8 @@
 
 ## Install
 
-1. Download `Syami-v0.2.0-Windows.zip` and check its SHA-256 (published with the release).
-2. Unblock the ZIP (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-0.2.0` folder.
+1. Download `Syami-v1.0.0-Windows.zip` and check its SHA-256 (published with the release).
+2. Unblock the ZIP (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.0.0` folder.
 3. Open a new terminal and type `syami lockin`.
 
 Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit; setup offers to install it), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Details: `docs/SETUP.md`.
