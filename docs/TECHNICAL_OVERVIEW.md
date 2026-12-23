@@ -1,6 +1,6 @@
 # Syami: Technical Overview
 
-An explanation of how Syami works and why it is built this way, for demonstrations, interviews and design discussions. Module paths are relative to `src/syami/`. Binding detail lives in [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md), [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) and the decision log [results.md](results.md) (D-numbers below).
+An explanation of how Syami works and why it is built this way, for demonstrations, interviews and design discussions. Module paths are relative to `src/syami/`. D-, E- and P-numbers refer to the project's internal decision log, which is not published.
 
 ---
 
@@ -8,10 +8,10 @@ An explanation of how Syami works and why it is built this way, for demonstratio
 
 People remember files by fragments: "the notes about Kalman filters", "that invoice screenshot", "the PDF from last month". Windows search matches names well and meaning poorly. Cloud assistants can understand meaning, but only by uploading your files. Syami's goal is meaning-aware search and safe organising, **entirely on the user's computer**.
 
-The principles that shaped every decision ([PRINCIPLES.md](PRINCIPLES.md)):
+The principles that shaped every decision:
 
 - **Local only.** No cloud, no account, no telemetry. The network is used only by explicit model-download commands.
-- **Evidence over assumption.** Ranking constants, safety margins and model choices come from measured experiments (E-numbers in results.md), and each decision records its evidence.
+- **Evidence over assumption.** Ranking constants, safety margins and model choices come from measured experiments (E-numbers), and each decision records its evidence.
 - **Deterministic where it matters.** Search planning, ranking, file-task planning and validation are plain code: the same input gives the same output. The language model is an optional reader of requests, never the authority.
 - **Safe failure.** A file change happens only after a preview and an explicit `yes`. It is journaled before it happens and can be undone. Anything uncertain is refused rather than guessed.
 - **Visible degradation.** If a model is missing, Syami still works and says what is limited.
@@ -92,7 +92,7 @@ The orchestration is `DocumentProcessingService` (`documents/processing.py`), sc
   - `chunks`: chunk text and vector, with a **full-text index** on the text;
   - `documents`: one filename row per file (`filename_text` and its vector), with a full-text index.
 - New rows are written **before** old ones are retired (D-052), and each row carries a version. A crash between the two steps leaves only the live version admissible.
-- **Storage safety (Group 0, `docs/indexing/GROUP_0_COMPLETION_REPORT.md`):** a write never compacts or re-indexes. Compaction and full-text updates run only as maintenance: after every 250 published documents (`application/documents/upkeep.py`) and in reconciliation, with the 1-hour snapshot retention. Rows written since the last full-text update are still searched. Every write that grows storage first asks the data folder's free-space guard (`infrastructure/runtime/disk_space.py`; reserve 10 GB by default): below the reserve, indexing pauses with its reason in `/status`, and nothing new becomes live. Large first indexes still write one LanceDB commit per document until Group 1 batches publication.
+- **Storage safety (Group 0):** a write never compacts or re-indexes. Compaction and full-text updates run only as maintenance: after every 250 published documents (`application/documents/upkeep.py`) and in reconciliation, with the 1-hour snapshot retention. Rows written since the last full-text update are still searched. Every write that grows storage first asks the data folder's free-space guard (`infrastructure/runtime/disk_space.py`; reserve 10 GB by default): below the reserve, indexing pauses with its reason in `/status`, and nothing new becomes live. Large first indexes still write one LanceDB commit per document until Group 1 batches publication.
 - **Images** (`application/images.py`): CLIP ViT-B/32 (LAION-2B, MIT) vectors are kept in their own SQLite table, valid only while size and modification time match. Visual search is a brute-force cosine scan (fast enough for personal folders), and results are always labelled "visual matches".
 
 ## 7. Hybrid retrieval and deterministic ranking

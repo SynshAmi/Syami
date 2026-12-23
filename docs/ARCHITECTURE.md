@@ -2,35 +2,18 @@
 
 | | |
 |---|---|
-| Status | The architecture as built. Version 2.0, 2026-12-07 (readiness audit: rewritten from the code; earlier versions described planned components). Descriptive: the rules it summarises are defined in the documents it links to, which win on any difference. |
-| Governed by | [PRINCIPLES.md](PRINCIPLES.md) |
+| Status | The architecture as built. Version 2.0, 2026-12-07 (readiness audit: rewritten from the code; earlier versions described planned components). D-, E- and P-numbers, and section numbers of other documents, refer to the project's internal design records, which are not published. |
 | Explained for a reader | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) |
 
 ---
 
 ## 1. Documents
 
-| Document | Role | Binding |
-|---|---|---|
-| [PRINCIPLES.md](PRINCIPLES.md) | The principles every decision follows | Yes, highest |
-| [PRODUCT.md](PRODUCT.md) | Vision, experience, capability scope | Scope is decided in results.md (D-059) |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | This overview | No (descriptive) |
-| [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How and why it works, for presentations | No (descriptive) |
-| [QUERY_ARCHITECTURE.md](QUERY_ARCHITECTURE.md) | Contract: query interpretation, retrieval, ranking, results | Yes |
-| [ASSISTANT_TASKS_MODELS.md](ASSISTANT_TASKS_MODELS.md) | Contract: assistant, routing, LLM, session state, file tasks, models, resources, visual search, OCR, interface | Yes |
-| [ROADMAP.md](ROADMAP.md) | Milestones of the current cycle and their state | Yes |
-| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | Stages S0–S7b (complete); the invariants and data-consistency rules | Yes (invariants, §9); stages are history |
-| [CODING_RULES.md](CODING_RULES.md) | How work is done | Yes |
-| [EVALUATION.md](EVALUATION.md) | What is evaluated and how | Yes |
-| [results.md](results.md) | Decisions, provisional values, experiments, results, open questions | Authoritative for decisions |
-| [FORMAT_AUDIT.md](FORMAT_AUDIT.md) | Format matrix and limits | Reference for QUERY_ARCHITECTURE §10 |
-| [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami (shipped in the release ZIP with the README) | Reference |
-| [DEVELOPMENT.md](DEVELOPMENT.md), [CLEAN_INSTALL_TEST.md](CLEAN_INSTALL_TEST.md) | Development environment, checks, releases; the test before a build is shared | Reference |
-| [GUIDE_OWN_LAPTOP.md](GUIDE_OWN_LAPTOP.md), [GUIDE_SHARING.md](GUIDE_SHARING.md) | The owner's guides: daily use, giving Syami to friends | No |
-| [indexing/](indexing/README.md) | S0–S8 indexing and storage research, plans, stage reports and measurements | No (evidence; decisions are in results.md) |
-| [spikes/](spikes/), [archive/](archive/) | Spike evidence; superseded records | No |
-
-Each rule lives in one place. Other documents link to it instead of restating it (D-070).
+| Document | Role |
+|---|---|
+| [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami (shipped in the release ZIP with the README) |
+| [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How and why it works |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Development environment, checks, releases |
 
 ---
 

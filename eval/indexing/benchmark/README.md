@@ -1,6 +1,6 @@
 # Indexing benchmark
 
-How the figures in `docs/results.md` D-138 were measured, and the data behind them (2026-12-23).
+How indexing speed was measured for v1.0.0, the results, and the data behind them (2026-12-23).
 
 | File | What it is |
 |---|---|
@@ -12,6 +12,28 @@ How the figures in `docs/results.md` D-138 were measured, and the data behind th
 
 **Versions:** `base` = 595dd6e (before the indexing work), `d137` = bdbe054, `now` = 95f94fd (the same `src` as v1.0.0).
 Runs named `s1` and `s2` were stopped after 3 minutes on purpose, to repeat the early phase.
+
+## Results
+
+| Workload | Files | Measure | 595dd6e | bdbe054 | now |
+|---|---|---|---|---|---|
+| Mixed | 1,011 | total time | 1,104 s | 1,076 s | 1,082 s |
+| Mixed | 1,011 | half of the files searchable | 891 s | 43–45 s (3 runs) | 45 s (3 runs) |
+| Mixed | 1,011 | all photos visually searchable | 1,098 s | 26–48 s (3 runs) | 26 s (3 runs) |
+| Mixed | 1,011 | 90% of code files searchable | 1,081 s | 1,043 s | 176 s |
+| Mixed | 1,011 | large JSON, median | 369 s | 424 s | 552 s (last, by design) |
+| PDF/Office | 1,205 | total time | not rerun | 72.7 s | 62.7 s |
+| Images | 420 | total time | not rerun | 66.5 s | 64.5 s |
+| Text/Markdown | 1,263 | total time | not rerun | 238 s | 240 s |
+| Text A/B | 500 | total time (2 runs each) | not rerun | 74.6 s | 74.6 s |
+
+Throughput now: PDF/Office 19.2, images 6.5, text 5.3, mixed 0.93 files/s. Peak extra memory (system-wide, so noisy):
+documents 1.0, images 1.1, text 0.8, mixed 1.2–1.6 GB; bdbe054 mixed 1.3–2.0 GB. Coverage: the same files completed and
+failed (one Word lock file) in every full run. Search: the same top five for all 34 queries against bdbe054, and for
+the 8 mixed queries against 595dd6e.
+
+The last change left total time as it was and brought code files forward. The PDF/Office difference is a single run each and
+is not claimed as a gain.
 
 **Reading the numbers**
 - "Half searchable" means half of all files in the folder have been read and can be found by content. It is **not** the

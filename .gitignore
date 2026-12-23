@@ -39,10 +39,11 @@ eval/data/generated/
 # Mascot reference artwork: private until usage rights are confirmed (D-094). Never commit.
 /Syami-Mascot.*
 
-# Session handoffs and external-agent engineering reports: local working records that hold machine-specific
-# paths. Kept on disk, not published; their outcomes are recorded in docs/results.md.
-/docs/archive/engineering/
-/docs/archive/handoffs/
+# Internal project records: design contracts, decision log, plans, reviews, evaluation reports, QA procedures and handoffs.
+# Kept on the maintainer's computer, not published; docs/archive/README.md lists them.
+/docs/archive/
+# Rewritten by eval/draft_gold_plans.py
+/eval/data/gold/review_sample.md
 
 # Release builds (tools/build_release.py)
 /dist/

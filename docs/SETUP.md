@@ -58,7 +58,7 @@ The language model and visual search are never included in the ZIP: each is down
 | How | Command |
 |---|---|
 | From any terminal (after step 5 of setup; open a **new** terminal first) | `syami lockin` (a session). Also `syami` on its own, `syami models`, `syami search kalman notes --json` |
-| Double-click | `syami.cmd` in the Syami folder |
+| Double-click | `syami.cmd` in the Syami folder (shown as **syami** when Windows hides file endings; **setup** next to it is the installer, not the everyday start) |
 | From PowerShell, in the Syami folder | `.\syami.cmd`, `.\syami.cmd models` |
 
 All three run the same program from the Syami folder's own `.venv`; the folder you start it from does not matter
