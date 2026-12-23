@@ -1,3 +1,4 @@
+import functools
 import logging
 import threading
 import time
@@ -102,7 +103,10 @@ class DocumentProcessingScheduler:
             from syami.application.index_rebuild import maintain_indexes
 
             build_service = service or DocumentProcessingService(embedder=embedder, db_path=db_path)
-            index_maintenance = lambda db_path: maintain_indexes(db_path, build_service)  # noqa: E731
+            index_maintenance = functools.partial(maintain_indexes, service=build_service)
+            self._maintenance_takes_checkpoint = True  # a replacement (tests, tools) is called with db_path only
+        else:
+            self._maintenance_takes_checkpoint = False
         self._index_maintenance = index_maintenance
 
         # The real scan takes the lane's checkpoint and yields between batches (D-094); a replacement
@@ -256,12 +260,18 @@ class DocumentProcessingScheduler:
             maintained[0] = True
             self._repair_fulltext(self._store())
             if self._index_maintenance is not None:
+                stops: dict[str, Any] = ({"proceed": lambda: checkpoint("maintain"), "will_yield": will_yield}
+                         if checkpoint is not None and self._maintenance_takes_checkpoint else {})
                 try:
-                    result["index"] = self._index_maintenance(db_path=self._db_path)
+                    result["index"] = self._index_maintenance(db_path=self._db_path, **stops)
                 except Exception as error:  # unknown index state: do not process into it this cycle
                     result["index"] = {"state": "error", "error": type(error).__name__}
                     logger.warning("Index maintenance failed (%s); processing waits for the next cycle.",
                                    type(error).__name__)
+                index: dict[str, Any] = result["index"]
+                if index.get("built", {}).get("stopped"):  # Syami is closing: the build continues later
+                    result["stopped"] = "maintain"
+                    return False
             if self._index_ready(result):
                 from syami.application.documents.processing import queue_outdated
 

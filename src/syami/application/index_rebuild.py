@@ -11,7 +11,7 @@ While a build is in progress, normal content processing pauses (the scheduler sk
 model change, it would otherwise write vectors from the new model into the old index. Scans
 continue; files that change during the build are rebuilt before validation can pass.
 """
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 import logging
 import time
@@ -149,8 +149,18 @@ def _refresh_items(db_path, build: IndexRecord | None, store: LanceDBVectorStore
             store.delete_document(document_id)
 
 
-def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50) -> dict[str, Any]:
+# A file removed or left out of the index after the work list was made is not built.
+_LIVE_ITEM = "EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.deleted_at IS NULL)"
+
+
+def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50,
+               proceed: Callable[[], bool] | None = None, will_yield: Callable[[], bool] | None = None
+               ) -> dict[str, Any]:
     """Build every due file of the building index (in batches) into its own folder.
+
+    With `proceed` (the background lane's checkpoint) the step can pause, or stop when it returns False, between
+    files: `will_yield` tells when that is wanted, and what is prepared is published first. Files not built yet
+    stay due, so a stopped build continues in the next cycle, also after a restart (`stats["stopped"]`).
 
     Free space (Group 0): each file is checked before it is built; a refusal (or a write refused by the store)
     stops the step with the file still pending (`stats["storage"]` = the refusal). The new index gets the same
@@ -173,10 +183,13 @@ def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50
                               build_failure=lambda document_id, error: _record_build_failure_for(
                                   db_path, build, document_id, error))
     while True:
+        if proceed is not None and not proceed():
+            stats["stopped"] = True
+            return stats
         connection = get_connection(db_path)
         try:
             due = [row["document_id"] for row in connection.execute(
-                """SELECT document_id FROM rebuild_items WHERE index_id = :index AND (
+                f"""SELECT document_id FROM rebuild_items WHERE index_id = :index AND {_LIVE_ITEM} AND (
                        status IN ('pending', 'unavailable')
                        OR (status = 'failed' AND attempt_count < :max AND next_attempt_at <= :now))
                    ORDER BY document_id LIMIT :limit""",
@@ -189,7 +202,8 @@ def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50
         built = 0
         guard = guard_for_database(db_path)
         if publisher is not None:
-            return_now, built, progressed = _build_batch(db_path, build, store, service, due, publisher, guard, stats)
+            return_now, built, progressed = _build_batch(db_path, build, store, service, due, publisher, guard, stats,
+                                                         will_yield)
             upkeep_for(store).published(store, built)
             if return_now or not progressed:
                 return stats
@@ -204,16 +218,20 @@ def build_step(db_path, service: DocumentProcessingService, batch_size: int = 50
                 upkeep_for(store).published(store, built)
                 stats["storage"] = guard.blocked().get("publish", verdict)
                 return stats
-            stats[outcome] += 1
+            stats[outcome] = stats.get(outcome, 0) + 1
             built += outcome == "done"
             progressed = progressed or outcome != "unavailable"
+            if will_yield is not None and will_yield():
+                progressed = True  # the rest of the batch is still due
+                break
         upkeep_for(store).published(store, built)
         if not progressed:  # only unavailable files remain: try again next cycle
             return stats
 
 
 def _build_batch(db_path, build: IndexRecord, store: LanceDBVectorStore, service: DocumentProcessingService,
-                 due: list[int], publisher, guard, stats: dict[str, Any]) -> tuple[bool, int, bool]:
+                 due: list[int], publisher, guard, stats: dict[str, Any],
+                 will_yield: Callable[[], bool] | None = None) -> tuple[bool, int, bool]:
     """Batched build of one due batch (G1.5): prepare each file, publish them together, flush at the batch's end
     (an unflushed item is still due, so it must not wait into the next query). Returns (stop the step now,
     documents built, progress made)."""
@@ -246,15 +264,18 @@ def _build_batch(db_path, build: IndexRecord, store: LanceDBVectorStore, service
             stats["storage"] = guard.blocked().get("publish", verdict)
             return True, built, progressed
         if isinstance(outcome, str):
-            stats[outcome] += 1
+            stats[outcome] = stats.get(outcome, 0) + 1
             progressed = progressed or outcome != "unavailable"
-            continue
-        document, prepared = outcome
-        for report in publisher.add_build(document, prepared, store, build.id):
-            if take(report):
+        else:
+            document, prepared = outcome
+            for report in publisher.add_build(document, prepared, store, build.id):
+                if take(report):
+                    return True, built, progressed
+            if take(publisher.flush_if_due()):
                 return True, built, progressed
-        if take(publisher.flush_if_due()):
-            return True, built, progressed
+        if will_yield is not None and will_yield():
+            progressed = True  # the rest of the batch is still due: publish what is ready, then yield
+            break
     if take(publisher.flush("batch_end")):
         return True, built, progressed
     return False, built, progressed
@@ -263,15 +284,18 @@ def _build_batch(db_path, build: IndexRecord, store: LanceDBVectorStore, service
 def _prepare_build(db_path, build: IndexRecord, store: LanceDBVectorStore, service: DocumentProcessingService,
                    document_id: int):
     """Prepare one file for the new index, writing nothing: (document, prepared), or an outcome name
-    ("storage", "failed", "unavailable") recorded as `_build_one` records it."""
+    ("storage", "failed", "unavailable") recorded as `_build_one` records it, or "gone": removed or left out
+    since the batch was chosen, so not read."""
     connection = get_connection(db_path)
     try:
-        document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
+        document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ? AND deleted_at IS NULL",
                                       (document_id,)).fetchone()
+        if document is None:
+            return "gone"
         earlier = connection.execute("SELECT chunk_version, filename_version FROM rebuild_items "
                                      "WHERE index_id = ? AND document_id = ?", (build.id, document_id)).fetchone()
         try:
-            if document is None or earlier is None:
+            if earlier is None:
                 raise ValueError(f"Document not found: {document_id}")
             prepared = service.prepare(document, ReuseSource(store, earlier["chunk_version"],
                                                              earlier["filename_version"]))
@@ -302,8 +326,10 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
                document_id: int) -> str:
     connection = get_connection(db_path)
     try:
-        document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
+        document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ? AND deleted_at IS NULL",
                                       (document_id,)).fetchone()
+        if document is None:  # removed or left out since the batch was chosen
+            return "gone"
         # A file rebuilt again (it changed during the build) may reuse vectors from its earlier
         # build in this same new index, never from the old index (another model or layout).
         earlier = connection.execute("SELECT chunk_version, filename_version FROM rebuild_items "
@@ -552,13 +578,17 @@ def abandon_build(db_path=None) -> None:
         shutil.rmtree(build.directory)
 
 
-def maintain_indexes(db_path, service: DocumentProcessingService) -> dict[str, Any]:
+def maintain_indexes(db_path, service: DocumentProcessingService, proceed: Callable[[], bool] | None = None,
+                     will_yield: Callable[[], bool] | None = None) -> dict[str, Any]:
     """One scheduler step: start a build when the code needs a new index, advance it, and switch
-    when validation passes with no content loss. Returns a status for reporting."""
+    when validation passes with no content loss. Returns a status for reporting. `proceed` and `will_yield`:
+    see `build_step`."""
     if not rebuild_needed(db_path):
         return {"state": "current"}
     start_rebuild(db_path)
-    built = build_step(db_path, service)
+    built = build_step(db_path, service, proceed=proceed, will_yield=will_yield)
+    if built.get("stopped"):
+        return {"state": "building", "built": built}
     report = validate_build(db_path)
     if report.ready and not report.content_loss:
         try:

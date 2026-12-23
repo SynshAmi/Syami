@@ -278,6 +278,15 @@ Preferences and personality change only how Syami talks, and the default sort. P
 /exclusions why D:\Projects\app\node_modules   which rule leaves a path out
 ```
 
+- **An exclusion works at once.** The files it covers leave searches, photo search, lists, duplicate and clean-up suggestions, and file counts straight away, and Syami stops reading them. If one is being read at that moment, the result is thrown away. Syami then deletes what it had stored about them at the end of its current background work.
+- **Your files are never touched:** excluding one doesn't move, change or delete it.
+- **With `-w`, only this workspace leaves it out.** Other workspaces that include the file keep it, and `/search all` still finds it for them. When the last workspace that includes a file leaves it out or is removed, the file leaves the index too.
+- **Left-out folders still show in `list folders`**, marked "left out by an exclusion", because they are still on your disk. Syami just doesn't look inside or search them.
+- **Earlier results:** Syami no longer shows or acts on a file from an earlier list once it's left out. Search again.
+- **Taking an exclusion away** brings the files back as Syami looks through your folders again. They have to be read again.
+- An exclusion of a single file follows its path: if you rename or move the file, exclude it again. A name pattern such as `*.old` also leaves out folders with a matching name.
+- Syami never decides for you that a folder of data isn't worth including. Apart from the rules above, everything in your folders is included unless you exclude it.
+
 - Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands.
 - What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
 - To remove everything Syami knows but keep the program, close it and delete `%LOCALAPPDATA%\Syami`. To remove Syami itself, double-click `uninstall.cmd` in its folder ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
