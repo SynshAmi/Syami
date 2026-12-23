@@ -363,6 +363,11 @@ def results_table(results: list[tuple[int, SearchResult]], width: int, date_basi
 
 # --- search -------------------------------------------------------------------------------------
 
+def _marked(folders, left_out) -> str:
+    """Folder names as they are on disk, with the ones an exclusion leaves out marked."""
+    return ", ".join(name + (" (left out)" if name in left_out else "") for name in folders)
+
+
 def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
     """One page of results. `paged=False` (one-shot `syami search`, where no `next` can follow): every match."""
     result_set = outcome.result_set
@@ -381,7 +386,7 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
                                     f"{len(outcome.folders)} folder{'s' if len(outcome.folders) != 1 else ''}, "
                                     f"{files} file{'s' if files != 1 else ''}"))
         if outcome.folders:
-            console.print(Text("Folders: " + ", ".join(outcome.folders), "muted"))
+            console.print(Text("Folders: " + _marked(outcome.folders, outcome.folders_left_out), "muted"))
         if not files:
             console.print(Text("No files directly in it.", "muted"))
             return
@@ -857,9 +862,13 @@ def render_folder_tree(console: Console, outcome: FolderTreeOutcome) -> None:
         return
     for entry in outcome.folders:
         label = entry.path if entry.depth == 0 else ("  " * entry.depth) + os.path.basename(entry.path)
+        note = (" · left out by an exclusion" if entry.left_out
+                else f" · {entry.files_left_out} left out" if entry.files_left_out else "")
         console.print(Text.assemble((label, "bold" if entry.depth == 0 else ""),
-                                    (f"  {entry.files} file{'s' if entry.files != 1 else ''}", "muted")))
+                                    (f"  {entry.files} file{'s' if entry.files != 1 else ''}{note}", "muted")))
     notes = []
+    if any(entry.left_out or entry.files_left_out for entry in outcome.folders):
+        notes.append("what is left out stays on disk but isn't searched (/exclusions why <path> names the rule)")
     if outcome.truncated:
         notes.append("deeper or further folders are not shown; name one to list it (list folders in Archive)")
     if outcome.links:
@@ -1091,11 +1100,17 @@ def render_llm_test(console: Console, outcome: LLMTestOutcome) -> None:
 
 def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
     if outcome.changed is not None:
-        console.print(Text.assemble(("Updated ", "ok"), (outcome.changed["id"], "brand.soft"),
-                                    (". It applies from the next scan, which has started.", "muted")))
+        rule = outcome.changed
+        if rule["enabled"]:
+            effect = ". What it leaves out is no longer searched" + (
+                f" in {rule['workspace']}; other workspaces keep what they need." if rule.get("workspace") else ".")
+            effect += " Your files stay where they are."
+        else:
+            effect = ". What it left out comes back as Syami looks through your folders again."
+        console.print(Text.assemble(("Updated ", "ok"), (rule["id"], "brand.soft"), (effect, "muted")))
     if outcome.removed is not None:
         console.print(Text.assemble(("Removed ", "ok"), (outcome.removed, "brand.soft"),
-                                    (". Files it left out come back at the next scan, which has started.", "muted")))
+                                    (". Files it left out come back as Syami looks through your folders again.", "muted")))
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
     table.add_column("Rule", no_wrap=True, style="brand.soft")
     table.add_column("On", no_wrap=True)
@@ -1280,7 +1295,7 @@ def render_workspace_info(console: Console, info: WorkspaceInfo) -> None:
     console.print(Text(f"{summary.documents} files{sub_note}" + (" · preparing files for search" if info.indexing else ""),
                        "muted"))
     if info.subfolders:
-        shown = ", ".join(info.subfolders[:15])
+        shown = _marked(info.subfolders[:15], info.subfolders_left_out)
         extra = f" (+{len(info.subfolders) - 15} more)" if len(info.subfolders) > 15 else ""
         console.print(Text.assemble(("Folders: ", "brand.soft"), (shown + extra, "")))
     if info.extensions:

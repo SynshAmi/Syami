@@ -431,10 +431,12 @@ class DocumentProcessingService:
         A failure is recorded under the claim and re-raised, as before."""
         connection = get_connection(self._db_path)
         try:
-            document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
+            document = connection.execute(f"SELECT {DOCUMENT_COLUMNS}, deleted_at FROM documents WHERE id = ?",
                                           (document_id,)).fetchone()
             if document is None:
                 raise ValueError(f"Document not found: {document_id}")
+            if document["deleted_at"] is not None:  # left out or removed after it was claimed: don't read it
+                raise AttemptRejected(f"document {document_id}: removed from the index before it was read")
             # The hash the attempt must describe is the claim's, not a later read (G1.3).
             document: dict[str, Any] = {**dict(document), "content_hash": claim.content_hash}
             guard = {"id": document_id, "claim": claim.claim_seq, "expected": claim.content_hash, "index": None}

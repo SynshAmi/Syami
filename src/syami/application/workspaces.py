@@ -17,14 +17,15 @@ The active workspace is stored in `meta` and scopes searches by default (`worksp
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import fnmatch
 import logging
 import os
 import time
 from typing import Any
 
 from syami.application.folders import FolderError, check_indexable_root, folder_key, true_case
-from syami.infrastructure.database.db import Predicate, get_connection, init_db
+from syami.infrastructure.database.db import Predicate, document_ids_where, get_connection, init_db
 from syami.infrastructure.vector.errors import VectorStoreError
 
 logger = logging.getLogger(__name__)
@@ -133,9 +134,19 @@ def set_active(db_path, workspace: Workspace) -> None:
         connection.close()
 
 
+def _name_left_out(path: str, pattern: str, roots: str) -> bool:
+    """Whether a name pattern matches the file, or a folder above it inside its workspace folder: the same reading
+    as a scan's (ExclusionPolicy). `roots` are the workspace's folder prefixes, separated by "|"."""
+    for prefix in roots.split("|"):
+        if path.startswith(prefix):
+            return any(fnmatch.fnmatch(part, pattern) for part in path[len(prefix):].split(os.sep))
+    return False
+
+
 def workspace_predicate(connection, workspace: Workspace) -> Predicate:
-    """Live files inside one of the workspace's roots and not left out by its own exclusions (SQLite
-    form; `documents.path` is normalised). A workspace with no roots matches nothing."""
+    """Live files inside one of the workspace's roots and not left out by its own exclusions or the owner's for
+    every workspace (SQLite form; `documents.path` is normalised; to be used on this `connection`). A workspace
+    with no roots matches nothing."""
     if not workspace.roots:
         return Predicate("0")
     covered, params = [], []
@@ -144,8 +155,8 @@ def workspace_predicate(connection, workspace: Workspace) -> Predicate:
         covered.append("substr(path, 1, ?) = ?")
         params += [len(prefix), prefix]
     clauses = ["(" + " OR ".join(covered) + ")"]
-    for row in connection.execute("SELECT pattern, match_type FROM user_exclusions "
-                                  "WHERE workspace_id = ? AND enabled = 1", (workspace.id,)):
+    for row in connection.execute("SELECT pattern, match_type FROM user_exclusions WHERE enabled = 1 "
+                                  "AND (workspace_id = ? OR workspace_id IS NULL)", (workspace.id,)).fetchall():
         pattern = row["pattern"]
         if row["match_type"] == "directory":
             prefix = _prefix(folder_key(pattern))
@@ -155,8 +166,9 @@ def workspace_predicate(connection, workspace: Workspace) -> Predicate:
             clauses.append("path <> ?")
             params.append(folder_key(pattern))
         else:
-            clauses.append("NOT (lower(filename) GLOB ?)")
-            params.append(pattern.lower())
+            connection.create_function("syami_name_left_out", 3, _name_left_out, deterministic=True)
+            clauses.append("NOT syami_name_left_out(path, ?, ?)")
+            params += [pattern, "|".join(_prefix(root.key) for root in workspace.roots)]
     return Predicate(" AND ".join(clauses), tuple(params))
 
 
@@ -166,6 +178,15 @@ def workspace_document_count(db_path, workspace: Workspace) -> int:
         predicate = workspace_predicate(connection, workspace)
         return connection.execute(f"SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND ({predicate.sql})",
                                   predicate.params).fetchone()[0]
+    finally:
+        connection.close()
+
+
+def workspace_document_ids(db_path, workspace: Workspace) -> set[int]:
+    """The live files the workspace includes (its folders minus what is left out of it)."""
+    connection = get_connection(db_path)
+    try:
+        return document_ids_where(connection, workspace_predicate(connection, workspace))
     finally:
         connection.close()
 
@@ -282,7 +303,9 @@ def remove_root(db_path, workspace: Workspace, reference: str) -> WorkspaceRoot:
     root = find_root(workspace, reference)
     connection = get_connection(db_path)
     try:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute("DELETE FROM workspace_roots WHERE workspace_id = ? AND path = ?", (workspace.id, root.key))
+        _hide_unneeded(connection, db_path, [root.key])
         connection.commit()
     finally:
         connection.close()
@@ -294,13 +317,27 @@ def remove_workspace(db_path, workspace: Workspace) -> None:
     covered by another workspace is kept (`sync_scan_scopes`)."""
     connection = get_connection(db_path)
     try:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute("DELETE FROM user_exclusions WHERE workspace_id = ?", (workspace.id,))
         connection.execute("DELETE FROM workspace_roots WHERE workspace_id = ?", (workspace.id,))
         connection.execute("DELETE FROM workspaces WHERE id = ?", (workspace.id,))
         connection.execute("DELETE FROM meta WHERE key = ? AND value = ?", (ACTIVE_KEY, str(workspace.id)))
+        _hide_unneeded(connection, db_path, [root.key for root in workspace.roots])
         connection.commit()
     finally:
         connection.close()
+
+
+def _hide_unneeded(connection, db_path, keys: Sequence[str]) -> None:
+    """After a workspace gave up these folders: hide the files in them that every workspace still covering them
+    leaves out (only the one that left needed them). The caller commits."""
+    from syami.application.exclusion.policy import ExclusionPolicy, hide_excluded, rules_changed
+
+    policy = ExclusionPolicy(db_path, connection=connection)
+    for key in keys:
+        hide_excluded(connection, policy, "substr(d.path, 1, ?) = ?", (len(_prefix(key)), _prefix(key)),
+                      defaults=False)
+    rules_changed(connection)
 
 
 # --- the scanned folders ------------------------------------------------------------------------------
@@ -473,10 +510,9 @@ def root_folders_in(connection, workspace: Workspace) -> list:
         """).fetchall()
     folders = []
     for number, root in enumerate(workspace.roots, 1):
-        prefix = _prefix(root.key)
-        documents = connection.execute(
-            "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND substr(path, 1, ?) = ?",
-            (len(prefix), prefix)).fetchone()[0]
+        predicate = workspace_predicate(connection, replace(workspace, roots=(root,)))
+        documents = connection.execute(f"SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND ({predicate.sql})",
+                                       predicate.params).fetchone()[0]
         scope = next((s for s in scopes if inside(root.key, s["path"])), None)
         folders.append(Folder(scope["id"] if scope else number, root.path, root.key, True, documents,
                               scope["last_scan_at"] if scope else None,
