@@ -114,6 +114,20 @@ def store_installation(store: Any = None, catalog: Any = None) -> Installation |
                         cpu, gpu)
 
 
+def missing_pieces(store: Any = None, catalog: Any = None) -> tuple[str, ...]:
+    """The names of the pieces still missing or damaged when only part of the language model is installed; () when
+    all or none of it is."""
+    from syami.application.models.installer import PACKS
+    from syami.application.models.catalog import load_catalog
+    from syami.infrastructure.models.store import ModelStore
+
+    store, catalog = store or ModelStore(), catalog or load_catalog()
+    entries = [entry for entry in map(catalog.get, PACKS["language"]) if entry is not None]
+    missing = tuple(entry.name for entry in entries if not store.quick_check(entry))
+    started = any(store.installed(entry) is not None for entry in entries)
+    return missing if started else ()
+
+
 class LLMRuntime:
     def __init__(self, *, resolve: Callable[[], Installation | None] = store_installation,
                  settings_file: Path | None = None, memory: Callable[[], Memory | None] = memory_status,
@@ -183,7 +197,8 @@ class LLMRuntime:
                 state = LLMState.IDLE
         installation = self._resolve() if not loaded else None
         if not loaded and installation is None:
-            state, reason = LLMState.NOT_INSTALLED, None
+            missing = missing_pieces() if self._resolve is store_installation else ()
+            state, reason = LLMState.NOT_INSTALLED, " and ".join(missing) or None
         elif not enabled and not loaded:
             state, reason = LLMState.OFF, None
         name = installation.model_name if installation else (self._model_name if loaded else None)

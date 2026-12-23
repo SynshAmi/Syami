@@ -2,14 +2,17 @@
 handling engines, model files or imports.
 
 A pack names catalog entries; for each one not installed yet:
-1. a copy already on this computer is used when there is one (Ollama's store, the Hugging Face cache), so nothing
-   is downloaded twice;
+1. a copy already on this computer is used when there is one (files in Syami's own store without a record, Ollama's
+   store, the Hugging Face cache), so nothing is downloaded twice. Ollama's file is shared by a hard link where the
+   drive allows it, else copied; it is only ever read. A copy that fails its check is left alone and downloaded instead;
 2. otherwise it is downloaded from the source the catalog pins: the llama.cpp release archive from GitHub (its
    SHA-256 pinned; only the catalog's files are taken out of it), the model weights from Ollama's registry by their
    SHA-256 digest, or each pinned file of the Hugging Face repository at its pinned revision, over plain HTTPS with
    the same resumable downloader (D-134);
 3. it is imported into Syami's model store through the same verified import as `/models import` (every file
    checked against its pinned size and SHA-256), and the downloaded copy is removed.
+Each piece is installed on its own: one that fails doesn't stop or undo the others (`InstallIncomplete` says which),
+and the next run does only what is missing or damaged. Pieces on this computer go first.
 Free space for the download and the store copy is checked before anything starts. A download interrupted (a lost
 connection, Ctrl+C) keeps its partial file and continues on the next run.
 """
@@ -17,14 +20,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import logging
+import os
 from pathlib import Path
 import shutil
 import threading
 import zipfile
 
-from syami.application.models.manager import ModelManager, ModelManagerError, known_local_copy
+from syami.application.models.manager import ModelManager, ModelManagerError, known_local_copy, ollama_blob
 from syami.domain.model_catalog import CatalogEntry
-from syami.infrastructure.models.download import DownloadError, Progress, download
+from syami.infrastructure.models.download import DownloadCancelled, DownloadError, Progress, download
+from syami.infrastructure.models.store import ImportCancelled, ModelStoreError
+
+logger = logging.getLogger(__name__)
 
 PACKS: dict[str, tuple[str, ...]] = {
     "search": ("all-minilm-l6-v2",),  # search by meaning: not optional; setup installs the copy in the ZIP (D-134)
@@ -54,6 +62,16 @@ class InstallStep:
     how: str  # "installed" (nothing to do), "local" (a copy on this computer), "download"
     download_bytes: int
     store_bytes: int
+    source: Path | None = None  # for "local"
+    shared: bool = False  # "local", and expected to take no more space (a hard link to Ollama's file, or already ours)
+
+
+class InstallIncomplete(ModelManagerError):
+    """Some pieces of a pack could not be installed; the others are installed and stay."""
+
+    def __init__(self, installed: list[CatalogEntry], failed: list[tuple[CatalogEntry, str]], cancelled: bool = False):
+        super().__init__(" ".join(reason for _, reason in failed))
+        self.installed, self.failed, self.cancelled = installed, failed, cancelled
 
 
 @dataclass(frozen=True)
@@ -85,18 +103,33 @@ def plan_install(manager: ModelManager, pack: str) -> InstallPlan:
         raise ModelManagerError("Install the language model or visual search: /models install language, or "
                                 "/models install visual.")
     steps = []
-    for model in PACKS[pack]:
-        entry = manager.entry(model)
-        size = _files_bytes(entry)
-        if manager.store.installed(entry) is not None:
-            steps.append(InstallStep(entry, "installed", 0, 0))
-        elif known_local_copy(entry) is not None:
-            steps.append(InstallStep(entry, "local", 0, size))
-        else:
-            steps.append(InstallStep(entry, "download", size, size))
-    manager.store.root.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(manager.store.root).free
+    try:
+        manager.store.root.mkdir(parents=True, exist_ok=True)
+        for model in PACKS[pack]:
+            entry = manager.entry(model)
+            size = _files_bytes(entry)
+            if manager.store.quick_check(entry):
+                steps.append(InstallStep(entry, "installed", 0, 0))
+            elif manager.store.installed(entry) is None and manager.store.files_present(entry):
+                steps.append(InstallStep(entry, "local", 0, 0, manager.store.model_dir(entry), True))
+            elif (found := known_local_copy(entry)) is not None:
+                shared = _is_ollamas(entry, found) and os.stat(found).st_dev == os.stat(manager.store.root).st_dev
+                steps.append(InstallStep(entry, "local", 0, 0 if shared else size, found, shared))
+            else:
+                steps.append(InstallStep(entry, "download", _download_bytes(entry), size))
+        free = shutil.disk_usage(manager.store.root).free
+    except (ModelStoreError, OSError) as error:
+        raise ModelManagerError(f"Syami's model folder can't be used: "
+                                f"{error if isinstance(error, ModelStoreError) else type(error).__name__}.") from error
     return InstallPlan(pack, tuple(steps), free)
+
+
+def _download_bytes(entry: CatalogEntry) -> int:
+    return entry.source.get("archive_size") or _files_bytes(entry)
+
+
+def _is_ollamas(entry: CatalogEntry, path: Path) -> bool:
+    return entry.single_file and path == ollama_blob(entry)
 
 
 def source_url(entry: CatalogEntry) -> tuple[str, str, int | None]:
@@ -109,7 +142,7 @@ def source_url(entry: CatalogEntry) -> tuple[str, str, int | None]:
         return f"https://registry.ollama.ai/v2/{name}/blobs/{digest}", digest.split(":", 1)[1], entry.files[0].size
     if kind == "llama_cpp_release":
         return (f"https://github.com/ggml-org/llama.cpp/releases/download/{source['build']}/{source['archive']}",
-                source["archive_sha256"], None)
+                source["archive_sha256"], source.get("archive_size"))
     raise ModelManagerError(f"{entry.name} has no direct download in the catalog.")
 
 
@@ -153,42 +186,79 @@ def _hugging_face(entry: CatalogEntry, folder: Path, fetch: Callable, progress: 
 def run_install(manager: ModelManager, plan: InstallPlan, progress: Progress | None = None,
                 cancel: threading.Event | None = None, *, fetch: Callable = download,
                 hugging_face: Callable = _hugging_face) -> list[CatalogEntry]:
-    """Do the plan; the entries installed now. Raises ModelManagerError with a plain reason."""
+    """Do the plan; the entries installed now. Raises ModelManagerError with a plain reason when nothing was started,
+    and InstallIncomplete when some pieces failed: those that succeeded stay installed."""
     if plan.free_bytes < plan.needed_bytes:
         raise ModelManagerError(f"Not enough free space: this needs about {plan.needed_bytes / 1e9:.1f} GB free and "
                                 f"there is {plan.free_bytes / 1e9:.1f} GB. Free some space and try again.")
     staging = manager.store.root.parent / "downloads"
-    done = []
-    for step in plan.steps:
-        if step.how == "installed":
-            continue
+    done: list[CatalogEntry] = []
+    failed: list[tuple[CatalogEntry, str]] = []
+    cancelled = False
+    todo = sorted((step for step in plan.steps if step.how != "installed"), key=lambda step: step.how != "local")
+    for step in todo:
         entry = step.entry
-        staged: Path | None = None
+        if cancelled:
+            failed.append((entry, "Not started."))
+            continue
         try:
-            if step.how == "local":
-                source = known_local_copy(entry)
-                if source is None:
-                    raise ModelManagerError(f"The copy of {entry.name} on this computer is gone; run the install again.")
-            elif entry.source.get("kind") == "huggingface":
-                source = staged = hugging_face(entry, staging / entry.id, fetch, progress, cancel)
-            else:
-                url, sha256, size = source_url(entry)
-                if entry.source.get("kind") == "llama_cpp_release":
-                    archive = fetch(url, staging / entry.source["archive"], sha256=sha256, size=size,
-                                    progress=progress, cancel=cancel)
-                    source = staged = _extract(archive, entry, staging / entry.id)
-                    archive.unlink()
-                else:
-                    source = staged = fetch(url, staging / f"{entry.id}.{entry.files[0].path.rsplit('.', 1)[-1]}",
-                                            sha256=sha256, size=size, progress=progress, cancel=cancel)
-            manager.store.import_model(entry, Path(source), progress, cancel)
-        except DownloadError as error:
-            raise ModelManagerError(str(error)) from error
-        except ModelManagerError:
-            raise
-        except Exception as error:  # the store's own errors carry a plain message
-            raise ModelManagerError(str(error) or type(error).__name__) from error
-        if staged is not None:
-            shutil.rmtree(staged) if staged.is_dir() else staged.unlink(missing_ok=True)
-        done.append(entry)
+            if step.how != "local" or not _from_this_computer(manager, step, progress, cancel):
+                _from_the_network(manager, entry, staging, progress, cancel, fetch, hugging_face)
+            if not manager.store.quick_check(entry):
+                raise ModelStoreError(f"{entry.name} isn't complete after installing it. Run the install again.")
+        except (DownloadCancelled, ImportCancelled) as error:
+            cancelled = True
+            failed.append((entry, str(error)))
+        except Exception as error:  # the downloader's and the store's own errors carry a plain message
+            plain = isinstance(error, (DownloadError, ModelStoreError, ModelManagerError))
+            failed.append((entry, str(error) if plain else f"Something went wrong ({type(error).__name__})."))
+            logger.warning("Install of %s failed (%s).", entry.id, type(error).__name__)
+        else:
+            done.append(entry)
+            logger.info("Installed %s (%s).", entry.id, step.how)
+    if failed:
+        raise InstallIncomplete(done, failed, cancelled)
     return done
+
+
+def _from_this_computer(manager: ModelManager, step: InstallStep, progress: Progress | None,
+                        cancel: threading.Event | None) -> bool:
+    """Import the copy the plan found, or the next one if it fails its check. False: none is usable, so download it."""
+    entry = step.entry
+    tried: list[Path] = []
+    for source in (step.source, known_local_copy(entry)):
+        if source is None or source in tried:
+            continue
+        tried.append(source)
+        try:
+            manager.store.import_model(entry, source, progress, cancel, link=_is_ollamas(entry, source))
+            return True
+        except ImportCancelled:
+            raise
+        except (ModelStoreError, OSError) as error:
+            logger.warning("A local copy of %s was not used (%s).", entry.id, type(error).__name__)
+    return False
+
+
+def _from_the_network(manager: ModelManager, entry: CatalogEntry, staging: Path, progress: Progress | None,
+                      cancel: threading.Event | None, fetch: Callable, hugging_face: Callable) -> None:
+    """Download `entry`, import it, then delete the downloaded copy. Stopped or failed on the way, what was downloaded
+    stays for the next run."""
+    archive: Path | None = None
+    if shutil.disk_usage(manager.store.root).free < _download_bytes(entry) + _files_bytes(entry) + MARGIN:
+        raise ModelManagerError(f"Not enough free space to download {entry.name}.")
+    if entry.source.get("kind") == "huggingface":
+        staged = hugging_face(entry, staging / entry.id, fetch, progress, cancel)
+    else:
+        url, sha256, size = source_url(entry)
+        if entry.source.get("kind") == "llama_cpp_release":
+            archive = fetch(url, staging / entry.source["archive"], sha256=sha256, size=size, progress=progress,
+                            cancel=cancel)
+            staged = _extract(archive, entry, staging / entry.id)
+        else:
+            staged = fetch(url, staging / f"{entry.id}.{entry.files[0].path.rsplit('.', 1)[-1]}", sha256=sha256,
+                           size=size, progress=progress, cancel=cancel)
+    manager.store.import_model(entry, Path(staged), progress, cancel)
+    shutil.rmtree(staged) if staged.is_dir() else staged.unlink(missing_ok=True)
+    if archive is not None:
+        archive.unlink(missing_ok=True)

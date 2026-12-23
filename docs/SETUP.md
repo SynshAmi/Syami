@@ -84,7 +84,11 @@ Find photos by what they show (`photos of a beach`, `similar to 3`). It uses CLI
 
 With it, Syami understands free-form requests ("could you put the first two into my Pictures folder", Hinglish included), plain-words organising, style instructions, custom personalities and short general questions. Everything it proposes goes through the same checks and preview; it cannot change files on its own.
 
-`setup.cmd` offers it at its step 6. To add it later, type `/models install language` in a session (or `syami models install language`). It is two pieces, both installed together: the llama.cpp engine (release b12774, MIT licence) and the Qwen3.5 4B model (Apache-2.0). The download is about 2.7 GB; installing needs about 6 GB free for a while (2.7 GB afterwards). Syami asks for `yes` first, checks every file against its pinned checksum, and finishes with a test request. A copy you already have (for example in Ollama, after `ollama pull qwen3.5:4b`) is used instead of downloading it again. `/models` shows what is installed.
+`setup.cmd` offers it at its step 6. To add it later, type `/models install language` in a session (or `syami models install language`). It is two pieces, both installed together: the llama.cpp engine (release b12774, MIT licence) and the Qwen3.5 4B model (Apache-2.0). The download is about 2.7 GB; installing needs about 6 GB free for a while (2.7 GB afterwards). Syami asks for `yes` first, checks every file against its pinned checksum, and finishes with a test request. `/models` shows what is installed.
+
+- **A copy you already have is used.** Before downloading, Syami looks in its own model folder, then in Ollama's (after `ollama pull qwen3.5:4b`), then in the Hugging Face cache, for exactly this model file, and checks it. Ollama's file is shared, so it takes no more space, when both are on the same drive and the drive allows it (NTFS does); otherwise it is copied. Syami only reads Ollama's file. Removing the model from Ollama or from Syami leaves the other's working, and the space is free again once both are gone. A copy that fails its check is left as it is, and the model is downloaded instead. The engine isn't looked for in Ollama: it is always downloaded (about 24 MB).
+- **Each piece is installed on its own.** If one fails, Syami names it, says why, and keeps the other. The language model counts as ready only when both are there and complete.
+- **Running it again does only the rest.** It continues an unfinished download and replaces only a piece that is missing or damaged. `/models verify` checks every file in full; `/models` then marks a damaged one.
 
 **Default:** once installed, the model is **on** when the computer has more than 8 GB of RAM and **off** at 8 GB or less. `/llm off` or `/llm on` in a session saves your choice, which then always wins. It loads on the first request that needs it (expect 20–40 s for the first answer on a laptop CPU, then a few seconds per request), and unloads after 10 idle minutes. `/llm status` and `/llm test` check it.
 
@@ -130,12 +134,13 @@ Everything Syami creates is in one data folder, `%LOCALAPPDATA%\Syami` (or `SYAM
 |---|---|
 | `syami.db` | SQLite: the authoritative record of files, workspaces, exclusions, the task journal and history |
 | `lancedb\` | Text chunks, filename rows and their vectors (derived; rebuildable from SQLite and the files) |
-| `models\` | Syami's verified copies of imported models and `manifest.json` |
+| `models\` | The models Syami verified and installed, and `manifest.json` |
+| `downloads\` | Unfinished model downloads, kept so the next install continues them |
 | `settings.json` | Settings, preferences, saved personality |
 | `logs\syami.log` | The log: counts, states and error types. By rule it holds no document text, searches, conversation text, model prompts or outputs, and no full private paths |
 | `tasks.lock` | Present while a session can run file tasks (one session at a time) |
 
-Outside it: the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for the downloaded search and visual models, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
+Outside it (read only, when a model you already have is used): the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for the downloaded search and visual models, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
 
 Syami always excludes system and program folders, application data (including `%LOCALAPPDATA%` and `%TEMP%`), its own data folder, credentials and secret files. So folders you want to test with must live elsewhere (for example in your user folder).
 
@@ -192,7 +197,8 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | A folder is not indexed ("always excluded for safety") | `/exclusions why <path>` names the rule. System, program and application-data folders cannot be indexed. |
 | A file you know exists isn't found by words | Files Syami cannot read (unsupported type, damaged file) are found by their name, not their contents: words of the name, `name:<part of name>` or the exact file name. Their names join search after the other files are read; until then, the exact file name works. `/status` counts them. |
 | `photos of …` says visual search is unavailable | `/models install visual` (4.1); pictures are prepared in the background, so give it a minute. |
-| A model install stopped ("interrupted", "Check the network") | Run the same install again (`/models install language` or `visual`): the download continues where it stopped. A file that doesn't match its published checksum is deleted, never installed. |
+| A model install stopped or says "Not ready" | It names each piece, whether it is installed, and why one failed. Run the same install again (`/models install language` or `visual`): it keeps what is installed and continues the download. A download that doesn't match its published checksum is deleted, never installed. |
+| A model download failed: what the reason means | "Name couldn't be looked up": no internet connection or a DNS problem. "Refused", "blocked", "didn't answer": a firewall, proxy or security software, or the site is down. "Security certificate couldn't be verified": check this computer's date and time; security software or a work or school network that inspects secure connections can also cause it, because Syami trusts only the public certificate authorities. Then import a copy you downloaded yourself (4.2, *Advanced*). Each attempt and its reason are in `logs\syami.log`. |
 | No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. Copies set up before 2026-12-16 also lacked the OCR packages (D-131): run `setup.cmd` again. In both cases, remove the folder from Syami and add it back (`/folders remove`, `/folders add`; your files are not touched) to have its pictures and scans read. |
 | A delete or move to another drive is refused | The preview says why: not an NTFS fixed drive, the Recycle Bin is off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |
 | A task stopped part-way | `/history` shows what was done; `/undo <#>` reverses the completed steps; an interrupted move to another drive is finished with `/finish <#>`. Syami also recovers interrupted tasks at start-up. |

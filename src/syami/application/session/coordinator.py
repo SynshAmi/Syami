@@ -396,6 +396,9 @@ class ModelsInstalled:
     installed: tuple  # CatalogEntry
     healthy: bool | None = None
     note: str = ""
+    kept: tuple = ()  # CatalogEntry: pieces that were already installed (when `failed` lists others)
+    failed: tuple = ()  # (CatalogEntry, reason): pieces that could not be installed; the pack is not ready
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)
@@ -3211,13 +3214,19 @@ class SessionCoordinator:
 
     def _install(self, plan) -> Outcome:
         """Download, verify and import a pack (D-129), then check that it works."""
-        from syami.application.models.installer import run_install
+        from syami.application.models.installer import InstallIncomplete, run_install
         from syami.application.models.manager import ModelManagerError
 
         manager = self._manager()
         manager._cancel.clear()
         try:
+            if plan.pack == "language" and self.llm is not None:
+                self.llm.unload()  # a damaged engine can't be replaced while it runs
             installed = run_install(manager, plan, self.progress, manager._cancel)
+        except InstallIncomplete as error:
+            return ModelsInstalled(plan.pack, tuple(error.installed), None, "",
+                                   tuple(s.entry for s in plan.steps if s.how == "installed"),
+                                   tuple(error.failed), error.cancelled)
         except ModelManagerError as error:
             return Message("model_error", {"reason": str(error)}, error=True)
         healthy, note = self._health(plan.pack)
