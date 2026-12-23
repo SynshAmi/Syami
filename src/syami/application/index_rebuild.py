@@ -32,6 +32,7 @@ from syami.application.index_registry import (
 from syami.domain.document import CONTENT_INDEXED_EXTENSIONS, ContentState, ExtractionStatus
 from syami.domain.phrases import fold
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.documents.isolation import ProcessingStopped
 from syami.infrastructure.runtime import test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, guard_for_database
 from syami.infrastructure.runtime.paths import LANCEDB_DIRNAME
@@ -301,6 +302,8 @@ def _prepare_build(db_path, build: IndexRecord, store: LanceDBVectorStore, servi
                                                              earlier["filename_version"]))
         except StoragePressure:
             return "storage"
+        except ProcessingStopped:
+            return "stopped"  # Syami is closing: nothing recorded, the file stays due
         except Exception as error:
             if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)
@@ -340,6 +343,8 @@ def _build_one(db_path, build: IndexRecord, store: LanceDBVectorStore, service: 
             version = store.write_document(document_id, prepared.document_record, prepared.chunk_records)
         except StoragePressure:
             return "storage"  # nothing recorded: the file stays due and is built after a fresh space check
+        except ProcessingStopped:
+            return "stopped"
         except Exception as error:
             if not uses_no_attempt(error):
                 return _record_build_failure(connection, build, document_id, error)

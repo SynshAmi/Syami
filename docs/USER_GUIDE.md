@@ -50,9 +50,20 @@ Windows may show the files without their endings: **setup** installs Syami and i
 | To | Do |
 |---|---|
 | Start | `syami lockin` in any terminal, or double-click `syami.cmd` in the Syami folder |
-| Leave | `/quit`, or Ctrl+C twice on an empty line |
+| Leave | `/quit`, or Ctrl+C twice on an empty line ([while files are being prepared](#leaving-while-files-are-being-prepared), Syami asks first) |
 | Clear the screen | `/clear`, or just `cls` or `clear` (nothing else is lost) |
-| See what's going on | `/status` |
+| See what's going on | `/status` |
+
+### Leaving while files are being prepared
+
+Syami prepares files only while it is open: there is no background program. If you leave while this window is preparing files, it asks:
+
+- **Enter** keeps Syami open until your files are ready, then closes it. Ctrl+C brings the question back. If the rest can't be prepared now (too little free space, a drive that isn't connected), Syami says so and closes.
+- **STOP** stops now and closes, usually within a few seconds. What is ready stays ready. A long file it was in the middle of is started again the next time you open Syami, and everything else continues where it was.
+
+Pressing Ctrl+C at the question does the same as STOP. Pressing it again while Syami is stopping, or closing the terminal window, ends it at once; the next start checks and repairs what was in progress.
+
+It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window is doing it: that one goes on by itself, and closing this one doesn't stop it.
 
 Leaving finishes what Syami is doing in the background first, so it can continue next time. The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
 
@@ -137,15 +148,15 @@ If a request is genuinely ambiguous, Syami asks a numbered question; answer with
 ## 6. Understanding results
 
 ```text
-R1 · Validation · 2 matches + 32 weaker
+R1 · Validation · 2 matches
 Best match: kalman_filter_notes.txt (all your words, including its name, a passage close in meaning)
  #   Name                          Folder                             Type   Modified     Match
  1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
  2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
-32 weaker matches not shown. more shows the first 5.
+more also shows files that match less closely.
 ```
 
-- **How many results:** every match backed by evidence is there, 5 to a page. The line below the list says where you are (`Showing 1–5 of 34 matches.`); `next` and `previous` turn the page. Weaker files are never added to fill a page: `next` stops at the last match, and `more` goes on to the weaker ones. Numbers run through all pages, so `details 12` or `exclude 7` works whichever page is shown. Lists by file details (`show me all pdfs`) come 10 at a time. `syami search` outside a session prints every match at once.
+- **How many results:** every match backed by evidence is there, 5 to a page. The line below the list says where you are (`Showing 1–5 of 34 matches.`); `next` and `previous` turn the page. Files that match less closely are never added to fill a page, and never counted: `next` stops at the last match, and `more` goes on to them, labelled as weaker. Numbers run through all pages, so `details 12` or `exclude 7` works whichever page is shown. Lists by file details (`show me all pdfs`) come 10 at a time. `syami search` outside a session prints every match at once.
 
 - **Best match** (above the list) names the top result and the evidence for it, in plain words.
 - **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session. `/clear` only clears the screen, so the numbers go on and old ones stay valid.

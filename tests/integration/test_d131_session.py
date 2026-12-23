@@ -252,13 +252,13 @@ def test_the_first_page_has_no_weaker_files_and_more_shows_them(tmp_path, syami_
     try:
         _, found = say(session, "kalman filter")
         text = shown(found)
-        assert "1 match + 14 weaker" in text and text.count("other") == 0  # D-132: never padded
-        assert "14 weaker matches not shown. more shows the first 5." in text
+        assert "1 match\n" in text and "14" not in text and text.count("other") == 0  # D-132: never padded
+        assert "more also shows files that match less closely." in text
         _, refused = say(session, "next")  # D-133: weaker files only when asked for with `more`
-        assert refused.code == "no_more_matches" and refused.data["weaker"] == 14
+        assert refused.code == "no_more_matches" and refused.data == {"handle": "R1", "matches": 1}
         _, rest = say(session, "more")
         assert rest.start == 1 and shown(rest).count("other") == 5 and "Weaker matches" in shown(rest)
-        assert "Showing 2–6 of 15. next or previous turns the page." in shown(rest)
+        assert "Showing 2–6. next or previous turns the page." in shown(rest)
         _, _ = say(session, "next")
         _, last = say(session, "more")
         assert last.start == 11 and shown(last).count("other") == 4
@@ -282,8 +282,8 @@ def test_matches_come_five_to_a_page_and_paging_changes_nothing_else(tmp_path, s
         _, found = say(session, "kalman filter")
         items = found.result_set.items
         text = shown(found)
-        assert "14 matches + 1 weaker" in text and "Showing 1–5 of 14 matches. next turns the page." in text
-        assert "not shown" not in text and "cake.txt" not in text and len(set(re.findall(r"k\d+\.md", text))) == 5
+        assert "14 matches\n" in text and "weaker" not in text and "Showing 1–5 of 14 matches. next turns the page." in text
+        assert "less closely" not in text and "cake.txt" not in text and len(set(re.findall(r"k\d+\.md", text))) == 5
         assert say(session, "previous")[1].code == "first_page"
         _, second = say(session, "next")
         assert second.start == 5 and second.result_set is found.result_set  # the same set, in the same order
@@ -296,14 +296,14 @@ def test_matches_come_five_to_a_page_and_paging_changes_nothing_else(tmp_path, s
         _, third = say(session, "next")
         text = shown(third)
         assert "Showing 11–14 of 14 matches. previous turns the page." in text and "cake.txt" not in text
-        assert "1 weaker match not shown. more shows it." in text
+        assert "more also shows files that match less closely." in text
         assert say(session, "next")[1].code == "no_more_matches"
         _, weaker = say(session, "more")
         assert weaker.start == 14 and "cake.txt" in shown(weaker)
         assert [say(session, "previous")[1].start for _ in range(3)] == [10, 5, 0]
         say(session, "next")
         _, narrowed = say(session, "exclude 1")  # counted again, from its own first page; the other set is kept
-        assert narrowed.start == 0 and "13 matches + 1 weaker" in shown(narrowed)
+        assert narrowed.start == 0 and "13 matches\n" in shown(narrowed)
         assert [r.document_id for r in narrowed.result_set.items] == [r.document_id for r in items[1:]]
         assert say(session, "details R1.12")[1].result.document_id == items[11].document_id
         assert say(session, "next")[1].result_set.handle == "R2"
@@ -327,7 +327,38 @@ def test_a_one_shot_search_prints_every_match(tmp_path, syami_home):
         render_search(make_console(file=buffer, width=140, color_system=None), say(session, "kalman filter")[1], paged=False)
         text = buffer.getvalue()
         assert len(set(re.findall(r"k\d\.md", text))) == 7 and "cake.txt" not in text
-        assert "1 weaker match not shown." in text and "next" not in text and "more shows" not in text
+        assert "7 matches\n" in text and "weaker" not in text and "next" not in text and "more also" not in text
+    finally:
+        session.shutdown(timeout=30)
+
+
+def test_only_weak_files_are_not_counted_as_matches_here_or_in_other_workspaces(tmp_path, syami_home, caplog):
+    """After v1.0.0: "no matches, 14 weaker" and "14 possible matches in other workspaces" were only nearest files."""
+    here, there = tmp_path / "Here", tmp_path / "There"
+    here.mkdir(), there.mkdir()
+    for n in range(14):
+        (there / f"other{n}.md").write_text(f"recipe number {n} with sugar", encoding="utf-8")
+    session = make_session(syami_home, [here, there])
+    from syami.application import workspaces as ws
+    from syami.application.session.coordinator import confident_first
+
+    first = ws.create_workspace(session.db_path, "First", [str(here)])
+    ws.set_active(session.db_path, first)
+    try:
+        with caplog.at_level("INFO"):
+            _, nothing = say(session, "quantum chromodynamics md files")
+        text = shown(nothing)
+        assert not nothing.result_set.items and nothing.elsewhere == () and "possible match" not in text
+        assert "/search all" in text and session.pending_confirmation() is None
+        assert "quantum" not in caplog.text and "Search: 0 matches, 0 weaker." in caplog.text
+        _, closest = say(session, "/search all quantum chromodynamics")
+        text = shown(closest)
+        assert "no confident match" in text and "probably unrelated" in text and "Showing 1–3. next turns" in text
+        assert "14" not in text and "weaker" not in text
+        _, real = say(session, "sugar md files")
+        assert real.elsewhere == (("Work", 14),) and "14 possible matches in other workspaces" in shown(real)
+        ranked = session._searcher(None).search("quantum chromodynamics", answers={}, broader=False)
+        assert [r.document_id for r in confident_first(ranked).results] == [r.document_id for r in closest.result_set.items]
     finally:
         session.shutdown(timeout=30)
 
