@@ -53,8 +53,8 @@ Windows may show the files without their endings: **setup** installs Syami and i
 | Start | `syami lockin` in any terminal, or double-click `syami.cmd` in the Syami folder |
 | Leave | `/quit`, or Ctrl+C twice on an empty line ([while files are being prepared](#leaving-while-files-are-being-prepared), Syami asks first) |
 | Clear the screen | `/clear`, or just `cls` or `clear` (nothing else is lost) |
-| See what's going on | `/status` |
-
+| See what's going on | `/status` |
+
 ### Leaving while files are being prepared
 
 Syami prepares files only while it is open: there is no background program. If you leave while this window is preparing files, it asks:
