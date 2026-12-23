@@ -252,7 +252,8 @@ def _close(console: Console, coordinator: SessionCoordinator, timeout: float = 3
     interrupted = _closing_state(coordinator) == "indexing"
     try:
         if coordinator.lane is not None and coordinator.lane.busy:
-            with console.status("Stopping at a safe point...", spinner="dots", spinner_style="brand"):
+            with console.status(f"Stopping at a safe point. If the current step takes longer than {timeout:.0f} seconds, "
+                                "Syami closes anyway and does that step again next time.", spinner="dots", spinner_style="brand"):
                 stopped = coordinator.shutdown(timeout=timeout)
         else:
             stopped = coordinator.shutdown(timeout=timeout)

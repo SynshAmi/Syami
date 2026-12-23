@@ -220,11 +220,26 @@ class DocumentProcessingService:
         if tell_extractor is not None:
             tell_extractor(stopping)
 
-    def _embed(self, texts: list[str]) -> list[list[float]]:
+    def _left_out(self, document_id: int) -> bool:
+        """Whether the document left the index since it was claimed (an exclusion, a removed folder), also through
+        another window: nothing more is read, embedded or written for it."""
+        connection = get_connection(self._db_path)
+        try:
+            return connection.execute("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NOT NULL",
+                                      (document_id,)).fetchone() is not None
+        finally:
+            connection.close()
+
+    def _check_included(self, document_id: int) -> None:
+        if self._left_out(document_id):
+            raise AttemptRejected(f"document {document_id}: removed from the index while it was read")
+
+    def _embed(self, texts: list[str], document_id: int) -> list[list[float]]:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), EMBED_SLICE):
             if self._stopping():
                 raise ProcessingStopped
+            self._check_included(document_id)
             vectors.extend(self._embedder.embed_chunks(texts[start:start + EMBED_SLICE]))
         return vectors
 
@@ -258,7 +273,8 @@ class DocumentProcessingService:
         connection = get_connection(self._db_path)
         try:
             marks = ", ".join("?" * len(document_ids))
-            rows = connection.execute(f"SELECT id, path FROM documents WHERE id IN ({marks})", document_ids).fetchall()
+            rows = connection.execute(f"SELECT id, path FROM documents WHERE id IN ({marks}) AND deleted_at IS NULL",
+                                      document_ids).fetchall()
         finally:
             connection.close()
         paths = {row["id"]: row["path"] for row in rows}
@@ -272,7 +288,7 @@ class DocumentProcessingService:
             except (CloudOnlyFile, OSError):
                 continue
             self._ahead[document_id] = (path, _stat_fingerprint(path))
-            submit(document_id, path)
+            submit(document_id, path, lambda document_id=document_id: not self._left_out(document_id))
             submitted += 1
         return submitted
 
@@ -367,7 +383,7 @@ class DocumentProcessingService:
         # One model call per document: the new chunk texts and, unless its stored vector is reused, the filename
         # text (a separate call cost one more model pass per file, about 6 ms measured).
         texts = missing if name_reused or not name_text else missing + [name_text]
-        vectors = self._embed(texts)
+        vectors = self._embed(texts, document["id"])
         fresh = dict(zip(missing, vectors[:len(missing)]))
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
@@ -395,6 +411,7 @@ class DocumentProcessingService:
 
         # The chunks must describe the content SQLite records. If the file changed after the scan
         # hashed it, the extracted text is newer than that hash: write nothing (retried later).
+        self._check_included(document["id"])  # the check below opens the file again
         if self._hash_file(document["path"]) != expected:
             raise FileChangedDuringProcessing(
                 "the file changed after it was scanned; it will be processed after the next scan")

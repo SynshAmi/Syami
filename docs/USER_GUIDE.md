@@ -60,7 +60,7 @@ Windows may show the files without their endings: **setup** installs Syami and i
 Syami prepares files only while it is open: there is no background program. If you leave while this window is preparing files, it asks:
 
 - **Enter** keeps Syami open until your files are ready, then closes it. Ctrl+C brings the question back. If the rest can't be prepared now (too little free space, a drive that isn't connected), Syami says so and closes.
-- **STOP** stops now and closes, usually within a few seconds. What is ready stays ready. A long file it was in the middle of is started again the next time you open Syami, and everything else continues where it was.
+- **STOP** stops now and closes, usually within a few seconds and after 30 seconds at most. If the current step isn't finished by then (a very large file, a slow drive), Syami closes anyway, says so, and does that step again next time. What is ready stays ready. A long file it was in the middle of is started again the next time you open Syami, and everything else continues where it was.
 
 Pressing Ctrl+C at the question does the same as STOP. Pressing it again while Syami is stopping, or closing the terminal window, ends it at once; the next start checks and repairs what was in progress.
 
@@ -290,7 +290,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 /exclusions why D:\Projects\app\node_modules   which rule leaves a path out
 ```
 
-- **An exclusion works at once.** The files it covers leave searches, photo search, lists, duplicate and clean-up suggestions, and file counts straight away, and Syami stops reading them. If one is being read at that moment, the result is thrown away. Syami then deletes what it had stored about them at the end of its current background work.
+- **An exclusion works at once.** The files it covers leave searches, photo search, lists, duplicate and clean-up suggestions, and file counts straight away, in every window. Syami opens no more of them, with one exception: a file it is already opening or reading at that moment may be read to its end (up to four files, as Syami reads several at once). What it read is thrown away and never becomes searchable. If you add the exclusion while another window is working, a duplicate search or other request already running there finishes with the rules it started with. What Syami had stored about the files can't be found any more, and is deleted at the end of its current background work.
 - **Your files are never touched:** excluding one doesn't move, change or delete it.
 - **With `-w`, only this workspace leaves it out.** Other workspaces that include the file keep it, and `/search all` still finds it for them. When the last workspace that includes a file leaves it out or is removed, the file leaves the index too.
 - **Left-out folders still show in `list folders`**, marked "left out by an exclusion", because they are still on your disk. Syami just doesn't look inside or search them.

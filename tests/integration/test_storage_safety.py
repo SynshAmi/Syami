@@ -295,7 +295,7 @@ def test_image_encoding_is_guarded(env, disk):
         model_id = "clip-test"
         calls = 0
 
-        def encode_images(self, paths):
+        def encode_images(self, paths, wanted=None):
             Encoder.calls += 1
             return [(p, [0.0] * 4, None) for p in paths]
 

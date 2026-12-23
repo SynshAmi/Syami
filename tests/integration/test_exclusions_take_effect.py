@@ -7,6 +7,7 @@ import io
 import itertools
 import os
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -376,9 +377,9 @@ def test_an_image_left_out_while_it_is_encoded_gets_no_vector(env):
     ws.adopt_unowned_folders(env.db)
 
     class ExcludesMeanwhile(FakeEncoder):
-        def encode_images(self, paths):
+        def encode_images(self, paths, wanted=None):
             add_user_exclusion(env.db, str(env.root / "Private"))
-            return super().encode_images(paths)
+            return super().encode_images(paths)  # opened already: `wanted` was asked before the rule
 
     encode_pending(env.db, ExcludesMeanwhile())
     connection = get_connection(env.db)
@@ -386,3 +387,205 @@ def test_an_image_left_out_while_it_is_encoded_gets_no_vector(env):
         assert connection.execute("SELECT COUNT(*) FROM image_vectors").fetchone()[0] == 1
     finally:
         connection.close()
+
+
+# --- which files are still opened, and what reaches the disk, once a rule is saved ------------------------------------
+
+@pytest.fixture
+def opened(monkeypatch):
+    """Every time a file under a Private folder is opened: sent to an extraction process, or hashed."""
+    from syami.application.documents import processing
+    from syami.infrastructure.documents.isolation import IsolatedExtractor
+
+    log, extract, digest_of = [], IsolatedExtractor.__call__, processing.calculate_file_hash
+
+    def extracting(self, document_id, source_path):
+        if "private" in source_path.lower():
+            log.append(("read", os.path.basename(source_path)))
+        return extract(self, document_id, source_path)
+
+    def hashing(path):
+        if "private" in str(path).lower():
+            log.append(("hash", os.path.basename(path)))
+        return digest_of(path)
+    monkeypatch.setattr(IsolatedExtractor, "__call__", extracting)
+    monkeypatch.setattr(processing.DocumentProcessingService.__init__, "__defaults__", tuple(
+        hashing if value is digest_of else value for value in processing.DocumentProcessingService.__init__.__defaults__))
+    return log
+
+
+@pytest.mark.parametrize("window", ["same", "second"])
+def test_files_waiting_their_turn_are_not_opened_once_a_rule_is_saved(many, syami_home, opened, monkeypatch, window):
+    """A claimed batch is extracted ahead: what waits for a free process when the rule is saved must not be read."""
+    monkeypatch.setenv("SYAMI_EXTRACTION_WORKERS", "1")
+    from syami.infrastructure.documents.isolation import IsolatedExtractor
+
+    counted = IsolatedExtractor.__call__
+
+    def slow(self, document_id, source_path):
+        result = counted(self, document_id, source_path)
+        time.sleep(0.2)
+        return result
+    embedding, go_on = threading.Event(), threading.Event()
+
+    class Waits(BagOfWordsEmbedder):  # the first file is being embedded while the rest of its batch is extracted
+        def embed_chunks(self, texts):
+            embedding.set()
+            assert go_on.wait(60)
+            return super().embed_chunks(texts)
+    monkeypatch.setattr(IsolatedExtractor, "__call__", slow)
+    db = syami_home / "syami.db"
+    owner = SessionCoordinator(db, embedder=Waits(), owner_retry_seconds=0.5)
+    other = SessionCoordinator(db, embedder=BagOfWordsEmbedder(), owner_retry_seconds=0.5)
+    owner.start()
+    try:
+        owner.create_workspace("One", [str(many)])
+        assert embedding.wait(60) and wait_for(lambda: opened)
+        window_used = owner
+        if window == "second":
+            other.start()
+            assert other.observing
+            window_used = other
+        else:  # the owner's own command waits for the file being prepared, then saves the rule
+            threading.Timer(1.0, go_on.set).start()
+        turn(window_used, f"/exclusions add {many / 'Private'}")
+        at_change = len(opened)
+        time.sleep(3)  # long enough to extract the whole batch
+        go_on.set()
+        assert wait_for(lambda: owner.pending_work() == 0 and not owner.lane.busy)
+        after = opened[at_change:]
+        assert len(after) <= 1, after  # at most the one whose turn came as the rule was saved
+        assert live(db) == {"ok.txt"}
+    finally:
+        go_on.set()
+        other.shutdown(15)
+        owner.shutdown(15)
+
+
+def _one_claimed(shared):
+    """A service, worker and one claimed file in Docs, the rest of the folder left out."""
+    from syami.application.documents.processing import DocumentProcessingService
+    from syami.application.documents.worker import DocumentProcessingWorker
+    from syami.application.index_registry import ensure_registry
+
+    db, root = shared
+    for path in ("Docs/Deep/b.txt", "Docs/cache.old/c.txt", "Docs/x.old", "Other/d.txt", "e.txt"):
+        (root / path).unlink()
+    ws.create_workspace(db, "One", [str(root)])
+    ws.sync_scan_scopes(db, None)
+    ensure_registry(db)
+    scan(db)
+    return db, root, DocumentProcessingService, DocumentProcessingWorker
+
+
+@pytest.mark.parametrize("publisher", ["batched", "single"])
+@pytest.mark.parametrize("moment", ["extracted", "embedded"])
+def test_a_file_left_out_while_it_is_prepared_goes_no_further(shared, publisher, moment):
+    """Read already when the rule is saved: not embedded (if not yet), not opened again, never written to the index."""
+    from syami.application.index_registry import active_store
+
+    db, root, Service, Worker = _one_claimed(shared)
+    hashes, embedded = [], []
+
+    def leave_out():
+        add_user_exclusion(db, str(root / "Docs"))
+
+    class Embedder(BagOfWordsEmbedder):
+        def embed_chunks(self, texts):
+            embedded.append(texts)
+            if moment == "embedded":
+                leave_out()
+            return super().embed_chunks(texts)
+
+    def hasher(path):
+        hashes.append(path)
+        return hashlib.sha256(open(path, "rb").read()).hexdigest()
+    service = Service(embedder=Embedder(), db_path=db, file_hasher=hasher)
+    if moment == "extracted":
+        chunk = service._chunker.chunk
+
+        def chunking(processed):
+            leave_out()
+            return chunk(processed)
+        service._chunker.chunk = chunking
+    before = len(hashes)
+    store = active_store(db)
+    stats = Worker(service, db_path=db, publisher=publisher).run_once()
+    assert stats["completed"] == 0 and stats["failed"] == 0
+    assert len(embedded) == (1 if moment == "embedded" else 0)
+    assert len(hashes) - before <= 1  # the hash taken before the rule, not the check after it
+    assert not store.version_summary() and live(db) == set()
+
+
+def test_a_prepared_file_left_out_before_its_batch_is_written_is_never_written(shared, monkeypatch):
+    from syami.application.index_registry import active_store
+    from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+
+    db, root, Service, Worker = _one_claimed(shared)
+    (root / "Other" / "d.txt").write_text("kept")
+    scan(db)
+    written = []
+    append = LanceDBVectorStore.append_rows
+    monkeypatch.setattr(LanceDBVectorStore, "append_rows", lambda self, table, rows, version: (
+        written.append((table, rows.num_rows)), append(self, table, rows, version))[1])
+    worker = Worker(Service(embedder=BagOfWordsEmbedder(), db_path=db), db_path=db, publisher="batched")
+    worker.publisher._first_result_open = False  # keep both files waiting in the buffer
+    worker.run_once(keep_buffer=True)
+    assert worker.publisher.buffered == 2 and not written
+    add_user_exclusion(db, str(root / "Docs"))
+    stats = worker.flush("test")
+    assert stats["completed"] == 1 and stats["rejected"] == 1
+    assert written == [("chunks", 1), ("filenames", 1)] and len(active_store(db).version_summary()) == 1
+
+
+def test_a_rebuild_drops_a_file_left_out_while_it_is_prepared(shared):
+    from syami.application.index_rebuild import build_step, start_rebuild
+
+    db, root, Service, Worker = _one_claimed(shared)
+    Worker(Service(embedder=BagOfWordsEmbedder(), db_path=db), db_path=db).run_once()
+    start_rebuild(db)
+    service = Service(embedder=BagOfWordsEmbedder(), db_path=db)
+    chunk = service._chunker.chunk
+
+    def chunking(processed):
+        add_user_exclusion(db, str(root / "Docs"))
+        return chunk(processed)
+    service._chunker.chunk = chunking
+    stats = build_step(db, service)
+    assert stats["done"] == 0 and stats["failed"] == 0  # not a failure of the file
+
+
+def test_pictures_later_in_a_batch_are_not_opened_once_a_rule_is_saved(tmp_path, syami_home, monkeypatch):
+    from PIL import Image
+
+    from syami.application.images import encode_pending
+    from syami.infrastructure.vision.encoder import ClipEncoder
+
+    db, root = syami_home / "syami.db", tmp_path / "Pictures"
+    (root / "Private").mkdir(parents=True)
+    for n in range(6):
+        Image.new("RGB", (8, 8), "white").save(root / "Private" / f"p{n}.png")
+    init_db(db)
+    ws.create_workspace(db, "One", [str(root)])
+    ws.sync_scan_scopes(db, None)
+    scan(db)
+    real, seen = Image.open, []
+
+    def opening(path, *args, **kwargs):
+        seen.append(path)
+        if len(seen) == 2:
+            add_user_exclusion(db, str(root / "Private"))
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(Image, "open", opening)
+    encoder = ClipEncoder(folder=tmp_path)
+
+    class Model:
+        @staticmethod
+        def encode(images, **_kwargs):
+            return [[1.0, 0.0]] * len(images)
+    encoder._model = Model()
+    encode_pending(db, encoder)
+    assert len(seen) == 2
+    connection = get_connection(db)
+    assert connection.execute("SELECT COUNT(*) FROM image_vectors").fetchone()[0] == 0
+    connection.close()
