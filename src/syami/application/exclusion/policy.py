@@ -38,6 +38,7 @@ class ExclusionRule:
     description: str
     beside: tuple[str, ...] = ()  # excluded only if one of these (names or globs) is in the same folder
     inside: tuple[str, ...] = ()  # excluded only if one of these exists inside the folder
+    parent_patterns: tuple[str, ...] = ()  # excluded only if the immediate parent folder name matches one of these
     mandatory: bool = False  # a safety exclusion: cannot be switched off (D-094)
     unless: tuple[str, ...] = ()  # names the patterns would match that stay indexable (.env.example)
     at_drive_root: bool = False  # matches only a folder directly under a drive root (C:\Windows)
@@ -72,6 +73,14 @@ DEFAULT_RULES: tuple[ExclusionRule, ...] = (
     ExclusionRule("package_caches", "development", "directory",
                   (".cache", ".npm", ".nuget", ".cargo", ".rustup", ".m2", ".pnpm-store", ".conda"),
                   "Package-manager and tool caches in your user folder (downloaded packages, not your files)"),
+    ExclusionRule("tagged_cache_directories", "generated", "directory", ("*",),
+                  "Cache directories marked with a standard CACHEDIR.TAG file",
+                  inside=("CACHEDIR.TAG",)),
+    ExclusionRule("hidden_tool_output", "generated", "directory", ("cache", "dist", "build"),
+                  "Generated cache, dist and build folders inside a hidden tool directory that holds a config or "
+                  "project file (e.g. .vitepress/cache alongside .vitepress/config.ts)",
+                  beside=("config.*", "*.config.*", "package.json", "pyproject.toml"),
+                  parent_patterns=(".*",)),
     ExclusionRule("game_libraries", "generated", "directory", ("steamapps",),
                   "Installed game content (Steam libraries)"),
     ExclusionRule("windows_shell_files", "generated", "file", ("Thumbs.db", "desktop.ini", "ehthumbs.db"),
@@ -348,6 +357,8 @@ class ExclusionPolicy:
             if not _matches(name, rule.patterns) or (rule.unless and _matches(name, rule.unless)):
                 continue
             if rule.at_drive_root and not _is_drive_root(folder):
+                continue
+            if rule.parent_patterns and not _matches(os.path.basename(folder), rule.parent_patterns):
                 continue
             if rule.beside and not _folder_has(folder, rule.beside):
                 continue

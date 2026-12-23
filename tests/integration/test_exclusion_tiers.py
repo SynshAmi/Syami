@@ -159,3 +159,37 @@ def test_link_detection_covers_every_name_surrogate():
     # OneDrive's own folders are reparse points that are not links: they are walked.
     assert not is_link(cast(Any, FakeEntry(attributes=0x400, tag=0x9000601A)))  # IO_REPARSE_TAG_CLOUD_6
     assert not is_link(cast(Any, FakeEntry()))
+
+
+def test_generalisable_cache_and_hidden_tool_output_exclusions(db, tmp_path):
+    root = tmp_path / "docs_site"
+    # Hidden tool directory WITH config evidence: generated subdirs excluded, config stays indexed
+    (root / ".vitepress" / "cache").mkdir(parents=True)
+    (root / ".vitepress" / "dist").mkdir(parents=True)
+    (root / ".vitepress" / "cache" / "bundle.js").write_text("x", encoding="utf-8")
+    (root / ".vitepress" / "dist" / "app.js").write_text("x", encoding="utf-8")
+    (root / ".vitepress" / "config.ts").write_text("export default {}", encoding="utf-8")
+    # Hidden user directories WITHOUT config/project evidence: legitimate content stays indexed
+    (root / ".dotfiles" / "build").mkdir(parents=True)
+    (root / ".dotfiles" / "build" / "setup.md").write_text("build instructions", encoding="utf-8")
+    (root / ".notes" / "cache").mkdir(parents=True)
+    (root / ".notes" / "cache" / "draft.md").write_text("my draft", encoding="utf-8")
+    # Standard CACHEDIR.TAG directory
+    (root / "custom_cache").mkdir()
+    (root / "custom_cache" / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55", encoding="utf-8")
+    (root / "custom_cache" / "data.json").write_text("{}", encoding="utf-8")
+    # User's own non-hidden cache/dist/build folders without a project file stay indexed
+    (root / "cache").mkdir()
+    (root / "cache" / "notes.md").write_text("keep", encoding="utf-8")
+
+    report = index_directory(str(root), db_path=db)
+
+    assert indexed(db) == {"config.ts", "setup.md", "draft.md", "notes.md"}
+    assert report.excluded == {"hidden_tool_output": 2, "tagged_cache_directories": 1}
+
+    # Both rules are default and switchable
+    set_default_rule_enabled(db, "hidden_tool_output", False)
+    set_default_rule_enabled(db, "tagged_cache_directories", False)
+    index_directory(str(root), db_path=db)
+    assert indexed(db) == {"config.ts", "setup.md", "draft.md", "notes.md", "bundle.js", "app.js",
+                           "CACHEDIR.TAG", "data.json"}

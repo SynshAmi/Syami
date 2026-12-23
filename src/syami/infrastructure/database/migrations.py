@@ -531,10 +531,10 @@ def _migration_14_claim_and_status_indexes(connection: sqlite3.Connection) -> No
 
 # Claim order by cost (indexing performance pass, 2026-12-22): the claim takes cheap, high-value files first, so
 # documents and notes become searchable before the long tail of images to OCR and large code or data files to embed.
-# 0: documents (PDF, Office, OpenDocument, HTML, notebooks, RTF, e-mail, EPUB), notes and prose up to 256 KiB, and
-#    any other file up to 16 KiB; 1: images (OCR; extracted in parallel); 2: other text, code and data files up to
-#    1 MiB (embedding time grows with their size: a 40 KB JSON file is ~250 passages, ~3 s on a laptop CPU); 3: the
-#    rest. Measured: 3,414 / 30,967 / 6,156 / 9 waiting files of a 140,280-file benchmark.
+# 0: documents (PDF, Office, OpenDocument, HTML, notebooks, RTF, e-mail, EPUB) up to 2 MiB, notes and prose up to
+#    256 KiB, and any other file up to 16 KiB; 1: images (OCR; extracted in parallel); 2: documents up to 10 MiB and
+#    other text and code up to 1 MiB; 3: JSON and XML data over 16 KiB (embedding time grows with size: a 40 KB JSON
+#    file is ~250 passages, ~3 s on a laptop CPU) and everything larger. Refined in migration 16 (D-138).
 # The expression is fixed here: the indexes below are built from it and the worker's claim queries name them with
 # INDEXED BY, which fails if the text differs. Changing it needs a new migration that rebuilds both indexes.
 _CLAIM_TIER_DOCUMENTS = ("'.pdf','.docx','.docm','.dotx','.dotm','.pptx','.pptm','.ppsx','.ppsm','.potx','.potm',"
@@ -542,9 +542,12 @@ _CLAIM_TIER_DOCUMENTS = ("'.pdf','.docx','.docm','.dotx','.dotm','.pptx','.pptm'
                          "'.odt','.ott','.ods','.ots','.odp','.otp','.epub'")
 _CLAIM_TIER_IMAGES = "'.png','.jpg','.jpeg','.bmp','.gif','.tif','.tiff','.webp'"
 _CLAIM_TIER_PROSE = "'.txt','.md','.markdown','.rst','.org','.tex','.rmd','.qmd','.mdx','.adoc','.text'"
-CLAIM_TIER = (f"(CASE WHEN lower(extension) IN ({_CLAIM_TIER_DOCUMENTS}) THEN 0 "
+_CLAIM_TIER_DATA = "'.json','.jsonc','.xml','.geojson'"
+CLAIM_TIER = (f"(CASE WHEN lower(extension) IN ({_CLAIM_TIER_DOCUMENTS}) AND size <= 2097152 THEN 0 "
               f"WHEN lower(extension) IN ({_CLAIM_TIER_IMAGES}) THEN 1 WHEN size <= 16384 THEN 0 "
               f"WHEN lower(extension) IN ({_CLAIM_TIER_PROSE}) AND size <= 262144 THEN 0 "
+              f"WHEN lower(extension) IN ({_CLAIM_TIER_DATA}) THEN 3 "
+              f"WHEN lower(extension) IN ({_CLAIM_TIER_DOCUMENTS}) AND size <= 10485760 THEN 2 "
               f"WHEN size <= 1048576 THEN 2 ELSE 3 END)")
 CLAIM_TIERS = (0, 1, 2, 3)
 
@@ -558,6 +561,16 @@ def _migration_15_claim_by_cost(connection: sqlite3.Connection) -> None:
                        f"{_CLAIM_COLUMNS}) WHERE {CLAIMABLE_INDEX_WHERE}")
     connection.execute("DROP INDEX IF EXISTS idx_documents_claim_id")
     connection.execute("DROP INDEX IF EXISTS idx_documents_claim_path")
+
+
+def _migration_16_refined_claim_tiers(connection: sqlite3.Connection) -> None:
+    """Rebuild the tier claim indexes with size-bounded documents and Tier 3 structured data (json/xml/geojson)."""
+    connection.execute("DROP INDEX IF EXISTS idx_documents_claim_tier")
+    connection.execute("DROP INDEX IF EXISTS idx_documents_claim_tier_path")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_tier ON documents({CLAIM_TIER}, id, path, "
+                       f"{_CLAIM_COLUMNS}) WHERE {CLAIMABLE_INDEX_WHERE}")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_documents_claim_tier_path ON documents({CLAIM_TIER}, path, id, "
+                       f"{_CLAIM_COLUMNS}) WHERE {CLAIMABLE_INDEX_WHERE}")
 
 
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
@@ -576,6 +589,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (13, _migration_13_scan_frontier),
     (14, _migration_14_claim_and_status_indexes),
     (15, _migration_15_claim_by_cost),
+    (16, _migration_16_refined_claim_tiers),
 ]
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1][0]

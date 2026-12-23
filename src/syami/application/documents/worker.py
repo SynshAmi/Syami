@@ -97,7 +97,7 @@ class DocumentProcessingWorker:
 
     Claim order (D-094, S7): the active workspace's files first; every BACKGROUND_TURN-th claim takes the files
     outside it first (a guaranteed share for the others; the workspace's own fill any room left). Within each, by
-    cost tier (migrations.CLAIM_TIER: documents and notes, then images, then large code and data), oldest first.
+    cost tier (migrations.CLAIM_TIER: documents and notes, then images, then larger code and documents, then bulk data), oldest first.
     """
 
     def __init__(

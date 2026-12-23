@@ -150,6 +150,31 @@ def test_claims_take_documents_and_notes_before_images_and_large_data(tmp_path, 
     assert [folder for folder, _ in order[:BACKGROUND_TURN]] == ["inside"] * (BACKGROUND_TURN - 1) + ["outside"]
 
 
+def test_claims_defer_large_documents_and_medium_data_behind_everyday_files(tmp_path):
+    db = tmp_path / "data" / "syami.db"
+    ensure_registry(db)
+    folder = tmp_path / "ws"
+    folder.mkdir()
+    # Discovered in worst-case order: huge PDF, medium JSON dump, medium Python, small note, image.
+    (folder / "1_huge.pdf").write_bytes(b"%PDF-1.4 " + b"0" * (3 * 1024 * 1024))  # > 2 MiB -> Tier 2
+    (folder / "2_dump.json").write_text("[" + ",".join(["1.25"] * 8000) + "]", encoding="utf-8")  # ~40 KB -> Tier 3
+    (folder / "3_module.py").write_text("x = 1\n" * 4000, encoding="utf-8")  # ~24 KB -> Tier 2
+    (folder / "4_note.md").write_text("hello world\n", encoding="utf-8")  # < 256 KiB -> Tier 0
+    (folder / "5_pic.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)  # Image -> Tier 1
+    ws.create_workspace(db, "WS", [str(folder)])
+    ws.sync_scan_scopes(db, active_store(db))
+    index_directory(str(folder), db_path=db, vector_store=active_store(db))
+
+    worker = worker_for(db)
+    order = []
+    while claims := worker.claim_documents(1):
+        row = sql(db, "SELECT path FROM documents WHERE id = ?", (claims[0].document_id,))[0]
+        order.append(os.path.basename(row["path"]))
+
+    # Tier 0 (note) -> Tier 1 (image) -> Tier 2 (huge PDF, medium Python in id order) -> Tier 3 (JSON dump)
+    assert order == ["4_note.md", "5_pic.png", "1_huge.pdf", "3_module.py", "2_dump.json"]
+
+
 # --- sweeping: the active workspace's folders first ------------------------------------------------------------
 
 @pytest.fixture
