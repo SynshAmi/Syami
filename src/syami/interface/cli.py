@@ -56,9 +56,11 @@ def run_models(args: argparse.Namespace) -> int:
     from syami.application.session.coordinator import (
         ImportPreview, InstallPreview, Message, ModelsInstalled, RemovePreview, SessionCoordinator)
     from syami.domain.request import Request, RequestKind, Source
+    from syami.infrastructure.runtime.logging_setup import configure_logging
     from syami.interface.console import make_console
     from syami.interface.render import render
 
+    configure_logging()  # why a download failed is kept there
     console = make_console()
     coordinator = SessionCoordinator(background=False)
     coordinator.start()
@@ -81,6 +83,8 @@ def run_models(args: argparse.Namespace) -> int:
         render(console, outcome)
     if isinstance(outcome, ModelsInstalled) and outcome.healthy is False:
         return 3  # installed, but the health check failed (setup reports it)
+    if isinstance(outcome, ModelsInstalled) and outcome.failed:
+        return 1
     return 1 if isinstance(outcome, Message) and outcome.error else 0
 
 

@@ -188,7 +188,9 @@ Key mechanisms:
 ## 12. Local model management and privacy
 
 - **Catalog** (`application/models/catalog.json`): each model or engine has its licence, source, size and a **SHA-256 per file**.
-- **Store** (`infrastructure/models/store.py`, `ModelStore`): `syami models import <id> [path]` copies from a local source (the Hugging Face cache, Ollama's store, a folder) into staging, hashing while copying. Only a full match is renamed into place and recorded in `manifest.json`. `syami models verify` re-checks.
+- **Store** (`infrastructure/models/store.py`, `ModelStore`): `syami models import <id> [path]` copies from a local source (the Hugging Face cache, Ollama's store, a folder) into staging, hashing while copying. Only a full match is renamed into place and recorded in `manifest.json`. `syami models verify` re-checks, and marks a damaged model so nothing uses it.
+- **One-step installs** (`application/models/installer.py`): each piece comes from Syami's store, Ollama's store, the Hugging Face cache or a download, in that order. Ollama's file, named by its SHA-256, is hard-linked when the drive allows it (nothing in the store is ever written to), else copied. Pieces are independent: `InstallIncomplete` lists what was installed and why the rest wasn't.
+- **Downloads** (`infrastructure/models/download.py`): resumable, retried, certificates checked against `certifi` only (D-076), size and SHA-256 checked. The real cause of a failure is shown and logged (`failure_reason`), without local paths.
 - **No implicit network:** the embedder and CLIP load with the hub offline. The only network use is explicit download commands that the user runs.
 - **Privacy in logs** (D-023): no document text, queries, conversations, prompts or full private paths. Conversations and searches are never stored. Result sets live in memory for the session only.
 

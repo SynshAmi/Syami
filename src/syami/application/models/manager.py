@@ -27,6 +27,7 @@ class ModelInfo:
     entry: CatalogEntry
     installed: InstalledModel | None
     legacy_copy: Path | None  # an unverified copy in a known location, not yet imported
+    usable: bool = True  # installed with every file there and no failed verification
 
 
 @dataclass(frozen=True)
@@ -63,11 +64,20 @@ def known_local_copy(entry: CatalogEntry) -> Path | None:
         if all((file := folder.joinpath(*f.path.split("/"))).is_file() and file.stat().st_size == f.size
                for f in entry.files):
             return folder
-    if "ollama_store" in locations and entry.single_file:
-        blob = ollama_models() / "blobs" / f"sha256-{entry.files[0].sha256}"
-        if blob.is_file():
-            return blob
+    if entry.single_file and entry.capability == "conversation":
+        wanted = entry.files[0]
+        candidates = [ollama_blob(entry)]
+        cache = huggingface_cache()
+        if cache.is_dir():  # any repository may hold the same file: named by its SHA-256, or by its size here
+            candidates += [*cache.glob(f"models--*/blobs/{wanted.sha256}"),
+                           *cache.glob("models--*/snapshots/*/*" + Path(wanted.path).suffix)]
+        return next((c for c in candidates if c.is_file() and c.stat().st_size == wanted.size), None)
     return None
+
+
+def ollama_blob(entry: CatalogEntry) -> Path:
+    """Where Ollama keeps the file with `entry`'s contents (it names files by their SHA-256)."""
+    return ollama_models() / "blobs" / f"sha256-{entry.files[0].sha256}"
 
 
 class ModelManager:
@@ -87,7 +97,8 @@ class ModelManager:
         infos = []
         for entry in self.catalog.entries:
             installed = self.store.installed(entry)
-            infos.append(ModelInfo(entry, installed, None if installed else known_local_copy(entry)))
+            infos.append(ModelInfo(entry, installed, None if installed else known_local_copy(entry),
+                                   installed is not None and self.store.quick_check(entry)))
         return infos
 
     def plan_import(self, model: str, source: str | None = None) -> ImportPlan:

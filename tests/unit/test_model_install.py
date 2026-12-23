@@ -188,7 +188,7 @@ def test_the_download_sources_are_the_pinned_ones():
     assert digest == "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50" and size == 2648593216
     url, digest, size = source_url(runtime)
     assert url == "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-cpu-x64.zip"
-    assert digest == "44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836" and size is None
+    assert digest == "44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836" and size == 25_288_075  # GitHub's length for it, 2026-12-24
 
 
 def test_the_plan_says_what_is_downloaded_and_the_space_needed(manager):

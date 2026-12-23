@@ -172,6 +172,8 @@ def test_known_local_copies_are_found_in_the_hugging_face_cache_and_ollamas_stor
     blob = tmp_path / "ollama" / "blobs" / f"sha256-{chat.files[0].sha256}"
     blob.parent.mkdir(parents=True)
     blob.write_bytes(b"x")
+    assert known_local_copy(chat) is None  # cut short: the size is checked too
+    blob.write_bytes(b"x" * chat.files[0].size)
     assert known_local_copy(chat) == blob
 
 
