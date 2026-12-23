@@ -17,7 +17,8 @@ from pathlib import Path
 import pickle
 import sys
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from syami.domain.document import ProcessedDocument
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 child_logger = logging.getLogger("syami.extraction.child")  # the child's records, relayed by the parent
 
 DEFAULT_TARGET = "syami.infrastructure.documents.registry:extract"
+STOP_CHECK_SECONDS = 0.2  # how often a running extraction looks at whether Syami is closing
 STARTUP_TIMEOUT_SECONDS = 120.0  # importing the parsers in a fresh interpreter
 MAX_FORWARDED_RECORDS = 50        # per reply: a parser that warns once per page cannot flood the log
 MAX_FORWARDED_MESSAGE = 500       # characters per record
@@ -38,6 +40,10 @@ MAX_CHILD_OUTPUT_BYTES = 1024 * 1024  # rotated once, at the child's start
 class ExtractionTimeout(RuntimeError):
     """Extraction of one file took longer than the limit. Retried under the normal policy."""
     reason = "timeout"
+
+
+class ProcessingStopped(RuntimeError):
+    """Syami is closing: the file was put down unfinished. Not a failure of the file; it stays due, no attempt used."""
 
 
 class ExtractorCrashed(RuntimeError):
@@ -148,14 +154,22 @@ class IsolatedExtractor:
         self._context = multiprocessing.get_context("spawn")
         self._child: _Child | None = None
         self._lock = threading.Lock()
+        self.stopping: Callable[[], bool] = lambda: False  # Syami is closing: end the child, don't wait for it
 
     def __call__(self, document_id: int, source_path: str) -> ProcessedDocument:
         with self._lock:
+            if self.stopping():
+                raise ProcessingStopped
             child = self._ensure_child()
             child.connection.send((document_id, source_path))
-            if not child.connection.poll(self._timeout):
-                self._kill()
-                raise ExtractionTimeout(f"extraction took longer than {self._timeout:g} s")
+            deadline = time.monotonic() + self._timeout
+            while not child.connection.poll(max(0.0, min(STOP_CHECK_SECONDS, deadline - time.monotonic()))):
+                if self.stopping():
+                    self._kill()  # it only reads the file, so nothing is left half-done
+                    raise ProcessingStopped
+                if time.monotonic() >= deadline:
+                    self._kill()
+                    raise ExtractionTimeout(f"extraction took longer than {self._timeout:g} s")
             try:
                 status, payload, records = child.connection.recv()
             except (EOFError, OSError):
@@ -268,6 +282,11 @@ class ExtractorPool:
         self._executor = ThreadPoolExecutor(self.workers, thread_name_prefix="syami-extract")
         self._futures: dict[tuple[int, str], Any] = {}
         self._lock = threading.Lock()
+
+    def stop_when(self, stopping: Callable[[], bool]) -> None:
+        """Once `stopping()` is true, running extractions are ended and no new one starts (ProcessingStopped)."""
+        for extractor in self._extractors:
+            extractor.stopping = stopping
 
     def _run(self, document_id: int, source_path: str) -> ProcessedDocument:
         extractor = self._free.get()

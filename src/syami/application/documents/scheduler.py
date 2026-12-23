@@ -62,6 +62,7 @@ class DocumentProcessingScheduler:
         scan_slice_seconds: float = 20.0,
         interim_work: Callable[[Callable[[], bool]], Any] | None = None,
         interim_share: float = 0.25,
+        stopping: Callable[[], bool] | None = None,
     ):
         self._db_path = db_path
         self._space_guard = space_guard
@@ -96,6 +97,8 @@ class DocumentProcessingScheduler:
 
             service = DocumentProcessingService(embedder=embedder, vector_store=vector_store, db_path=db_path,
                                                 isolated_extractor=ExtractorPool(extraction_workers()))
+            if stopping is not None:  # closing Syami doesn't wait for a long file
+                service.stop_when(stopping)
             worker = DocumentProcessingWorker(processing_service=service, db_path=db_path)
         self._worker = worker
 
@@ -103,6 +106,8 @@ class DocumentProcessingScheduler:
             from syami.application.index_rebuild import maintain_indexes
 
             build_service = service or DocumentProcessingService(embedder=embedder, db_path=db_path)
+            if stopping is not None:
+                build_service.stop_when(stopping)
             index_maintenance = functools.partial(maintain_indexes, service=build_service)
             self._maintenance_takes_checkpoint = True  # a replacement (tests, tools) is called with db_path only
         else:

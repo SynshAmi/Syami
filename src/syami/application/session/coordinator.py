@@ -613,6 +613,27 @@ class SessionCoordinator:
             self._embedding_state = ModelState.NOT_LOADED
         self.events.publish(Activity.IDLE)
 
+    def closing_state(self) -> str:
+        """What closing this window would interrupt: "indexing" (this session is preparing files now), "elsewhere"
+        (files are waiting, and another window prepares them) or "none" (nothing waits, or nothing is running:
+        paused, or stopped for free space)."""
+        if self._lane is None:
+            return "none"
+        if self.observing:
+            return "elsewhere" if self.pending_work() != 0 else "none"
+        snapshot = self._lane.snapshot()
+        if snapshot.paused or not self._lane.busy:
+            return "none"
+        if self.pending_work() != 0:
+            return "indexing"
+        from syami.application import images
+        from syami.application.index_registry import index_in_state
+
+        if index_in_state(self.db_path, "building") is not None:
+            return "indexing"
+        encoder = self._vision  # not loaded: no picture is being prepared
+        return "indexing" if encoder and images.pending(self.db_path, encoder.model_id, limit=1) else "none"
+
     def shutdown(self, timeout: float = 10.0) -> bool:
         """Stop background work at its next safe point. True if it stopped within `timeout`."""
         self.events.publish(Activity.STOPPING)
@@ -1121,6 +1142,7 @@ class SessionCoordinator:
         offer_all = (scope is not None and not response.results
                      and response.state is not ResponseState.CLARIFICATION_REQUIRED
                      and len(ws.list_workspaces(self.db_path)) > 1)
+        logger.info("Search: %d matches, %d weaker.", match_count(response), len(response.results) - match_count(response))
         elsewhere: tuple[tuple[str, int], ...] = ()
         external = self._discover_elsewhere(text, answers, broader, scope) if offer_all else None
         if external is not None:
@@ -1192,9 +1214,11 @@ class SessionCoordinator:
         return None
 
     def _count_by_workspace(self, results) -> tuple[tuple[str, int], ...]:
+        """How many matches each other workspace has. Weaker files aren't matches: with nothing better, there is
+        nothing to offer."""
         counts: dict[str, int] = {}
         for result in results:
-            if result.document is not None:
+            if result.document is not None and result.strength != "weak":
                 name = self._workspace_of(result.document.path) or "no workspace"
                 counts[name] = counts.get(name, 0) + 1
         return tuple(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
@@ -2703,7 +2727,7 @@ class SessionCoordinator:
             elif end >= count:
                 return Message("no_more", {"handle": latest.handle, "count": count})
             elif name == "next" and end == matches:
-                return Message("no_more_matches", {"handle": latest.handle, "matches": matches, "weaker": count - matches})
+                return Message("no_more_matches", {"handle": latest.handle, "matches": matches})
             else:
                 start = end
         page = range(start + 1, page_end(response, start) + 1)
@@ -3431,7 +3455,7 @@ class SessionCoordinator:
         # still makes progress on both.
         kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder,
                                   # visual search grows while documents are read, not after all of them
-                                  "interim_work": self._encode_images}
+                                  "interim_work": self._encode_images, "stopping": self._stopping.is_set}
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)

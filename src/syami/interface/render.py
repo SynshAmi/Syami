@@ -411,10 +411,8 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
         header.append(Text(result_set.workspace, "brand.soft"))
         header.append(" · ", "muted")
     confident = response.confident_count
-    if confident is not None and count:  # D-131: how many are backed by evidence, how many are only nearby
-        header.append(f"{confident} match{'es' if confident != 1 else ''}")
-        if count > confident:
-            header.append(f" + {count - confident} weaker", "muted")
+    if confident is not None and count:  # D-131: only what is backed by evidence is counted
+        header.append(f"{confident} match{'es' if confident != 1 else ''}" if confident else "no confident match")
     else:
         header.append(f"{count} result{'s' if count != 1 else ''}")
     if result_set.broader:
@@ -484,16 +482,15 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
     if start or end < matches or not matches and end < count:
-        total = f"{matches} match{'es' if matches != 1 else ''}" if confident and start < matches else str(count)
+        # Files that match less closely are never counted: they are only the nearest ones, however many there are.
+        total = (f" of {matches} match{'es' if matches != 1 else ''}" if confident and start < matches
+                 else f" of {count}" if confident is None else "")
         turns = [word for word, possible in (("next", end < (matches if start < matches else count)), ("previous", start))
                  if possible and paged]
-        console.print(Text(f"Showing {start + 1}–{end} of {total}."
+        console.print(Text(f"Showing {start + 1}–{end}{total}."
                            + (f" {' or '.join(turns)} turns the page." if turns else ""), "muted"))
-    if start < matches == end < count:
-        left = count - matches
-        console.print(Text(f"{left} weaker match{'es' if left != 1 else ''} not shown."
-                           + (f" more shows {'the first ' + str(MATCHES_PER_PAGE) if left > MATCHES_PER_PAGE else 'them' if left > 1 else 'it'}."
-                              if paged else ""), "muted"))
+    if start < matches == end < count and paged:
+        console.print(Text("more also shows files that match less closely.", "muted"))
     if count and result_set.handle == "R1" and not start:  # said once per session (D-129); /help has it all
         console.print(Text("details <n> · open <n> · show <n> in Explorer · move/copy <n> to <folder> · delete <n>",
                            "muted"))

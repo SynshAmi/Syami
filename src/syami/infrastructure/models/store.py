@@ -347,8 +347,8 @@ def _hard_link(source: Path, target: Path) -> bool:
     """A second name for the same data; False where that isn't possible (another drive, a file system without hard
     links, a symbolic link)."""
     try:
-        if source.is_symlink():
-            return False
+        if source.is_symlink() or not os.access(source, os.W_OK):  # read-only: removing Syami's name for it would
+            return False                                             # clear that mark on the shared file too
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, target)
         return True

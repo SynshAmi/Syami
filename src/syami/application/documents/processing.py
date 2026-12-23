@@ -25,6 +25,7 @@ from syami.domain.document import (
     ProcessedDocument,
 )
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.documents.isolation import ProcessingStopped
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.cloud import CloudOnlyFile, ensure_local
@@ -175,6 +176,9 @@ def _locator(metadata: dict) -> str:
     return ";".join(f"{key}={metadata[key]}" for key in sorted(metadata) if key != "unit_type")
 
 
+EMBED_SLICE = 256  # passages of one file embedded between two looks at whether Syami is closing: a few seconds
+
+
 class DocumentProcessingService:
 
     def __init__(
@@ -207,6 +211,22 @@ class DocumentProcessingService:
         # Files submitted for extraction ahead of their turn (`prefetch`): document id -> (path, the file's
         # fingerprint taken before the extraction could start reading it).
         self._ahead: dict[int, tuple[str, tuple[int, int, int, int] | None]] = {}
+        self._stopping: Callable[[], bool] = lambda: False
+
+    def stop_when(self, stopping: Callable[[], bool]) -> None:
+        """Once `stopping()` is true (Syami is closing), put the file being prepared down (ProcessingStopped)."""
+        self._stopping = stopping
+        tell_extractor = getattr(self._isolated_extractor, "stop_when", None)
+        if tell_extractor is not None:
+            tell_extractor(stopping)
+
+    def _embed(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_SLICE):
+            if self._stopping():
+                raise ProcessingStopped
+            vectors.extend(self._embedder.embed_chunks(texts[start:start + EMBED_SLICE]))
+        return vectors
 
     @property
     def embedder(self) -> Any:
@@ -347,7 +367,7 @@ class DocumentProcessingService:
         # One model call per document: the new chunk texts and, unless its stored vector is reused, the filename
         # text (a separate call cost one more model pass per file, about 6 ms measured).
         texts = missing if name_reused or not name_text else missing + [name_text]
-        vectors = self._embedder.embed_chunks(texts) if texts else []
+        vectors = self._embed(texts)
         fresh = dict(zip(missing, vectors[:len(missing)]))
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
@@ -637,7 +657,7 @@ class DocumentProcessingService:
 
         A write refused for free space (StoragePressure, Group 0) is not a failure of the file: the document
         goes back to pending with its state, attempts and live versions unchanged, and is claimed again once a
-        fresh space check passes.
+        fresh space check passes. So does one put down because Syami is closing (ProcessingStopped).
 
         Only the attempt holding the document's latest claim records anything (G1.3): a stale failure never
         overwrites a newer success, a newer attempt, or a scan's reset to pending. A file changed during the
@@ -645,7 +665,7 @@ class DocumentProcessingService:
         records its new content. Returns False when the attempt no longer held the claim (nothing recorded)."""
         attempt = {"claim": claim.claim_seq, "processing": ExtractionStatus.PROCESSING.value}
         current = "claim_seq = :claim AND processing_status = :processing"
-        if isinstance(error, StoragePressure):
+        if isinstance(error, (StoragePressure, ProcessingStopped)):
             connection.execute(
                 f"UPDATE documents SET processing_status = :pending, processing_started_at = NULL "
                 f"WHERE id = :id AND {current}",
