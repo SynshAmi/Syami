@@ -107,7 +107,9 @@ class BackgroundLane:
             thread = self._thread
         if thread is None:
             return True
-        thread.join(timeout)
+        deadline = time.monotonic() + timeout
+        while thread.is_alive() and (left := deadline - time.monotonic()) > 0:
+            thread.join(min(left, 0.2))  # in slices: on Windows, Ctrl+C can't interrupt one long join
         return not thread.is_alive()
 
     def trigger(self) -> None:

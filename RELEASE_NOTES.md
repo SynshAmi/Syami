@@ -4,7 +4,7 @@
 
 ## After v1.0.0 (not released yet)
 
-- **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Only a file already being read at that moment is read to its end, and the result is thrown away. Left-out folders still show in `list folders`, marked. Your files are never touched.
+- **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Only files already being read at that moment (a few at most) are read to their end, and the result is thrown away. Left-out folders still show in `list folders`, marked. Your files are never touched.
 - **Leave files or folders out before the first indexing.** The first start asks; Enter means no. Syami never leaves out a dataset on its own.
 - **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
 - **Leaving while files are being prepared asks first:** Enter waits until they are ready, `STOP` closes now (after 30 seconds at most). Nothing is prepared after Syami closes, and the rest continues next time.
