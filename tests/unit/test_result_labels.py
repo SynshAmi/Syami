@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from syami.application.search.confidence import MIN_CONTENT_COS, assess, query_terms
+from syami.application.search.execution import SearchCoordinator
 from syami.domain.search import EvidenceType, IdentityTier, ResultGroup, RetrievalChannel
 from syami.interface.render import best_match_line, relevance
 
@@ -65,3 +66,21 @@ def test_the_best_match_line_says_why_in_plain_words():
                                   name="kalman.txt")).plain
     assert line == "Best match: kalman.txt (all your words, a passage close in meaning)"
     assert "%" not in line and "score" not in line
+
+
+def test_a_file_sharing_one_word_in_its_name_does_not_outrank_files_about_the_topic():
+    """D-139: "drone project" listed Winter_Project_Shortlist.md (medium: "project" won both filename channels) above
+    files about drones (high). An order the user asked for (newest first) is left alone."""
+    terms = query_terms(plan("drone project"))
+    ranked = [result(name="Winter_Project_Shortlist.md", text="project ideas", cos=0.33),
+              result(name="uav.pdf", text="hardening agentic UAV systems", cos=0.56),
+              result(name="data.md", text="drone telemetry", cos=0.48),
+              result(name="cake.txt", text="flour", cos=0.1)]
+
+    def order(by_relevance):
+        outcome: Any = SimpleNamespace(results=list(ranked), confident_count=0)
+        SearchCoordinator._by_strength(terms, outcome, 0, by_relevance)
+        return [r.document.filename for r in outcome.results], outcome.confident_count
+
+    assert order(True) == (["uav.pdf", "data.md", "Winter_Project_Shortlist.md", "cake.txt"], 3)
+    assert order(False) == (["Winter_Project_Shortlist.md", "uav.pdf", "data.md", "cake.txt"], 3)

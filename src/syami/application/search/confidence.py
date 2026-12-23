@@ -9,8 +9,8 @@ semantic neighbour counted as a "name" or "content" match. A result is now **con
 - or a content passage close enough in meaning (`content_cos`, cosine similarity of the best chunk).
 
 The thresholds are measured, not chosen to look right: eval/d131/calibrate.py on the E16 development split and
-development negative queries (results.md D-131). Ranking is unchanged; weaker results are shown after the confident
-ones, labelled as weaker, and a search with none says so.
+development negative queries (results.md D-131). Weaker results are shown after the confident ones, labelled as weaker,
+and a search with none says so. Among the confident ones, a file that only shares some words comes last (D-139).
 """
 from __future__ import annotations
 
@@ -100,6 +100,7 @@ class Strength:
     confident: bool
     label: str  # "strong" | "good" | "weak"
     why: tuple[str, ...]  # plain words: "its exact name", "all your words in its text", "close in meaning"
+    words_only: bool = False  # a "good" result that shares words with the query but has no passage close in meaning
 
 
 def assess(result: Any, terms: list[str]) -> Strength:
@@ -124,4 +125,4 @@ def assess(result: Any, terms: list[str]) -> Strength:
         return Strength(False, "weak", tuple(why) or ("only loosely related",))
     strong = (f["coverage"] >= 1.0 and (semantic or f["name_coverage"] >= MIN_COVERAGE)) or \
         f["content_cos"] >= STRONG_CONTENT_COS
-    return Strength(True, "strong" if strong else "good", tuple(why))
+    return Strength(True, "strong" if strong else "good", tuple(why), words_only=not strong and not semantic)

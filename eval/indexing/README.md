@@ -2,7 +2,7 @@
 
 Reproducible measurements of the **current** indexing implementation, for stage S0 of
 `SYAMI_INDEXING_PLAN_REVIEW.md`. Results and their interpretation are in
-[docs/indexing/S0_P0_RESULTS.md](../../docs/indexing/S0_P0_RESULTS.md); raw JSON reports are written to
+docs/indexing/S0_P0_RESULTS.md (internal record, not published); raw JSON reports are written to
 `eval/local/indexing/` (git-ignored).
 
 The later before/after benchmark (D-137, D-138), with its raw data, is in [benchmark/](benchmark/README.md).

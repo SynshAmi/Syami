@@ -4,11 +4,11 @@ Time-boxed technical experiments (ROADMAP M1 and later spikes). **Not part of th
 
 | Folder | Spike | Report |
 |---|---|---|
-| `m1/fsops/` | Windows filesystem safety: Recycle Bin (ctypes `IFileOperation` + refusing sink, bin capacity query), rename/copy/name semantics; round 3: bin size accounting on C: (`probe_bin_accounting.py`) | [docs/spikes/M1_FILESYSTEM_SAFETY.md](../docs/spikes/M1_FILESYSTEM_SAFETY.md) |
+| `m1/fsops/` | Windows filesystem safety: Recycle Bin (ctypes `IFileOperation` + refusing sink, bin capacity query), rename/copy/name semantics; round 3: bin size accounting on C: (`probe_bin_accounting.py`) | docs/spikes/M1_FILESYSTEM_SAFETY.md (internal record, not published) |
 | `m1/journal/` | Operation journal, crash injection, recovery, undo (fake bin by default; real Recycle Bin with `SYAMI_SPIKE_RECYCLE=real`) | same |
 | `m1/xdrive/` | Round 2: disposable VHDX (elevated setup/teardown), volume identity guard, cross-volume suite, bin-capacity probe | same, §11 |
-| `m1/llm/` | Local LLM runtime: Ollama baseline (rounds 1–2), `llama-server` child process (round 2), `qwen3.5:2b` and parameter scoring (round 3: `score_params.py`, `intent_probe_params.json`) | [docs/spikes/M1_LLM_RUNTIME.md](../docs/spikes/M1_LLM_RUNTIME.md) |
-| `m1/cli/` | Rich-only REPL mock-up (round 1); Rich + prompt_toolkit input line and self-test (round 2); Unicode diagnosis (round 3: `conpty_unicode_probe.py` drives a pseudoconsole, `wt_glyph_check.py` captures one Windows Terminal window) | [docs/spikes/M1_TECHNICAL_FINDINGS.md](../docs/spikes/M1_TECHNICAL_FINDINGS.md) §3, §9, §16 |
+| `m1/llm/` | Local LLM runtime: Ollama baseline (rounds 1–2), `llama-server` child process (round 2), `qwen3.5:2b` and parameter scoring (round 3: `score_params.py`, `intent_probe_params.json`) | docs/spikes/M1_LLM_RUNTIME.md (internal record, not published) |
+| `m1/cli/` | Rich-only REPL mock-up (round 1); Rich + prompt_toolkit input line and self-test (round 2); Unicode diagnosis (round 3: `conpty_unicode_probe.py` drives a pseudoconsole, `wt_glyph_check.py` captures one Windows Terminal window) | docs/spikes/M1_TECHNICAL_FINDINGS.md (internal record, not published) §3, §9, §16 |
 | `m1/models/` | Model-store facts (read-only) | same, §4 |
 | `m1/resources/` | Syami's own process footprint (Python, torch, MiniLM) for the hardware profiles | same, §11 |
 | `m1/results/` | Raw JSON results and the CLI recording; user name, SID and private paths redacted | — |

@@ -67,7 +67,7 @@ background: scan your folders → read files in an isolated process → index �
 - **SQLite is the authority; the search index (LanceDB) is derived** and can be rebuilt from it.
 - **Measured, not guessed:** ranking constants, safety margins and model choices come from recorded experiments.
 
-More: [technical overview](https://github.com/SynshAmi/Syami/blob/master/docs/TECHNICAL_OVERVIEW.md) · [architecture](https://github.com/SynshAmi/Syami/blob/master/docs/ARCHITECTURE.md) · [decision and evidence log](https://github.com/SynshAmi/Syami/blob/master/docs/results.md).
+More: [technical overview](https://github.com/SynshAmi/Syami/blob/master/docs/TECHNICAL_OVERVIEW.md) · [architecture](https://github.com/SynshAmi/Syami/blob/master/docs/ARCHITECTURE.md).
 
 ## Privacy
 
@@ -100,7 +100,9 @@ The model is installed only if you choose it, and is on by default once installe
 1. **Download** [`Syami-v1.0.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip.sha256) from the [v1.0.0 release](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
 2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
 3. **Double-click `setup.cmd`** in the extracted `syami-1.0.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
-4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder).
+4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder). Choose the folders to index, and start searching.
+
+That is all: there is nothing to test or verify. Windows may show the files without their endings: **setup** installs Syami and is needed once; **syami** starts it every day.
 
 To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first.
 

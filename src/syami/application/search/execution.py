@@ -569,24 +569,27 @@ class SearchCoordinator:
                 result.evidence, result.passages = L.evidence(hits_by_doc.get(item.document_id, {}),
                                                               identity_evidence, phrases, self._satisfied(result))
                 outcome.results.append(result)
-            self._by_strength(terms, outcome, section_start)
+            self._by_strength(terms, outcome, section_start, by_relevance=plan.sort is None)
 
         if broader:
             self._stale_group(plan, constraints, connection, store, phrases, U, stale, documents, outcome)
 
     @staticmethod
-    def _by_strength(terms: list[str], outcome: _Outcome, start: int) -> None:
+    def _by_strength(terms: list[str], outcome: _Outcome, start: int, by_relevance: bool) -> None:
         """D-131: within one section (preferred, alternatives, other matches: their order is an invariant), the
         confident results first in their ranked order, then the weaker ones (the nearest neighbours a dense channel
         always returns), each labelled with its evidence. Nothing is dropped; a search with no confident result
-        says so (application/search/confidence.py, calibrated in eval/d131/calibrate.py)."""
-        confident, weak = [], []
+        says so (application/search/confidence.py, calibrated in eval/d131/calibrate.py).
+        D-139: in a relevance order, confident results that only share words come after the other confident ones. One
+        common word in a file's name wins both filename channels, and those votes outranked files about the topic."""
+        confident, words_only, weak = [], [], []
         for result in outcome.results[start:]:
             strength = assess(result, terms)
             result.strength, result.strength_why = strength.label, strength.why
-            (confident if strength.confident else weak).append(result)
-        outcome.results[start:] = confident + weak
-        outcome.confident_count = (outcome.confident_count or 0) + len(confident)
+            (weak if not strength.confident else words_only if by_relevance and strength.words_only
+             else confident).append(result)
+        outcome.results[start:] = confident + words_only + weak
+        outcome.confident_count = (outcome.confident_count or 0) + len(confident) + len(words_only)
 
     def _stale_group(self, plan, constraints, connection, store, phrases, U, stale, shown, outcome) -> None:
         """Matches of an earlier version of a file: opted-in broader search only, in their own

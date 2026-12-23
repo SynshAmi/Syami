@@ -25,6 +25,10 @@ This guide is written for first-time Windows users. Every command and example be
 3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
 4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
 
+Then choose your folders (below) and start searching. There is nothing to test or verify.
+
+Windows may show the files without their endings: **setup** installs Syami and is needed once; **syami** starts it every day. Opening **setup** again by mistake is harmless: it only checks and repairs the installation; close it and open **syami**.
+
 ### Choosing your folders (First-Time Setup)
 1. Start Syami (`syami lockin` or `syami.cmd`).
 2. Syami asks **"Which files should I get ready for searching?"**:
