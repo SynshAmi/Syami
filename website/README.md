@@ -30,7 +30,9 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; â
 
 ## When a new version is released
 
-The text, links and SHA-256 are for **v1.0.0**. **Do not publish the site before that release is out:** until then the download links lead nowhere.
+The links, sizes and SHA-256 are for **v1.0.0**, but the text already describes the version after it: leaving files out at the first start, exclusions that work at once, the question when leaving, reusing Ollama's model, and searches that count only matches. **Do not publish this text before that version is released** and its links and checksum are in here: v1.0.0 doesn't do these things.
+
+Recapture then: `find.webp`, `pictures-dates.webp` and `preview.webp` still show v1.0.0's "+ N weaker" and "not shown" lines.
 
 For a later version, update in `index.html`:
 

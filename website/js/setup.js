@@ -43,7 +43,7 @@
       ${lines('Welcome to Syami. Let\'s set up your first workspace.\nWhich files should I get ready for searching?')}`],
     ['First folder', 'Show me a folder', 'Start with one you know well. Then ask me for something in it. That’s it, you’re all set.', 'proud', 'folder', `
       <h3>Choose what it can read</h3>
-      <ol><li>Press Enter on <b>Specific folders</b> and pick one in the window that opens.</li><li>Choose <b>That’s all</b>, or add another folder.</li>
+      <ol><li>Press Enter on <b>Specific folders</b> and pick one in the window that opens.</li><li>Choose <b>That’s all</b>, or add another folder.</li><li>Press Enter to leave nothing out, or choose files and folders I shouldn’t read.</li>
       <li>Give it a name, such as College.</li><li>Type <b>yes</b>. Nothing is read before that.</li></ol>
       ${lines('Workspace College created. Preparing 120 files for search; you can search right away.')}
       <p>Now type something you remember about a file, or <a href="#learn">learn the commands</a> with me.</p>`],

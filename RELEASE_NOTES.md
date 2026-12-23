@@ -2,6 +2,17 @@
 
 **Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs in a terminal, entirely on your computer: no cloud service, no account, no telemetry.
 
+## After v1.0.0 (not released yet)
+
+- **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Left-out folders still show in `list folders`, marked. Your files are never touched.
+- **Leave files or folders out before the first indexing.** The first start asks; Enter means no. Syami never leaves out a dataset on its own.
+- **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
+- **Leaving while files are being prepared asks first:** Enter waits until they are ready, `STOP` closes now. Nothing is prepared after Syami closes.
+- **Searches count only matches.** `more` still shows files that match less closely. The order of results is unchanged.
+- **Model downloads now trust only the public certificate authorities in Python's `certifi` list.** A network or security program that inspects secure connections with its own certificate will make a model download fail, with that reason.
+
+No upgrade step is needed: the database format is unchanged, and v1.0.0 can still open it.
+
 ## New in v1.0.0
 
 - **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. In our test on a mixed folder of 1,011 files, about half of the files were searchable after about 45 seconds; before this change, reaching that same halfway point took about 15 minutes. Indexing the whole folder still took about 18 minutes, the same as before: large generated data files take as long as ever, but now come last. Measured on one laptop; your times will differ.

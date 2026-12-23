@@ -179,13 +179,14 @@
         <p>Keep about 12 GB of disk free. I take up 1.4 GB, and I stop reading new files when less than 10 GB is left.</p></div></article>
       <article data-mood="sleep"><h3>How long before I can search?</h3><div>
         <p>You can search straight away, and results grow as I read. A few hundred documents take minutes. Tens of thousands of files take hours, and your processor will be busy.</p>
-        <p>Close me whenever you like. I carry on where I stopped. <code>/pause</code> gives your PC a rest.</p></div></article>
+        <p>I only work while I’m open. If you leave before I’m done, I ask: wait until your files are ready, or stop now and carry on next time. <code>/pause</code> gives your PC a rest.</p></div></article>
       <article data-prop="page"><h3>Which files can it read?</h3><div>
         <p>144 kinds: PDF, Word, PowerPoint, Excel, OpenDocument, text, code, e-mail files, EPUB, notebooks and more, plus text in screenshots and scans.</p>
         <p>Anything else I find by name. Scanned PDFs are read up to page 50, and files that live only in OneDrive’s cloud are never downloaded.</p></div></article>
       <article data-prop="folder"><h3>Does it go through everything I have?</h3><div>
         <p>Only the folders you pick, and nothing is read until you confirm them.</p>
-        <p>Even there I always leave out Windows, programs, app data, keys, credentials and <code>.env</code> files. <code>/exclusions add</code> keeps me out of anywhere else.</p></div></article>
+        <p>Before I start, you can leave out files or folders inside them, and change that later with <code>/exclusions</code>. They stay on your disk; I just don’t read them.</p>
+        <p>I always leave out Windows, programs, app data, keys, credentials and <code>.env</code> files, and by default clutter such as <code>node_modules</code>. I never decide that a dataset isn’t worth reading: that’s up to you.</p></div></article>
       <article><h3>Is there a normal app window?</h3><div>
         <p>No, I live in a terminal: a window where you type a line and press Enter. You start me with <code>syami lockin</code> and then write what you’re looking for. <code>/help</code> lists everything I can do.</p>
         <p>Maybe one day you’ll find me in a proper Windows app, with buttons and everything. That’s a daydream, not a promise.</p></div></article>
@@ -279,10 +280,11 @@
           <figure><a href="assets/shots/first-run.webp"><img src="assets/shots/first-run.webp" width="1385" height="760" loading="lazy" alt="Syami’s first start: “Which files should I get ready for searching?” with four choices: specific folders, common locations, the whole user folder, or not now."></a><figcaption>What you’ll see the first time</figcaption></figure>
           <ol>
             <li>Choose <b>Specific folders</b> and pick one you know well.</li>
-            <li>Give it a name, such as College, then type <b>yes</b>. Syami reads nothing before that.</li>
+            <li>Syami asks whether to leave anything out. Press Enter for no, or choose files and folders it shouldn’t read.</li>
+            <li>Give it a name, such as College, check the summary, then type <b>yes</b>. Syami reads nothing before that.</li>
             <li>Type something you remember about a file. That’s it, you’re searching.</li>
           </ol>
-          <p>Syami keeps reading in the background. Type <code>/status</code> to see how far it is, <code>/help</code> for everything it can do and <code>/quit</code> to leave. Next, <a href="#learn">learn the commands</a>.</p>
+          <p>Syami keeps reading while it’s open. Type <code>/status</code> to see how far it is, <code>/help</code> for everything it can do and <code>/quit</code> to leave. Next, <a href="#learn">learn the commands</a>.</p>
         </section>
       </div>
     </div>
@@ -313,7 +315,7 @@
           <div>
             <h4>Language model</h4>
             <p>Ask in your own words, in English or Hinglish. It runs on your PC and still needs your yes for every change.</p>
-            <p><b>2.7 GB to download.</b> Needs about 6 GB free while installing, and 3 GB of free memory to run. Best skipped on PCs with 8 GB of memory or less. The first answer can take 20 to 40 seconds, later ones a few.</p>
+            <p><b>2.7 GB to download,</b> or about 24 MB if Ollama already has the same model, <code>qwen3.5:4b</code>. Needs about 6 GB free while installing, and 3 GB of free memory to run. Best skipped on PCs with 8 GB of memory or less. The first answer can take 20 to 40 seconds, later ones a few.</p>
             <pre class="cmd"><code>/models install language</code></pre>
           </div>
           <div>
@@ -415,7 +417,7 @@ type, folder or dates) and I'll find it.</pre>
             <pre class="term" tabindex="0"><b>/quit</b></pre>
             <dl>
               <div><dt>When to use it</dt><dd>When you’re done. Pressing Ctrl+C twice works too, and <code>/clear</code> just empties the screen.</dd></div>
-              <div><dt>What happens</dt><dd>It finishes what it’s in the middle of, then closes.</dd></div>
+              <div><dt>What happens</dt><dd>It closes. If it’s still preparing your files, it asks first: press Enter to keep it open until they’re ready, or type <code>STOP</code> to close now and carry on next time.</dd></div>
               <div><dt>Good to know</dt><dd>It’s safe to leave while files are still being read. Syami carries on from there next time.</dd></div>
             </dl>
           </details>
@@ -465,8 +467,8 @@ Switched to Hoard.</pre>
 C:\Windows is left out by windows_and_programs, a safety exclusion (always on)</pre>
             <dl>
               <div><dt>When to use it</dt><dd>For a folder or a kind of file it should never read.</dd></div>
-              <div><dt>What happens</dt><dd>It applies from the next look through your folders. <code>/exclusions</code> lists every rule, and <code>/exclusions why</code> tells you which one leaves a path out.</dd></div>
-              <div><dt>Good to know</dt><dd>Types work too: <code>/exclusions add *.iso</code>. Keys, passwords and <code>.env</code> files are always left out.</dd></div>
+              <div><dt>What happens</dt><dd>It works at once: what you leave out is no longer searched or read. Your files stay where they are. <code>/exclusions</code> lists every rule, and <code>/exclusions why</code> tells you which one leaves a path out.</dd></div>
+              <div><dt>Good to know</dt><dd>Types work too: <code>/exclusions add *.iso</code>. <code>list folders</code> still shows a left-out folder, marked as such. Keys, passwords and <code>.env</code> files are always left out.</dd></div>
             </dl>
           </details>
         </section>
@@ -511,7 +513,7 @@ Paused preparing files for search. /resume continues.</pre>
           <details id="c-search">
             <summary><code>how the drone works out where it is</code><span>Describe what you remember</span></summary>
             <pre class="term" tabindex="0"><b>how the drone works out where it is</b>
-R1 · Hoard · 2 matches + 18 weaker
+R1 · Hoard · 2 matches
 1   drone_project_report.docx   high · name, content
 2   state_estimator.py          high · name, content</pre>
             <dl>
@@ -558,7 +560,7 @@ R11 · Hoard · 1 match
           <details id="c-all">
             <summary><code>/search all kalman</code><span>Search every workspace</span></summary>
             <pre class="term" tabindex="0"><b>/search all kalman</b>
-R4 · all workspaces · 2 matches + 15 weaker
+R4 · all workspaces · 2 matches
 1   kalman_filter_notes.md   high · name, content
 2   state_estimator.py       high · name, content</pre>
             <dl>
@@ -600,7 +602,7 @@ Size      35.9 KB</pre>
 <b>next</b></pre>
             <dl>
               <div><dt>When to use it</dt><dd>When there’s more than one page.</dd></div>
-              <div><dt>What happens</dt><dd><code>next</code> and <code>previous</code> turn the page. <code>more</code> goes on to the weaker matches.</dd></div>
+              <div><dt>What happens</dt><dd><code>next</code> and <code>previous</code> turn the page. <code>more</code> also shows files that match less closely.</dd></div>
               <div><dt>Good to know</dt><dd>Numbers carry on across pages, so <code>open 12</code> works from anywhere.</dd></div>
             </dl>
           </details>

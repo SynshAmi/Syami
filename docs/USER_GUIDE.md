@@ -38,12 +38,13 @@ Windows may show the files without their endings: **setup** installs Syami and i
    - or not now (add folders later with `/folders add <path>`).
 
    If nothing ends up chosen, Syami asks again.
-3. Name the workspace (for example "College") and check the short summary: the folders, and what is left out. Then **type `yes`** to start preparing them for search (or `no`). Nothing is read before that, and Enter alone doesn't answer it. For your whole user folder (or a whole drive) Syami warns you first.
-4. Syami says how many files it is preparing ("Workspace College created. Preparing 120 files for search"). You can search straight away; results grow as it goes. While it works, a line under the input shows how far it is and about how long is left; when it finishes it says so ("✓ All 120 files are ready to search"). A small folder finishes before there is anything to show.
+3. Syami asks **"Leave anything out of these folders?"** Enter means no: everything in them is included. Choose *Yes* to pick files or folders inside them, one at a time, in a Windows window. They stay on your disk; Syami just doesn't read or search them. This applies to this workspace, and `/exclusions` changes it at any time (section 12). Syami doesn't suggest anything here and never leaves out a dataset on its own.
+4. Name the workspace (for example "College") and check the short summary: the folders, and what is left out of them. Then **type `yes`** to start preparing them for search (or `no`). Nothing is read before that, and Enter alone doesn't answer it. For your whole user folder (or a whole drive) Syami warns you first.
+5. Syami says how many files it is preparing ("Workspace College created. Preparing 120 files for search"). You can search straight away; results grow as it goes. While it works, a line under the input shows how far it is and about how long is left; when it finishes it says so ("✓ All 120 files are ready to search"). A small folder finishes before there is anything to show.
 
 **Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check". That line appears only when every file was read or is of a type Syami can't read; when some files couldn't be read it says how many and whether Syami tries them again (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
-**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two. Reading takes longer: minutes for a few hundred documents, hours for tens of thousands of files, with the processor busy meanwhile. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
+**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two. Reading takes longer: minutes for a few hundred documents, hours for tens of thousands of files, with the processor busy meanwhile. `/status` shows progress; "all files are ready" means it's done. Nothing is read while Syami is closed. Closing earlier is safe: next time it resumes where it left off, starting with the files it hadn't read yet.
 
 ## 2. Starting and closing
 
@@ -65,7 +66,7 @@ Pressing Ctrl+C at the question does the same as STOP. Pressing it again while S
 
 It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window is doing it: that one goes on by itself, and closing this one doesn't stop it.
 
-Leaving finishes what Syami is doing in the background first, so it can continue next time. The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
+The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
 
 Only one Syami window can change files at a time. A second window can search, but tells you to use the first for file tasks.
 
