@@ -24,7 +24,8 @@ from syami.domain.document import (
     NoIndexableText,
     ProcessedDocument,
 )
-from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.db import get_connection, index_write
+from syami.infrastructure.documents.isolation import ProcessingStopped
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.cloud import CloudOnlyFile, ensure_local
@@ -175,6 +176,9 @@ def _locator(metadata: dict) -> str:
     return ";".join(f"{key}={metadata[key]}" for key in sorted(metadata) if key != "unit_type")
 
 
+EMBED_SLICE = 256  # passages of one file embedded between two looks at whether Syami is closing: a few seconds
+
+
 class DocumentProcessingService:
 
     def __init__(
@@ -207,6 +211,37 @@ class DocumentProcessingService:
         # Files submitted for extraction ahead of their turn (`prefetch`): document id -> (path, the file's
         # fingerprint taken before the extraction could start reading it).
         self._ahead: dict[int, tuple[str, tuple[int, int, int, int] | None]] = {}
+        self._stopping: Callable[[], bool] = lambda: False
+
+    def stop_when(self, stopping: Callable[[], bool]) -> None:
+        """Once `stopping()` is true (Syami is closing), put the file being prepared down (ProcessingStopped)."""
+        self._stopping = stopping
+        tell_extractor = getattr(self._isolated_extractor, "stop_when", None)
+        if tell_extractor is not None:
+            tell_extractor(stopping)
+
+    def _left_out(self, document_id: int) -> bool:
+        """Whether the document left the index since it was claimed (an exclusion, a removed folder), also through
+        another window: nothing more is read, embedded or written for it."""
+        connection = get_connection(self._db_path)
+        try:
+            return connection.execute("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NOT NULL",
+                                      (document_id,)).fetchone() is not None
+        finally:
+            connection.close()
+
+    def _check_included(self, document_id: int) -> None:
+        if self._left_out(document_id):
+            raise AttemptRejected(f"document {document_id}: removed from the index while it was read")
+
+    def _embed(self, texts: list[str], document_id: int) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_SLICE):
+            if self._stopping():
+                raise ProcessingStopped
+            self._check_included(document_id)
+            vectors.extend(self._embedder.embed_chunks(texts[start:start + EMBED_SLICE]))
+        return vectors
 
     @property
     def embedder(self) -> Any:
@@ -238,7 +273,8 @@ class DocumentProcessingService:
         connection = get_connection(self._db_path)
         try:
             marks = ", ".join("?" * len(document_ids))
-            rows = connection.execute(f"SELECT id, path FROM documents WHERE id IN ({marks})", document_ids).fetchall()
+            rows = connection.execute(f"SELECT id, path FROM documents WHERE id IN ({marks}) AND deleted_at IS NULL",
+                                      document_ids).fetchall()
         finally:
             connection.close()
         paths = {row["id"]: row["path"] for row in rows}
@@ -252,7 +288,7 @@ class DocumentProcessingService:
             except (CloudOnlyFile, OSError):
                 continue
             self._ahead[document_id] = (path, _stat_fingerprint(path))
-            submit(document_id, path)
+            submit(document_id, path, lambda document_id=document_id: not self._left_out(document_id))
             submitted += 1
         return submitted
 
@@ -347,7 +383,7 @@ class DocumentProcessingService:
         # One model call per document: the new chunk texts and, unless its stored vector is reused, the filename
         # text (a separate call cost one more model pass per file, about 6 ms measured).
         texts = missing if name_reused or not name_text else missing + [name_text]
-        vectors = self._embedder.embed_chunks(texts) if texts else []
+        vectors = self._embed(texts, document["id"])
         fresh = dict(zip(missing, vectors[:len(missing)]))
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
@@ -375,6 +411,7 @@ class DocumentProcessingService:
 
         # The chunks must describe the content SQLite records. If the file changed after the scan
         # hashed it, the extracted text is newer than that hash: write nothing (retried later).
+        self._check_included(document["id"])  # the check below opens the file again
         if self._hash_file(document["path"]) != expected:
             raise FileChangedDuringProcessing(
                 "the file changed after it was scanned; it will be processed after the next scan")
@@ -431,10 +468,12 @@ class DocumentProcessingService:
         A failure is recorded under the claim and re-raised, as before."""
         connection = get_connection(self._db_path)
         try:
-            document = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?",
+            document = connection.execute(f"SELECT {DOCUMENT_COLUMNS}, deleted_at FROM documents WHERE id = ?",
                                           (document_id,)).fetchone()
             if document is None:
                 raise ValueError(f"Document not found: {document_id}")
+            if document["deleted_at"] is not None:  # left out or removed after it was claimed: don't read it
+                raise AttemptRejected(f"document {document_id}: removed from the index before it was read")
             # The hash the attempt must describe is the claim's, not a later read (G1.3).
             document: dict[str, Any] = {**dict(document), "content_hash": claim.content_hash}
             guard = {"id": document_id, "claim": claim.claim_seq, "expected": claim.content_hash, "index": None}
@@ -546,8 +585,11 @@ class DocumentProcessingService:
         try:
             test_barrier.barrier(test_barrier.PREPARED)
             # 1. Add the new version; the previous version stays live until SQLite says otherwise.
-            version = store.write_document(document_id=document["id"], document_record=prepared.document_record,
-                                           chunk_records=prepared.chunk_records)
+            with index_write(self._db_path, [document_id]) as included:
+                if not included:
+                    raise AttemptRejected(f"document {document_id}: removed from the index before it was written")
+                version = store.write_document(document_id=document["id"], document_record=prepared.document_record,
+                                               chunk_records=prepared.chunk_records)
             test_barrier.barrier(test_barrier.WRITTEN)
             chunk_version = version if prepared.chunk_records else None
             # 2. Record the new version as live (search admits only live versions), only if this attempt still
@@ -635,7 +677,7 @@ class DocumentProcessingService:
 
         A write refused for free space (StoragePressure, Group 0) is not a failure of the file: the document
         goes back to pending with its state, attempts and live versions unchanged, and is claimed again once a
-        fresh space check passes.
+        fresh space check passes. So does one put down because Syami is closing (ProcessingStopped).
 
         Only the attempt holding the document's latest claim records anything (G1.3): a stale failure never
         overwrites a newer success, a newer attempt, or a scan's reset to pending. A file changed during the
@@ -643,7 +685,7 @@ class DocumentProcessingService:
         records its new content. Returns False when the attempt no longer held the claim (nothing recorded)."""
         attempt = {"claim": claim.claim_seq, "processing": ExtractionStatus.PROCESSING.value}
         current = "claim_seq = :claim AND processing_status = :processing"
-        if isinstance(error, StoragePressure):
+        if isinstance(error, (StoragePressure, ProcessingStopped)):
             connection.execute(
                 f"UPDATE documents SET processing_status = :pending, processing_started_at = NULL "
                 f"WHERE id = :id AND {current}",

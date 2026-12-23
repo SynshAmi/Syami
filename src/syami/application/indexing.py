@@ -33,7 +33,7 @@ import time
 from typing import Any
 
 from syami.application import absence
-from syami.application.exclusion.policy import ExclusionPolicy
+from syami.application.exclusion.policy import ExclusionPolicy, exclusion_generation, hide_excluded
 from syami.domain.document import (
     CONTENT_INDEXED_EXTENSIONS,
     ContentState,
@@ -42,6 +42,7 @@ from syami.domain.document import (
 from syami.domain.search import generate_identity_keys
 from syami.infrastructure.database.db import (
     get_connection,
+    index_write,
     init_db,
 )
 from syami.infrastructure.filesystem.hasher import calculate_file_hash
@@ -215,18 +216,6 @@ def _presence(normalized_path: str) -> str:
         return "absent"
     except OSError:
         return "unknown"
-
-
-def _is_excluded(policy: ExclusionPolicy, normalized_path: str, root_key: str) -> bool:
-    if policy.should_exclude(normalized_path, False):
-        return True
-    parent = os.path.dirname(normalized_path)
-    root_prefix = root_key.rstrip(os.sep) + os.sep
-    while parent.startswith(root_prefix):
-        if policy.should_exclude(parent, True):
-            return True
-        parent = os.path.dirname(parent)
-    return False
 
 
 def _metadata(new_file: NewFile) -> FileMetadata:
@@ -673,7 +662,7 @@ def _reconcile_scope(
                 size=row["size"],
                 modified_at=row["modified_at"],
             ))
-        elif presence == "present" and _is_excluded(policy, row["path"], root_key):
+        elif presence == "present" and policy.covering_rule(row["path"], root_key) is not None:
             to_delete.append(row["id"])  # a deliberate exclusion is a confirmed removal
         else:
             report.kept_uncertain += 1
@@ -809,13 +798,16 @@ def _sync_vector_store(
     try:
         for document_id, updates in moved:
             try:
-                vector_store.update_document_metadata(document_id, updates)
+                with index_write(db_path, [document_id]) as included:
+                    if included:  # not left out or removed meanwhile
+                        vector_store.update_document_metadata(document_id, updates)
             except VectorStoreError as error:
                 report.vector_sync_failures += 1
                 connection.execute(
                     "UPDATE documents SET vector_sync_pending = 1 WHERE id = ?",
                     (document_id,),
                 )
+                connection.commit()  # the next file's write needs the lock
                 logger.warning(
                     "Could not update vector metadata for document %s (%s); flagged for reconciliation.",
                     document_id,
@@ -875,7 +867,8 @@ def index_directory(
     `checkpoint` (the session's background lane), calls `checkpoint("scan")` after each commit. It may
     block there (a user turn, a pause, an exclusive section) and returns False to stop: the scan then
     ends `stopped` with every committed batch kept, and nothing is deleted (D-094). After a checkpoint
-    the scan re-reads the exclusion rules, and stops if its folder was removed meanwhile. With `deadline` (a
+    the scan re-reads the exclusion rules, and stops if its folder was removed meanwhile. Rules another Syami
+    window changes meanwhile are applied before each commit, so no commit brings back a file just left out. With `deadline` (a
     `time.monotonic()` value, the scheduler's time slice) the run ends at the first commit after it once it has
     listed at least one folder to the end (so every run advances), outcome `suspended`: the sweep continues at the
     next call.
@@ -921,6 +914,8 @@ def index_directory(
         ).fetchone() is None
 
         rules = [ExclusionPolicy(db_path=db_path)]  # replaced after a checkpoint (the rules may change)
+        # Folders found under older rules (an earlier run, or before a change) are judged again before they are read.
+        rejudge = [resumed]
         errors = _ScanErrors()
         if resumed:
             for path, is_directory in frontier.errors():
@@ -954,9 +949,21 @@ def index_directory(
             report.links_skipped += 1
             logger.debug("Not followed (%s): '%s'", kind, path)
 
+        def commit() -> None:
+            """Commit the batch. If the rules changed since they were read (another window's change), the files this
+            sweep recorded are judged again first: the batch holds the write lock, so nothing slips between."""
+            if exclusion_generation(connection) != rules[0].generation:
+                rules[0], rejudge[0] = ExclusionPolicy(db_path, connection=connection), True
+                if connection.in_transaction:
+                    hide_excluded(connection, rules[0], "d.last_seen_scan_id = ?", (scan_id,))
+            connection.commit()
+
+        def left_out(folder: str) -> bool:
+            return rejudge[0] and rules[0].covering_rule(folder, root_key, True) is not None
+
         def keep_going() -> str:
             """Commit the batch, then let the lane pause, yield or stop the scan: 'go', 'stop' or 'suspend'."""
-            connection.commit()
+            commit()
             test_barrier.barrier(test_barrier.SCAN_COMMITTED)
             if not space.check("scan", SCAN_PEAK_BYTES).ok:
                 return "stop"  # free space ran low during the walk: stop, keeping what is committed
@@ -966,7 +973,9 @@ def index_directory(
                 enabled = connection.execute("SELECT enabled FROM scan_scopes WHERE id = ?", (scope_id,)).fetchone()
                 if enabled is None or not enabled["enabled"]:
                     return "stop"  # removed while the scan waited: write nothing more for it
-                rules[0] = ExclusionPolicy(db_path=db_path)
+                fresh = ExclusionPolicy(db_path=db_path)
+                rejudge[0] = rejudge[0] or fresh.generation != rules[0].generation
+                rules[0] = fresh
             if deadline is not None and time.monotonic() >= deadline and finished[0]:
                 # The scheduler's time slice is over: the sweep continues next time. Only once this run finished a
                 # folder: a folder cut short is listed again from its start, so a run that finished none would
@@ -993,6 +1002,9 @@ def index_directory(
             current = frontier.next_pending()
             if current is None:
                 break
+            if left_out(current):
+                frontier.finish(current, None, [], failed=False)
+                continue
             identity = directory_identity(current)
             key = f"{identity[0]:x}:{identity[1]:x}" if identity is not None else None
             if key is not None and frontier.identity_listed(key, current):
@@ -1028,6 +1040,9 @@ def index_directory(
                 if verdict != "go":
                     ended = verdict
                     break
+                if left_out(current):  # excluded while it was being read: nothing more from it
+                    folders = []
+                    break
             if ended is not None:
                 break  # this folder stays pending: listed again from its start
             # The folder's listing is complete: it is marked with its child folders, committed with its files.
@@ -1036,6 +1051,9 @@ def index_directory(
             verdict = boundary(0)  # a folder ends a batch only by time
             if verdict != "go":
                 ended = verdict
+
+        if rejudge[0]:  # found under older rules and not recorded yet: a later rule may leave them out
+            new_files = [f for f in new_files if rules[0].covering_rule(f.path, root_key) is None]
 
         if ended is not None:
             # Rows not seen yet are simply unvisited: nothing is deleted or moved for them. New files without an
@@ -1065,7 +1083,7 @@ def index_directory(
             frontier.clear()
         moved = moved_inline + moved
         _finish_scan_session(connection, scan_id, report.status, report.errors, report.outcome)
-        connection.commit()
+        commit()
 
     except Exception:
         connection.rollback()

@@ -8,7 +8,10 @@ the source:
 1. every expected file is found, and its size checked first (a cheap reject);
 2. free disk space is checked;
 3. each file is copied into a private staging folder while its SHA-256 is computed from the bytes
-   written; a mismatch stops the import;
+   written; a mismatch stops the import. With `link` (Ollama's content-named files) the store gets a hard
+   link to the same data instead, when both are on one drive that supports it, and the link is hashed the same
+   way; otherwise it is copied. Syami never writes to a file in its store, so the shared data stays as it is, and
+   removing Syami's copy removes only Syami's name for it;
 4. only when every file matches its catalog hash is the staging folder renamed into place, and the
    manifest updated.
 
@@ -54,7 +57,7 @@ class InstalledModel:
     path: Path
     installed_at: float
     verified_at: float
-    source_kind: str  # "local_import" (downloads are not enabled yet)
+    source_kind: str  # "local_import" (a copy) or "shared" (a hard link to a file another program also has)
 
 
 @dataclass(frozen=True)
@@ -82,7 +85,9 @@ class ModelStore:
             data = json.loads(self._manifest_path().read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {"schema": 1, "models": {}}
-        except (OSError, json.JSONDecodeError) as error:
+        except json.JSONDecodeError:  # damaged: an install checks the files that are there and records them again
+            return {"schema": 1, "models": {}}
+        except OSError as error:
             raise ModelStoreError(f"the model manifest cannot be read ({type(error).__name__})") from error
         return data if isinstance(data.get("models"), dict) else {"schema": 1, "models": {}}
 
@@ -111,15 +116,16 @@ class ModelStore:
                               record.get("verified_at", 0.0), record.get("source_kind", "local_import"))
 
     def quick_check(self, entry: CatalogEntry) -> bool:
-        """Every file present with its catalog size (no hashing): used before loading."""
-        installed = self.installed(entry)
-        if installed is None:
-            return False
-        for f in entry.files:
-            target = installed.path / f.path
-            if not target.is_file() or target.stat().st_size != f.size:
-                return False
-        return True
+        """Every file present with its catalog size, and no failed verification since (no hashing): used before
+        loading, and to tell an installed model from a damaged one."""
+        return (self.installed(entry) is not None and not self._read_manifest()["models"][entry.id].get("damaged")
+                and self.files_present(entry))
+
+    def files_present(self, entry: CatalogEntry) -> bool:
+        """The store's folder holds every file at its catalog size, whether or not the manifest records it."""
+        folder = self.model_dir(entry)
+        return all((target := folder.joinpath(*f.path.split("/"))).is_file() and target.stat().st_size == f.size
+                   for f in entry.files)
 
     # --- sources --------------------------------------------------------------------------------
 
@@ -162,38 +168,68 @@ class ModelStore:
     # --- import, verify, remove -------------------------------------------------------------------
 
     def import_model(self, entry: CatalogEntry, source: Path, progress: Progress | None = None,
-                     cancel: threading.Event | None = None) -> InstalledModel:
+                     cancel: threading.Event | None = None, *, link: bool = False) -> InstalledModel:
+        """`source` into the store, verified. `source` may be the store's own folder for `entry`: files that are
+        there without a record (a lost manifest) are checked in place."""
         with self._lock:
             found = self.resolve_sources(entry, source)
-            existing = self.installed(entry)
-            if existing is not None and self.verify(entry).ok:
-                return existing
-            self.check_space(entry)
+            final = self.model_dir(entry)
+            if self.files_present(entry) and not self._problems(entry, final, progress, cancel):
+                return self._record(entry, "local_import")  # already right: only its record can be missing
+            if Path(source) == final:
+                raise ModelStoreError(f"Syami's copy of {entry.name} is damaged.")
+            if not link:
+                self.check_space(entry)
             staging = self.root / f"{STAGING_PREFIX}{entry.id}-{uuid.uuid4().hex[:8]}"
             staging.mkdir(parents=True)
+            old = staging.with_name(staging.name + "-old")
             try:
-                done = 0
-                for f in entry.files:
-                    done = self._copy_verified(f, found[f.path], staging, done, entry.total_size, progress, cancel)
-                final = self.model_dir(entry)
-                if final.exists():  # a previous copy that failed verification: replaced by the verified one
-                    shutil.rmtree(final)
+                shared = link and all(_hard_link(found[f.path], staging.joinpath(*f.path.split("/")))
+                                      for f in entry.files)
+                if shared:
+                    if self._problems(entry, staging, progress, cancel):
+                        raise ModelStoreError(f"The copy of {entry.name} found on this computer does not match the "
+                                              "catalog's SHA-256. It was left as it is, and not used.")
+                else:
+                    if link:  # not possible on this drive: a copy, which needs the space
+                        shutil.rmtree(staging)
+                        staging.mkdir()
+                        self.check_space(entry)
+                    done = 0
+                    for f in entry.files:
+                        done = self._copy_verified(f, found[f.path], staging, done, entry.total_size, progress, cancel)
                 final.parent.mkdir(parents=True, exist_ok=True)
-                os.rename(staging, final)
+                if final.exists():  # a damaged copy: moved aside whole (refused while in use), then replaced
+                    os.rename(final, old)
+                try:
+                    os.rename(staging, final)
+                except OSError:
+                    if old.exists():
+                        os.rename(old, final)
+                    raise
+            except PermissionError as error:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise ModelStoreError(f"{entry.name} couldn't be put in place: its files are in use or protected. "
+                                      "Close other Syami windows and try again.") from error
             except BaseException:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
-            now = time.time()
-            manifest = self._read_manifest()
-            manifest["models"][entry.id] = {"model_id": entry.model_id, "capability": entry.capability,
-                                            "revision": entry.revision, "installed_at": now, "verified_at": now,
-                                            "source_kind": "local_import",
-                                            "files": [{"path": f.path, "size": f.size, "sha256": f.sha256}
-                                                      for f in entry.files]}
-            self._write_manifest(manifest)
-            installed = self.installed(entry)
-            assert installed is not None
-            return installed
+            shutil.rmtree(old, ignore_errors=True)
+            return self._record(entry, "shared" if shared else "local_import")
+
+    def _record(self, entry: CatalogEntry, source_kind: str) -> InstalledModel:
+        """Write what was just verified into the manifest."""
+        now = time.time()
+        manifest = self._read_manifest()
+        manifest["models"][entry.id] = {"model_id": entry.model_id, "capability": entry.capability,
+                                        "revision": entry.revision, "installed_at": now, "verified_at": now,
+                                        "source_kind": source_kind,
+                                        "files": [{"path": f.path, "size": f.size, "sha256": f.sha256}
+                                                  for f in entry.files]}
+        self._write_manifest(manifest)
+        installed = self.installed(entry)
+        assert installed is not None
+        return installed
 
     def _copy_verified(self, expected: ModelFile, source: Path, staging: Path, done: int, total: int,
                        progress: Progress | None, cancel: threading.Event | None) -> int:
@@ -222,9 +258,24 @@ class ModelStore:
         installed = self.installed(entry)
         if installed is None:
             return VerifyResult(False, ("not installed",))
+        problems = self._problems(entry, installed.path, progress, cancel)
+        manifest = self._read_manifest()
+        if (record := manifest["models"].get(entry.id)) is not None:
+            if problems:
+                record["damaged"] = True  # not used until an install or import repairs it
+            else:
+                record.pop("damaged", None)
+                record["verified_at"] = time.time()
+            self._write_manifest(manifest)
+        return VerifyResult(not problems, tuple(problems))
+
+    @staticmethod
+    def _problems(entry: CatalogEntry, folder: Path, progress: Progress | None = None,
+                  cancel: threading.Event | None = None) -> list[str]:
+        """What is wrong with `folder`'s files, each hashed against the catalog."""
         problems, done = [], 0
         for f in entry.files:
-            target = installed.path.joinpath(*f.path.split("/"))
+            target = folder.joinpath(*f.path.split("/"))
             if not target.is_file():
                 problems.append(f"{f.path}: missing")
                 continue
@@ -242,12 +293,7 @@ class ModelStore:
                         progress(done, entry.total_size, f.path)
             if digest.hexdigest() != f.sha256:
                 problems.append(f"{f.path}: hash")
-        if not problems:
-            manifest = self._read_manifest()
-            if entry.id in manifest["models"]:
-                manifest["models"][entry.id]["verified_at"] = time.time()
-                self._write_manifest(manifest)
-        return VerifyResult(not problems, tuple(problems))
+        return problems
 
     def remove(self, entry: CatalogEntry) -> bool:
         """Delete Syami's own copy of a model (not any source it was imported from)."""
@@ -269,7 +315,7 @@ class ModelStore:
         except ModelStoreError:
             return None
         for catalog_id, record in models.items():
-            if record.get("model_id") != model_id:
+            if record.get("model_id") != model_id or record.get("damaged"):
                 continue
             folder = self.root / catalog_id / _safe_revision(record.get("revision", ""))
             files = record.get("files") or []
@@ -280,13 +326,34 @@ class ModelStore:
         return None
 
     def clean_staging(self) -> int:
-        """Remove staging folders left by an import that was interrupted (Syami's own partial data)."""
+        """Remove staging folders left by an import that was interrupted (Syami's own partial data). One that
+        another window or setup is filling right now can't be renamed (a file in it is open), and stays."""
         if not self.root.is_dir():
             return 0
         stale = [p for p in self.root.iterdir() if p.is_dir() and p.name.startswith(STAGING_PREFIX)]
+        removed = 0
         for path in stale:
-            shutil.rmtree(path, ignore_errors=True)
-        return len(stale)
+            gone = path.with_name(f"{STAGING_PREFIX}gone-{uuid.uuid4().hex[:8]}")
+            try:
+                os.rename(path, gone)
+            except OSError:
+                continue
+            shutil.rmtree(gone, ignore_errors=True)
+            removed += 1
+        return removed
+
+
+def _hard_link(source: Path, target: Path) -> bool:
+    """A second name for the same data; False where that isn't possible (another drive, a file system without hard
+    links, a symbolic link)."""
+    try:
+        if source.is_symlink() or not os.access(source, os.W_OK):  # read-only: removing Syami's name for it would
+            return False                                             # clear that mark on the shared file too
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(source, target)
+        return True
+    except (OSError, NotImplementedError):
+        return False
 
 
 def _safe_revision(revision: str) -> str:

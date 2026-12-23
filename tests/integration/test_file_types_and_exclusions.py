@@ -71,9 +71,9 @@ def test_owner_can_switch_a_default_rule_off_and_on(tree):
     assert {"project/package-lock.json", "project/app.min.js"} <= scanned(db)
     assert "lock_and_minified_files" not in report.excluded
     set_default_rule_enabled(db, "lock_and_minified_files", True)
-    report = index_directory(str(root), db_path=db)
-    assert not {"project/package-lock.json", "project/app.min.js"} & scanned(db)  # removed again
-    assert report.deleted == 2
+    assert not {"project/package-lock.json", "project/app.min.js"} & scanned(db)  # out at once, before any scan
+    index_directory(str(root), db_path=db)
+    assert not {"project/package-lock.json", "project/app.min.js"} & scanned(db)  # and a scan keeps them out
     with pytest.raises(KeyError):
         set_default_rule_enabled(db, "no_such_rule", False)
 

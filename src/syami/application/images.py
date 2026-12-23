@@ -7,14 +7,14 @@ Visual matches are always a ranked set, labelled as visual: never "every matchin
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-import os
 import time
 
 import numpy as np
 
 from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.vision.encoder import NOT_WANTED
 
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff"})
 BATCH = 16
@@ -48,18 +48,34 @@ def pending(db_path, model_id: str, limit: int = BATCH) -> list[tuple[int, str, 
     return [(r["id"], r["path"], r["size"], r["modified_at"]) for r in rows]
 
 
-def counts(db_path, model_id: str) -> tuple[int, int]:
-    """(images indexed, images encoded and current) for the status line."""
+def counts(db_path, model_id: str, within: Collection[int] | None = None) -> tuple[int, int]:
+    """(images indexed, images encoded and current), of the documents `within` when given (a workspace's)."""
     connection = get_connection(db_path)
     try:
-        total = connection.execute(f"SELECT COUNT(*) FROM documents d WHERE d.deleted_at IS NULL AND {_image_clause()}").fetchone()[0]
-        done = connection.execute(
-            f"""SELECT COUNT(*) FROM documents d JOIN image_vectors v ON v.document_id = d.id AND v.model_id = ?
+        images = [row["id"] for row in connection.execute(
+            f"SELECT d.id FROM documents d WHERE d.deleted_at IS NULL AND {_image_clause()}")]
+        encoded = {row["id"] for row in connection.execute(
+            f"""SELECT d.id FROM documents d JOIN image_vectors v ON v.document_id = d.id AND v.model_id = ?
                 WHERE d.deleted_at IS NULL AND {_image_clause()} AND v.size = d.size AND v.modified_at = d.modified_at""",
-            (model_id,)).fetchone()[0]
+            (model_id,))}
     finally:
         connection.close()
-    return total, done
+    if within is not None:
+        images = [document_id for document_id in images if document_id in within]
+    return len(images), sum(document_id in encoded for document_id in images)
+
+
+# Still included, and still the same file: the row of a file left out is deleted, and SQLite can give its id again.
+_SAME_IMAGE = "id = ? AND COALESCE(display_path, path) = ? AND deleted_at IS NULL"
+
+
+def _is_included(db_path, document_id: int, path: str) -> bool:
+    connection = get_connection(db_path)
+    try:
+        return connection.execute(f"SELECT 1 FROM documents WHERE {_SAME_IMAGE}",
+                                  (document_id, path)).fetchone() is not None
+    finally:
+        connection.close()
 
 
 def encode_pending(db_path, encoder, proceed: Callable[[], bool] = lambda: True, max_batches: int = 1000) -> int:
@@ -72,23 +88,26 @@ def encode_pending(db_path, encoder, proceed: Callable[[], bool] = lambda: True,
         batch = pending(db_path, encoder.model_id)
         if not batch:
             break
-        results = encoder.encode_images([path for _, path, _, _ in batch])
+        ids = {path: document_id for document_id, path, _, _ in batch}
+        results = encoder.encode_images(list(ids), wanted=lambda path: _is_included(db_path, ids[path], path))
         connection = get_connection(db_path)
         try:
             with connection:
-                for (document_id, _path, size, modified_at), (_, vector, error) in zip(batch, results):
+                for (document_id, path, size, modified_at), (_, vector, error) in zip(batch, results):
+                    if error == NOT_WANTED:
+                        continue
                     blob = np.asarray(vector, dtype=np.float32).tobytes() if vector is not None else None
-                    connection.execute(
+                    connection.execute(  # not for an image removed or left out while it was being encoded
                         "INSERT OR REPLACE INTO image_vectors (document_id, model_id, size, modified_at, vector, error, "
-                        "encoded_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (document_id, encoder.model_id, size, modified_at, blob, error, time.time()))
+                        f"encoded_at) SELECT id, ?, ?, ?, ?, ?, ? FROM documents WHERE {_SAME_IMAGE}",
+                        (encoder.model_id, size, modified_at, blob, error, time.time(), document_id, path))
         finally:
             connection.close()
         recorded += len(batch)
     return recorded
 
 
-def _vectors(db_path, model_id: str, roots: Iterable[str] | None) -> tuple[list[tuple[int, str]], np.ndarray]:
+def _vectors(db_path, model_id: str, within: Collection[int] | None) -> tuple[list[tuple[int, str]], np.ndarray]:
     connection = get_connection(db_path)
     try:
         rows = connection.execute(
@@ -98,20 +117,19 @@ def _vectors(db_path, model_id: str, roots: Iterable[str] | None) -> tuple[list[
             (model_id,)).fetchall()
     finally:
         connection.close()
-    keys = [os.path.normcase(os.path.abspath(r)).rstrip("\\/") for r in roots] if roots is not None else None
     meta, vectors = [], []
     for row in rows:
-        if keys is not None:
-            key = os.path.normcase(os.path.abspath(row["path"]))
-            if not any(key == k or key.startswith(k + os.sep) for k in keys):
-                continue
+        if within is not None and row["id"] not in within:
+            continue
         meta.append((row["id"], row["path"]))
         vectors.append(np.frombuffer(row["vector"], dtype=np.float32))
     return meta, (np.vstack(vectors) if vectors else np.zeros((0, 0), dtype=np.float32))
 
 
-def search_text(db_path, encoder, text: str, roots: Iterable[str] | None = None, k: int = TOP_K) -> list[VisualMatch]:
-    meta, matrix = _vectors(db_path, encoder.model_id, roots)
+def search_text(db_path, encoder, text: str, within: Collection[int] | None = None,
+                k: int = TOP_K) -> list[VisualMatch]:
+    """Images matching the description, of the documents `within` when given (the workspace's files)."""
+    meta, matrix = _vectors(db_path, encoder.model_id, within)
     if not meta:
         return []
     query = np.asarray(encoder.encode_text([text])[0], dtype=np.float32)
@@ -120,10 +138,10 @@ def search_text(db_path, encoder, text: str, roots: Iterable[str] | None = None,
     return [VisualMatch(meta[i][0], meta[i][1], float(scores[i])) for i in order if scores[i] >= MIN_TEXT_SCORE]
 
 
-def search_similar(db_path, model_id: str, document_id: int, roots: Iterable[str] | None = None,
+def search_similar(db_path, model_id: str, document_id: int, within: Collection[int] | None = None,
                    k: int = TOP_K) -> list[VisualMatch] | None:
     """Images most like the encoded image `document_id` (itself excluded); None if it has no current vector."""
-    meta, matrix = _vectors(db_path, model_id, roots)
+    meta, matrix = _vectors(db_path, model_id, within)
     position = next((i for i, (doc, _) in enumerate(meta) if doc == document_id), None)
     if position is None:
         return None

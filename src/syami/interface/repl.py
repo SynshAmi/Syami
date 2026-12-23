@@ -14,6 +14,8 @@ prompt_toolkit owns only the input line (history, editing, keys); Rich prints ev
   choices and the Windows folder window (`interface/onboarding.py`). The start-up lines (D-121) say whether the
   active workspace was restored, name its folders, count its files and say what Syami is doing with them. Without
   `prompts` (tests, scripts) the typed commands work as usual.
+- **Closing** (`_leave`, `_close`): while this window is preparing files, leaving asks first: Enter keeps it open
+  until they are ready, STOP stops at a safe point. Nothing is prepared after Syami closes, and it says so.
 - **The mascot** (`interface/mascot`) is presentation only: the start-up dragon, a one-line marker
   ("✦ Syami · summary") between each request and its answer, the small dragon while a turn runs, and
   `/mascot` answered by it (D-129).
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import FormattedText
@@ -33,11 +36,11 @@ from prompt_toolkit.styles import Style
 from rich.console import Console
 from rich.text import Text
 
-from syami.application.session.coordinator import ModelState, Quit, SessionCoordinator
+from syami.application.session.coordinator import Message, ModelState, Quit, SessionCoordinator
 from syami.domain.request import Request, RequestKind
 from syami.interface.mascot import Companion
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
-from syami.interface.progress import IndexProgress
+from syami.interface.progress import IndexProgress, describe
 from syami.interface.render import render, render_message, render_workspace_start
 from syami.interface.win_input import make_input
 
@@ -192,6 +195,80 @@ def _interactive(text: str, console: Console, coordinator: SessionCoordinator, p
     return False
 
 
+def _leave(console: Console, coordinator: SessionCoordinator, session: PromptSession) -> None:
+    """The user wants to leave. Returns when Syami should close."""
+    state = _closing_state(coordinator)
+    if state == "elsewhere":
+        render_message(console, Message("closing_elsewhere"))
+    if state != "indexing":
+        return
+    question = "closing_question"
+    while True:
+        render_message(console, Message(question))
+        question = "closing_again"
+        try:
+            answer = session.prompt("Enter or STOP: ", refresh_interval=1.0, style=PROMPT_STYLE, placeholder="").strip()
+        except (KeyboardInterrupt, EOFError):  # pressed again to get out: the safe way out
+            return
+        if answer.upper() == "STOP" or not answer and _wait_until_ready(console, coordinator):
+            return
+
+
+def _closing_state(coordinator: SessionCoordinator) -> str:
+    try:
+        return coordinator.closing_state()
+    except Exception as error:  # a question about progress must never keep Syami from closing
+        logger.warning("Could not tell what closing would interrupt (%s).", type(error).__name__)
+        return "none"
+
+
+def _wait_until_ready(console: Console, coordinator: SessionCoordinator) -> bool:
+    """Stay open until the files are prepared, or can't be for now. False when Ctrl+C asks for the choice again."""
+    def line() -> str:
+        busy = describe(coordinator.workspace_start(True))
+        words = busy[1] if busy[0] in ("first_look", "looking", "reading") and busy[1] else "Preparing the last files"
+        return f"{words}  (Ctrl+C to choose again)"
+
+    try:
+        with console.status(line(), spinner="dots", spinner_style="brand") as status:
+            while _closing_state(coordinator) == "indexing":
+                time.sleep(1.0)
+                status.update(line())
+    except KeyboardInterrupt:
+        return False
+    if coordinator.pending_work() == 0:
+        render_message(console, Message("closing_ready"))
+        return True
+    snapshot = coordinator.lane.snapshot() if coordinator.lane is not None else None
+    stopped = ((snapshot.last_result if snapshot else None) or {}).get("stopped")
+    reason = ("there isn't enough free space" if stopped == "storage" else
+              "a folder or some files can't be read at the moment")
+    render_message(console, Message("closing_unfinished", {"reason": reason}))
+    return True
+
+
+def _close(console: Console, coordinator: SessionCoordinator, timeout: float = 30.0) -> None:
+    """Stop background work at a safe point. Ctrl+C meanwhile closes at once: the next start recovers."""
+    interrupted = _closing_state(coordinator) == "indexing"
+    try:
+        if coordinator.lane is not None and coordinator.lane.busy:
+            with console.status(f"Stopping at a safe point. If the current step takes longer than {timeout:.0f} seconds, "
+                                "Syami closes anyway and does that step again next time.", spinner="dots", spinner_style="brand"):
+                stopped = coordinator.shutdown(timeout=timeout)
+        else:
+            stopped = coordinator.shutdown(timeout=timeout)
+    except KeyboardInterrupt:
+        stopped = False
+        try:
+            coordinator.shutdown(timeout=0.0)
+        except KeyboardInterrupt:
+            pass
+    if not stopped:
+        render_message(console, Message("closing_cut"))
+    elif interrupted:
+        render_message(console, Message("closing_stopped"))
+
+
 def run_repl(console: Console, coordinator: SessionCoordinator, *, session: PromptSession | None = None,
              companion: Companion | None = None, animate: bool = True, prompts: Prompts | None = None) -> int:
     if companion is None:
@@ -260,12 +337,9 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
                 continue
             if isinstance(run_line(text), Quit):
                 break
+        _leave(console, coordinator, session)
     finally:
         progress.stop()
         unsubscribe()
-        lane = coordinator.lane
-        if lane is not None and lane.busy:
-            console.print(Text("Finishing what Syami is doing in the background, so it can continue next time...",
-                               "muted"))
-        coordinator.shutdown(timeout=10.0)
+        _close(console, coordinator)
     return 0

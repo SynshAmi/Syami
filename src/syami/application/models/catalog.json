@@ -130,6 +130,7 @@
         "build": "b12774",
         "archive": "llama-b12774-bin-win-cpu-x64.zip",
         "archive_sha256": "44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836",
+        "archive_size": 25288075,
         "provenance": "Pinned per file from the release archive, whose SHA-256 matched GitHub's published digest when it was downloaded in M1 (2026-12-03). Not Authenticode-signed (D-072). Import the extracted folder; only these files are copied."
       },
       "estimates": {

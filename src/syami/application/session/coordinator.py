@@ -95,6 +95,7 @@ class SearchOutcome:
     # A folder's contents (D-135): the folder, and its subfolders' names (shown above its files, which are the list).
     folder: str | None = None
     folders: tuple[str, ...] = ()
+    folders_left_out: frozenset[str] = frozenset()  # of `folders`: on disk, but left out by an exclusion
 
 
 @dataclass(frozen=True)
@@ -244,6 +245,8 @@ class FolderEntry:
     depth: int  # 0 for the folder listed
     files: int  # files directly inside it
     folders: int  # folders directly inside it
+    left_out: bool = False  # on disk, but left out of the workspace by an exclusion; not looked into
+    files_left_out: int = 0  # of `files`, those left out one by one
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,7 @@ class WorkspaceInfo:
     indexing: bool  # the background lane is working
     extensions: tuple[tuple[str, int], ...] = ()  # (extension, count) in this workspace
     subfolders: tuple[str, ...] = ()  # immediate subfolder names under the workspace roots
+    subfolders_left_out: frozenset[str] = frozenset()  # of those, the ones an exclusion leaves out
 
 
 @dataclass(frozen=True)
@@ -392,6 +396,9 @@ class ModelsInstalled:
     installed: tuple  # CatalogEntry
     healthy: bool | None = None
     note: str = ""
+    kept: tuple = ()  # CatalogEntry: pieces that were already installed (when `failed` lists others)
+    failed: tuple = ()  # (CatalogEntry, reason): pieces that could not be installed; the pack is not ready
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)
@@ -605,6 +612,27 @@ class SessionCoordinator:
         else:
             self._embedding_state = ModelState.NOT_LOADED
         self.events.publish(Activity.IDLE)
+
+    def closing_state(self) -> str:
+        """What closing this window would interrupt: "indexing" (this session is preparing files now), "elsewhere"
+        (files are waiting, and another window prepares them) or "none" (nothing waits, or nothing is running:
+        paused, or stopped for free space)."""
+        if self._lane is None:
+            return "none"
+        if self.observing:
+            return "elsewhere" if self.pending_work() != 0 else "none"
+        snapshot = self._lane.snapshot()
+        if snapshot.paused or not self._lane.busy:
+            return "none"
+        if self.pending_work() != 0:
+            return "indexing"
+        from syami.application import images
+        from syami.application.index_registry import index_in_state
+
+        if index_in_state(self.db_path, "building") is not None:
+            return "indexing"
+        encoder = self._vision  # not loaded: no picture is being prepared
+        return "indexing" if encoder and images.pending(self.db_path, encoder.model_id, limit=1) else "none"
 
     def shutdown(self, timeout: float = 10.0) -> bool:
         """Stop background work at its next safe point. True if it stopped within `timeout`."""
@@ -1114,6 +1142,7 @@ class SessionCoordinator:
         offer_all = (scope is not None and not response.results
                      and response.state is not ResponseState.CLARIFICATION_REQUIRED
                      and len(ws.list_workspaces(self.db_path)) > 1)
+        logger.info("Search: %d matches, %d weaker.", match_count(response), len(response.results) - match_count(response))
         elsewhere: tuple[tuple[str, int], ...] = ()
         external = self._discover_elsewhere(text, answers, broader, scope) if offer_all else None
         if external is not None:
@@ -1185,9 +1214,11 @@ class SessionCoordinator:
         return None
 
     def _count_by_workspace(self, results) -> tuple[tuple[str, int], ...]:
+        """How many matches each other workspace has. Weaker files aren't matches: with nothing better, there is
+        nothing to offer."""
         counts: dict[str, int] = {}
         for result in results:
-            if result.document is not None:
+            if result.document is not None and result.strength != "weak":
                 name = self._workspace_of(result.document.path) or "no workspace"
                 counts[name] = counts.get(name, 0) + 1
         return tuple(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
@@ -1353,12 +1384,12 @@ class SessionCoordinator:
         if encoder is None:
             return Message("vision_missing")
         scope = self._scope(False)
-        roots = [root.path for root in scope.roots] if scope is not None else None
         self._encode_images(lambda: True)  # images added since the last cycle (bounded by what is pending)
-        matches = search_text(self.db_path, encoder, description, roots)
+        within = ws.workspace_document_ids(self.db_path, scope) if scope is not None else None
+        matches = search_text(self.db_path, encoder, description, within)
         result_set = self._visual_set(f"visual matches for \"{description}\"", matches, scope)
         outcome = SearchOutcome(result_set, None, 0, self._roots())
-        total, done = counts(self.db_path, encoder.model_id)
+        total, done = counts(self.db_path, encoder.model_id, within)
         if done < total:
             self._notice(Message("vision_partial", {"done": done, "total": total}))
         return outcome
@@ -1378,8 +1409,8 @@ class SessionCoordinator:
             return Message("vision_not_image", {"reference": f"{target.handle}.{number}"})
         self._encode_images(lambda: True)
         scope = self._scope(False)
-        roots = [root.path for root in scope.roots] if scope is not None else None
-        matches = search_similar(self.db_path, encoder.model_id, result.document_id, roots)
+        within = ws.workspace_document_ids(self.db_path, scope) if scope is not None else None
+        matches = search_similar(self.db_path, encoder.model_id, result.document_id, within)
         if matches is None:
             return Message("vision_not_encoded", {"reference": f"{target.handle}.{number}"})
         name = result.document.filename if result.document else f"{target.handle}.{number}"
@@ -1416,16 +1447,15 @@ class SessionCoordinator:
 
         connection = get_connection(self.db_path)
         try:
+            predicate = ws.workspace_predicate(connection, scope)
             rows = connection.execute("SELECT id, path, display_path, size, modified_at FROM documents "
-                                      "WHERE deleted_at IS NULL").fetchall()
+                                      f"WHERE deleted_at IS NULL AND ({predicate.sql})", predicate.params).fetchall()
         finally:
             connection.close()
-        keys = [root.key for root in scope.roots]
         out = []
         for row in rows:
             path = row["display_path"] or row["path"]
-            key = _key(path)
-            if not any(ws.inside(key, root) for root in keys) or (folder and not ws.inside(key, _key(folder))):
+            if folder and not ws.inside(_key(path), _key(folder)):
                 continue
             out.append(Candidate(row["id"], path, row["size"] or 0, row["modified_at"] or 0.0))
         return out
@@ -1449,9 +1479,41 @@ class SessionCoordinator:
             del self._result_sets[:-MAX_RESULT_SETS]
         return result_set
 
-    def _duplicates(self, text: str) -> Outcome:
+    def _find_duplicates(self, scope: Any, folder: str | None):
+        """(the files looked at, the duplicates among them). Reading them can take minutes, and another window may
+        save an exclusion meanwhile: from then on no file it leaves out is opened, and none is in what is returned."""
         from syami.application.tasks.duplicates import find_duplicates
+        from syami.infrastructure.database.db import get_connection
 
+        policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)  # before the list is read
+        listed_under = policy.generation
+        candidates = self._candidates(scope, folder)
+        connection = get_connection(self.db_path)
+        try:
+            def current() -> bool:
+                """False if the rules changed since `policy` was read, which is then read again."""
+                nonlocal policy
+                if exclusions.exclusion_generation(connection) == policy.generation:
+                    return True
+                policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)
+                return False
+
+            def wanted(candidate) -> bool:
+                current()
+                return policy.generation == listed_under or policy.left_out(candidate.path) is None
+
+            report = find_duplicates(candidates, wanted=wanted)
+            current()
+            while policy.generation != listed_under:
+                candidates = [c for c in candidates if policy.left_out(c.path) is None]
+                report.keep_only(candidates)
+                if current():  # no other rule was saved while these were judged
+                    break
+        finally:
+            connection.close()
+        return candidates, report
+
+    def _duplicates(self, text: str) -> Outcome:
         where = self._organise_scope(text)
         if isinstance(where, Message):
             return where
@@ -1459,14 +1521,14 @@ class SessionCoordinator:
         failed = self._rescan_scope(scope)
         if failed is not None:
             return failed
-        report = find_duplicates(self._candidates(scope, folder))
+        _, report = self._find_duplicates(scope, folder)
         result_set = self._complete_set(f"duplicates in {label}: the extra copies", report.copies, scope) if report.groups else None
         return DuplicatesOutcome(report, result_set, label)
 
     def _cleanup(self, text: str) -> Outcome:
         import time
 
-        from syami.application.tasks.duplicates import LARGE_BYTES, OLD_DAYS, find_duplicates, large_files, old_files
+        from syami.application.tasks.duplicates import LARGE_BYTES, OLD_DAYS, large_files, old_files
 
         where = self._organise_scope(text)
         if isinstance(where, Message):
@@ -1475,8 +1537,7 @@ class SessionCoordinator:
         failed = self._rescan_scope(scope)
         if failed is not None:
             return failed
-        candidates = self._candidates(scope, folder)
-        report = find_duplicates(candidates)
+        candidates, report = self._find_duplicates(scope, folder)
         sections = []
         for title, chosen in ((f"files of {LARGE_BYTES // (1024 * 1024)} MB or more", large_files(candidates)),
                               (f"files not modified for {OLD_DAYS // 365} years", old_files(candidates, time.time())),
@@ -1672,7 +1733,21 @@ class SessionCoordinator:
         if isinstance(resolved, ReferenceProblem):
             return Message("reference_problem", {"message": resolved.message, "code": resolved.code}, error=True)
         target, numbers = resolved
-        return target, numbers  # type: ignore[return-value]
+        return self._still_included(target, numbers)  # type: ignore[arg-type]
+
+    def _left_out_of(self, target: ResultSet, numbers) -> list[int]:
+        """The numbers of these results that an exclusion added since the search leaves out of the workspace searched
+        (or of every workspace, for a search of all of them)."""
+        policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=target.workspace_id)
+        return [n for n in numbers if (document := target.items[n - 1].document) is not None
+                and policy.left_out(document.path) is not None]
+
+    def _still_included(self, target: ResultSet, numbers: tuple[int, ...]) -> tuple[ResultSet, tuple[int, ...]] | Message:
+        """An earlier result set still lists files left out since: Syami no longer shows or acts on them."""
+        gone = self._left_out_of(target, numbers)
+        if gone:
+            return Message("results_left_out", {"items": _numbers_text(tuple(gone)), "handle": target.handle}, error=True)
+        return target, numbers
 
     def _passage(self, phrase_text: str, terms: str) -> Outcome:
         """Where one result mentions `terms`: its own stored passages, read in place (no search, no model)."""
@@ -1722,8 +1797,10 @@ class SessionCoordinator:
         # The results backed by evidence, when there are any; otherwise the first few, said to be weaker.
         backed = [(n, r) for n, r in enumerate(latest.items, 1) if r.strength != "weak"]
         numbered = backed[start:] or backed or list(enumerate(latest.items, 1))[:WEAK_SHOWN]
+        gone = set(self._left_out_of(latest, [n for n, _ in numbered[:shown]]))
+        numbered = [(n, r) for n, r in numbered[:shown] if n not in gone]
         try:
-            for number, result in numbered[:shown]:
+            for number, result in numbered:
                 row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
                                          (result.document_id,)).fetchone()
                 version = row["indexed_chunk_version"] if row is not None else None
@@ -1807,6 +1884,9 @@ class SessionCoordinator:
                 return replace(listed, folder=active.name if active is not None else "Workspace", folders=folders)
             return Message("task_help", {"message": f"Which one? {'; '.join(bases[:4])}. Give its full path."})
         folder = bases[0]
+        policy = self._active_policy()
+        if policy.left_out(folder, True) is not None:  # on disk, but none of its files are in the index to list
+            return Message("folder_left_out", {"folder": folder})
         try:
             folders = tuple(sorted((e.name for e in os.scandir(folder) if e.is_dir(follow_symlinks=False)
                                     and not e.name.startswith(".")), key=str.casefold))
@@ -1823,7 +1903,13 @@ class SessionCoordinator:
         with self._lock:
             self._result_sets = [result_set if s.handle == result_set.handle else s for s in self._result_sets]
             self._last_folder = (folder, result_set.handle)  # "rename that folder", "move it to ..." next
-        return replace(listed, result_set=result_set, folder=folder, folders=folders)
+        return replace(listed, result_set=result_set, folder=folder, folders=folders,
+                       folders_left_out=frozenset(f for f in folders if policy.left_out(os.path.join(folder, f), True)))
+
+    def _active_policy(self) -> Any:
+        """What the active workspace leaves out: for the views that read folders from disk."""
+        active = ws.active_workspace(self.db_path)
+        return exclusions.ExclusionPolicy(self.db_path, workspace_id=active.id if active is not None else None)
 
     def _folder_tree(self, name: str, depth: int = 4, limit: int = 300) -> Outcome:
         """`/folders tree [name]`, "list folders", "show me the temp folder": the folders that exist now, read from
@@ -1838,6 +1924,7 @@ class SessionCoordinator:
                                                         "\"list folders\" shows the ones there are."})
         else:
             bases = list(places.roots)
+        policy = self._active_policy()
         entries: list[FolderEntry] = []
         links = 0
         truncated = False
@@ -1851,7 +1938,8 @@ class SessionCoordinator:
                 except OSError:
                     continue
                 subfolders = []
-                files = 0
+                files = files_left_out = 0
+                left_out = policy.left_out(folder, True) is not None
                 for entry in children:
                     try:
                         if entry.is_junction() or entry.is_symlink():
@@ -1861,12 +1949,15 @@ class SessionCoordinator:
                             subfolders.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
                             files += 1
+                            files_left_out += not left_out and policy.left_out(entry.path) is not None
                     except OSError:
                         continue
                 if len(entries) >= limit:
                     truncated = True
                     break
-                entries.append(FolderEntry(folder, level, files, len(subfolders)))
+                entries.append(FolderEntry(folder, level, files, len(subfolders), left_out, files_left_out))
+                if left_out and level:
+                    continue  # shown, since it is on disk, but not looked into
                 if level + 1 <= depth:
                     frontier.extend((path, level + 1) for path in reversed(subfolders))
                 elif subfolders:
@@ -2357,7 +2448,7 @@ class SessionCoordinator:
         resolved = resolve(phrase, self._sets(), self._next_handle - 1)
         if isinstance(resolved, ReferenceProblem):
             return Message("reference_problem", {"message": resolved.message, "code": resolved.code}, error=True)
-        return resolved  # type: ignore[return-value]
+        return self._still_included(*resolved)
 
     _NEW_NAME = re.compile(
         r"^(?:(?:no|nope|wait|actually|sorry|oh|hmm|rather|ok|okay)[,!.]?\s+)*"
@@ -2667,9 +2758,13 @@ class SessionCoordinator:
             elif end >= count:
                 return Message("no_more", {"handle": latest.handle, "count": count})
             elif name == "next" and end == matches:
-                return Message("no_more_matches", {"handle": latest.handle, "matches": matches, "weaker": count - matches})
+                return Message("no_more_matches", {"handle": latest.handle, "matches": matches})
             else:
                 start = end
+        page = range(start + 1, page_end(response, start) + 1)
+        if self._left_out_of(latest, page):
+            return Message("page_left_out", {"handle": latest.handle}, error=True)
+        with self._lock:
             self._shown[latest.handle] = start
         return SearchOutcome(latest, None, start, self._roots())
 
@@ -2859,6 +2954,7 @@ class SessionCoordinator:
                     ws.remove_root(self.db_path, active, target)
                     store, defer = self._removal_store()
                     changes = ws.sync_scan_scopes(self.db_path, store, defer_vectors=defer)
+                self._rescan()  # deletes the index data of files only this folder's workspace included
                 return FolderRemoved(FolderRemoval(folder, changes.documents_removed, changes.pending_vector_cleanup))
         except (FolderError, ws.WorkspaceError) as error:
             return Message("folder_error", {"reason": str(error)}, error=True)
@@ -2903,10 +2999,19 @@ class SessionCoordinator:
             return None, str(error)
         return root.path, None
 
-    def create_workspace(self, name: str, paths: tuple[str, ...] | list[str]) -> Outcome:
-        """Create a workspace with its folders, make it active and start indexing it."""
+    def check_left_out(self, path: str, roots: list[str]) -> tuple[str | None, str | None]:
+        """(the file or folder as spelled on disk, None) if it can be left out of a workspace covering `roots`, else
+        (None, the reason)."""
         try:
-            created = ws.create_workspace(self.db_path, name, paths)
+            return ws.validate_left_out(path, roots)[1], None
+        except ws.WorkspaceError as error:
+            return None, str(error)
+
+    def create_workspace(self, name: str, paths: tuple[str, ...] | list[str],
+                         left_out: tuple[str, ...] | list[str] = ()) -> Outcome:
+        """Create a workspace with its folders and what is left out of them, make it active and start indexing it."""
+        try:
+            created = ws.create_workspace(self.db_path, name, paths, left_out)
         except ws.WorkspaceError as error:
             return Message("workspace_error", {"reason": str(error)}, error=True)
         ws.set_active(self.db_path, created)
@@ -2921,8 +3026,9 @@ class SessionCoordinator:
                                       active is not None and w.id == active.id)
                      for w in ws.list_workspaces(self.db_path))
 
-    def _workspace_breakdown(self, workspace: Any) -> tuple[tuple[tuple[str, int], ...], tuple[str, ...]]:
-        """Grounded extension counts from SQLite and immediate subfolder names on disk."""
+    def _workspace_breakdown(self, workspace: Any) -> tuple[tuple[tuple[str, int], ...], tuple[str, ...], frozenset[str]]:
+        """Grounded extension counts from SQLite, immediate subfolder names on disk, and which of those are left
+        out of the workspace."""
         from syami.infrastructure.database.db import get_connection
 
         exts: tuple[tuple[str, int], ...] = ()
@@ -2941,17 +3047,21 @@ class SessionCoordinator:
             conn.close()
         subs: list[str] = []
         seen: set[str] = set()
+        policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=workspace.id)
+        included: set[str] = set()  # a name can stand for folders under several roots: marked only if all are left out
         for root in workspace.roots:
             try:
                 for entry in sorted(os.scandir(root.path), key=lambda e: e.name.casefold()):
                     if entry.is_dir(follow_symlinks=False) and not entry.is_junction() and not entry.name.startswith("."):
                         key = entry.name.casefold()
+                        if policy.left_out(entry.path, True) is None:
+                            included.add(key)
                         if key not in seen:
                             seen.add(key)
                             subs.append(entry.name)
             except OSError:
                 continue
-        return exts, tuple(subs)
+        return exts, tuple(subs), frozenset(name for name in subs if name.casefold() not in included)
 
     def _workspaces(self, args: tuple[str, ...]) -> Outcome:
         """`/workspaces [list | use <name> | new <name> | info [<name>] | rename <new name> | remove <name>]`."""
@@ -2980,9 +3090,9 @@ class SessionCoordinator:
                     return Message("no_workspaces")
                 summary = next(s for s in self._summaries() if s.workspace.id == target.id)
                 own = tuple(r for r in exclusions.exclusion_rules(self.db_path) if r.get("workspace_id") == target.id)
-                exts, subs = self._workspace_breakdown(target)
+                exts, subs, left_out = self._workspace_breakdown(target)
                 return WorkspaceInfo(summary, tuple(ws.root_folders(self.db_path, target)), own,
-                                     bool(self._lane is not None and self._lane.busy), exts, subs)
+                                     bool(self._lane is not None and self._lane.busy), exts, subs, left_out)
             if action in ("remove", "delete", "rm") and rest:
                 target = ws.find_workspace(self.db_path, rest)
                 with self._lock:
@@ -3033,12 +3143,15 @@ class SessionCoordinator:
     def _why(self, text: str) -> Outcome:
         """Whether a path is left out, by which rule and why (D-094)."""
         path = os.path.abspath(os.path.expanduser(text.strip().strip('"')))
-        policy = exclusions.ExclusionPolicy(self.db_path)
+        # Every workspace's view, then the active workspace's: an exclusion of its own may leave out a file that
+        # another workspace still needs.
+        policies = (exclusions.ExclusionPolicy(self.db_path), self._active_policy())
         is_directory = os.path.isdir(path)
-        rule = policy.mandatory_rule(path) if is_directory else None
+        rule = policies[0].mandatory_rule(path) if is_directory else None
         current = path
         while rule is None:
-            rule = policy.matching_rule(current, is_directory if current == path else True)
+            rule = next(filter(None, (p.matching_rule(current, is_directory if current == path else True)
+                                      for p in policies)), None)
             parent = os.path.dirname(current)
             if rule is not None or parent == current:
                 break
@@ -3165,13 +3278,19 @@ class SessionCoordinator:
 
     def _install(self, plan) -> Outcome:
         """Download, verify and import a pack (D-129), then check that it works."""
-        from syami.application.models.installer import run_install
+        from syami.application.models.installer import InstallIncomplete, run_install
         from syami.application.models.manager import ModelManagerError
 
         manager = self._manager()
         manager._cancel.clear()
         try:
+            if plan.pack == "language" and self.llm is not None:
+                self.llm.unload()  # a damaged engine can't be replaced while it runs
             installed = run_install(manager, plan, self.progress, manager._cancel)
+        except InstallIncomplete as error:
+            return ModelsInstalled(plan.pack, tuple(error.installed), None, "",
+                                   tuple(s.entry for s in plan.steps if s.how == "installed"),
+                                   tuple(error.failed), error.cancelled)
         except ModelManagerError as error:
             return Message("model_error", {"reason": str(error)}, error=True)
         healthy, note = self._health(plan.pack)
@@ -3266,6 +3385,7 @@ class SessionCoordinator:
                     ws.remove_workspace(self.db_path, payload)
                     store, defer = self._removal_store()
                     changes = ws.sync_scan_scopes(self.db_path, store, defer_vectors=defer)
+                self._rescan()  # deletes the index data of files only this workspace included
                 logger.info("Workspace removed; %d files no other workspace covers were removed from the index.",
                             changes.documents_removed)
                 return WorkspacesOutcome(self._summaries(), "removed", payload.name)
@@ -3375,7 +3495,7 @@ class SessionCoordinator:
         # still makes progress on both.
         kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder,
                                   # visual search grows while documents are read, not after all of them
-                                  "interim_work": self._encode_images}
+                                  "interim_work": self._encode_images, "stopping": self._stopping.is_set}
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)
@@ -3388,6 +3508,7 @@ class SessionCoordinator:
                 ws.sync_scan_scopes(self.db_path, None, remove=False)
             except Exception as error:
                 logger.warning("Updating the scanned folders failed (%s); retried next cycle.", type(error).__name__)
+            exclusions.apply_recorded_rules(self.db_path)  # rules an earlier version saved, before any reading
             lane = self._lane
             result = scheduler.run_cycle(checkpoint, will_yield=getattr(lane, "will_yield", None))
             if not result.get("stopped"):

@@ -213,6 +213,38 @@ def test_build_leaves_the_active_index_and_document_state_untouched(env, new_mod
     assert env.admitted("alphaword")  # still served by the old index
 
 
+def test_a_build_stops_between_files_and_continues_later(env, new_model):
+    """Syami closing (or a pause) during a rebuild waits for one file, not for the whole index."""
+    service, read, allowed = env.service(new_model), [], [True]
+    prepare = service.prepare
+
+    def counted(document, *args, **kwargs):
+        read.append(document["filename"])
+        allowed[0] = False  # asked to stop while the first file is being built
+        return prepare(document, *args, **kwargs)
+
+    service.prepare = counted
+    status = maintain_indexes(env.db, service, proceed=lambda: allowed[0], will_yield=lambda: not allowed[0])
+    assert status["state"] == "building" and status["built"]["stopped"] and len(read) == 1
+    assert status["built"]["done"] == 1 and env.admitted("alphaword")  # published; the old index still serves
+    service.prepare = prepare
+    assert maintain_indexes(env.db, service)["state"] == "switched"
+
+
+def test_a_file_left_out_during_a_build_is_not_read_for_it(env, new_model):
+    service, read = env.service(new_model), []
+    prepare = service.prepare
+
+    def excludes_the_rest(document, *args, **kwargs):
+        read.append(document["filename"])
+        env.set("UPDATE documents SET deleted_at = 1 WHERE id != ?", document["id"])  # as an exclusion does
+        return prepare(document, *args, **kwargs)
+
+    service.prepare = excludes_the_rest
+    assert maintain_indexes(env.db, service)["state"] == "switched"
+    assert len(read) == 1
+
+
 def test_switch_after_validation(env, new_model):
     start_rebuild(env.db)
     build_step(env.db, env.service(new_model))

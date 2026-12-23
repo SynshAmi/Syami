@@ -84,7 +84,7 @@ More: [technical overview](https://github.com/SynshAmi/Syami/blob/master/docs/TE
 | File tasks with preview, `yes` and undo | yes, with Syami's phrasing (`move 1-3 to Archive`, `organise temp`) | yes, also in free wording; shown as "Read as: …" before the preview |
 | Follow-ups, workspace questions, `resume` | common phrasings | more phrasings |
 | Everyday English / Hinglish, personalities, short answers | no | yes |
-| Extra download and memory | none | about 2.7 GB disk, about 3 GB more free memory |
+| Extra download and memory | none | about 2.7 GB disk (the model file is reused if Ollama has it), about 3 GB more free memory |
 
 The model is installed only if you choose it, and is on by default once installed on computers with more than 8 GB of memory (`/llm off` turns it off). Replies take a few seconds once it has warmed up in the background; a request before that can take 20–40 s on a CPU. It can misread a request, but nothing changes without your `yes`.
 
@@ -106,7 +106,7 @@ That is all: there is nothing to test or verify. Windows may show the files with
 
 To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first.
 
-The first start asks which folders to index, then indexes them in the background. Type what you remember about a file; `/help` lists everything; `/status` shows progress; `/quit` leaves.
+The first start asks which folders to index, and whether to leave out any files or folders inside them (you can change that later with `/exclusions`; what you leave out stays on your disk). Syami never leaves out a dataset on its own. It then indexes in the background while it is open. Type what you remember about a file; `/help` lists everything; `/status` shows progress; `/quit` leaves, and asks first if files are still being prepared.
 
 Developers can also `git clone` the repository and run `setup.cmd`; without the ZIP's bundled copy it downloads the search model instead.
 

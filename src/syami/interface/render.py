@@ -169,7 +169,7 @@ def render(console: Console, outcome) -> None:
                                         (": every file is exactly as published.", "")))
         else:
             console.print(Text(f"{outcome.entry.name} failed verification: {', '.join(outcome.result.problems)}. "
-                               f"Import it again: /models import {outcome.entry.id} <path>", "error"))
+                               "Syami won't use it until it's repaired: " + _repair(outcome.entry), "error"))
     elif isinstance(outcome, ModelRemoved):
         console.print(Text.assemble(("Removed ", "ok"), (outcome.entry.name, "bold"), (" from Syami's model store.", "")))
     elif isinstance(outcome, TaskPreviewOutcome):
@@ -363,6 +363,11 @@ def results_table(results: list[tuple[int, SearchResult]], width: int, date_basi
 
 # --- search -------------------------------------------------------------------------------------
 
+def _marked(folders, left_out) -> str:
+    """Folder names as they are on disk, with the ones an exclusion leaves out marked."""
+    return ", ".join(name + (" (left out)" if name in left_out else "") for name in folders)
+
+
 def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
     """One page of results. `paged=False` (one-shot `syami search`, where no `next` can follow): every match."""
     result_set = outcome.result_set
@@ -381,7 +386,7 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
                                     f"{len(outcome.folders)} folder{'s' if len(outcome.folders) != 1 else ''}, "
                                     f"{files} file{'s' if files != 1 else ''}"))
         if outcome.folders:
-            console.print(Text("Folders: " + ", ".join(outcome.folders), "muted"))
+            console.print(Text("Folders: " + _marked(outcome.folders, outcome.folders_left_out), "muted"))
         if not files:
             console.print(Text("No files directly in it.", "muted"))
             return
@@ -406,10 +411,8 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
         header.append(Text(result_set.workspace, "brand.soft"))
         header.append(" · ", "muted")
     confident = response.confident_count
-    if confident is not None and count:  # D-131: how many are backed by evidence, how many are only nearby
-        header.append(f"{confident} match{'es' if confident != 1 else ''}")
-        if count > confident:
-            header.append(f" + {count - confident} weaker", "muted")
+    if confident is not None and count:  # D-131: only what is backed by evidence is counted
+        header.append(f"{confident} match{'es' if confident != 1 else ''}" if confident else "no confident match")
     else:
         header.append(f"{count} result{'s' if count != 1 else ''}")
     if result_set.broader:
@@ -479,16 +482,15 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
     for warning in response.warnings:
         console.print(Text(warning, "muted"))
     if start or end < matches or not matches and end < count:
-        total = f"{matches} match{'es' if matches != 1 else ''}" if confident and start < matches else str(count)
+        # Files that match less closely are never counted: they are only the nearest ones, however many there are.
+        total = (f" of {matches} match{'es' if matches != 1 else ''}" if confident and start < matches
+                 else f" of {count}" if confident is None else "")
         turns = [word for word, possible in (("next", end < (matches if start < matches else count)), ("previous", start))
                  if possible and paged]
-        console.print(Text(f"Showing {start + 1}–{end} of {total}."
+        console.print(Text(f"Showing {start + 1}–{end}{total}."
                            + (f" {' or '.join(turns)} turns the page." if turns else ""), "muted"))
-    if start < matches == end < count:
-        left = count - matches
-        console.print(Text(f"{left} weaker match{'es' if left != 1 else ''} not shown."
-                           + (f" more shows {'the first ' + str(MATCHES_PER_PAGE) if left > MATCHES_PER_PAGE else 'them' if left > 1 else 'it'}."
-                              if paged else ""), "muted"))
+    if start < matches == end < count and paged:
+        console.print(Text("more also shows files that match less closely.", "muted"))
     if count and result_set.handle == "R1" and not start:  # said once per session (D-129); /help has it all
         console.print(Text("details <n> · open <n> · show <n> in Explorer · move/copy <n> to <folder> · delete <n>",
                            "muted"))
@@ -857,9 +859,13 @@ def render_folder_tree(console: Console, outcome: FolderTreeOutcome) -> None:
         return
     for entry in outcome.folders:
         label = entry.path if entry.depth == 0 else ("  " * entry.depth) + os.path.basename(entry.path)
+        note = (" · left out by an exclusion" if entry.left_out
+                else f" · {entry.files_left_out} left out" if entry.files_left_out else "")
         console.print(Text.assemble((label, "bold" if entry.depth == 0 else ""),
-                                    (f"  {entry.files} file{'s' if entry.files != 1 else ''}", "muted")))
+                                    (f"  {entry.files} file{'s' if entry.files != 1 else ''}{note}", "muted")))
     notes = []
+    if any(entry.left_out or entry.files_left_out for entry in outcome.folders):
+        notes.append("what is left out stays on disk but isn't searched (/exclusions why <path> names the rule)")
     if outcome.truncated:
         notes.append("deeper or further folders are not shown; name one to list it (list folders in Archive)")
     if outcome.links:
@@ -1018,6 +1024,8 @@ def llm_line(status) -> str:
     if status is None:
         return "couldn't be checked (details in Syami's log)"
     state = status.state.value
+    if state == "not_installed" and status.reason:
+        return f"not ready: {status.reason} is missing or damaged. /models install language adds only what's missing"
     if state == "not_installed":
         return ("not installed. It's optional: it helps Syami understand requests in everyday language. "
                 "To add it, see docs\\SETUP.md, section 4.2")
@@ -1091,11 +1099,17 @@ def render_llm_test(console: Console, outcome: LLMTestOutcome) -> None:
 
 def render_exclusions(console: Console, outcome: ExclusionsOutcome) -> None:
     if outcome.changed is not None:
-        console.print(Text.assemble(("Updated ", "ok"), (outcome.changed["id"], "brand.soft"),
-                                    (". It applies from the next scan, which has started.", "muted")))
+        rule = outcome.changed
+        if rule["enabled"]:
+            effect = ". What it leaves out is no longer searched" + (
+                f" in {rule['workspace']}; other workspaces keep what they need." if rule.get("workspace") else ".")
+            effect += " Your files stay where they are."
+        else:
+            effect = ". What it left out comes back as Syami looks through your folders again."
+        console.print(Text.assemble(("Updated ", "ok"), (rule["id"], "brand.soft"), (effect, "muted")))
     if outcome.removed is not None:
         console.print(Text.assemble(("Removed ", "ok"), (outcome.removed, "brand.soft"),
-                                    (". Files it left out come back at the next scan, which has started.", "muted")))
+                                    (". Files it left out come back as Syami looks through your folders again.", "muted")))
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
     table.add_column("Rule", no_wrap=True, style="brand.soft")
     table.add_column("On", no_wrap=True)
@@ -1119,6 +1133,13 @@ _CAPABILITY_WORDS = {"embedding": "meaning-based search", "conversation": "conve
                      "vision": "visual search", "ocr": "text in images"}
 
 
+def _repair(entry) -> str:
+    from syami.application.models.installer import PACKS
+
+    pack = next((pack for pack, ids in PACKS.items() if entry.id in ids), None)
+    return f"/models install {pack}" if pack else f"/models import {entry.id} <path>"
+
+
 def render_models(console: Console, models) -> None:
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
     # Ids are typed in commands (/models import <id>): never cut. Long licences wrap instead.
@@ -1132,7 +1153,9 @@ def render_models(console: Console, models) -> None:
     table.add_column("State", overflow="fold")
     for info in models:
         entry = info.entry
-        if info.installed is not None:
+        if info.installed is not None and not info.usable:
+            state = Text(f"damaged or incomplete: {_repair(entry)} repairs it", "error")
+        elif info.installed is not None:
             state = Text(f"installed, verified {_date(info.installed.verified_at)}", "ok")
         elif info.legacy_copy is not None:
             state = Text("found on this computer", "warn")
@@ -1145,7 +1168,7 @@ def render_models(console: Console, models) -> None:
         row.append(state)
         table.add_row(*row)
     console.print(table)
-    present = {info.entry.id for info in models if info.installed is not None}
+    present = {info.entry.id for info in models if info.installed is not None and info.usable}
     from syami.application.models.installer import PACKS
 
     missing = [pack for pack, ids in PACKS.items() if not set(ids) <= present]
@@ -1171,11 +1194,18 @@ def render_install_preview(console: Console, plan, ask: bool = True) -> None:
     console.print(Text.assemble(("Install ", ""), (name, "bold"), ("?", "")))
     console.print(Text(f"  It {PURPOSE.get(plan.pack, '')}"))
     have = [step.entry.name for step in plan.steps if step.how == "installed"]
-    local = [step.entry.name for step in plan.steps if step.how == "local"]
+    shared = [step.entry.name for step in plan.steps if step.how == "local" and step.shared]
+    local = [step.entry.name for step in plan.steps if step.how == "local" and not step.shared]
     if have:
         console.print(Text(f"  Already installed: {', '.join(have)}.", "muted"))
+    if shared:
+        console.print(Text(f"  Found on this computer (will be shared, taking no more space): {', '.join(shared)}.",
+                           "muted"))
     if local:
-        console.print(Text(f"  Found on this computer (copied, not downloaded): {', '.join(local)}.", "muted"))
+        console.print(Text(f"  Found on this computer (will be copied): {', '.join(local)}.", "muted"))
+    if fallback := sum(step.entry.total_size for step in plan.steps if step.how == "local"):
+        console.print(Text(f"  What was found is checked first, and only read. If it's damaged, Syami downloads it "
+                           f"instead (up to {human_size(fallback)}).", "muted"))
     if plan.download_bytes:
         console.print(Text(f"  Download: about {human_size(plan.download_bytes)} from where it is published; every "
                            "file is checked against its published checksum. If the connection drops, running it "
@@ -1188,8 +1218,19 @@ def render_install_preview(console: Console, plan, ask: bool = True) -> None:
 
 def render_installed(console: Console, outcome) -> None:
     name = _PACK_NAMES.get(outcome.pack, outcome.pack)
+    if outcome.failed:
+        console.print(Text.assemble(("Stopped: " if outcome.cancelled else "Not ready: ", "warn"), (name, "bold"),
+                                    (" is only partly installed." if outcome.installed or outcome.kept
+                                     else " isn't installed.", "")))
+        for entry in (*outcome.kept, *outcome.installed):
+            console.print(Text(f"  {entry.name}: installed and checked", "ok"))
+        for entry, reason in outcome.failed:
+            console.print(Text(f"  {entry.name}: not installed. {reason}", "error"))
+        console.print(Text(f"What is installed stays. /models install {outcome.pack} does only the rest.", "muted"))
+        return
     if not outcome.installed and outcome.healthy is None:
-        console.print(Text.assemble((name[0].upper() + name[1:], "bold"), (" is already installed.", "")))
+        console.print(Text.assemble((name[0].upper() + name[1:], "bold"), (" is already installed.", ""),
+                                    (" /models verify checks every file.", "muted")))
         return
     console.print(Text.assemble(("Installed ", "ok"), (name, "bold"), (".", "")))
     if outcome.healthy:
@@ -1280,7 +1321,7 @@ def render_workspace_info(console: Console, info: WorkspaceInfo) -> None:
     console.print(Text(f"{summary.documents} files{sub_note}" + (" · preparing files for search" if info.indexing else ""),
                        "muted"))
     if info.subfolders:
-        shown = ", ".join(info.subfolders[:15])
+        shown = _marked(info.subfolders[:15], info.subfolders_left_out)
         extra = f" (+{len(info.subfolders) - 15} more)" if len(info.subfolders) > 15 else ""
         console.print(Text.assemble(("Folders: ", "brand.soft"), (shown + extra, "")))
     if info.extensions:

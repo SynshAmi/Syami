@@ -8,6 +8,7 @@ from syami.application.documents.processing import AttemptRejected, Claim, Docum
 from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
 from syami.infrastructure.database.migrations import CLAIM_TIER, CLAIM_TIERS
+from syami.infrastructure.documents.isolation import ProcessingStopped
 from syami.infrastructure.runtime import test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
 from syami.infrastructure.vector.errors import StoragePressure
@@ -265,6 +266,10 @@ class DocumentProcessingWorker:
                 # Superseded (G1.3): the newer state stands; nothing to count as a failure.
                 stats["rejected"] = stats.get("rejected", 0) + 1
 
+            except ProcessingStopped:  # Syami is closing: this document is back to pending, and so is the rest
+                stats["released"] = self.release_claimed(document_ids[position + 1:])
+                return stats
+
             except StoragePressure as error:
                 # The write was refused (or the disk filled): the service put this document back to pending.
                 stats["released"] = self.release_claimed(document_ids[position + 1:])
@@ -331,6 +336,10 @@ class DocumentProcessingWorker:
                     stats["completed"] += 1
             except AttemptRejected:
                 stats["rejected"] = stats.get("rejected", 0) + 1
+            except ProcessingStopped:  # Syami is closing: what is prepared is published, the rest goes back
+                give_back(document_ids[position + 1:])
+                _merge_flush(stats, publisher.flush("stop"))
+                return stats
             except StoragePressure as error:
                 give_back(document_ids[position + 1:])
                 _merge_flush(stats, publisher.flush("storage"))

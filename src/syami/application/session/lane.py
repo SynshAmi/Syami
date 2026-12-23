@@ -12,8 +12,9 @@ checkpoint, which:
   or batch touches the same rows at the same time;
 - ends the cycle when the lane is **stopping**.
 
-A single step is not interrupted: a folder scan or a processing batch finishes first. Shutdown waits
-for the current step up to a timeout; the thread is a daemon, so the process can still exit.
+A single step is not interrupted for these, with one exception: when Syami closes, a file being read or embedded is
+put down and stays due (processing.stop_when). Shutdown waits for the current step up to a timeout; the thread is a
+daemon, so the process can still exit, and the next start recovers as after a crash.
 """
 from __future__ import annotations
 
@@ -106,7 +107,9 @@ class BackgroundLane:
             thread = self._thread
         if thread is None:
             return True
-        thread.join(timeout)
+        deadline = time.monotonic() + timeout
+        while thread.is_alive() and (left := deadline - time.monotonic()) > 0:
+            thread.join(min(left, 0.2))  # in slices: on Windows, Ctrl+C can't interrupt one long join
         return not thread.is_alive()
 
     def trigger(self) -> None:
@@ -165,9 +168,11 @@ class BackgroundLane:
 
     @property
     def busy(self) -> bool:
-        """True while a cycle is in progress (including while it waits at a checkpoint)."""
+        """True while a cycle is in progress (including while it waits at a checkpoint) or about to start."""
         with self._cond:
-            return self._state not in (LaneState.NOT_STARTED, LaneState.IDLE, LaneState.PAUSED, LaneState.STOPPED)
+            if self._state is LaneState.IDLE:
+                return self._trigger and not self._paused
+            return self._state not in (LaneState.NOT_STARTED, LaneState.PAUSED, LaneState.STOPPED)
 
     # --- the thread -----------------------------------------------------------------------------
 

@@ -97,8 +97,17 @@ MESSAGES = {
     "no_results_yet": "No results to refer to yet. Search for something first.",
     "item_range": "{handle} has {count} results; pick a number from 1 to {count}.",
     "broader_unavailable": "{handle} has nothing to relax: every result already meets only what you asked.",
-    "no_more": "That's all of {handle} ({count} results).",
-    "no_more_matches": "That's every match of {handle} ({matches}). Weaker ones not shown: {weaker}. more shows them.",
+    "closing_question": "Syami is still preparing your files. That only goes on while Syami is open.\n"
+                        "  Press Enter to keep it open until they are ready; it then closes by itself.\n"
+                        "  Type STOP to stop now and close. Nothing is lost: it continues the next time you open Syami.",
+    "closing_again": "Press Enter to keep Syami open until your files are ready, or type STOP to close now.",
+    "closing_elsewhere": "Another Syami window is preparing your files. That goes on there; closing this window doesn't stop it.",
+    "closing_ready": "Your files are ready. Closing Syami.",
+    "closing_unfinished": "Syami can't prepare the rest now: {reason}. What is done is kept, and it tries again the next time you open Syami.",
+    "closing_stopped": "Stopped. Syami prepares the rest the next time you open it.",
+    "closing_cut": "Closed before the current step was finished. Nothing is lost: Syami does that step again the next time you open it.",
+    "no_more": "That's all of {handle}.",
+    "no_more_matches": "That's every match of {handle} ({matches}). more also shows files that match less closely.",
     "first_page": "This is the first page of {handle}.",
     "scan_started": "Looking for new and changed files in the background. /status shows progress.",
     "background_paused": "Paused preparing files for search. /resume continues.",
@@ -151,6 +160,9 @@ MESSAGES = {
     "cant_do": ("I can't do that. Syami finds and lists your files and organises them: move, copy, rename, sort, "
                 "create folders and send to the Recycle Bin, each with a preview and your yes. It doesn't convert, edit, "
                 "send or share files."),
+    "results_left_out": "{items} of {handle} is now left out by an exclusion, so Syami no longer shows or acts on it. Search again for the current results, or /exclusions why <path> to see the rule.",
+    "page_left_out": "Some of the next files in {handle} are now left out by an exclusion. Search again for the current results.",
+    "folder_left_out": "{folder} is on disk, but an exclusion leaves it out, so Syami doesn't list or search its files. /exclusions why <path> names the rule.",
     "exclusion_why_none": "Nothing leaves out {path}: Syami includes it if it is inside one of your workspaces.",
 }
 

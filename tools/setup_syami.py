@@ -302,7 +302,8 @@ def install_search_model(run=subprocess.run) -> None:
 EXTRAS = (  # (pack, what it does, sizes) - the one-step installs of `syami models install` (D-129)
     ("language", "The local language model: Syami understands requests in everyday words, follow-up wording and "
                  "style instructions. Search works without it.",
-     "about 2.7 GB to download, about 6 GB free needed while installing (2.7 GB afterwards)"),
+     "about 2.7 GB to download, about 6 GB free needed while installing (2.7 GB afterwards); much less if Ollama "
+     "already has this model"),
     ("visual", "Visual search: find photos by what they show (\"photos of a beach\"). Other searches work without it.",
      "about 610 MB to download"),
 )
@@ -330,8 +331,8 @@ def offer_extras(ask=input, run=subprocess.run) -> list[str]:
             say("  installed, but its check didn't pass: in Syami, /llm status or /models says more")
             installed.append(pack)
         else:
-            say(f"  not installed (see the message above). Setup is still complete; try again later with "
-                f"/models install {pack}: a download continues where it stopped.")
+            say(f"  not ready (the message above says which piece is missing, and why). Setup is still complete; try "
+                f"again later with /models install {pack}: it keeps what is installed and continues the rest.")
     return installed
 
 

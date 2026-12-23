@@ -56,7 +56,7 @@ from syami.application.documents.processing import (
     ReadyDocument,
     publish_values,
 )
-from syami.infrastructure.database.db import get_connection
+from syami.infrastructure.database.db import get_connection, index_write
 from syami.infrastructure.runtime import settings_file, test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
 from syami.infrastructure.vector.errors import StoragePressure, VectorStoreError
@@ -271,6 +271,9 @@ class Publisher:
             return report
 
     def _publish(self, items: list[_Item], report: FlushReport) -> None:
+        items = self._still_included(items, report)
+        if not items:
+            return
         store, index_id = items[0].store, items[0].index_id
         if self._isolate > 0 and len(items) == 1:
             self._isolate -= 1
@@ -284,18 +287,23 @@ class Publisher:
         batch_version = time.time_ns()
         batch_id: int | None = None
         wrote: list[str] = []
+        ids = [item.document_id for item in items]
         try:
             batch_id = self._open_journal(items, index_id, batch_version)
             test_barrier.barrier(test_barrier.JOURNAL_COMMITTED)
-            chunks = [i.chunks for i in items if i.chunks is not None]
+            with index_write(self._db_path, ids) as included:
+                chunks = [i.chunks for i in items if i.chunks is not None and i.document_id in included]
+                if chunks:
+                    store.append_rows("chunks", pa.concat_tables(chunks), batch_version)
             if chunks:
-                store.append_rows("chunks", pa.concat_tables(chunks), batch_version)
                 wrote.append("chunks")
                 report.commits += 1
                 test_barrier.barrier(test_barrier.CHUNKS_APPENDED)
-            filenames = [i.filenames for i in items if i.filenames is not None]
+            with index_write(self._db_path, ids) as included:
+                filenames = [i.filenames for i in items if i.filenames is not None and i.document_id in included]
+                if filenames:
+                    store.append_rows("filenames", pa.concat_tables(filenames), batch_version)
             if filenames:
-                store.append_rows("filenames", pa.concat_tables(filenames), batch_version)
                 wrote.append("filenames")
                 report.commits += 1
                 test_barrier.barrier(test_barrier.FILENAMES_APPENDED)
@@ -305,7 +313,8 @@ class Publisher:
             self._write_failed(items, store, wrote, batch_version, error, report)
             self._close_journal(batch_id)
             return
-        report.admitted, report.rejected = admitted, rejected
+        report.admitted = admitted
+        report.rejected += rejected
         test_barrier.barrier(test_barrier.ADMITTED)
 
         # Retire. Not live either way: a failure leaves rows the reconciler removes.
@@ -324,6 +333,20 @@ class Publisher:
         self._close_journal(batch_id)
         if rejected:
             logger.info("%d document(s) of a batch were superseded meanwhile and discarded.", len(rejected))
+
+    def _still_included(self, items: list[_Item], report: FlushReport) -> list[_Item]:
+        """Without the documents left out or removed while they waited. (Each append checks again under the write
+        lock, `index_write`, and so does admission.)"""
+        connection = get_connection(self._db_path)
+        try:
+            marks = ", ".join("?" * len(items))
+            gone = {row["id"] for row in connection.execute(
+                f"SELECT id FROM documents WHERE id IN ({marks}) AND deleted_at IS NOT NULL",
+                [item.document_id for item in items])}
+        finally:
+            connection.close()
+        report.rejected += [item.document_id for item in items if item.document_id in gone]
+        return [item for item in items if item.document_id not in gone]
 
     def _open_journal(self, items: list[_Item], index_id: int | None, batch_version: int) -> int | None:
         """Journal the batch before any LanceDB write. A store given directly (tools, tests) has no registry

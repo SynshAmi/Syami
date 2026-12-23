@@ -38,23 +38,35 @@ Windows may show the files without their endings: **setup** installs Syami and i
    - or not now (add folders later with `/folders add <path>`).
 
    If nothing ends up chosen, Syami asks again.
-3. Name the workspace (for example "College") and check the short summary: the folders, and what is left out. Then **type `yes`** to start preparing them for search (or `no`). Nothing is read before that, and Enter alone doesn't answer it. For your whole user folder (or a whole drive) Syami warns you first.
-4. Syami says how many files it is preparing ("Workspace College created. Preparing 120 files for search"). You can search straight away; results grow as it goes. While it works, a line under the input shows how far it is and about how long is left; when it finishes it says so ("✓ All 120 files are ready to search"). A small folder finishes before there is anything to show.
+3. Syami asks **"Leave anything out of these folders?"** Enter means no: everything in them is included. Choose *Yes* to pick files or folders inside them, one at a time, in a Windows window. They stay on your disk; Syami just doesn't read or search them. This applies to this workspace, and `/exclusions` changes it at any time (section 12). Syami doesn't suggest anything here and never leaves out a dataset on its own.
+4. Name the workspace (for example "College") and check the short summary: the folders, and what is left out of them. Then **type `yes`** to start preparing them for search (or `no`). Nothing is read before that, and Enter alone doesn't answer it. For your whole user folder (or a whole drive) Syami warns you first.
+5. Syami says how many files it is preparing ("Workspace College created. Preparing 120 files for search"). You can search straight away; results grow as it goes. While it works, a line under the input shows how far it is and about how long is left; when it finishes it says so ("✓ All 120 files are ready to search"). A small folder finishes before there is anything to show.
 
 **Each later start** names the workspace it restored, its folders, how many files it has found (searchable by contents, by name only, waiting to be read, couldn't be read) and what it is doing now: looking through the folders for the first time, reading waiting files, or "All files were ready at the last check". That line appears only when every file was read or is of a type Syami can't read; when some files couldn't be read it says how many and whether Syami tries them again (a workspace without folders says so, with how to add one). `/status` shows live progress; `/workspaces` switches or changes the workspace.
 
-**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two. Reading takes longer: minutes for a few hundred documents, hours for tens of thousands of files, with the processor busy meanwhile. `/status` shows progress; "all files are ready" means it's done. Closing earlier is safe: Syami resumes where it left off, starting with the files it hadn't read yet.
+**Leave the first session open for a while.** Syami first looks through every folder, then reads the files. For a whole user folder the first look can take a minute or two. Reading takes longer: minutes for a few hundred documents, hours for tens of thousands of files, with the processor busy meanwhile. `/status` shows progress; "all files are ready" means it's done. Nothing is read while Syami is closed. Closing earlier is safe: next time it resumes where it left off, starting with the files it hadn't read yet.
 
 ## 2. Starting and closing
 
 | To | Do |
 |---|---|
 | Start | `syami lockin` in any terminal, or double-click `syami.cmd` in the Syami folder |
-| Leave | `/quit`, or Ctrl+C twice on an empty line |
+| Leave | `/quit`, or Ctrl+C twice on an empty line ([while files are being prepared](#leaving-while-files-are-being-prepared), Syami asks first) |
 | Clear the screen | `/clear`, or just `cls` or `clear` (nothing else is lost) |
 | See what's going on | `/status` |
 
-Leaving finishes what Syami is doing in the background first, so it can continue next time. The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
+### Leaving while files are being prepared
+
+Syami prepares files only while it is open: there is no background program. If you leave while this window is preparing files, it asks:
+
+- **Enter** keeps Syami open until your files are ready, then closes it. Ctrl+C brings the question back. If the rest can't be prepared now (too little free space, a drive that isn't connected), Syami says so and closes.
+- **STOP** stops now and closes, usually within a few seconds and after 30 seconds at most. If the current step isn't finished by then (a very large file, a slow drive), Syami closes anyway, says so, and does that step again next time. What is ready stays ready. A long file it was in the middle of is started again the next time you open Syami, and everything else continues where it was.
+
+Pressing Ctrl+C at the question does the same as STOP. Pressing it again while Syami is stopping, or closing the terminal window, ends it at once; the next start checks and repairs what was in progress.
+
+It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window is doing it: that one goes on by itself, and closing this one doesn't stop it.
+
+The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
 
 Only one Syami window can change files at a time. A second window can search, but tells you to use the first for file tasks.
 
@@ -137,15 +149,15 @@ If a request is genuinely ambiguous, Syami asks a numbered question; answer with
 ## 6. Understanding results
 
 ```text
-R1 · Validation · 2 matches + 32 weaker
+R1 · Validation · 2 matches
 Best match: kalman_filter_notes.txt (all your words, including its name, a passage close in meaning)
  #   Name                          Folder                             Type   Modified     Match
  1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
  2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
-32 weaker matches not shown. more shows the first 5.
+more also shows files that match less closely.
 ```
 
-- **How many results:** every match backed by evidence is there, 5 to a page. The line below the list says where you are (`Showing 1–5 of 34 matches.`); `next` and `previous` turn the page. Weaker files are never added to fill a page: `next` stops at the last match, and `more` goes on to the weaker ones. Numbers run through all pages, so `details 12` or `exclude 7` works whichever page is shown. Lists by file details (`show me all pdfs`) come 10 at a time. `syami search` outside a session prints every match at once.
+- **How many results:** every match backed by evidence is there, 5 to a page. The line below the list says where you are (`Showing 1–5 of 34 matches.`); `next` and `previous` turn the page. Files that match less closely are never added to fill a page, and never counted: `next` stops at the last match, and `more` goes on to them, labelled as weaker. Numbers run through all pages, so `details 12` or `exclude 7` works whichever page is shown. Lists by file details (`show me all pdfs`) come 10 at a time. `syami search` outside a session prints every match at once.
 
 - **Best match** (above the list) names the top result and the evidence for it, in plain words.
 - **R1** is the result set's handle. Each search gets the next one (R2, R3…); the last 20 are kept for the session. `/clear` only clears the screen, so the numbers go on and old ones stay valid.
@@ -277,6 +289,15 @@ Preferences and personality change only how Syami talks, and the default sort. P
 /exclusions off javascript_dependencies     switch a default rule off (on to switch it back)
 /exclusions why D:\Projects\app\node_modules   which rule leaves a path out
 ```
+
+- **An exclusion works at once.** The files it covers leave searches, photo search, lists, duplicate and clean-up suggestions, and file counts straight away, in every window. Syami opens no more of them, with one exception: a file it is already opening or reading at that moment may be read to its end (a few files at most, as Syami reads several at once). What it read is thrown away and never becomes searchable. If you add the exclusion while another window is working, a duplicate search or clean-up already running there opens no more of the files and leaves them out of its result. Only an answer that is just being put on the screen at that moment can still show them, once; asking Syami to do something with one of them afterwards is refused. What Syami had stored about the files can't be found any more, and leaves the index at the end of its current background work. Leftovers of their text can stay inside Syami's index files on your disk until those files are next rewritten: usually soon after, when new or changed files are added or many are left out, but not while nothing changes. To remove every trace, close Syami and delete its data folder (`docs/SETUP.md`, section 9); it then starts fresh.
+- **Your files are never touched:** excluding one doesn't move, change or delete it.
+- **With `-w`, only this workspace leaves it out.** Other workspaces that include the file keep it, and `/search all` still finds it for them. When the last workspace that includes a file leaves it out or is removed, the file leaves the index too.
+- **Left-out folders still show in `list folders`**, marked "left out by an exclusion", because they are still on your disk. Syami just doesn't look inside or search them.
+- **Earlier results:** Syami no longer shows or acts on a file from an earlier list once it's left out. Search again.
+- **Taking an exclusion away** brings the files back as Syami looks through your folders again. They have to be read again.
+- An exclusion of a single file follows its path: if you rename or move the file, exclude it again. A name pattern such as `*.old` also leaves out folders with a matching name.
+- Syami never decides for you that a folder of data isn't worth including. Apart from the rules above, everything in your folders is included unless you exclude it.
 
 - Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands.
 - What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
