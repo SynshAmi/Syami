@@ -14,7 +14,7 @@
       <p>Not sure? Open Windows <b>Settings</b>, then <b>System</b> and <b>About</b>.</p>`],
     ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
       <h3>Download Syami</h3>
-      <a class="btn" href="${zip}">Download Syami 1.0.0</a>
+      <a class="btn" href="${zip}" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a>
       <p>If you’re on the GitHub page instead, take the file with this exact name. You don’t want the ones called “Source code”.</p>
       ${see(`<pre>${file}</pre><p>in your Downloads folder</p>`)}`],
     ['Unzip', 'Pick me a home', 'Somewhere you won’t move it. If you do, just run setup again from the new place.', 'curious', 'folder', `
@@ -39,7 +39,7 @@
       <h3>Start Syami</h3>
       <ol><li>Open the Start menu, type <b>PowerShell</b> and press Enter.</li><li>Type this and press Enter:</li></ol>
       <pre class="cmd"><code>syami lockin</code></pre>
-      <p>Or double-click <code>syami.cmd</code> in my folder.</p>
+      <p>Or double-click <code>syami.cmd</code> in my folder. Windows may show it as just “syami”. “setup” is only for installing.</p>
       ${lines('Welcome to Syami. Let\'s set up your first workspace.\nWhich files should I get ready for searching?')}`],
     ['First folder', 'Show me a folder', 'Start with one you know well. Then ask me for something in it. That’s it, you’re all set.', 'proud', 'folder', `
       <h3>Choose what it can read</h3>
