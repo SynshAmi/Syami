@@ -5,6 +5,8 @@ Reproducible measurements of the **current** indexing implementation, for stage 
 [docs/indexing/S0_P0_RESULTS.md](../../docs/indexing/S0_P0_RESULTS.md); raw JSON reports are written to
 `eval/local/indexing/` (git-ignored).
 
+The later before/after benchmark (D-137, D-138), with its raw data, is in [benchmark/](benchmark/README.md).
+
 Rerun the same scripts after S3, S5 and S8 (review §7.4) to compare against this baseline.
 
 ## Disk safety (mandatory)
