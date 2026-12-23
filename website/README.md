@@ -30,7 +30,7 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; â
 
 ## When a new version is released
 
-The text, links and SHA-256 are for **v0.2.0**. **Do not publish the site before that release is out:** until then the download links lead nowhere.
+The text, links and SHA-256 are for **v1.0.0**. **Do not publish the site before that release is out:** until then the download links lead nowhere.
 
 For a later version, update in `index.html`:
 
