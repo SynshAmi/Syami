@@ -74,6 +74,10 @@ workspace needs, the rules for every workspace, the history and undo; a preview 
 what it showed after the other renames or removes its workspace. Once, by hand: the code of v1.0.0 and this Desktop on
 one data folder (workspace, rename, rule, move, history, integrity).
 
+The release ZIP was built, set up in a scratch folder with its own data folder, and opened through `syami-desktop.cmd`: the
+window and the command line ran together, the uninstaller refused while it was open and removed everything afterwards. The
+shortcut itself was made and started in a scratch folder, not in the real Start menu.
+
 ## Decided by the owner (2026-12-24)
 
 1. **Window host:** Edge, for now (plan, section 1).
