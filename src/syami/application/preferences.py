@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+import functools
+import inspect
 from pathlib import Path
 import re
 from typing import Any
@@ -107,6 +109,22 @@ def normal_value(key: str, value: str) -> str:
     raise PreferenceError(f"{key} can be {', '.join(KEYS[key])} (not \"{value}\").")
 
 
+def _one_change(change):
+    """Read, change and save as one step, so nothing another Syami window saves meanwhile is lost."""
+    signature = inspect.signature(change)
+
+    @functools.wraps(change)
+    def alone(*args, **kwargs):
+        from syami.infrastructure.runtime.settings_file import changing
+
+        try:
+            with changing(signature.bind(*args, **kwargs).arguments.get("path") or settings_path()):
+                return change(*args, **kwargs)
+        except OSError as error:
+            raise PreferenceError(f"Nothing was saved: {error.strerror or 'the settings file cannot be used'}.") from None
+    return alone
+
+
 def load(path: Path | None = None) -> Memory:
     from syami.infrastructure.runtime.settings_file import read
 
@@ -178,6 +196,7 @@ def _save(memory: Memory, path: Path | None = None) -> None:
         raise PreferenceError(f"Nothing was saved: {problem}.")
 
 
+@_one_change
 def remember(key: str, value: str, source: str = "stated", path: Path | None = None,
              evidence: int | None = None) -> tuple[Memory, bool]:
     """Save one preference. (the new memory, whether anything changed). An inferred value never replaces a stated
@@ -198,6 +217,7 @@ def remember(key: str, value: str, source: str = "stated", path: Path | None = N
     return memory, True
 
 
+@_one_change
 def forget(key: str, path: Path | None = None) -> tuple[Memory, bool]:
     key = normal_key(key)
     memory = load(path)
@@ -215,12 +235,14 @@ def forget(key: str, path: Path | None = None) -> tuple[Memory, bool]:
     return memory, True
 
 
+@_one_change
 def clear(path: Path | None = None) -> Memory:
     memory = Memory({}, load(path).learning_paused)  # the saved personality and all learning evidence go too
     _save(memory, path)
     return memory
 
 
+@_one_change
 def set_paused(paused: bool, path: Path | None = None) -> Memory:
     memory = replace(load(path), learning_paused=paused)
     _save(memory, path)
@@ -320,6 +342,7 @@ def _act(memory: Memory, learning: Learning, key: str, value: str, level: str, r
     return Suggestion(key, value, reason, count, sessions)
 
 
+@_one_change
 def record_instruction(key: str, value: str, session: str, path: Path | None = None) -> Suggestion | None:
     """A one-time style instruction was given (it applied to this session only): counted, then acted on by level."""
     memory = load(path)
@@ -335,6 +358,7 @@ def record_instruction(key: str, value: str, session: str, path: Path | None = N
     return _act(memory, learning, key, value, _instruction_level(learning, key, value), "instructions", path)
 
 
+@_one_change
 def record_sort(key: str, task: int | None = None, session: str = "", path: Path | None = None) -> Suggestion | None:
     """A sort completed with this key: counted, then acted on by level."""
     memory = load(path)
@@ -345,6 +369,7 @@ def record_sort(key: str, task: int | None = None, session: str = "", path: Path
     return _act(memory, learning, "organise_by", key, _sort_level(learning, key), "sorts", path)
 
 
+@_one_change
 def sort_undone(task: int, path: Path | None = None) -> bool:
     """A completed sort was undone in full: it is no longer evidence of a habit. True if it was counted."""
     memory = load(path)
@@ -362,6 +387,7 @@ def suggested(memory: Memory, key: str, value: str) -> int | None:
     return _evidence(memory.learning, key, value)[0]
 
 
+@_one_change
 def dismiss(key: str, path: Path | None = None) -> tuple[Memory, list[str]]:
     """The user turns down the habits noticed for `key`: none of them is suggested or saved until reconsidered."""
     key = normal_key(key)
@@ -377,6 +403,7 @@ def dismiss(key: str, path: Path | None = None) -> tuple[Memory, list[str]]:
     return memory, added
 
 
+@_one_change
 def reconsider(key: str | None = None, path: Path | None = None) -> tuple[Memory, list[Suggestion]]:
     """Make dismissed and already-shown habits (for `key`, or all) eligible again, and list those that currently
     qualify as suggestions (nothing is saved here)."""
@@ -399,6 +426,7 @@ def reconsider(key: str | None = None, path: Path | None = None) -> tuple[Memory
     return memory, found
 
 
+@_one_change
 def save_personality(profile: Any, path: Path | None = None) -> Memory:
     """Keep a custom personality as the default (only after the user's explicit yes)."""
     memory = replace(load(path), personality=profile)
@@ -406,6 +434,7 @@ def save_personality(profile: Any, path: Path | None = None) -> Memory:
     return memory
 
 
+@_one_change
 def forget_personality(path: Path | None = None) -> tuple[Memory, bool]:
     memory = load(path)
     if memory.personality is None:

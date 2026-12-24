@@ -138,7 +138,8 @@ Everything Syami creates is in one data folder, `%LOCALAPPDATA%\Syami` (or `SYAM
 | `downloads\` | Unfinished model downloads, kept so the next install continues them |
 | `settings.json` | Settings, preferences, saved personality |
 | `logs\syami.log` | The log: counts, states and error types. By rule it holds no document text, searches, conversation text, model prompts or outputs, and no full private paths |
-| `tasks.lock` | Present while a session can run file tasks (one session at a time) |
+| `desktop.json`, `desktop-themes.json` | How the window looks, and the themes hidden in it |
+| `index.lock`, `tasks.lock`, `settings.lock` | Keep open Syami windows from indexing, changing files or saving settings at the same moment. Harmless when left behind |
 
 Outside it (read only, when a model you already have is used): the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for the downloaded search and visual models, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
 
@@ -202,7 +203,7 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. Copies set up before 2026-12-16 also lacked the OCR packages (D-131): run `setup.cmd` again. In both cases, remove the folder from Syami and add it back (`/folders remove`, `/folders add`; your files are not touched) to have its pictures and scans read. |
 | A delete or move to another drive is refused | The preview says why: not an NTFS fixed drive, the Recycle Bin is off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |
 | A task stopped part-way | `/history` shows what was done; `/undo <#>` reverses the completed steps; an interrupted move to another drive is finished with `/finish <#>`. Syami also recovers interrupted tasks at start-up. |
-| "Another Syami window is running file tasks, so this one won't." | Use that window, or close it. The lock is held by the running process, so Windows releases it when that process ends (also after a crash). |
+| "Another Syami window is changing files at this moment" | Nothing was done here. Say yes again when the other window has finished. Windows releases the lock when that window ends, also after a crash. A window of an older copy (v1.0.0) blocks file changes elsewhere for as long as it is open: close it. |
 | `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; `/models install language` installs both pieces (4.2). Search keeps working on your words. |
 | The first answer from the language model is slow | It loads on first use (20–40 s on a laptop CPU); later answers take a few seconds. |
 | Anything else | Details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (or under `SYAMI_HOME`). |

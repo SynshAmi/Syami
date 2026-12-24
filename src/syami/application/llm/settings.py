@@ -33,11 +33,9 @@ def settings_path() -> Path:
 
 
 def _read(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    from syami.infrastructure.runtime.settings_file import read
+
+    return read(path) or {}
 
 
 def load_settings(path: Path | None = None) -> LLMSettings:

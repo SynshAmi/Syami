@@ -35,7 +35,6 @@ from syami.application.session.coordinator import (
     RemoveWorkspacePreview, ResultSet, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
     TaskReportOutcome, match_count)
 from syami.application.session.router import refers_back, route
-from syami.application.workspaces import active_workspace
 from syami.domain.request import Request, RequestKind, Source
 from syami.interface.console import safe_text
 from syami.interface.desktop import present, settings
@@ -166,7 +165,8 @@ class DesktopSession:
         progress = start.progress if start is not None else None
         waiting = progress.coverage.get("waiting", 0) if progress is not None else 0
         total = progress.files if progress is not None else 0
-        return {"stage": stage, "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
+        return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
+                "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
                 "indexing": self.coordinator.closing_state() == "indexing",
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code != "no_folders"]}
 
@@ -181,7 +181,7 @@ class DesktopSession:
             return f"{prefix}{self._count}"
 
     def _active_id(self) -> int | None:
-        active = active_workspace(self._db)
+        active = self.coordinator.active_workspace()
         return active.id if active is not None else None
 
     def _open_as(self, kind: str, key: str) -> View | None:
@@ -287,14 +287,14 @@ class DesktopSession:
 
     def group(self, key: str) -> dict[str, Any]:
         """Every file of one kind in the workspace, made anew each time it is opened."""
-        title, workspace = files.group_title(key), active_workspace(self._db)
+        title, workspace = files.group_title(key), self.coordinator.active_workspace()
         if title is None or workspace is None:
             raise DesktopError("There is no such group.")
         return self._complete(title, f"group:{key}", files.files_in_group(self._db, workspace, key))
 
     def folder(self, path: str) -> dict[str, Any]:
         """Every file in one of the workspace's folders."""
-        workspace = active_workspace(self._db)
+        workspace = self.coordinator.active_workspace()
         root = next((r for r in workspace.roots if r.path == path), None) if workspace is not None else None
         if workspace is None or root is None:
             raise DesktopError("That folder is not in this workspace.")
@@ -313,7 +313,7 @@ class DesktopSession:
         """The active workspace's themes (`application/themes.py`), found again when its readable files changed. Files
         left out or gone since are never in one, whenever it was found. `named` also asks the language model for the
         names still missing, which may first have to load; without it the words the files share stand in."""
-        workspace = active_workspace(self._db)
+        workspace = self.coordinator.active_workspace()
         if workspace is None or not settings.load()["themes"]:
             return {"themes": [], "hidden": 0}
         state = files.content_state(self._db, workspace)
@@ -360,7 +360,7 @@ class DesktopSession:
 
     def theme(self, key: str) -> dict[str, Any]:
         """A theme's files as an ordinary list."""
-        theme, workspace = self._theme(key), active_workspace(self._db)
+        theme, workspace = self._theme(key), self.coordinator.active_workspace()
         assert workspace is not None
         now = files.file_refs(self._db, theme.documents, workspace)
         title = self._theme_names.get(key) or ", ".join(theme.words) or "Theme"
@@ -678,6 +678,8 @@ class DesktopSession:
             return self._report_reply(outcome, view)
         if isinstance(outcome, Message) and outcome.code == "tasks_locked":
             view.pending = pending  # nothing ran: another Syami window is changing files
+        else:  # undone or cleared in another window since: this preview can't run any more
+            view.data = {**view.data, "approvable": False}
         return {**_reply(present.words(outcome), True), "open": self.show(view.id)}
 
     def reject(self, view_id: str, token: str) -> dict[str, Any]:

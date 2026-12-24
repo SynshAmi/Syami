@@ -82,10 +82,10 @@ flowchart TD
 | SQLite `syami.db` | data folder | Documents and lifecycle, scopes, workspaces, exclusions, index registry, image vectors, the task journal and history (30 days) | **Authoritative** (D-016); migrations run at start-up |
 | LanceDB `lancedb/` | data folder | `chunks` (text, vector, full-text index) and `documents` (filename rows) | Derived; admitted against SQLite on every search; repaired by reconciliation; rebuildable |
 | Model store `models/` | data folder | Imported models and engines, `manifest.json` | Verified against the catalog's SHA-256 values |
-| `settings.json` | data folder | `llm`, `preferences` (including a saved personality and the learning counts), mascot, `storage` (the free-space reserve) | Written only through `settings_file.update_section`; an unreadable file is never overwritten |
+| `settings.json` | data folder | `llm`, `preferences` (including a saved personality and the learning counts), mascot, `storage` (the free-space reserve) | Written only through `settings_file.update_section`, read and written under `settings.lock`; an unreadable file is never overwritten |
 | `logs/syami.log` | data folder | Counts, states, error types; no contents, queries, conversations or full private paths (D-023) | — |
-| `tasks.lock` | data folder | OS file lock: one task-running session | — |
-| Session memory | process | Result sets, pending question, pending preview, session personality and instructions | Discarded at session end (D-064) |
+| `index.lock`, `tasks.lock`, `settings.lock` | data folder | OS file locks: the one process that indexes; one file task at a time, in any window; one change of `settings.json` at a time | — |
+| Session memory | process | The open workspace (the last one chosen anywhere is remembered in SQLite for the next session), result sets, pending question, pending preview, session personality and instructions | Discarded at session end (D-064) |
 | Hugging Face cache | outside (`HF_HOME`) | Downloaded MiniLM and CLIP | Read offline only |
 
 The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defaults to `%LOCALAPPDATA%\Syami-dev`, so development never shares an installed copy's data. It is always excluded from scanning.
@@ -179,7 +179,7 @@ details still work.
 Request → TaskSpec → selection (document ids re-read from SQLite; identity checked)
   → build_preview (deterministic; never overwrite; names; protected paths; links refused;
     Recycle Bin pre-check) → Preview + plan hash → "yes"
-  → TaskService.execute: lock → re-plan → digest compare (any difference → fresh preview)
+  → TaskService.execute: lock (this task only) → settle what a killed window left → re-plan → digest compare (any difference → fresh preview)
   → Executor per operation: precondition (incl. protected re-check) → journal state → step → journal result
   → report from the journal → targeted rescan → /undo offered
 ```
@@ -191,7 +191,7 @@ Request → TaskSpec → selection (document ids re-read from SQLite; identity c
 | Path | Guard | Where |
 |---|---|---|
 | Any change to user files | Preview, explicit `yes`, re-plan and compare at approval, per-operation preconditions | `tasks/service.py`, `planning.py`, `executor.py` |
-| Crash during a task | Journal state committed (FULL sync) before each step; compare-and-set; unique approval token; recovery before the first request | `tasks/journal.py`, `recovery.py` |
+| Crash during a task | Journal state committed (FULL sync) before each step; compare-and-set; unique approval token; recovery before the first request and before each task | `tasks/journal.py`, `recovery.py` |
 | Overwriting | Never: no-replace rename and publish; collisions block the task | `filesystem/operations.py`, `tasks/planning.py` |
 | Deleting | Recycle Bin only, on NTFS fixed drives; capacity margin max(5 %, 50 MB); progress sink aborts non-recyclable items; count-and-size post-check; the bin is never emptied | `filesystem/recycle_bin.py` (D-071, D-087, D-106) |
 | Copies and cross-drive moves | Exclusive temporary copy, fsync, SHA-256 verify, source re-check, then recycle the original | `tasks/executor.py` |

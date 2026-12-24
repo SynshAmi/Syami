@@ -34,7 +34,8 @@ class Install:
         shutil.copyfile(ROOT / "tools" / "uninstall.ps1", self.root / "tools" / "uninstall.ps1")
         shutil.copyfile(ROOT / "uninstall.cmd", self.root / "uninstall.cmd")
         for name in ("syami.db", "syami.db-wal", "syami.db.pre16.bak", "lancedb/t/data.lance", "lancedb_v7/x",
-                     "models/m/model.bin", "downloads/part", "logs/syami.log", "settings.json", "index.lock",
+                     "models/m/model.bin", "downloads/part", "logs/syami.log", "settings.json", "settings.lock", "desktop.json",
+                     "desktop-themes.json", "desktop-window/run-1/Local State", "index.lock",
                      "tasks.lock"):
             self.write(self.data / name)
         self.write(self.mine / "thesis.txt")

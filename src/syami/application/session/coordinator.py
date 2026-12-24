@@ -540,6 +540,7 @@ class SessionCoordinator:
         self._embedding_state = ModelState.NOT_LOADED
         self._notices: list[Message] = []
         self._started = False
+        self._workspace: Any = None  # the workspace this session's user has open (active_workspace)
         self._confirm: tuple[str, Any] | None = None  # an action waiting for the user's yes or no
         self._paused_confirm: tuple[str, Any] | None = None  # a task preview paused by a side query
         self._paused_question: Any = None  # a task question paused by a side query
@@ -591,7 +592,7 @@ class SessionCoordinator:
         if owner:  # then what a killed owner left behind, before the lane's first claim (G1.4)
             self.recover_index(owner_since)
         ws.adopt_unowned_folders(self.db_path)
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         if active is None or not active.roots:
             self._notice(Message("no_folders"))
         if self._embedder is None:
@@ -670,6 +671,9 @@ class SessionCoordinator:
             logger.warning("File-task recovery failed (%s).", type(error).__name__)
             self._notice(Message("recovery_failed", error=True))
             return
+        self._say_recovered(report)
+
+    def _say_recovered(self, report: Any) -> None:
         if report is None or not report.operations:
             return
         tasks = sorted({o.task_id for o in report.operations})
@@ -855,7 +859,7 @@ class SessionCoordinator:
         from syami.application.preferences import describe_style
 
         latest = self.latest()
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         with self._lock:
             earlier = tuple((s.handle, s.search_text, len(s.items), s.kind == "complete")
                             for s in self._result_sets[-6:-1])
@@ -1109,7 +1113,7 @@ class SessionCoordinator:
             for workspace in listed:
                 if workspace.id == workspace_id:
                     return workspace
-        return ws.active_workspace(self.db_path)
+        return self.active_workspace()
 
     def _clamp_above_folder(self, text: str, response: SearchResponse) -> SearchResponse:
         """When in:"<name>" names a workspace subfolder whose name also appears in an ancestor directory above the
@@ -1860,7 +1864,7 @@ class SessionCoordinator:
         if not places.roots:
             return Message("no_folders")
         wanted = _unquote_name(name).casefold()
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         is_workspace = not wanted or (active is not None and wanted == active.name.casefold())
         if is_workspace:
             bases = list(places.roots)
@@ -1908,7 +1912,7 @@ class SessionCoordinator:
 
     def _active_policy(self) -> Any:
         """What the active workspace leaves out: for the views that read folders from disk."""
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         return exclusions.ExclusionPolicy(self.db_path, workspace_id=active.id if active is not None else None)
 
     def _folder_tree(self, name: str, depth: int = 4, limit: int = 300) -> Outcome:
@@ -1968,7 +1972,7 @@ class SessionCoordinator:
         """The active workspace's folders, for "here", "my workspace" and folder names in tasks (D-129)."""
         from syami.application.tasks.syntax import Places
 
-        active = ws.active_workspace(self.db_path)  # its roots only: no file counts (D-131)
+        active = self.active_workspace()  # its roots only: no file counts (D-131)
         return Places(tuple(root.path for root in active.roots) if active is not None else ())
 
     _PRONOUN = re.compile(r"^(?P<verb>(?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash))\s+"
@@ -2490,14 +2494,22 @@ class SessionCoordinator:
         """Approved: revalidate, then execute under the journal. Indexing pauses meanwhile (D-084)."""
         from syami.application.tasks.journal import DuplicateExecution
         from syami.application.tasks.service import StalePreview, TaskLockHeld
+        from syami.application.tasks.undo import UndoUnavailable
 
         try:
             with self._exclusive():
                 outcome = self.tasks.execute(pending)
         except TaskLockHeld:
+            with self._lock:
+                self._confirm = ("task", pending)  # nothing ran: the same yes works when the other window is done
             return Message("tasks_locked", error=True)
+        except UndoUnavailable as error:  # undone, or cleared from the history, in another window since the preview
+            return Message("undo_not_possible", {"reason": error.reason, "availability": error.availability.value},
+                           error=True)
         except DuplicateExecution:
             return Message("task_already_ran", error=True)
+        finally:
+            self._say_recovered(getattr(self.tasks, "recovered", None))
         if isinstance(outcome, StalePreview):
             fresh, reason = outcome.fresh, outcome.reason
             gone = {_key(i.path) for i in fresh.preview.blocking if i.code == "missing" and i.path}
@@ -3009,7 +3021,7 @@ class SessionCoordinator:
         one, "My folders"."""
         if args and args[0].lower() == "tree":
             return self._folder_tree(" ".join(args[1:]).strip())
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         if not args or args[0].lower() == "list":
             return FoldersOutcome(tuple(ws.root_folders(self.db_path, active)) if active is not None else ())
         action, target = args[0].lower(), " ".join(args[1:])
@@ -3017,7 +3029,7 @@ class SessionCoordinator:
             if action == "add":
                 if active is None:
                     active = ws.create_workspace(self.db_path, ws.MIGRATED_NAME)
-                    ws.set_active(self.db_path, active)
+                    self._open_workspace(active)
                 with self._exclusive():
                     root, replaced = ws.add_root(self.db_path, active, target)
                     ws.sync_scan_scopes(self.db_path, self._active_store_if_loaded())
@@ -3041,6 +3053,31 @@ class SessionCoordinator:
         return Message("usage", {"command": "folders"}, error=True)
 
     # --- workspaces for the interface: onboarding and the picker (D-094) ----------------------------
+
+    def active_workspace(self) -> Any:
+        """The workspace open in this session: the one its user chose, whatever another window opens meanwhile. The
+        remembered one (the last chosen anywhere) when the session starts, when it had none, or when another window
+        removed the one open here, which is said."""
+        with self._lock:
+            chosen = self._workspace
+        if chosen is not None:
+            for workspace in ws.list_workspaces(self.db_path):
+                if workspace.key == chosen.key:
+                    return workspace
+        found = ws.active_workspace(self.db_path)
+        with self._lock:
+            if self._workspace is not chosen:
+                return self._workspace  # chosen on another thread meanwhile
+            self._workspace = found
+            if chosen is not None:
+                self._notices.append(Message("workspace_gone", {"name": chosen.name, "now": found.name}) if found
+                                     else Message("no_folders"))
+        return found
+
+    def _open_workspace(self, workspace: Any) -> None:
+        with self._lock:
+            self._workspace = workspace
+        ws.set_active(self.db_path, workspace)  # remembered: the next session starts there
 
     def workspace_summaries(self) -> tuple[WorkspaceSummary, ...]:
         return self._summaries()
@@ -3094,14 +3131,14 @@ class SessionCoordinator:
             created = ws.create_workspace(self.db_path, name, paths, left_out)
         except ws.WorkspaceError as error:
             return Message("workspace_error", {"reason": str(error)}, error=True)
-        ws.set_active(self.db_path, created)
+        self._open_workspace(created)
         with self._exclusive():
             ws.sync_scan_scopes(self.db_path, self._active_store_if_loaded())
         self._rescan()
         return WorkspacesOutcome(self._summaries(), "created", created.name)
 
     def _summaries(self) -> tuple[WorkspaceSummary, ...]:
-        active = ws.active_workspace(self.db_path)
+        active = self.active_workspace()
         return tuple(WorkspaceSummary(w, ws.workspace_document_count(self.db_path, w),
                                       active is not None and w.id == active.id)
                      for w in ws.list_workspaces(self.db_path))
@@ -3152,20 +3189,20 @@ class SessionCoordinator:
                 return WorkspacesOutcome(self._summaries())
             if action in ("use", "switch", "open"):
                 target = ws.find_workspace(self.db_path, rest)
-                ws.set_active(self.db_path, target)  # background indexing carries on untouched
+                self._open_workspace(target)  # background indexing carries on untouched
                 return WorkspacesOutcome(self._summaries(), "switched", target.name)
             if action in ("new", "create", "add"):
                 created = ws.create_workspace(self.db_path, rest)
-                ws.set_active(self.db_path, created)
+                self._open_workspace(created)
                 return WorkspacesOutcome(self._summaries(), "created", created.name)
             if action == "rename":
-                active = ws.active_workspace(self.db_path)
+                active = self.active_workspace()
                 if active is None:
                     return Message("no_workspaces")
                 renamed = ws.rename_workspace(self.db_path, active, rest)
                 return WorkspacesOutcome(self._summaries(), "renamed", renamed.name)
             if action in ("info", "show"):
-                target = ws.find_workspace(self.db_path, rest) if rest else ws.active_workspace(self.db_path)
+                target = ws.find_workspace(self.db_path, rest) if rest else self.active_workspace()
                 if target is None:
                     return Message("no_workspaces")
                 summary = next(s for s in self._summaries() if s.workspace.id == target.id)
@@ -3192,7 +3229,7 @@ class SessionCoordinator:
                 here = rest[0].lower() in ("-w", "--workspace", "--here")
                 workspace_id = None
                 if here:
-                    active = ws.active_workspace(self.db_path)
+                    active = self.active_workspace()
                     if active is None:
                         return Message("no_workspaces")
                     workspace_id, rest = active.id, rest[1:]
@@ -3461,6 +3498,9 @@ class SessionCoordinator:
                 self.llm.set_enabled(True)
                 return LLMOutcome(self.llm.status(), "on")
             if action == "remove_workspace":
+                with self._lock:
+                    if self._workspace is not None and self._workspace.key == payload.key:
+                        self._workspace = None  # by this session's own user: nothing to announce
                 with self._exclusive():
                     ws.remove_workspace(self.db_path, payload)
                     store, defer = self._removal_store()
@@ -3469,6 +3509,8 @@ class SessionCoordinator:
                 logger.info("Workspace removed; %d files no other workspace covers were removed from the index.",
                             changes.documents_removed)
                 return WorkspacesOutcome(self._summaries(), "removed", payload.name)
+        except ws.WorkspaceError as error:
+            return Message("workspace_error", {"reason": str(error)}, error=True)
         except ModelManagerError as error:
             if "cancelled" in str(error).lower():
                 return Message("model_cancelled")
@@ -3506,7 +3548,8 @@ class SessionCoordinator:
                     if self._ownership is not None and self._ownership.try_acquire(self):
                         logger.info("The index lock is free; this session is now the indexing owner.")
                         self._notice(Message("indexing_taken_over"))
-                        self.recover_index(owner_since)  # the previous owner may have been killed (G1.4)
+                        self.recover_tasks()  # the previous owner may have been killed, also during a file task
+                        self.recover_index(owner_since)  # (G1.4)
                         if self._lane is not None:
                             self._lane.start(run_now=True)
                 elif self._take_rescan_request() and self._lane is not None:

@@ -3,7 +3,7 @@
 `index.lock`, next to syami.db, is held by the one Syami process that may change the index: run the
 background lane (scans, processing, upkeep, reconciliation, rebuilds, image encoding) and migrate the database
 schema. Any other process on the same data folder is an **observer**: it searches, shows status, runs file tasks
-(under their own `tasks.lock`) and records folder and workspace changes in SQLite, but never writes to LanceDB
+(one at a time in all windows, under `tasks.lock`) and records folder and workspace changes in SQLite, but never writes to LanceDB
 or changes the schema.
 
 The lock is an OS byte-range lock (`msvcrt.locking`, non-blocking) on a handle the process keeps open, so the

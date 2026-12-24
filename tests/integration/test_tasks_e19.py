@@ -629,16 +629,40 @@ def test_undo_of_an_undo_is_not_offered(tmp_path, work):
         svc.preview(TaskSpec(TaskType.UNDO, undo_task=report.task_id))
 
 
-def test_second_session_does_not_recover_or_run_tasks(tmp_path, work):
-    first = service(tmp_path)
-    assert first.recover() is not None
-    second = TaskService(first.db_path, make_env(tmp_path))
-    assert second.recover() is None
+def test_second_session_does_not_recover_or_run_tasks_while_one_runs(tmp_path, work):
+    """The lock covers a running task, not the whole session: the second window works as soon as the first is done."""
     from syami.application.tasks.service import TaskLockHeld
 
-    with pytest.raises(TaskLockHeld):
-        second.execute(second.preview(spec(TaskType.COPY, [work / "a.txt"], work / "dest")))
-    first.release()
+    tried = []
+
+    def meanwhile(op):
+        tried.append(second.recover())
+        with pytest.raises(TaskLockHeld):
+            second.execute(waiting)
+
+    first = service(tmp_path, hooks={"after_started": meanwhile})
+    assert first.recover() is not None  # start-up recovery keeps nothing locked
+    second = TaskService(first.db_path, make_env(tmp_path))
+    waiting = second.preview(spec(TaskType.COPY, [work / "a.txt"], work / "copies"))
+    run(first, spec(TaskType.RENAME, [work / "folder"], "renamed"))
+    assert tried and set(tried) == {None}
+    assert not (work / "copies").exists()
+    second.execute(waiting)
+    assert (work / "copies" / "a.txt").exists()
+
+
+def test_a_task_another_window_left_unfinished_is_settled_before_the_next_one(tmp_path, work):
+    from syami.application.tasks.service import TaskReport
+
+    crashed = service(tmp_path, crash_at="after_started")
+    with pytest.raises(SimulatedCrash):
+        crashed.execute(crashed.preview(spec(TaskType.RENAME, [work / "folder"], "renamed")))
+    other = TaskService(crashed.db_path, make_env(tmp_path))  # open all along: it had no start-up to recover in
+    report = other.execute(other.preview(spec(TaskType.COPY, [work / "a.txt"], work / "copies")))
+    assert isinstance(report, TaskReport) and report.state is TaskState.DONE
+    assert other.recovered is not None and other.recovered.operations
+    assert [t.state for t in other.history()] == [TaskState.DONE, TaskState.INTERRUPTED]
+    assert not other.journal.in_flight()
 
 
 # --- no permanent deletion, no forbidden mechanisms (T1, T2; CODING_RULES §4.6) ---------------------------

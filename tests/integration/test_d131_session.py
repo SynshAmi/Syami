@@ -343,7 +343,7 @@ def test_only_weak_files_are_not_counted_as_matches_here_or_in_other_workspaces(
     from syami.application.session.coordinator import confident_first
 
     first = ws.create_workspace(session.db_path, "First", [str(here)])
-    ws.set_active(session.db_path, first)
+    session._open_workspace(first)
     try:
         with caplog.at_level("INFO"):
             _, nothing = say(session, "quantum chromodynamics md files")

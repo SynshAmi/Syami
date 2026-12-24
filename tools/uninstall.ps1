@@ -26,6 +26,7 @@ $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l
 $LastItems = 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
 $ProgramFolders = 'bin', 'docs', 'src', 'tools', 'models'  # removed only when empty
 $DataItems = 'syami.db*', 'lancedb*', 'models', 'downloads', 'logs', 'settings.json', 'settings.json.tmp',
+    'settings.lock', 'desktop.json', 'desktop.json.new', 'desktop-themes.json', 'desktop-themes.json.new', 'desktop-window',
     'index.lock', 'tasks.lock'
 
 function Say([string]$Text = '') { Write-Host $Text }

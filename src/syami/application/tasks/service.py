@@ -7,17 +7,22 @@ verification → report`. Structured syntax and natural language reach the same 
 - `execute(pending)` runs only an approved preview, and only after re-planning it: if anything differs from
   what was previewed (a source changed, a destination appeared, the Recycle Bin filled), the approval is
   void, nothing runs, and a fresh preview is returned for a fresh approval.
-- `recover()` runs at start-up, before any request, under the session lock.
+- `recover()` runs at start-up, before any request, under the task lock.
 
-**Session lock.** One Syami session at a time runs file tasks and recovery (a lock file in Syami's data
-folder). A second session (or a one-shot command) does not recover another session's in-flight work and
-does not run tasks.
+**Task lock.** One Syami window at a time runs a file task or recovery (`tasks.lock` in Syami's data folder). It is
+held from the re-planning of an approved preview to the end of its last step, not for the whole session, so every
+open window can change files, one change after the other. While it is held, others neither run tasks nor "recover"
+the one running. Because a window can end in the middle of a task while others stay open, `execute` first settles
+whatever a task that no longer runs left behind; only then is the approved plan compared with the disk.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 import logging
 from pathlib import Path
+import threading
 
 from syami.application.tasks.executor import Executor
 from syami.application.tasks.journal import DuplicateExecution, Journal
@@ -45,12 +50,12 @@ class StalePreview:
 
 
 class TaskLockHeld(RuntimeError):
-    """Another Syami session is running file tasks."""
+    """Another Syami window is running a file task now."""
 
 
-# The session lock is the shared byte-range file lock (owner_lock.FileLock). Lock order (G1.1): the index lock
+# The task lock is the shared byte-range file lock (owner_lock.FileLock). Lock order (G1.1): the index lock
 # (index.lock) is taken before this one, never after; both are only tried, never waited for.
-_SessionLock = FileLock
+
 
 
 def default_environment(db_path: Path, workspace_roots: tuple[str, ...] = ()) -> TaskEnvironment:
@@ -64,31 +69,54 @@ class TaskService:
         self.db_path = Path(db_path)
         self.journal = Journal(self.db_path)
         self.env = env or default_environment(self.db_path)
-        self._lock = _SessionLock(self.db_path.parent / "tasks.lock")
+        self._lock = FileLock(self.db_path.parent / "tasks.lock")
+        self._running = threading.Lock()  # the file lock does not tell this process's threads apart
+        self.recovered: RecoveryReport | None = None  # what the last execute() settled first, if anything
 
     def set_workspace_roots(self, roots: tuple[str, ...]) -> None:
         self.env.workspace_roots = roots
 
-    # --- session lifecycle ------------------------------------------------------------------------
+    # --- the task lock ----------------------------------------------------------------------------
 
     def acquire(self) -> bool:
+        """Keep the task lock beyond one task, until `release`."""
         return self._lock.acquire()
 
     def release(self) -> None:
         self._lock.release()
 
-    def recover(self) -> RecoveryReport | None:
-        """Start-up recovery (§11.3) and 30-day retention (D-085). None if another session holds the lock."""
-        if not self.acquire():
-            return None
-        report = recover(self.journal, self.env)
+    @contextmanager
+    def _alone(self) -> Iterator[bool]:
+        """Hold the task lock for one job. False, without waiting, when another window or thread has it."""
+        if not self._running.acquire(blocking=False):
+            yield False
+            return
         try:
-            removed = self.journal.purge_expired()
-            if removed:
-                logger.info("Removed %d task history entries older than 30 days.", removed)
-        except Exception as error:  # retention must never block start-up
-            logger.warning("Task history retention failed (%s).", type(error).__name__)
-        return report
+            kept = self._lock.held
+            if not self._lock.acquire():
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                if not kept:
+                    self._lock.release()
+        finally:
+            self._running.release()
+
+    def recover(self) -> RecoveryReport | None:
+        """Start-up recovery (§11.3) and 30-day retention (D-085). None while a task is running somewhere."""
+        with self._alone() as alone:
+            if not alone:
+                return None
+            report = recover(self.journal, self.env)
+            try:
+                removed = self.journal.purge_expired()
+                if removed:
+                    logger.info("Removed %d task history entries older than 30 days.", removed)
+            except Exception as error:  # retention must never block start-up
+                logger.warning("Task history retention failed (%s).", type(error).__name__)
+            return report
 
     # --- the pipeline -------------------------------------------------------------------------------
 
@@ -102,9 +130,17 @@ class TaskService:
         return PendingTask(spec, self._plan(spec))
 
     def execute(self, pending: PendingTask) -> TaskReport | StalePreview:
-        """Run an approved preview after revalidating it. Raises TaskLockHeld, DuplicateExecution."""
-        if not self.acquire():
-            raise TaskLockHeld("another Syami session is running file tasks")
+        """Run an approved preview after revalidating it. Raises TaskLockHeld, DuplicateExecution, and UndoUnavailable
+        when another window undid the task, or cleared the history, since the preview."""
+        self.recovered = None
+        with self._alone() as alone:
+            if not alone:
+                raise TaskLockHeld("another Syami window is running a file task")
+            if self.journal.running_tasks():  # nobody runs them: this process has the lock
+                self.recovered = recover(self.journal, self.env)
+            return self._execute(pending)
+
+    def _execute(self, pending: PendingTask) -> TaskReport | StalePreview:
         spec = pending.spec
         if spec.task_type in (TaskType.UNDO, TaskType.FINISH) and spec.undo_task is None:
             spec = TaskSpec(spec.task_type, undo_task=pending.preview.plan.undo_of_task, text=spec.text)

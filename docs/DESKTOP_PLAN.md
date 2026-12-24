@@ -57,11 +57,61 @@ owner's approval and a licence check of each file (`pywebview`, `pythonnet`, `cl
   the page's own policy forbids any other script.
 - Messages meant for the user pass through; any other error becomes one general sentence and a log entry.
 
-## 4. Workspaces
+## 4. One Syami, two interfaces
 
-Workspaces, folders and exclusions are the engine's own. The desktop creates, switches and edits them through the
-coordinator and stores nothing about them. Switching closes the tabs and attachments of the workspace left. The CLI and
-the desktop can run at once: one of them owns the index and the other reads it, as two terminals do today.
+The command line and the desktop are two front ends of one installation. There is one data folder, one `syami.db`, one
+index, one history and one `settings.json`; the desktop has no registry, index or copy of its own.
+
+**Data folder.** Both ask `runtime/paths.py`. An installed copy uses `%LOCALAPPDATA%\Syami`, whichever interface starts;
+a git checkout uses `%LOCALAPPDATA%\Syami-dev`, whichever interface starts; `SYAMI_HOME` overrides both. So there is
+nothing to migrate or copy: a release that contains the desktop opens the workspaces already there. The desktop adds no
+schema change, so v1.0.0 and a newer copy can use the same data.
+
+| State | Where | How the other interface sees a change |
+|---|---|---|
+| Workspaces, folders, exclusions, files, index | `syami.db`, `lancedb\` | Read on every request; the window looks for changes every 2.5 to 5 seconds and redraws |
+| File tasks, history, undo | `syami.db` | The same; either one can undo what the other did |
+| Preferences, saved personality, language model on or off | `settings.json` | Read on every use |
+| Window colours, widths, dragon, hidden themes | `desktop.json`, `desktop-themes.json` | Only the window has these |
+| Which workspace is open | Each session; the last choice made anywhere is where the next session starts | By design not followed: see below |
+| Result sets, tabs, questions, previews | Each session's memory | Not shared: a yes belongs to the preview its user saw |
+
+**The open workspace belongs to the window.** Before, choosing another workspace in one window silently moved every
+other one, so a search or "move these" could run in a workspace its user had not opened. Now each session stays where
+its user put it. If the open workspace is removed elsewhere, the session moves to another one and says so.
+
+**Both at once.** Sharing a path is not enough; these rules make it safe:
+
+| Risk | Rule |
+|---|---|
+| Two processes index | `index.lock`: one owner reads files and writes the index. The other searches, saves changes, and asks the owner to look again (within 30 seconds). It takes over when the owner closes or crashes |
+| Two processes change files | `tasks.lock`, held for one task from its re-check to its last step. The other is told, nothing runs, and the same yes works afterwards. It used to be held for a whole session, so a second window could never change files |
+| A window is killed during a task | The next start, the window that takes over the index, or the next approved task settles what was left before anything else runs |
+| A preview is out of date | Every yes re-plans against the disk and the history. A file moved, or a task undone, by the other interface stops it |
+| Two saves at once | Database changes read and write in one transaction. `settings.json` is read and written under `settings.lock` |
+| A workspace removed while the other edits it | Refused by its identity, not its number, which SQLite can give to a new one |
+
+**The cost of both at once:** each process loads its own search model, and its own language model if it is used. A
+shared model process would avoid that; it is not part of this version.
+
+### Conversations (proposed, not built)
+
+Nothing of a conversation is saved today, in either interface, and the user guide promises that. What carries over
+already is what matters for the work: history with undo, preferences and the saved personality. If conversations are
+to be kept, this is the recommended design:
+
+- **A conversation is a thread with one id**, in one store both interfaces use. It records where it began and its workspace.
+- **Every session starts a new thread, saved at its first message.** Nothing resumes by itself, so two open windows can
+  never mix. The user continues one on purpose: from a list in the window, with `/conversations` in the terminal.
+- **One window at a time writes to a thread.** Elsewhere it opens for reading, with "continue in a new conversation".
+- **Kept:** what the user typed, Syami's short replies, the files a list held (as ids, checked again when used), task numbers.
+  **Never kept:** file text, passages, model prompts, waiting questions, previews or approvals. A yes never survives a restart.
+- **The language model** gets the last few turns only, as now, never the whole thread.
+- **Off until the user turns it on**, 30 days like the history, and one command removes everything.
+- **A file of its own, `conversations.db`.** A new table in `syami.db` would raise its version, and an older installed
+  copy would then refuse to open the user's data.
+
+It is not built because it reverses a published privacy promise; that is the owner's decision.
 
 ## 5. Tabs and result sets
 
@@ -70,7 +120,7 @@ the desktop can run at once: one of them owns the index and the other reads it, 
 - The same search or file type returns to its tab. A file type is counted again each time it is opened.
 - A search is ranked and says so. A file type or folder is a complete list and says so.
 - Every time a tab is shown, files left out since then are dropped from it.
-- Tabs and conversations live in memory and are gone after closing, like the terminal's.
+- Tabs and conversations live in memory and are gone after closing, like the terminal's (section 4).
 
 ## 6. Which files a message means
 
@@ -123,6 +173,9 @@ menu shortcut from `setup.cmd`, the launcher in the release ZIP, and a test on a
 ## 11. Tests
 
 - `test_desktop_service.py`: the rules in sections 5 to 7 on the real engine with temporary files, no window.
+- `test_one_shared_state.py`: a real CLI process and a real desktop process on one data folder: workspaces, index,
+  exclusions, preferences, history and undo from both sides, simultaneous approvals, a kill during a task, and both
+  writing at once. One test runs a copy laid out like the release and checks that only `%LOCALAPPDATA%\Syami` is used.
 - `test_desktop_bridge.py`: named calls, order, reading during a turn, closing during a change.
 - `test_desktop_window.py`: the page in a hidden Edge window, from search to an approved move; no network connection.
 - The Recycle Bin and file opening are always doubles in tests.
@@ -144,6 +197,7 @@ menu shortcut from `setup.cmd`, the launcher in the release ZIP, and a test on a
 | Risk | Handling |
 |---|---|
 | Edge changes and connects to Microsoft again | A test watches the window's processes; WebView2 is the way out |
+| Both interfaces change the same data | The rules in section 4, tested with two processes |
 | The engine keeps one conversation, the window shows many lists | Files are bound to each message (section 6) |
 | The window grows its own logic | `service.py` may choose files; planning, checking and running stay in the engine |
 | Themes look convincing but are wrong | They say they are guesses, and feed nothing else |

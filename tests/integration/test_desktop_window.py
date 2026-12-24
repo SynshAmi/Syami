@@ -154,3 +154,29 @@ def test_the_pages_first_message_is_never_missed(syami_home):
         assert first and json.loads(first[0])["method"] == "start"
     finally:
         window.close()
+
+
+def test_what_a_terminal_changes_appears_without_touching_the_window(app, tmp_path):
+    """Another interface on the same data: its workspace, exclusion and history show up by themselves, and the window
+    stays in the workspace open in it."""
+    more = tmp_path / "More"
+    more.mkdir()
+    terminal = SessionCoordinator(app.env.db, embedder=app.env.embedder, background=False, vision=None,
+                                  tasks=TaskService(app.env.db, make_env(tmp_path)))
+    terminal.start()
+    try:
+        name = app.js("S.overview.active.name")
+        app.js("guard(call('group', {key: 'markdown'}).then(v => { put(v); go(v.id); }))")
+        app.until("tab().rows && tab().rows.length === 3")
+        terminal.handle(terminal.route(f'/exclude add "{app.env.root / "Notes" / "kalman_1.md"}"'))
+        app.until("tab().rows.length === 2")
+        app.js("S.history = null, local('history', 'History')")
+        app.until("S.history && S.history.length === 0")
+        terminal.handle(terminal.route(f'create folder "{tmp_path / "Made"}"'))
+        terminal.handle(terminal.route("yes"))
+        app.until("S.history && S.history.length === 1")
+        terminal.create_workspace("From the terminal", [str(more)])
+        app.until("document.getElementById('left').textContent.includes('From the terminal')")
+        assert app.js("S.overview.active.name") == name and app.js("S.on") == "history"
+    finally:
+        terminal.shutdown()

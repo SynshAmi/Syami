@@ -8,6 +8,7 @@ in exactly one group, so the groups add up to the workspace's total.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
 
 from syami.application.search.planning import vocabulary as types
@@ -103,6 +104,22 @@ class FileRef:
     document_id: int
     path: str
     file_id: str | None
+
+
+def shared_mark(db_path) -> str:
+    """Changes whenever any Syami window changes the workspaces, their folders, the exclusions or the task history, so
+    an open interface knows when to read them again. Holds counts, ids and times only."""
+    connection = get_connection(db_path)
+    try:
+        row = connection.execute(
+            "SELECT (SELECT GROUP_CONCAT(id || ':' || created_at || ':' || name) FROM workspaces), "
+            "(SELECT COUNT(*) || ':' || COALESCE(MAX(added_at), 0) FROM workspace_roots), "
+            "(SELECT value FROM meta WHERE key = 'exclusion_generation'), "
+            "(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) || ':' || COALESCE(MAX(finished_at), 0) FROM tasks)"
+        ).fetchone()
+        return hashlib.sha256(repr(tuple(row)).encode()).hexdigest()[:16]
+    finally:
+        connection.close()
 
 
 def content_state(db_path, workspace: Workspace) -> tuple[int, int, int]:

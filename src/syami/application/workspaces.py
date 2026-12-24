@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 import fnmatch
 import logging
 import os
+import sqlite3
 import time
 from typing import Any
 
@@ -52,6 +53,11 @@ class Workspace:
     name: str
     roots: tuple[WorkspaceRoot, ...]
     created_at: float
+
+    @property
+    def key(self) -> tuple[int, float]:
+        """This workspace and no other: SQLite may give a removed one's id to the next one made."""
+        return self.id, self.created_at
 
 
 @dataclass(frozen=True)
@@ -274,6 +280,8 @@ def create_workspace(db_path, name: str, paths: Sequence[str] = (), left_out: Se
                                    [(path, match_type, now, workspace_id) for match_type, path in dict.fromkeys(exclusions)])
             rules_changed(connection)
         connection.commit()
+    except sqlite3.IntegrityError:  # the name was free a moment ago: another Syami window just took it
+        raise WorkspaceError(f"There is already a workspace called '{text}'.") from None
     finally:
         connection.close()
     return next(w for w in list_workspaces(db_path) if w.id == workspace_id)
@@ -283,10 +291,15 @@ def rename_workspace(db_path, workspace: Workspace, name: str) -> Workspace:
     text = _valid_name(db_path, name, ignore_id=workspace.id)
     connection = get_connection(db_path)
     try:
-        connection.execute("UPDATE workspaces SET name = ? WHERE id = ?", (text, workspace.id))
+        renamed = connection.execute("UPDATE workspaces SET name = ? WHERE id = ? AND created_at = ?",
+                                     (text, *workspace.key)).rowcount
         connection.commit()
+    except sqlite3.IntegrityError:
+        raise WorkspaceError(f"There is already a workspace called '{text}'.") from None
     finally:
         connection.close()
+    if not renamed:
+        raise WorkspaceError(f"{workspace.name} was removed in another Syami window.")
     return next(w for w in list_workspaces(db_path) if w.id == workspace.id)
 
 
@@ -302,11 +315,15 @@ def add_root(db_path, workspace: Workspace, path: str) -> tuple[WorkspaceRoot, t
     replaced = tuple(existing for existing in workspace.roots if inside(existing.key, root.key))
     connection = get_connection(db_path)
     try:
+        connection.execute("BEGIN IMMEDIATE")
+        _still_there(connection, workspace)
         for old in replaced:
             connection.execute("DELETE FROM workspace_roots WHERE workspace_id = ? AND path = ?", (workspace.id, old.key))
         connection.execute("INSERT INTO workspace_roots (workspace_id, path, display_path, added_at) VALUES (?, ?, ?, ?)",
                            (workspace.id, root.key, root.path, time.time()))
         connection.commit()
+    except sqlite3.IntegrityError:  # another Syami window just added the same folder
+        raise WorkspaceError(f"That folder is already in {workspace.name}.") from None
     finally:
         connection.close()
     return root, replaced
@@ -330,6 +347,7 @@ def remove_root(db_path, workspace: Workspace, reference: str) -> WorkspaceRoot:
     connection = get_connection(db_path)
     try:
         connection.execute("BEGIN IMMEDIATE")
+        _still_there(connection, workspace)
         connection.execute("DELETE FROM workspace_roots WHERE workspace_id = ? AND path = ?", (workspace.id, root.key))
         _hide_unneeded(connection, db_path, [root.key])
         connection.commit()
@@ -344,6 +362,7 @@ def remove_workspace(db_path, workspace: Workspace) -> None:
     connection = get_connection(db_path)
     try:
         connection.execute("BEGIN IMMEDIATE")
+        _still_there(connection, workspace)
         connection.execute("DELETE FROM user_exclusions WHERE workspace_id = ?", (workspace.id,))
         connection.execute("DELETE FROM workspace_roots WHERE workspace_id = ?", (workspace.id,))
         connection.execute("DELETE FROM workspaces WHERE id = ?", (workspace.id,))
@@ -376,6 +395,12 @@ def minimal_cover(keys: Sequence[str]) -> list[str]:
         if not any(inside(key, kept) for kept in cover):
             cover.append(key)
     return sorted(cover)
+
+
+def _still_there(connection, workspace: Workspace) -> None:
+    """Refuse a change to a workspace another Syami window removed since it was read. Its id alone is not enough."""
+    if connection.execute("SELECT 1 FROM workspaces WHERE id = ? AND created_at = ?", workspace.key).fetchone() is None:
+        raise WorkspaceError(f"{workspace.name} was removed in another Syami window.")
 
 
 def adopt_unowned_folders(db_path=None) -> Workspace | None:
@@ -427,6 +452,9 @@ def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True,
     connection = get_connection(db_path)
     added = merged = removed_scopes = 0
     try:
+        # The write lock first: a folder another window adds between reading the workspaces and reading the scanned
+        # folders would otherwise look like one no workspace needs, and lose its files' index data.
+        connection.execute("BEGIN IMMEDIATE")
         displays = {row["path"]: row["display_path"]
                     for row in connection.execute("SELECT path, display_path FROM workspace_roots")}
         desired = minimal_cover(list(displays))
@@ -457,7 +485,6 @@ def sync_scan_scopes(db_path, vector_store: Any | None, *, remove: bool = True,
                     merged += 1
                 elif inside(key, other):  # the new folder inside a scanned one: take its files over
                     _move_rows_under(connection, other_id, key, scope_id)
-        connection.commit()
 
         doomed = [(key, scope_id) for key, (scope_id, enabled) in scopes.items()
                   if enabled and key not in desired] if remove else []

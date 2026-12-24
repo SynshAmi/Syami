@@ -649,6 +649,20 @@ $("fresh").title = "Clear this conversation";
   $("dragon").dataset.state = "idle";
 }
 
+/* Workspaces, folders, exclusions or the history changed, here or in another Syami window (a terminal, say). */
+async function elsewhere(now) {
+  const overview = await call("overview"), moved = active() && overview.active && overview.active.id !== active().id;
+  if (moved || (active() && !overview.active)) return switched(overview);  // the workspace open here was removed there
+  S.overview = overview;
+  S.history = S.rules = null;
+  S.rulesAsked = false;
+  const t = tab();
+  if (isList(t)) { drawLeft(); drawStatus(); refresh(t); }
+  else if (["home", "history", "settings"].includes(t.kind) && !/^(INPUT|TEXTAREA)$/.test($("view").querySelector(":focus")?.tagName)) draw();
+  else { drawLeft(); drawStatus(); }
+  if (now.stage === "ready") findThemes();
+}
+
 let polling;
 async function poll() {
   clearTimeout(polling);
@@ -657,7 +671,8 @@ async function poll() {
     S.status = now;
     for (const text of now.notices || []) S.log.push({ text });
     if (now.notices && now.notices.length) drawRight(); else drawStatus();
-    if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready)) { S.overview = await call("overview"); findThemes(); if (tab().kind === "home" && active()) draw(); else { drawLeft(); drawStatus(); } }
+    if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
+    else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready)) { S.overview = await call("overview"); findThemes(); if (tab().kind === "home" && active()) draw(); else { drawLeft(); drawStatus(); } }
   } catch { /* tried again below */ }
   polling = setTimeout(poll, S.status.stage === "ready" ? 5000 : 2500);
 }

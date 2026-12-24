@@ -154,7 +154,8 @@ MESSAGES = {
     "list_not_complete": "Not a complete list: \"{text}\" {reason}. /list takes file details only, e.g. /list pdf files in Downloads modified:<2024. For anything else, search and pick results by number.",
     "list_rescan_failed": "Couldn't check your folders for changes before listing ({reason}), so no complete list was made. Try again, or /scan.",
     "undo_not_possible": "{reason}",
-    "tasks_locked": "Another Syami window is running file tasks, so this one won't. Use that window, or close it first.",
+    "tasks_locked": "Another Syami window is changing files at this moment, so nothing was done here. Say yes again when it has finished.",
+    "workspace_gone": "The workspace {name} was removed in another Syami window. This window now uses {now}.",
     "task_already_ran": "That approval was already used. Nothing ran twice.",
     "recovery_failed": "Syami couldn't check for interrupted file tasks (details in Syami's log). Nothing was changed; it checks again next start.",
     "cant_do": ("I can't do that. Syami finds and lists your files and organises them: move, copy, rename, sort, "
