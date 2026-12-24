@@ -21,7 +21,7 @@ Run the commands in an ordinary PowerShell window.
 |---|---|---|---|
 | 1 | In your installed Syami: `/workspaces`, `/exclude list`, `/history`. Note the workspaces, file counts, own rules and last task. Then `/quit` | Your reference | NORMAL |
 | 2 | Close every Syami window. Copy the data folder with the command below (about 3 GB, mostly models) | A second folder, `Syami-backup` | READ |
-| 3 | Unzip the test build next to your installed copy, not over it. Double-click `setup.cmd` in it. Answers: the `syami` command: **no** (yes would point `syami` at the test build). Start menu: **yes**. Optional extras: **no** | "Setup complete" | Adds a `.venv` in the new folder and one shortcut. Models already installed are used as they are |
+| 3 | Unzip the test build into a new folder, for example `Downloads\Syami-Desktop-Test`. The folder inside is called `syami-1.0.0`, like your installed copy: do not merge the two. Double-click `setup.cmd` in it. Answers: the `syami` command: **no** (yes would point `syami` at the test build). Start menu: **yes**. Optional extras: **no** | "Setup complete" | Adds a `.venv` in the new folder and one shortcut. Models already installed are used as they are |
 | 4 | Compare the two data folders with the command below. Set the two paths first | The same path twice, ending in `\AppData\Local\Syami`. **If they differ, stop** | READ |
 
 ```powershell
