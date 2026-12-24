@@ -70,7 +70,7 @@ The greeting appears at once and Syami gets ready in the background, so the **fi
 
 You can have several Syami windows open, in terminals or on the desktop. They share your workspaces, index, exclusions, preferences and history, and one can undo what another did. Each stays in the workspace you opened in it. File changes run one after another: if another window is changing files at that moment, Syami says so; say yes again when it has finished.
 
-**In a window (in development):** double-click `syami-desktop.cmd` for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. It needs Microsoft Edge, which Windows includes. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. Files change only after you press the gold button on a preview.
+**In a window (in development):** double-click `syami-desktop.cmd` for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. **Clear this conversation** there makes Syami forget what was said in the chat; your files, settings and history stay. It needs Microsoft Edge, which Windows includes. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. Files change only after you press the gold button on a preview.
 
 ## 3. Workspaces and folders
 

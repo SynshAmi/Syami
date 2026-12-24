@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "folder", "theme", "ask", "choose", "approve",
                    "reject", "undo", "history", "open_file", "open_anyway", "pick_folder", "create_workspace", "use_workspace", "add_folder",
-                   "remove_folder", "exclusions", "exclude", "include_again", "about"})
+                   "remove_folder", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
 READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "hide_theme",
                    "show_themes_again"})
 SLOW = frozenset({"themes"})

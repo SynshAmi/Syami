@@ -121,7 +121,7 @@ class DesktopSession:
         self._question: _Bound | None = None  # and the files that change is about
         self._themes: tuple[Any, tuple[grouping.Theme, ...]] | None = None  # what they were found from, and them
         self._theme_names: dict[str, str] = {}
-        self._risky: tuple[str, str] | None = None  # (token, "R2.3") waiting for its own yes
+        self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
         self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
@@ -265,7 +265,10 @@ class DesktopSession:
         return self.coordinator.handle(request)
 
     def _command(self, name: str, *args: str) -> Any:
-        return self._handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join((name, *args)), command=name, args=args))
+        """A button's command. It is not part of the conversation, so a question asked there still waits."""
+        with self.coordinator.beside(said=False):
+            return self._handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join((name, *args)), command=name,
+                                        args=args))
 
     def search(self, text: str, everywhere: bool = False, again: bool = False) -> dict[str, Any]:
         """The search field: always a search, never an instruction. The same words return to their open tab."""
@@ -276,9 +279,9 @@ class DesktopSession:
         open_already = self._open_as("search", key) or self._open_as("list", key)
         if open_already is not None and not again and not self._apart(open_already):
             return self.show(open_already.id)
-        outcome = self._handle(Request(RequestKind.SEARCH, Source.COMMAND, text, search_text=text, everywhere=everywhere))
-        if self._asking:  # the search field is not a reply to what the assistant asked
-            self._command("resume_task")
+        with self.coordinator.beside():  # the search field is not a reply to what the assistant asked
+            outcome = self._handle(Request(RequestKind.SEARCH, Source.COMMAND, text, search_text=text,
+                                           everywhere=everywhere))
         if not isinstance(outcome, SearchOutcome):
             raise DesktopError(present.words(outcome))
         if open_already is not None and (outcome.result_set.kind == "complete") != (open_already.kind == "list"):
@@ -290,8 +293,9 @@ class DesktopSession:
         view = self._view(view_id)
         if view.result_set is None or not self.coordinator.is_waiting(view.result_set):
             raise DesktopError("That question is no longer open. Search again.")
-        outcome = self._handle(Request(RequestKind.ANSWER, Source.COMMAND, " ".join(map(str, numbers)),
-                                       answers=tuple(int(n) for n in numbers)))
+        with self.coordinator.beside():
+            outcome = self._handle(Request(RequestKind.ANSWER, Source.COMMAND, " ".join(map(str, numbers)),
+                                           answers=tuple(int(n) for n in numbers)))
         return self._replace_list(view, outcome)
 
     def broader(self, view_id: str) -> dict[str, Any]:
@@ -469,6 +473,8 @@ class DesktopSession:
         if not text:
             raise DesktopError("Type a question or an instruction.")
         self._which = None
+        if self._risky is not None:  # the warning's own buttons answer it; a "yes" typed later is about something else
+            self._drop_confirmation()
         with self._lock:
             tab = self._views.get(active) if active else None
         reply = self._yes_or_no(text, tab)
@@ -745,8 +751,9 @@ class DesktopSession:
             raise DesktopError("This tab has no files to open.")
         self.coordinator.focus(view.result_set)
         reference = f"{view.result_set.handle}.{int(number)}"
-        outcome = self._handle(Request(RequestKind.REFERENCE_ACTION, Source.COMMAND, reference,
-                                       args=("explorer" if explorer else "open", reference)))
+        with self.coordinator.beside():
+            outcome = self._handle(Request(RequestKind.REFERENCE_ACTION, Source.COMMAND, reference,
+                                           args=("explorer" if explorer else "open", reference)))
         if self._apart(view):
             self.coordinator.release(view.result_set)
         if not isinstance(outcome, OpenOutcome):
@@ -756,7 +763,7 @@ class DesktopSession:
     def _opened(self, outcome: OpenOutcome) -> dict[str, Any]:
         name = safe_text(os.path.basename(outcome.path))
         if outcome.confirm:
-            self._risky = (self._new_id("o"), outcome.reference)
+            self._risky = (self._new_id("o"), "open_risky")
             return {"warning": {"token": self._risky[0], "name": name, "reason": safe_text(outcome.reason or ""),
                                 "extension": outcome.extension}}
         if not outcome.done:
@@ -765,12 +772,17 @@ class DesktopSession:
 
     def open_anyway(self, token: str) -> dict[str, Any]:
         """The yes to the warning just shown, and to no other."""
-        if self._risky is None or self._risky[0] != token or self.coordinator.pending_confirmation() != "open_risky":
-            raise DesktopError("That warning is no longer current. Open the file again.")
-        outcome = self._handle(Request(RequestKind.APPROVE, Source.COMMAND, "yes"))
+        outcome = self._go_ahead(token, "open_risky", "That warning is no longer current. Open the file again.")
         if not isinstance(outcome, OpenOutcome):
             raise DesktopError(present.words(outcome))
         return self._opened(outcome)
+
+    def _go_ahead(self, token: str, action: str, otherwise: str) -> Any:
+        """The yes to the warning with this token, about this action, while nothing else waits for one."""
+        if self._risky != (token, action) or self.coordinator.pending_confirmation() != action:
+            raise DesktopError(otherwise)
+        with self.coordinator.beside():
+            return self._handle(Request(RequestKind.APPROVE, Source.COMMAND, "yes"))
 
     # --- workspaces and settings ----------------------------------------------------------------------------------------------
 
@@ -797,10 +809,38 @@ class DesktopSession:
         return self._moved(self.coordinator.create_workspace(name.strip(), list(paths)))
 
     def use_workspace(self, workspace_id: int) -> dict[str, Any]:
-        found = next((s.workspace for s in self.coordinator.workspace_summaries() if s.workspace.id == workspace_id), None)
-        if found is None:
-            raise DesktopError("That workspace no longer exists.")
-        return self._moved(self._command("workspaces", "use", found.name))
+        number, found = self._numbered(workspace_id)
+        overview = self._moved(self._command("workspaces", "use", number))
+        if (active := self.coordinator.active_workspace()) is None or active.key != found.key:
+            raise DesktopError("The workspaces changed in another window. Choose again.")
+        return overview
+
+    def _numbered(self, workspace_id: int) -> tuple[str, Any]:
+        """A workspace by its place in the list: a name can be a number itself ("2")."""
+        for number, summary in enumerate(self.coordinator.workspace_summaries(), 1):
+            if summary.workspace.id == workspace_id:
+                return str(number), summary.workspace
+        raise DesktopError("That workspace no longer exists.")
+
+    def rename_workspace(self, name: str) -> dict[str, Any]:
+        """The open workspace's new name."""
+        if not name.strip():
+            raise DesktopError("Type a name for the workspace.")
+        return self._changed(self._command("workspaces", "rename", name.strip()))
+
+    def remove_workspace(self) -> dict[str, Any]:
+        """What removing the open workspace means, and the token its yes needs. Nothing is removed here."""
+        active = self.coordinator.active_workspace()
+        if active is None:
+            raise DesktopError("There is no workspace to remove.")
+        outcome = self._command("workspaces", "remove", self._numbered(active.id)[0])
+        if not isinstance(outcome, RemoveWorkspacePreview) or outcome.workspace.key != active.key:
+            raise DesktopError(present.words(outcome))
+        self._risky = (self._new_id("o"), "remove_workspace")
+        return {"token": self._risky[0], "name": safe_text(active.name), "files": outcome.documents}
+
+    def remove_workspace_now(self, token: str) -> dict[str, Any]:
+        return self._moved(self._go_ahead(token, "remove_workspace", "That question is no longer current. Nothing was removed."))
 
     def _moved(self, outcome: Any) -> dict[str, Any]:
         """Nothing said or asked in one workspace is meant or answered in another."""

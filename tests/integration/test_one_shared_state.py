@@ -398,3 +398,28 @@ def test_the_same_new_name_in_both_makes_one_workspace(opened, syami_home):
             side.send("run", f"c.handle(c.route('/workspaces new Same {n}'))")
         assert cli.reply() and desktop.reply()
     assert rows(syami_home, "SELECT COUNT(*) FROM workspaces") == [(10,)]
+
+
+def test_clearing_one_windows_chat_leaves_the_other_and_what_they_share_alone(opened, notes, tmp_path):
+    cli, desktop = opened("cli"), opened("desktop")
+    desktop.call("create_workspace", name="Study", paths=[str(notes)])
+    ready(cli, 3)
+    cli.say("raft consensus")
+    waiting = cli.say(f'move 1 to "{notes / "Mine"}"')
+    assert waiting["kind"] == "TaskPreviewOutcome"
+    made = desktop.call("ask", text=f'create folder "{notes / "Kept"}"')["open"]
+    desktop.call("approve", view_id=made["id"], token=made["token"])
+    asked = desktop.call("ask", text=f'create folder "{notes / "Dropped"}"')["open"]
+
+    assert desktop.call("clear")["closed"] == [asked["id"]]
+    assert desktop.run("[c.latest(), c.pending_confirmation(), c._turn_log]") == [None, None, []]
+    desktop.call("approve", error=True, view_id=asked["id"], token=asked["token"])
+    assert cli.run("c.pending_confirmation()") == "task" and cli.run("c.latest().search_text") == "raft consensus"
+    assert cli.say("yes")["kind"] == "TaskReportOutcome" and (notes / "Mine" / "raft.txt").exists()
+    assert len(desktop.call("history")) == 2 and not (notes / "Dropped").exists()
+
+    desktop.call("rename_workspace", name="Renamed")
+    assert cli.run("c.active_workspace().name") == "Renamed"
+    left = desktop.call("remove_workspace_now", token=desktop.call("remove_workspace")["token"])
+    assert left["active"] is None and cli.run("c.active_workspace()") is None
+    assert (notes / "kalman.txt").exists()

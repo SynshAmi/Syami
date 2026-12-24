@@ -337,6 +337,55 @@ def test_settings_survive_damage_and_refuse_nonsense(syami_home):
     assert settings.load() == settings.DEFAULTS
 
 
+def test_a_dismissed_warning_is_not_answered_by_a_later_yes(desktop, coordinator):
+    warned = desktop.open_file(desktop.group("code")["id"], 1)
+    assert "warning" in warned
+    ask(desktop, "yes")
+    assert coordinator._launcher.opened == [] and coordinator.pending_confirmation() is None
+
+
+@pytest.mark.parametrize("meanwhile", ["open_file", "settings", "search", "folder"])
+def test_a_question_still_waits_after_looking_at_something_else(desktop, env, meanwhile):
+    text = desktop.group("text")
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    ask(desktop, "move these", text, attached=[made["id"]])  # "where to?"
+    turns = list(desktop.coordinator._turn_log)
+    if meanwhile == "open_file":
+        desktop.open_file(text["id"], 2)
+    elif meanwhile == "settings":
+        desktop.exclusions(), desktop.about()
+        assert desktop.coordinator._turn_log == turns  # settings are no part of the conversation
+    elif meanwhile == "search":
+        desktop.search("paxos")
+    else:
+        warned = desktop.open_file(desktop.group("code")["id"], 1)
+        desktop.open_anyway(warned["warning"]["token"])
+    assert sources(ask(desktop, str(env.root / "New"), text)) == ["raft.txt"]
+
+
+def test_a_workspace_is_renamed_and_removed_only_with_its_own_yes(desktop, coordinator, env, tmp_path):
+    (tmp_path / "Other").mkdir()
+    first = coordinator.active_workspace()
+    desktop.create_workspace("Other", [str(tmp_path / "Other")])
+    assert desktop.rename_workspace("1")["active"]["name"] == "1"  # a name that is also a list number
+    renamed = desktop.overview()["active"]
+    desktop.use_workspace(first.id)
+    assert desktop.use_workspace(renamed["id"])["active"]["name"] == "1"
+    with pytest.raises(DesktopError):
+        desktop.rename_workspace("  ")
+    with pytest.raises(DesktopError):
+        desktop.rename_workspace(first.name)
+    asked = desktop.remove_workspace()
+    assert asked["name"] == "1" and len(desktop.overview()["workspaces"]) == 2
+    ask(desktop, "yes")  # dismissed: this yes is about something else
+    with pytest.raises(DesktopError):
+        desktop.remove_workspace_now(asked["token"])
+    assert len(desktop.overview()["workspaces"]) == 2
+    left = desktop.remove_workspace_now(desktop.remove_workspace()["token"])
+    assert [w["name"] for w in left["workspaces"]] == [first.name] and left["active"]["id"] == first.id
+    assert (tmp_path / "Other").is_dir() and (env.root / "Archive/raft.txt").exists()
+
+
 # --- clearing the conversation -------------------------------------------------------------------------------
 
 def _memory(coordinator):
@@ -413,6 +462,22 @@ def test_clearing_withdraws_a_preview_and_no_yes_can_run_it(desktop, coordinator
     for words in ("yes", "ok", "do it"):
         assert ask(desktop, words, active=preview["id"]).get("open", {}).get("kind") not in ("preview", "report")
     assert (env.root / "Archive/raft.txt").exists() and not (env.root / "New").exists() and desktop.history() == []
+
+
+def test_a_paused_preview_or_question_cannot_be_resumed_after_clearing(desktop, coordinator, env):
+    preview = _preview(desktop, env)
+    ask(desktop, "thanks", active=preview["id"])
+    assert coordinator._paused_confirm is not None
+    desktop.clear()
+    assert "open" not in ask(desktop, "resume")
+
+    text = desktop.group("text")
+    ask(desktop, "move these", text)
+    ask(desktop, "/history", text)
+    assert coordinator._paused_question is not None
+    desktop.clear()
+    ask(desktop, "resume")
+    assert _memory(coordinator).keys() <= {"_turn_log"} and coordinator.pending_questions() == 0
 
 
 def test_clearing_drops_every_question_that_waited(desktop, coordinator, env):

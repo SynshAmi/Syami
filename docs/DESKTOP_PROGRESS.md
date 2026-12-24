@@ -41,6 +41,25 @@ Both interfaces already used the same data folder. These gaps were found and clo
 - The open window did not notice changes made elsewhere. It now shows them within about 5 seconds.
 - Removing Syami's data left the window's own files behind. The uninstaller now lists them.
 
+## Review of the window (2026-12-24)
+
+| Found | Now |
+|---|---|
+| "Clear this conversation" emptied the screen only; "these" still meant earlier results | A new conversation for the session too (plan, section 4) |
+| A reloaded page, or another workspace, kept the old conversation | Both start a new one |
+| Closing the warning about a risky file left its question open: a "yes" typed later opened the file | Only the warning's own button answers it |
+| A workspace named with a number ("2") could open another one | Found by its place in the list |
+| "Move all markdown files to …" was refused after a list of such files had been made in the chat | Every such file, whatever was listed before |
+| Opening a file or the settings cancelled "Which folder should they go to?"; the answer was then searched for | The question still waits |
+| Almost every action lost the keyboard's place | Focus is kept |
+| List cells had no roles; each redraw offered the whole chat to a screen reader again | Fixed; checked in the accessibility tree, not with a screen reader |
+| A start that failed ended without a word | A message box |
+| Workspaces could be renamed and removed only by typing commands | Also in the settings |
+| The window opened taller than a small screen, and always at one size | It fits, and keeps its last size |
+
+Seen and left: "delete kalman_1.md" (a bare file name) is searched for, not offered as a change; the terminal does the
+same, so it belongs to the engine.
+
 ## Open decisions
 
 1. **Permanent window host.** Recommended: WebView2 through `pywebview`. It adds packages, so it needs approval and licence checks. Until then Edge is the host, kept quiet by undocumented feature flags that an Edge update could change.

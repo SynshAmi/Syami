@@ -2866,6 +2866,26 @@ class SessionCoordinator:
             self._result_sets = [s for s in self._result_sets if s.handle != result_set.handle]
 
     @contextmanager
+    def beside(self, *, said: bool = True):
+        """For something done in the window next to the conversation (opening a file, reading the settings): a question
+        or preview waiting for its answer still waits afterwards. `said` False: it is no turn of the conversation."""
+        with self._lock:
+            question, self._task_question = self._task_question, None
+            confirm, turns = self._confirm, list(self._turn_log)
+            paused = self._paused_confirm, self._paused_question
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._paused_confirm, self._paused_question = paused
+                if self._task_question is None:
+                    self._task_question = question
+                if self._confirm is None and confirm is not None and confirm[0] == "task":
+                    self._confirm = confirm
+                if not said:
+                    self._turn_log = turns
+
+    @contextmanager
     def without_results(self):
         """For a request that describes its own files while other lists are open: none of the earlier sets is taken
         for them. They are back afterwards, older than anything made meanwhile."""

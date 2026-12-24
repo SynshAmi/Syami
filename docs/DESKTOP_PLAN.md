@@ -40,12 +40,12 @@ owner's approval and a licence check of each file (`pywebview`, `pythonnet`, `cl
 | Path | Holds |
 |---|---|
 | `src/syami/application/overview.py` | Read-only: file-type groups, the files of a group or folder, file identities |
-| `src/syami/application/session/coordinator.py` | Additions only: `fixed_set`, `focus`, `approve_task`, `needs_files`, `left_out_numbers`, `is_waiting`, `last_handle_number`, `release`, `without_results`, `forget_conversation` |
+| `src/syami/application/session/coordinator.py` | Additions only: `fixed_set`, `focus`, `approve_task`, `needs_files`, `left_out_numbers`, `is_waiting`, `last_handle_number`, `release`, `without_results`, `beside`, `forget_conversation` |
 | `src/syami/interface/desktop/service.py` | Tabs, attachments, which files a message means, previews and their approval |
 | `src/syami/interface/desktop/present.py` | Typed outcomes as plain data, in the command line's words |
 | `src/syami/interface/desktop/bridge.py` | The named calls the page may make, and the three threads |
 | `src/syami/interface/desktop/window.py` | The Edge window |
-| `src/syami/interface/desktop/settings.py` | `desktop.json`: colours, dragon, sidebar widths |
+| `src/syami/interface/desktop/settings.py` | `desktop.json`: colours, dragon, sidebar widths, window size |
 | `src/syami/interface/desktop/web/` | The page; plain JavaScript, no framework and no build step |
 
 ## 3. How the page and the engine talk
@@ -73,7 +73,7 @@ schema change, so v1.0.0 and a newer copy can use the same data.
 | Workspaces, folders, exclusions, files, index | `syami.db`, `lancedb\` | Read on every request; the window looks for changes every 2.5 to 5 seconds and redraws |
 | File tasks, history, undo | `syami.db` | The same; either one can undo what the other did |
 | Preferences, saved personality, language model on or off | `settings.json` | Read on every use |
-| Window colours, widths, dragon, hidden themes | `desktop.json`, `desktop-themes.json` | Only the window has these |
+| Window colours, size, widths, dragon, hidden themes | `desktop.json`, `desktop-themes.json` | Only the window has these |
 | Which workspace is open | Each session; the last choice made anywhere is where the next session starts | By design not followed: see below |
 | Result sets, tabs, questions, previews | Each session's memory | Not shared: a yes belongs to the preview its user saw |
 
@@ -164,12 +164,20 @@ it always say the same.
 three are clear. Names come from file names; contents never go to the language model. Themes are guesses, may overlap,
 and never change files, search or the index. The section and each theme can be hidden.
 
+**Workspaces.** The open workspace is renamed and removed here too. Removing asks in its own dialog; only that dialog's
+button answers it, and a "yes" typed later does not.
+
+**Keyboard and screen readers.** Every redraw keeps the focus where it was, or moves it to the start of the same part of
+the window. Tabs move with the arrow keys and close with Delete. Lists have rows and cells, every control has a name, and
+only a new answer is read out, not the whole conversation.
+
 ## 9. Errors and closing
 
 | Case | What happens |
 |---|---|
 | Edge is missing or does not answer | A message box says so and names the terminal alternative |
 | The index belongs to a newer version | Said before a window opens |
+| Anything else goes wrong before the window shows (a damaged index, an incomplete installation) | A message box says what kind of problem it is and where the log is; nothing is changed |
 | The page is replaced or reloaded | It is brought back; other pages are not listened to |
 | The window closes | Nothing new starts, a running change finishes, indexing stops at a safe point (30 seconds at most) |
 | A crash | The engine's start-up recovery reports it; left-over window profiles are removed at the next start |
@@ -185,8 +193,10 @@ menu shortcut from `setup.cmd`, the launcher in the release ZIP, and a test on a
 - `test_one_shared_state.py`: a real CLI process and a real desktop process on one data folder: workspaces, index,
   exclusions, preferences, history and undo from both sides, simultaneous approvals, a kill during a task, and both
   writing at once. One test runs a copy laid out like the release and checks that only `%LOCALAPPDATA%\Syami` is used.
+- `test_desktop_start.py`: a start that fails is said, and the data is left alone.
 - `test_desktop_bridge.py`: named calls, order, reading during a turn, closing during a change.
-- `test_desktop_window.py`: the page in a hidden Edge window, from search to an approved move; no network connection.
+- `test_desktop_window.py`: the page in a hidden Edge window, from search to an approved move; clearing the chat;
+  keyboard focus; names and roles for screen readers; window size; no network connection.
 - The Recycle Bin and file opening are always doubles in tests.
 
 ## 12. Milestones

@@ -68,6 +68,27 @@ const files = n => n === 1 ? "1 file" : num(n) + " files";
 const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 let toastTimer;
 function toast(text) { clearTimeout(toastTimer); $("toast").textContent = text; toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 7000); }
+/* Every redraw makes new elements, so what had the keyboard's focus is found again by its place and its words; when it is
+   gone, the focus goes to the start of the same part of the window, never to nowhere. */
+const PARTS = "#picked,#view,#tabs,#tools,#left,#context,#menu,#log";
+const called = el => el.tagName + (el.dataset.at || "") + (el.getAttribute("aria-label") || el.title || el.textContent || "");
+function keeping(job) {
+  return (...args) => {
+    const el = document.activeElement, part = el && el !== document.body && el.closest(PARTS);
+    const at = part && { part: part.id, name: called(el), nth: [...part.querySelectorAll(el.tagName)].indexOf(el), tab: S.drawn, value: el.value, from: el.selectionStart, to: el.selectionEnd };
+    const out = job(...args);
+    const now = document.activeElement;
+    if (!at || (now && now !== document.body && now.isConnected)) return out;
+    const again = $(at.part) || $("view"), all = [...again.querySelectorAll("button,input,[data-at]")].filter(x => !x.disabled), same = all.filter(x => called(x) === at.name);
+    const next = same.find(x => [...again.querySelectorAll(x.tagName)].indexOf(x) === at.nth) || same[0] || (at.part === "tabs" ? again.querySelector("[aria-selected=true]") : at.part === "context" || at.part === "menu" ? $("say") : $("view"));
+    next.focus({ preventScroll: true });
+    if (next.tagName === "INPUT" && at.name === called(next) && (at.tab === S.on || /^load/.test(at.tab))) {  // still being typed
+      next.value = at.value;
+      next.setSelectionRange(at.from, at.to);
+    }
+    return out;
+  };
+}
 const guard = job => Promise.resolve(job).catch(error => { toast(error.message); });
 
 // ---------- state
@@ -170,7 +191,7 @@ async function send(text) {
   if (!text || S.busy) return;
   const t = tab(), sel = picked(t);
   const attached = S.attached.slice();
-  const seen = attached.length ? null : sel.length || pointed(t) ? { label: t.title } : null;
+  const seen = attached.length ? null : sel.length || pointed(t) && shown(t).length ? { label: t.title } : null;
   const mine = { me: true, text, sets: attached, seen };
   S.log.push(mine);
   S.attached = [];  // an old attachment never slips into the next instruction
@@ -237,16 +258,21 @@ async function openFile(t, row, explorer) {
     if (done.warning) warn(done.warning); else toast((explorer ? "Showing in File Explorer: " : "Opened ") + done.opened);
   }));
 }
-function warn(warning) {
+function confirmBox(title, text, no, yes, job) {
   const old = $("ask"); if (old) old.remove();
-  const box = h("dialog", { id: "ask", class: "dlg", "aria-label": "Open this file?" },
-    h("h1", { class: "q" }, "Open " + warning.name + "?"), h("p", null, "It is a " + (warning.extension || "risky") + " file: " + warning.reason + ". Open it only if you know where it came from."),
-    h("div", { class: "row" }, h("button", { class: "bt", type: "button", autofocus: true, onclick: () => box.close() }, "Don't open"),
-      h("button", { class: "bt", type: "button", onclick: () => { box.close(); guard(call("open_anyway", { token: warning.token }).then(d => toast("Opened " + d.opened))); } }, "Open anyway")));
+  const box = h("dialog", { id: "ask", class: "dlg", "aria-labelledby": "asktitle", "aria-describedby": "asktext" },
+    h("h1", { class: "q", id: "asktitle" }, title), h("p", { id: "asktext" }, text),
+    h("div", { class: "row" }, h("button", { class: "bt", type: "button", autofocus: true, onclick: () => box.close() }, no),
+      h("button", { class: "bt", type: "button", onclick: () => { box.close(); guard(job()); } }, yes)));
   box.addEventListener("close", () => box.remove());
   document.body.append(box);
   box.showModal();
 }
+const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
+  "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
+const removeWorkspace = () => guard(call("remove_workspace").then(w => confirmBox("Remove the workspace " + w.name + "?",
+  "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable.",
+  "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => { switched(o); toast("The workspace was removed. Your files were not touched."); }))));
 function decide(t, yes) {
   t.working = true;
   draw();
@@ -356,7 +382,7 @@ const ROW = 36;
 function table(t) {
   const rows = shown(t), ranked = t.kind === "search";
   const head = ranked ? [["n", "#"], ["", "Name"], ["e", "Folder"], ["d", "Modified"], ["", "Match"], ["w", "Why"]] : [["n", "#"], ["", "Name"], ["e", "Folder"], ["", "Modified"], ["d", "Size"]];
-  const body = h("div", { class: "body", vars: { height: rows.length * ROW + "px" } });
+  const body = h("div", { class: "body", role: "rowgroup", vars: { height: rows.length * ROW + "px" } });
   const grid = h("div", { class: ranked ? "ranked" : "plain", role: "grid", "aria-label": t.title, "aria-rowcount": rows.length + 1, "aria-multiselectable": "true" },
     h("div", { class: "tr th", role: "row" }, head.map(([c, x]) => h("div", { class: c, role: "columnheader" }, x))), body);
   let from = -1, to = -1;
@@ -364,7 +390,7 @@ function table(t) {
     const view = $("view"), top = Math.max(0, view.scrollTop - offset(body, view)), a = Math.max(0, Math.floor(top / ROW) - 12), b = Math.min(rows.length, a + Math.ceil(view.clientHeight / ROW) + 28);
     if (!force && a === from && b === to) return;
     [from, to] = [a, b];
-    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.at : undefined;
+    const focused = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.at : undefined;
     body.replaceChildren(...rows.slice(a, b).map((r, i) => line(t, r, a + i, ranked, paint)));
     if (focused !== undefined) { const again = body.querySelector(`[data-at="${focused}"]`); if (again) again.focus({ preventScroll: true }); }
   }
@@ -381,7 +407,7 @@ function line(t, r, at, ranked, paint) {
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
     ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
-    h("div", { class: "n" }, r.n), h("div", { class: "nm", title: r.path }, sheet(r.ext), h("span", null, r.name)), cells);
+    h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path, role: "gridcell" }, sheet(r.ext), h("span", null, r.name)), cells.map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
 function choose(t, at, how) {
   const rows = shown(t), id = rows[at].id;
@@ -497,19 +523,23 @@ function settingsView() {
   if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
   const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; reload(); draw(); };
   const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out", placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
-  const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here: true }).then(rules)); };
+  const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 60, spellcheck: "false" });
+  const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here: true }).then(r => { pattern.value = ""; rules(r); })); };
   return [h("h1", null, "Settings"),
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
       h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
       h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { setting({ themes: v }).then(findThemes); draw(); })))),
+    a ? h("div", { class: "sec" }, h("h2", null, "Workspace"), h("div", { class: "set" },
+      h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: named.value }).then(o => { S.overview = o; toast("Renamed."); draw(); })); } }, h("label", { class: "fl" }, named), h("button", { class: "bt" }, "Rename"))),
+      h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: removeWorkspace }, "Remove workspace…")))) : null,
     a ? h("div", { class: "sec" }, h("h2", null, "Folders in " + a.name), h("div", { class: "set" }, a.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "bt", type: "button", onclick: () => guard(call("remove_folder", { path: f.path }).then(o => { S.overview = o; toast("Syami no longer looks after that folder. Its files were not touched."); draw(); })) }, "Stop looking after"))),
       h("div", null, h("span", { class: "soft" }, "Files are read where they are. Nothing leaves this computer."), h("button", { class: "bt", type: "button", onclick: addFolder }, icon("plus", 14), "Add a folder")))) : null,
     a ? h("div", { class: "sec" }, h("h2", null, "Left out"), h("p", { class: "hint", vars: { "margin-top": "6px" } }, "Files left out disappear from search and open lists at once. They stay on your disk."),
       h("div", { class: "set" }, own.map(r => h("div", null, h("span", null, h("span", { class: "mono" }, r.text), h("p", { class: "soft" }, r.note)), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
         h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out"))))) : null,
     h("div", { class: "sec" }, h("h2", null, "Status and models"), h("pre", null, S.about ? S.about.status + "\n\n" + S.about.models : "Loading…"), h("p", { class: "hint" }, "Models are installed with setup.cmd or syami models in a terminal.")),
-    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
+    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
 const addFolder = () => guard(call("pick_folder").then(f => f && call("add_folder", { path: f.path }).then(o => { S.overview = o; draw(); poll(); })));
 const VIEWS = { home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, create: startView };
@@ -518,9 +548,17 @@ const ICONS = { home: "home", search: "find", load: "find", list: "folder", prev
 // ---------- drawing
 function drawTabs() {
   const all = [HOME, ...S.tabs], strip = $("tabs");
-  strip.replaceChildren(...all.map(t => h("div", { class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); } },
-    h("button", { type: "button", role: "tab", "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
-    t === HOME ? null : h("button", { class: "x", type: "button", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
+  const step = e => {
+    const to = { ArrowRight: 1, ArrowLeft: -1, Home: -all.length, End: all.length }[e.key], here = all.findIndex(t => t.id === S.on);
+    if (to !== undefined) { e.preventDefault(); go(all[Math.min(all.length - 1, Math.max(0, here + to))].id); }
+    else if (e.key === "Delete" && here > 0) { e.preventDefault(); close(S.on); }
+    else return;
+    $("tabs").querySelector("[aria-selected=true]").focus();
+  };
+  strip.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); } },
+    h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
+    t === HOME ? null : h("button", { class: "x", type: "button", tabindex: "-1", title: "Close", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
+  $("view").setAttribute("aria-labelledby", "tab-" + S.on);
   const on = strip.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   $("tools").replaceChildren(S.settings.right_open ? h("button", { class: "ic", type: "button", "aria-label": "Hide the assistant", title: "Hide the assistant", onclick: () => { setting({ right_open: false }); draw(); } }, icon("right"))
     : h("button", { class: "ask", type: "button", onclick: () => { setting({ right_open: true }); draw(); } }, "Ask Syami"));
@@ -571,9 +609,21 @@ function message(m) {
     m.choices && m.choices.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.choices.map((c, i) => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(/^(yes|no)$/.test(c) ? c : String(i + 1)) }, c))) : null);
 }
 const reference = o => { const here = S.tabs.some(t => t.id === o.id); return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, here ? o.count ? files(o.count) : "Open" : "Closed")); };
+const made = new WeakMap();
+function drawn(m) {
+  const open = [m.open, ...(m.tabs || [])].map(o => o && S.tabs.some(t => t.id === o.id));
+  const now = JSON.stringify([m, open, (m.which || m.choices) && S.busy > 0], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
+  if (old && old.now === now) return old.el;
+  const el = message(m);
+  made.set(m, { now, el });
+  return el;
+}
 function drawRight(keep) {
   const log = $("log"), end = keep ? null : log.scrollHeight - log.scrollTop - log.clientHeight < 80, top = log.scrollTop;
-  log.replaceChildren(...(S.log.length ? S.log.map(message) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show a preview before anything changes." : "Create a workspace first. Then you can ask about your files here."))]));
+  // only what changed is replaced, so a screen reader reads out the new answer and not the whole conversation again
+  const want = S.log.length ? S.log.map(drawn) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show a preview before anything changes." : "Create a workspace first. Then you can ask about your files here."))];
+  for (const old of [...log.children]) if (!want.includes(old)) old.remove();
+  want.forEach((el, i) => { if (log.children[i] !== el) log.insertBefore(el, log.children[i] || null); });
   log.scrollTop = end ? log.scrollHeight : top;
   $("send").disabled = S.busy > 0;
   drawContext();
@@ -586,18 +636,19 @@ function drawStatus() {
   const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
 }
 function draw() {
-  const t = tab(), view = $("view"), top = view.scrollTop, row = view.contains(document.activeElement) && document.activeElement.dataset.at, typing = document.activeElement && document.activeElement.id === "q" ? $("q") : null, was = typing && { v: typing.value, a: typing.selectionStart, b: typing.selectionEnd };
+  const t = tab(), view = $("view"), top = view.scrollTop;
   look();
   drawTabs();
   drawLeft();
   view.replaceChildren(...[VIEWS[t.kind](t)].flat(4).filter(c => c !== null && c !== undefined && c !== false));
   view.scrollTop = top;
   if (t.paint && isList(t) && view.querySelector(".body")) t.paint(true);
-  if (row) { const again = view.querySelector(`[data-at="${row}"]`); if (again) again.focus({ preventScroll: true }); }
-  if (was && $("q")) { const q = $("q"); q.value = was.v; q.focus({ preventScroll: true }); q.setSelectionRange(was.a, was.b); }
+  S.drawn = S.on;
   document.title = t === HOME ? "Syami" : t.title + " - Syami";
   drawRight();
 }
+
+[draw, drawLeft, drawContext, drawRight] = [draw, drawLeft, drawContext, drawRight].map(keeping);
 
 // ---------- the dragon and the words beside it
 const DOING = { searching: ["look", "Searching…"], interpreting: ["curious", "Reading your message…"], working: ["work", "Working on it…"], file_operation: ["work", "Changing files…"], starting: ["curious", "Starting…"] };

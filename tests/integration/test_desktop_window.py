@@ -202,3 +202,105 @@ def test_the_clear_button_starts_a_new_conversation(app):
     app.until("!S.busy && S.log.length === 4")
     assert app.js("S.log[3].which.options.length") == 1 and app.js("tab().kind") != "preview"
     assert not (root / "Research").exists() and len(list((root / "Notes").iterdir())) == 4
+
+
+FOCUS = "(e => e === document.body ? 'nowhere' : e.id || e.getAttribute('aria-label') || e.textContent)(document.activeElement)"
+
+
+def _press(app, key, code=None):
+    codes = {"Enter": 13, "ArrowRight": 39, "ArrowLeft": 37, "Delete": 46, "ArrowDown": 40}
+    for kind in ("keyDown", "keyUp"):
+        app.window.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": codes[key],
+                                                   **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {})})
+
+
+def test_the_keyboard_never_loses_its_place(app):
+    app.js("document.querySelector('.pile').focus()")
+    _press(app, "Enter")
+    app.until("tab().kind === 'list'")
+    assert app.js(FOCUS) == "view"  # the next Tab goes to the first thing in the new tab
+    app.js("choose(tab(), 0, 'one'); document.querySelector('#picked .full').focus()")
+    _press(app, "Enter")
+    app.until("S.attached.length")
+    assert app.js(FOCUS) == "say"
+    app.js("document.querySelector('.chip .x').focus()")
+    _press(app, "Enter")
+    app.until("!S.attached.length")
+    assert app.js(FOCUS) == "say"
+    app.js("local('settings', 'Settings')")
+    app.js("[...document.querySelectorAll('.seg button')].find(b => b.textContent === 'Light').focus()")
+    _press(app, "Enter")
+    app.until("S.settings.mode === 'light'")
+    assert app.js(FOCUS) == "Light"
+    app.js("document.getElementById('tab-settings').focus()")
+    _press(app, "ArrowLeft")
+    assert app.js("tab().kind") == "list" and app.js(FOCUS) == app.js("'tab-' + S.on")
+    _press(app, "Delete")
+    assert app.js("S.tabs.map(t => t.kind).join()") == "settings" and app.js(FOCUS) == "tab-settings"
+
+
+def test_text_being_typed_survives_a_redraw_but_stays_in_its_tab(app):
+    app.js("focusSearch(); document.getElementById('q').value = 'half a tho'; draw()")
+    assert app.js("document.getElementById('q').value") == "half a tho" and app.js(FOCUS) == "q"
+    app.js("find('kalman filter')")
+    app.until("tab().kind === 'search'")
+    app.js("focusSearch(); document.getElementById('q').value = 'half a tho'; go('home')")
+    assert app.js("document.getElementById('q').value") == ""
+
+
+def test_a_screen_reader_hears_only_the_new_answer_and_finds_names_for_everything(app):
+    app.js("send('thanks')")
+    app.until("!S.busy && S.log.length === 2")
+    app.js("window.first = document.getElementById('log').children[1]; send('thanks')")
+    app.until("!S.busy && S.log.length === 4")
+    assert app.js("document.getElementById('log').children[1] === window.first && window.first.isConnected")
+    app.js("find('kalman filter')")
+    app.until("tab().kind === 'search'")
+    nodes = [n for n in app.window.call("Accessibility.getFullAXTree")["nodes"] if not n.get("ignored")]
+    roles = [n["role"]["value"] for n in nodes]
+    assert roles.count("gridcell") >= 4 and "tabpanel" in roles
+    assert [n for n in nodes if n["role"]["value"] in ("button", "textbox", "tab") and not n.get("name", {}).get("value")] == []
+
+
+def test_a_workspace_is_renamed_and_removed_in_the_settings(app):
+    app.js("local('settings', 'Settings')")
+    app.js("const field = document.querySelector('[aria-label=\"Workspace name\"]'); field.value = 'Study'; field.form.requestSubmit()")
+    app.until("active().name === 'Study'")
+    app.js("removeWorkspace()")
+    app.until("document.getElementById('ask')")
+    app.js("document.querySelector('#ask button').click()")  # "Keep it"
+    app.js("send('yes')")
+    app.until("!S.busy && S.log.length === 2")
+    assert app.js("S.overview.workspaces.length") == 1
+    app.js("removeWorkspace()")
+    app.until("document.getElementById('ask')")
+    app.js("document.querySelectorAll('#ask button')[1].click()")
+    app.until("!S.overview.active && document.getElementById('view').textContent.includes('Which files')")
+    assert len(list((app.env.root / "Notes").iterdir())) == 4
+
+
+def test_the_next_window_opens_at_the_last_size_and_fits_the_screen(tmp_path, syami_home):
+    from syami.interface.desktop import settings
+    from syami.interface.desktop.__main__ import _remember
+    from syami.interface.desktop.window import _fitting
+
+    app = App(tmp_path, syami_home, flags=("--window-position=-32000,-32000",))
+    try:
+        first = app.window.shape()
+        assert first is not None and abs(first[0] - _fitting((1280, 820))[0]) <= 2 and not first[2]
+        assert _remember(first, first) == first and not settings.settings_path().exists()  # nothing changed
+        shown = app.window.call("Browser.getWindowForTarget", {"targetId": app.window._target}, page=False)["windowId"]
+        app.window.call("Browser.setWindowBounds", {"windowId": shown, "bounds": {"width": 900, "height": 640}}, page=False)
+        end = time.monotonic() + 10
+        while app.window.shape() == first and time.monotonic() < end:
+            time.sleep(0.05)
+        _remember(app.window.shape(), first)
+        saved = settings.load()
+        assert abs(saved["window_width"] - 900) <= 2 and abs(saved["window_height"] - 640) <= 2
+        _remember((1600, 900, True), first)
+        saved = settings.load()
+        assert saved["maximized"] and saved["window_width"] < 1000  # the size to go back to is kept
+    finally:
+        app.close()
+    assert app.window.shape() is None
+    assert max(_fitting((100_000, 100_000))) < 100_000

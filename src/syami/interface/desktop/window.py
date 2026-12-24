@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+import ctypes
+from ctypes import wintypes
 import json
 import logging
 import msvcrt
@@ -57,6 +59,14 @@ def edge_path() -> Path:
                             "Syami in the terminal works without it: syami lockin")
 
 
+def _fitting(size: tuple[int, int]) -> tuple[int, int]:
+    """No larger than the main screen without its taskbar, so the message box and the buttons below are never cut off."""
+    area = wintypes.RECT()
+    if not ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0):  # SPI_GETWORKAREA
+        return size
+    return min(size[0], area.right - area.left), min(size[1], area.bottom - area.top)
+
+
 def _profile() -> Path:
     """A fresh browser profile for this run. Ones a crash left behind are removed; one in use can't be renamed, so
     another open window keeps its own."""
@@ -74,7 +84,7 @@ def _profile() -> Path:
 
 
 class Window:
-    def __init__(self, *, page: Path = PAGE, size: tuple[int, int] = (1280, 820),
+    def __init__(self, *, page: Path = PAGE, size: tuple[int, int] = (1280, 820), maximized: bool = False,
                  flags: tuple[str, ...] = ()):
         self._on_message: Callable[[str], None] | None = None
         self._home = page.as_uri()
@@ -87,7 +97,7 @@ class Window:
         self._target: str | None = None
         self.closed = threading.Event()
         try:
-            self._start(edge_path(), size, flags)
+            self._start(edge_path(), _fitting(size), (*flags, "--start-maximized") if maximized else flags)
         except BaseException:
             self.close()
             raise
@@ -215,6 +225,16 @@ class Window:
         """Hand one message to the page, as text the page parses: it never becomes code."""
         text = json.dumps(json.dumps(message))
         self._quietly("Runtime.evaluate", {"expression": f"window.syamiReceive && syamiReceive({text})"})
+
+    def shape(self) -> tuple[int, int, bool] | None:
+        """Width, height and whether it is maximized; None while minimized or closing."""
+        try:
+            now = self.call("Browser.getWindowForTarget", {"targetId": self._target}, page=False, timeout=5.0)["bounds"]
+        except (OSError, TimeoutError, KeyError):
+            return None
+        if now.get("windowState") not in ("normal", "maximized"):
+            return None
+        return int(now["width"]), int(now["height"]), now["windowState"] == "maximized"
 
     def screenshot(self) -> bytes:
         return base64.b64decode(self.call("Page.captureScreenshot")["data"])
