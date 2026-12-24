@@ -180,3 +180,25 @@ def test_what_a_terminal_changes_appears_without_touching_the_window(app, tmp_pa
         assert app.js("S.overview.active.name") == name and app.js("S.on") == "history"
     finally:
         terminal.shutdown()
+
+
+def test_the_clear_button_starts_a_new_conversation(app):
+    root = app.env.root
+    app.js("openList('group', {key: 'markdown'})")
+    app.until("tab().kind === 'list'")
+    app.js("choose(tab(), 0, 'one')")
+    app.js("send('move these to " + json.dumps(str(root / "Research"))[1:-1].replace("\\", "\\\\") + "')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    app.js("document.getElementById('fresh').click()")
+    app.until("!S.busy && !S.log.length")
+    assert app.js("S.tabs.map(t => t.kind).join()") == "list" and app.js("S.on") == "home"
+    assert "withdrawn" in app.js("document.getElementById('toast').textContent")
+    app.js("go(S.tabs[0].id)")
+    assert app.js("picked(tab()).length") == 0 and "R1" not in app.js("document.getElementById('view').textContent")
+    assert "All of " in app.js("document.getElementById('context').textContent")
+    app.js("send('yes')")
+    app.until("!S.busy && S.log.length === 2")
+    app.js("send('delete these')")
+    app.until("!S.busy && S.log.length === 4")
+    assert app.js("S.log[3].which.options.length") == 1 and app.js("tab().kind") != "preview"
+    assert not (root / "Research").exists() and len(list((root / "Notes").iterdir())) == 4

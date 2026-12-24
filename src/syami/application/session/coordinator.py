@@ -14,7 +14,7 @@ Nothing here renders text or touches the terminal.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import logging
@@ -2859,6 +2859,35 @@ class SessionCoordinator:
         with self._lock:
             self._result_sets = [s for s in self._result_sets if s.handle != result_set.handle] + [result_set]
             del self._result_sets[:-MAX_RESULT_SETS]
+
+    def release(self, result_set: ResultSet) -> None:
+        """The opposite of `focus`: nothing said later refers to this set."""
+        with self._lock:
+            self._result_sets = [s for s in self._result_sets if s.handle != result_set.handle]
+
+    @contextmanager
+    def without_results(self):
+        """For a request that describes its own files while other lists are open: none of the earlier sets is taken
+        for them. They are back afterwards, older than anything made meanwhile."""
+        with self._lock:
+            earlier, self._result_sets = self._result_sets, []
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._result_sets = [*earlier, *self._result_sets][-MAX_RESULT_SETS:]
+
+    def forget_conversation(self) -> None:
+        """Start again as if nothing had been said: no earlier result, file or folder can be meant by "these" or "it",
+        and nothing that waited for an answer can get one, so no later yes approves it. What the conversation did not
+        make stays: workspaces, the index, exclusions, history, saved preferences and the reply style chosen for this
+        session. Handles are not used again."""
+        with self._lock:
+            self._result_sets, self._pending, self._shown = [], None, {}
+            self._task_question = self._paused_question = None
+            self._confirm = self._paused_confirm = None
+            self._last_item = self._last_folder = None
+            self._turn_log, self._off_topic = [], 0
 
     @property
     def last_handle_number(self) -> int:

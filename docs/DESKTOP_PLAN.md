@@ -7,7 +7,7 @@ State of the work, test results and open decisions: [DESKTOP_PROGRESS.md](DESKTO
 
 ```mermaid
 flowchart LR
-    Page["web/: page (HTML, CSS, JavaScript)"] <-->|JSON messages| Bridge["bridge.py: two threads"]
+    Page["web/: page (HTML, CSS, JavaScript)"] <-->|JSON messages| Bridge["bridge.py: three threads"]
     Bridge --> Service["service.py: tabs, attachments, previews"]
     Service --> Coordinator["SessionCoordinator (also used by the CLI)"]
     Service --> Present["present.py: outcomes as plain data"]
@@ -40,10 +40,10 @@ owner's approval and a licence check of each file (`pywebview`, `pythonnet`, `cl
 | Path | Holds |
 |---|---|
 | `src/syami/application/overview.py` | Read-only: file-type groups, the files of a group or folder, file identities |
-| `src/syami/application/session/coordinator.py` | Additions only: `fixed_set`, `focus`, `approve_task`, `needs_files`, `left_out_numbers`, `is_waiting`, `last_handle_number` |
+| `src/syami/application/session/coordinator.py` | Additions only: `fixed_set`, `focus`, `approve_task`, `needs_files`, `left_out_numbers`, `is_waiting`, `last_handle_number`, `release`, `without_results`, `forget_conversation` |
 | `src/syami/interface/desktop/service.py` | Tabs, attachments, which files a message means, previews and their approval |
 | `src/syami/interface/desktop/present.py` | Typed outcomes as plain data, in the command line's words |
-| `src/syami/interface/desktop/bridge.py` | The named calls the page may make, and the two threads |
+| `src/syami/interface/desktop/bridge.py` | The named calls the page may make, and the three threads |
 | `src/syami/interface/desktop/window.py` | The Edge window |
 | `src/syami/interface/desktop/settings.py` | `desktop.json`: colours, dragon, sidebar widths |
 | `src/syami/interface/desktop/web/` | The page; plain JavaScript, no framework and no build step |
@@ -52,7 +52,8 @@ owner's approval and a licence check of each file (`pywebview`, `pythonnet`, `cl
 
 - The page sends `{id, method, args}`. Only the methods listed in `bridge.py` can be called.
 - Everything that takes a turn (search, message, approval) runs in order on one thread, because the session holds one
-  conversation. Reading a tab or the progress runs on a second thread, so the window stays usable meanwhile.
+  conversation. Reading a tab or the progress runs on a second thread, and finding themes on a third, so the window
+  stays usable meanwhile.
 - Python's answers reach the page as text it parses. File names enter the page as text nodes, never as markup, and
   the page's own policy forbids any other script.
 - Messages meant for the user pass through; any other error becomes one general sentence and a log entry.
@@ -94,24 +95,30 @@ its user put it. If the open workspace is removed elsewhere, the session moves t
 **The cost of both at once:** each process loads its own search model, and its own language model if it is used. A
 shared model process would avoid that; it is not part of this version.
 
-### Conversations (proposed, not built)
+### Conversations stay in the session (decided 2026-12-24)
 
-Nothing of a conversation is saved today, in either interface, and the user guide promises that. What carries over
-already is what matters for the work: history with undo, preferences and the saved personality. If conversations are
-to be kept, this is the recommended design:
+Neither interface saves conversations, and there is no conversation database. The owner rejected saved conversations
+after a feasibility study:
 
-- **A conversation is a thread with one id**, in one store both interfaces use. It records where it began and its workspace.
-- **Every session starts a new thread, saved at its first message.** Nothing resumes by itself, so two open windows can
-  never mix. The user continues one on purpose: from a list in the window, with `/conversations` in the terminal.
-- **One window at a time writes to a thread.** Elsewhere it opens for reading, with "continue in a new conversation".
-- **Kept:** what the user typed, Syami's short replies, the files a list held (as ids, checked again when used), task numbers.
-  **Never kept:** file text, passages, model prompts, waiting questions, previews or approvals. A yes never survives a restart.
-- **The language model** gets the last few turns only, as now, never the whole thread.
-- **Off until the user turns it on**, 30 days like the history, and one command removes everything.
-- **A file of its own, `conversations.db`.** A new table in `syami.db` would raise its version, and an older installed
-  copy would then refuse to open the user's data.
+- Syami is for finding and organising files, not for long discussions.
+- What is useful later lives in the tabs, the history and the preferences, not in the chat text. In 194 test messages the
+  typical reply was 9 characters ("3 files."), and only 4 of 73 follow-ups still worked with nothing but the old text.
+- It would add thread lists, deletion, retention and a changed privacy promise for little shown value. Storage was not
+  the reason: a typical month would take about 0.3 MB.
 
-It is not built because it reverses a published privacy promise; that is the owner's decision.
+Worth looking at again only if the assistant starts to give long answers people reread, or users ask to resume chats.
+
+**"Clear this conversation" is a real new start**, for the session as well as the screen:
+
+| Forgotten | Kept |
+|---|---|
+| Messages, recent turns, result references, the last file and folder | Workspaces, index, exclusions, history and undo |
+| Attachments and selections | Saved preferences, and the reply style or personality chosen for this session |
+| Questions, warnings and previews waiting for an answer: withdrawn, never approved | Open lists, to look at |
+
+A list opened before the clear is no longer what "these" means. It counts again when the user attaches it, selects files
+in it, or searches or opens it again. Changing the workspace or reloading the page starts a new conversation too. The
+command line's `/clear` still only clears the screen.
 
 ## 5. Tabs and result sets
 
@@ -129,8 +136,10 @@ It is not built because it reverses a published privacy promise; that is the own
 | Files attached | Only those: each once, however many attachments |
 | Nothing attached, files selected in the open tab | The selection |
 | A question | The list in the open tab, else the workspace |
-| A change, exactly one list open and it is complete | That list |
-| A change, a ranked search or several lists open | Syami asks which list |
+| A change to "these", exactly one list open and it is complete | That list |
+| A change that describes its files ("move all PDFs to …") | Every such file, whatever other tabs are open |
+| A change to "these", a ranked search or several lists open | Syami asks which list |
+| "These", and the open list is from before the chat was cleared | Syami asks which list |
 | The message names a result (`R2.3`) or a full path | What it names |
 
 An attachment is a fixed list of files with their identities. It does not follow its tab, and it is cleared after one

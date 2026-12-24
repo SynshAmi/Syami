@@ -77,6 +77,7 @@ const S = { tabs: [], on: "home", overview: null, status: { text: "", notices: [
 const tab = () => S.tabs.find(t => t.id === S.on) || HOME;
 const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
 const lists = () => S.tabs.filter(isList);
+const pointed = t => isList(t) && !t.apart;  // lists from before the conversation was cleared are only looked at
 const active = () => S.overview && S.overview.active;
 const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
 function shown(t) {
@@ -169,7 +170,7 @@ async function send(text) {
   if (!text || S.busy) return;
   const t = tab(), sel = picked(t);
   const attached = S.attached.slice();
-  const seen = attached.length ? null : sel.length || isList(t) ? { label: t.title } : null;
+  const seen = attached.length ? null : sel.length || pointed(t) ? { label: t.title } : null;
   const mine = { me: true, text, sets: attached, seen };
   S.log.push(mine);
   S.attached = [];  // an old attachment never slips into the next instruction
@@ -194,7 +195,29 @@ async function turn(job, mine) {
     $("log").scrollTop = $("log").scrollHeight;
   }
 }
+/* A new conversation, in the session too: it forgets what was said and withdraws what still waited for an answer. */
+async function clearChat() {
+  if (S.clearing) return;
+  S.clearing = true;
+  S.busy++;  // nothing is sent before the session has forgotten
+  drawRight();
+  try { cleared(await call("clear")); } catch (error) { toast(error.message); }
+  S.busy--;
+  S.clearing = false;
+  mood();
+  draw();
+  $("say").focus();
+}
+function cleared(done) {
+  const waited = S.tabs.some(t => done.closed.includes(t.id) && t.kind === "preview");
+  S.tabs = S.tabs.filter(t => !done.closed.includes(t.id));
+  for (const t of S.tabs) if (isList(t)) { t.apart = true; t.handle = ""; t.sel = new Set(); }
+  if (!S.tabs.some(t => t.id === S.on)) S.on = "home";
+  Object.assign(S, { log: [], attached: [], menu: false, opened: null });
+  if (waited) toast("The preview that was waiting is withdrawn. Nothing was changed.");
+}
 function answer(reply) {
+  if (reply.cleared) return cleared(reply.cleared);
   for (const m of S.log) { delete m.choices; delete m.which; }  // an old question can't be answered twice
   if (reply.closed) S.tabs = S.tabs.filter(t => t.id !== reply.closed), S.on = S.tabs.some(t => t.id === S.on) ? S.on : "home";
   if (reply.open) { put(reply.open); S.on = reply.open.id; }
@@ -323,7 +346,7 @@ function startView() {
 }
 function switched(overview) {
   for (const t of S.tabs) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
-  Object.assign(S, { overview, themes: null, tabs: [], on: "home", attached: [], menu: false, opened: null });
+  Object.assign(S, { overview, themes: null, tabs: [], on: "home", attached: [], log: [], menu: false, opened: null });
   poll();
   draw();
 }
@@ -407,7 +430,7 @@ function searchView(t) {
     more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), t.rows.slice(0, 5).map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)))) : null)];
   const best = t.rows[0];
   return [searchBar(t.title),
-    h("div", { class: "rh" }, h("p", { class: "soft" }, h("b", { class: "mono" }, t.handle + "  "), (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."), attachButton(t)),
+    h("div", { class: "rh" }, h("p", { class: "soft" }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."), attachButton(t)),
     notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
     t.passage && !t.filter ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
@@ -428,7 +451,7 @@ function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   const n = t.rows.length;
   const filter = h("input", { "aria-label": "Filter this list by name", placeholder: "Filter by name", value: t.filter || "", spellcheck: "false", oninput: e => { t.filter = e.target.value; t.at = 0; $("table").replaceChildren(table(t)); t.paint(true); $("count").replaceChildren(...[attachButton(t)].filter(Boolean)); $("picked").replaceWith(pickBar(t)); drawRight(); } });
-  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle + "  "), files(n) + (t.theme ? " with similar text. This is a guess: some may not belong, and others may be missing. Nothing was moved." : ". This is a complete list. The files are still in their own folders.")), notes(t),
+  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), files(n) + (t.theme ? " with similar text. This is a guess: some may not belong, and others may be missing. Nothing was moved." : ". This is a complete list. The files are still in their own folders.")), notes(t),
     n ? [h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t))), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
@@ -530,7 +553,7 @@ function drawContext() {
       S.attached.length > 1 ? h("p", { class: "sum" }, files(all.size) + " in all" + (sum > all.size ? ", " + num(sum - all.size) + " counted once" : "")) : null, open ? names(open) : null];
   } else if (active()) {
     const one = isList(t) && shown(t).length ? (sel.length ? [sel.length === 1 ? sel[0].name : "Selected in " + t.title, sel.length, () => attach(t, sel, false)] : [t.title, shown(t).length, () => attachTab(t)]) : null;
-    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one ? one[0] : t.kind === "preview" ? "This preview" : "All of " + active().name), one && one[1] > 1 ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, "Attach") : null);
+    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one && (sel.length || pointed(t)) ? one[0] : t.kind === "preview" ? "This preview" : "All of " + active().name), one && one[1] > 1 && (sel.length || pointed(t)) ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, sel.length || pointed(t) ? "Attach" : "Attach this list") : null);
   }
   $("context").replaceChildren(...(inside ? [h("div", { class: "cx" }, inside)] : []));
   $("attach").setAttribute("aria-expanded", String(S.menu));
@@ -635,7 +658,7 @@ $("view").addEventListener("scroll", () => { const t = tab(); if (t.paint && isL
 $("chat").addEventListener("submit", e => { e.preventDefault(); send($("say").value); });
 $("say").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
 $("attach").addEventListener("click", () => { S.menu = !S.menu; drawContext(); });
-$("fresh").addEventListener("click", () => { S.log = []; S.attached = []; drawRight(); });
+$("fresh").addEventListener("click", clearChat);
 addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isList(t)) t.paint(true); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
 $("attach").append(icon("plus", 14), "Attach");
@@ -652,7 +675,7 @@ $("fresh").title = "Clear this conversation";
 /* Workspaces, folders, exclusions or the history changed, here or in another Syami window (a terminal, say). */
 async function elsewhere(now) {
   const overview = await call("overview"), moved = active() && overview.active && overview.active.id !== active().id;
-  if (moved || (active() && !overview.active)) return switched(overview);  // the workspace open here was removed there
+  if (moved || (active() && !overview.active)) { call("clear"); return switched(overview); }  // the workspace open here was removed there
   S.overview = overview;
   S.history = S.rules = null;
   S.rulesAsked = false;

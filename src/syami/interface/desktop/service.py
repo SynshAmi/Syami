@@ -14,6 +14,9 @@ result set other than the one bound to this message or named in it ("R2"), howev
 
 A preview is approved by its own token, so a yes can only ever approve the plan on screen.
 
+After the conversation is cleared, the lists already open stay to look at but are **apart** from it: none is what "these"
+means until the user attaches it, selects files in it, or searches or opens it again.
+
 Calls that take a turn must not overlap (`bridge.py` runs them on one thread). `status`, `overview` and the settings
 only read and may be called meanwhile.
 """
@@ -119,6 +122,7 @@ class DesktopSession:
         self._themes: tuple[Any, tuple[grouping.Theme, ...]] | None = None  # what they were found from, and them
         self._theme_names: dict[str, str] = {}
         self._risky: tuple[str, str] | None = None  # (token, "R2.3") waiting for its own yes
+        self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
 
@@ -127,12 +131,30 @@ class DesktopSession:
         if not self._started:
             self._started = True
             self.coordinator.start()
+        self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
             self._views.clear()
         return {"settings": settings.load(), "overview": self.overview(), "status": self.status()}
 
     def close(self, timeout: float = 30.0) -> bool:
         return self.coordinator.shutdown(timeout)
+
+    def clear(self) -> dict[str, Any]:
+        """A new conversation. Everything still waiting for an answer is withdrawn, never answered; tabs that held only
+        that are closed. Files, workspaces, settings and history are untouched."""
+        self.coordinator.forget_conversation()
+        self._which = self._question = self._risky = None
+        self._asking = False
+        self._cleared = self.coordinator.last_handle_number
+        with self._lock:
+            self._sets.clear()
+            waiting = [v.id for v in self._views.values() if v.pending is not None or v.data.get("questions")]
+            for view_id in waiting:
+                del self._views[view_id]
+        return {"closed": waiting}
+
+    def _apart(self, view: View) -> bool:
+        return view.result_set is not None and int(view.result_set.handle[1:]) <= self._cleared
 
     # --- reading: safe during a turn --------------------------------------------------------------------------------
 
@@ -214,7 +236,8 @@ class DesktopSession:
             start = self.coordinator.workspace_start(True)
             roots = tuple(f.path for f in start.progress.folders) if start is not None else ()
             left_out = self._left_out(view.result_set)
-            out |= {"handle": view.result_set.handle, "rows": present.rows(view.result_set, roots, left_out)}
+            apart = self._apart(view)  # its number means nothing in the conversation any more
+            out |= {"handle": "" if apart else view.result_set.handle, "apart": apart, "rows": present.rows(view.result_set, roots, left_out)}
             if view.kind == "search":
                 hidden = sum(1 for number in left_out if number <= out["matches"])
                 out["matches"] -= hidden  # the matches come first
@@ -251,7 +274,7 @@ class DesktopSession:
             raise DesktopError("Type what you remember about the file.")
         key = f"{'all:' if everywhere else ''}{text.casefold()}"
         open_already = self._open_as("search", key) or self._open_as("list", key)
-        if open_already is not None and not again:
+        if open_already is not None and not again and not self._apart(open_already):
             return self.show(open_already.id)
         outcome = self._handle(Request(RequestKind.SEARCH, Source.COMMAND, text, search_text=text, everywhere=everywhere))
         if self._asking:  # the search field is not a reply to what the assistant asked
@@ -275,8 +298,13 @@ class DesktopSession:
         view = self._view(view_id)
         if view.result_set is None:
             raise DesktopError("Only a search can be widened.")
-        self.coordinator.focus(view.result_set)
-        return self._replace_list(view, self._command("broader"))
+        old = view.result_set
+        apart = self._apart(view)
+        self.coordinator.focus(old)
+        outcome = self._command("broader")
+        if apart:
+            self.coordinator.release(old)
+        return self._replace_list(view, outcome)
 
     def _replace_list(self, view: View, outcome: Any) -> dict[str, Any]:
         if not isinstance(outcome, SearchOutcome):
@@ -461,20 +489,32 @@ class DesktopSession:
         named = _HANDLE.search(text) is not None
         if request.kind is RequestKind.TASK and not named and self.coordinator.needs_files(text):
             return self._unattached_change(text, tab, lists)
-        if tab is not None and tab.result_set is not None and not named:
+        if tab is not None and self._apart(tab):
+            if not named and (request.kind is RequestKind.REFERENCE_ACTION or refers_back(text)):
+                return self._ask_which(text, tab, self._lists(lists))
+        elif tab is not None and tab.result_set is not None and not named:
             self.coordinator.focus(tab.result_set)  # a question follows the open tab; `_checked` guards changes
+        if request.kind is RequestKind.TASK and not named:  # it says which files itself: "move all PDFs to ..."
+            if tab is None or tab.result_set is None or tab.result_set.kind != "complete" or self._apart(tab):
+                with self.coordinator.without_results():
+                    return self._send(text, None, tab, lists)
+            if self._lists(lists) == [tab]:
+                return self._send(text, _Bound((), tab.result_set, "open"), tab, lists)
         return self._send(text, None, tab, lists)
 
     def _unattached_change(self, text: str, tab: View | None, lists: Sequence[str]) -> dict[str, Any]:
         """A change to "these" with nothing attached or selected: settled only by the one open list, when its
         members are defined (a complete list) or picked by number."""
-        with self._lock:
-            open_lists = [v for i in lists if (v := self._views.get(i)) is not None and v.is_list]
-        if len(open_lists) == 1 and tab is open_lists[0] and tab.result_set is not None:
+        open_lists = self._lists(lists)
+        if len(open_lists) == 1 and tab is open_lists[0] and tab.result_set is not None and not self._apart(tab):
             if tab.result_set.kind == "complete" or _NUMBERED.search(_DESTINATION.sub("", text)):
                 self.coordinator.focus(tab.result_set)
                 return self._send(text, _Bound((), tab.result_set, "open"))
         return self._ask_which(text, tab, open_lists)
+
+    def _lists(self, ids: Sequence[str]) -> list[View]:
+        with self._lock:
+            return [v for i in ids if (v := self._views.get(i)) is not None and v.is_list]
 
     def _ask_which(self, text: str, tab: View | None, open_lists: Sequence[View]) -> dict[str, Any]:
         options = []
@@ -527,9 +567,7 @@ class DesktopSession:
                 return _reply("Those words describe other files than the ones you "
                               f"{'attached' if bound.how == 'attached' else 'selected'}. Say \"these\" to use them, or "
                               "remove them and ask again. Nothing has changed.", True)
-            with self._lock:
-                open_lists = [v for i in lists if (v := self._views.get(i)) is not None and v.is_list]
-            return self._ask_which(text, tab, open_lists)
+            return self._ask_which(text, tab, self._lists(lists))
         reply = self._reply_to(outcome, bound)
         if bound is not None and bound.sets:
             reply["used"] = {"how": bound.how, "sets": [self._set_data(s) for s in bound.sets],
@@ -595,6 +633,8 @@ class DesktopSession:
             return {**_reply(present.words(outcome)), "choices": ["yes", "no"]}
         if isinstance(outcome, Message) and outcome.code == "help":
             return _reply(HELP)
+        if isinstance(outcome, Message) and outcome.code == "clear":
+            return {**_reply(""), "cleared": self.clear()}
         reply = _reply(present.words(outcome), bool(getattr(outcome, "error", False)))
         if self.coordinator.pending_confirmation() is not None:
             reply["choices"] = ["yes", "no"]
@@ -707,6 +747,8 @@ class DesktopSession:
         reference = f"{view.result_set.handle}.{int(number)}"
         outcome = self._handle(Request(RequestKind.REFERENCE_ACTION, Source.COMMAND, reference,
                                        args=("explorer" if explorer else "open", reference)))
+        if self._apart(view):
+            self.coordinator.release(view.result_set)
         if not isinstance(outcome, OpenOutcome):
             raise DesktopError(present.words(outcome))
         return self._opened(outcome)
@@ -752,20 +794,19 @@ class DesktopSession:
     def create_workspace(self, name: str, paths: Sequence[str]) -> dict[str, Any]:
         if not paths:
             raise DesktopError("Choose at least one folder.")
-        self._leave_workspace()
-        return self._changed(self.coordinator.create_workspace(name.strip(), list(paths)))
+        return self._moved(self.coordinator.create_workspace(name.strip(), list(paths)))
 
     def use_workspace(self, workspace_id: int) -> dict[str, Any]:
         found = next((s.workspace for s in self.coordinator.workspace_summaries() if s.workspace.id == workspace_id), None)
         if found is None:
             raise DesktopError("That workspace no longer exists.")
-        self._leave_workspace()
-        return self._changed(self._command("workspaces", "use", found.name))
+        return self._moved(self._command("workspaces", "use", found.name))
 
-    def _leave_workspace(self) -> None:
-        """Nothing asked in one workspace is answered in another."""
-        self._which = self._question = self._risky = None
-        self._asking = False
+    def _moved(self, outcome: Any) -> dict[str, Any]:
+        """Nothing said or asked in one workspace is meant or answered in another."""
+        overview = self._changed(outcome)
+        self.clear()
+        return overview
 
     def add_folder(self, path: str) -> dict[str, Any]:
         return self._changed(self._command("folders", "add", path))

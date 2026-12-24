@@ -185,6 +185,20 @@ def test_a_described_change_uses_every_file_described(desktop, env):
     assert sources(reply) == ["paxos.md", "summary.md"]
 
 
+def test_a_described_change_is_not_narrowed_to_a_list_made_earlier(desktop, env):
+    """A list of such files made in the chat is not what the words mean once it is off screen."""
+    found = desktop.search("kalman filter")
+    ask(desktop, "all markdown files in Notes")
+    reply = ask(desktop, f'move all markdown files to "{env.root / "New"}"', found)
+    assert sources(reply) == ["paxos.md", "summary.md"]
+    assert desktop.coordinator.last_handle_number >= 3 and len(desktop.coordinator._result_sets) >= 3  # none is lost
+
+
+def test_a_described_change_uses_the_one_list_open_when_it_is_exactly_that(desktop, env):
+    listed = desktop.group("markdown")
+    assert sources(ask(desktop, f'move all markdown files to "{env.root / "New"}"', listed)) == ["paxos.md", "summary.md"]
+
+
 def test_a_ranked_search_is_never_taken_as_all_of_them(desktop, env):
     found = desktop.search("kalman filter")
     reply = ask(desktop, f'move these to "{env.root / "New"}"', found)
@@ -321,3 +335,176 @@ def test_settings_survive_damage_and_refuse_nonsense(syami_home):
             settings.save(bad)
     settings.settings_path().write_text("{broken")
     assert settings.load() == settings.DEFAULTS
+
+
+# --- clearing the conversation -------------------------------------------------------------------------------
+
+def _memory(coordinator):
+    """Everything the session remembers of a conversation, by name."""
+    return {name: value for name in ("_result_sets", "_pending", "_task_question", "_paused_question", "_confirm",
+                                     "_paused_confirm", "_turn_log", "_last_item", "_last_folder", "_shown", "_off_topic")
+            if (value := getattr(coordinator, name))}
+
+
+REFERS_BACK = ["which of these mention raft?", "only the ones in Archive", "what's in the second one?", "tell me more about it",
+               "open the first one", "why these?", "move these to {}", "move it to {}", "delete them", "move 1-2 to {}",
+               "copy the first one to {}", "rename these with prefix old_"]
+
+
+def _talk_then_clear(desktop):
+    text = desktop.group("text")
+    desktop.open_file(text["id"], 1)  # "it"
+    ask(desktop, "which of these mention raft?", text)
+    desktop.clear()
+    return text
+
+
+@pytest.mark.parametrize("words", REFERS_BACK)
+def test_after_clearing_the_list_on_screen_is_not_what_these_means(desktop, coordinator, env, words):
+    text = _talk_then_clear(desktop)
+    launched = list(coordinator._launcher.opened)
+    reply = ask(desktop, words.format(f'"{env.root / "New"}"'), text)
+    assert "open" not in reply and "opened" not in reply and coordinator._launcher.opened == launched
+    assert coordinator.pending_confirmation() is None and not (env.root / "New").exists()
+
+
+@pytest.mark.parametrize("words", [*REFERS_BACK, "yes", "do it", "undo that", "resume", "1", "keep only the pdfs"])
+def test_after_clearing_every_phrase_means_what_it_means_in_a_new_session(desktop, coordinator, env, tmp_path, words):
+    _talk_then_clear(desktop)
+    fresh = SessionCoordinator(env.db, embedder=env.embedder, background=False, launcher=FakeLauncher(),
+                               tasks=TaskService(env.db, make_env(tmp_path / "fresh")))
+    try:
+        other, replies = DesktopSession(fresh), []
+        other.start()
+        for session in (desktop, other):
+            reply = ask(session, words.format(f'"{env.root / "New"}"'))
+            opened = reply.get("open", {})
+            replies.append((reply["text"], opened.get("kind"), [r["path"] for r in opened.get("rows", [])]))
+        assert replies[0] == replies[1]
+        assert coordinator.pending_confirmation() is None is fresh.pending_confirmation()
+    finally:
+        fresh.shutdown()
+
+
+def test_clearing_forgets_the_conversation_and_only_that(desktop, coordinator, env):
+    preview = _preview(desktop, env)
+    desktop.approve(preview["id"], preview["token"])
+    desktop.exclude("*.tmp")
+    ask(desktop, "from now on keep replies short", desktop.group("text"))
+    ask(desktop, "show me the contents of Notes")
+    preferences = (env.db.parent / "settings.json").read_text()
+    before = (desktop.overview(), desktop.history(), desktop.exclusions(), coordinator.active_workspace().key)
+    assert _memory(coordinator)
+    desktop.clear()
+    assert _memory(coordinator) == {}
+    context = coordinator._context()  # what the language model is told
+    assert (desktop.overview(), desktop.history(), desktop.exclusions(), coordinator.active_workspace().key) == before
+    assert (env.db.parent / "settings.json").read_text() == preferences and "short" in context.style
+    assert context.latest_handle is None and not (context.recent_sets or context.recent_turns or context.last_item
+                                                  or context.last_folder or context.pending_task)
+
+
+def test_clearing_withdraws_a_preview_and_no_yes_can_run_it(desktop, coordinator, env):
+    preview = _preview(desktop, env)
+    assert desktop.clear()["closed"] == [preview["id"]]
+    with pytest.raises(DesktopError):
+        desktop.approve(preview["id"], preview["token"])
+    ask(desktop, "/finish 1"), ask(desktop, "resume")  # a paused preview does not come back either
+    for words in ("yes", "ok", "do it"):
+        assert ask(desktop, words, active=preview["id"]).get("open", {}).get("kind") not in ("preview", "report")
+    assert (env.root / "Archive/raft.txt").exists() and not (env.root / "New").exists() and desktop.history() == []
+
+
+def test_clearing_drops_every_question_that_waited(desktop, coordinator, env):
+    text, other = desktop.group("text"), desktop.group("markdown")
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    which = ask(desktop, f'move these to "{env.root / "New"}"', text, other)["which"]
+    desktop.clear()
+    with pytest.raises(DesktopError):
+        desktop.choose(which["id"], which["options"][0]["id"])
+    with pytest.raises(DesktopError):  # an attachment made before
+        ask(desktop, f'move these to "{env.root / "New"}"', attached=[made["id"]])
+
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    ask(desktop, "move these", text, attached=[made["id"]])  # "where to?"
+    desktop.clear()
+    assert "open" not in ask(desktop, str(env.root / "New")) or coordinator.pending_confirmation() is None
+    assert coordinator.pending_confirmation() is None
+
+    warned = desktop.open_file(desktop.group("code")["id"], 1)
+    desktop.clear()
+    with pytest.raises(DesktopError):
+        desktop.open_anyway(warned["warning"]["token"])
+    ask(desktop, "/workspaces remove " + coordinator.active_workspace().name)
+    desktop.clear()
+    ask(desktop, "yes")
+    assert coordinator.active_workspace() is not None and coordinator._launcher.opened == []
+
+
+def test_after_clearing_a_list_counts_again_once_the_user_points_at_it(desktop, coordinator, env):
+    text = desktop.group("text")
+    desktop.clear()
+    shown = desktop.show(text["id"])
+    assert names(shown) == names(text) and shown["apart"] and not shown["handle"]  # still there to read
+    assert ask(desktop, f'move {text["handle"]}.1 to "{env.root / "New"}"', text).get("open") is None
+
+    asked = ask(desktop, f'move these to "{env.root / "New"}"', text)  # Syami asks; the choice is the user's
+    assert len(sources(desktop.choose(asked["which"]["id"], asked["which"]["options"][0]["id"]))) == 5
+    desktop.clear()
+    assert sources(ask(desktop, f'copy these to "{env.root / "New"}"', text, selected=ids(text, "raft.txt"))) == ["raft.txt"]
+    desktop.clear()
+    desktop.open_file(text["id"], 1)  # looking at one file does not bring the list back
+    assert coordinator.latest() is None
+    again = desktop.group("text")
+    assert again["id"] == text["id"] and not again["apart"] and again["handle"] != text["handle"]
+    assert len(sources(ask(desktop, f'move these to "{env.root / "New"}"', again))) == 5
+
+
+def test_searching_follow_ups_and_changes_work_as_before_after_clearing(desktop, env):
+    old = desktop.search("kalman filter")
+    desktop.clear()
+    new = desktop.search("kalman filter")  # the same words are a new search, not the old tab
+    assert new["handle"] not in ("", old["handle"]) and not new["apart"] and names(new) == names(old)
+    narrowed = ask(desktop, "only the md files", new)
+    assert "open" in narrowed, narrowed
+    assert "summary.md" in names(narrowed["open"]) and all(n.endswith(".md") for n in names(narrowed["open"]))
+    preview = ask(desktop, f'move all markdown files to "{env.root / "New"}"')["open"]
+    done = desktop.approve(preview["id"], preview["token"])["open"]
+    desktop.clear()
+    undo = ask(desktop, "undo")["open"]  # the history is no part of the conversation
+    assert undo["kind"] == "preview" and done["ok"]
+    desktop.approve(undo["id"], undo["token"])
+    assert (env.root / "Notes/summary.md").exists() and (env.root / "Archive/paxos.md").exists()
+
+
+def test_a_typed_clear_does_the_same(desktop, coordinator):
+    text = desktop.group("text")
+    assert ask(desktop, "/clear", text)["cleared"]
+    assert _memory(coordinator) == {}
+
+
+def test_a_reloaded_page_starts_a_new_conversation(desktop, coordinator):
+    ask(desktop, "which of these mention raft?", desktop.group("text"))
+    desktop.start()
+    assert _memory(coordinator) == {}
+
+
+def test_another_workspace_starts_a_new_conversation(desktop, coordinator, env, tmp_path):
+    (tmp_path / "Other").mkdir()
+    preview, first = _preview(desktop, env), coordinator.active_workspace()
+    with pytest.raises(DesktopError):
+        desktop.create_workspace(first.name, [str(tmp_path / "Other")])  # refused: nothing is lost
+    assert coordinator.latest() is not None
+    desktop.create_workspace("Other", [str(tmp_path / "Other")])
+    assert _memory(coordinator) == {}
+    with pytest.raises(DesktopError):
+        desktop.approve(preview["id"], preview["token"])
+    ask(desktop, "find duplicates")
+    desktop.use_workspace(first.id)
+    assert _memory(coordinator) == {}
+
+
+def test_the_command_lines_clear_still_only_clears_the_screen(desktop, coordinator):
+    found = desktop.search("kalman filter")
+    coordinator.handle(coordinator.route("/clear"))
+    assert coordinator.latest().handle == found["handle"]

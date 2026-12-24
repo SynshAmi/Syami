@@ -11,7 +11,7 @@ Start it: double-click `syami-desktop.cmd`, or `.venv\Scripts\python.exe -m syam
 | 3 Search, assistant, attachments | Done |
 | 4 Previews, approval, undo | Done |
 | 5 Settings, shortcuts, polish | Done |
-| 5b One shared state with the command line | Done; conversations are designed, not built |
+| 5b One shared state with the command line | Done |
 | 6 File themes | Built; needs a look at two or three real workspaces |
 | 7 Permanent host, packaging | Launcher only; the host is the owner's decision |
 
@@ -45,11 +45,10 @@ Both interfaces already used the same data folder. These gaps were found and clo
 
 1. **Permanent window host.** Recommended: WebView2 through `pywebview`. It adds packages, so it needs approval and licence checks. Until then Edge is the host, kept quiet by undocumented feature flags that an Edge update could change.
 2. **File themes.** Keep them only if they look useful on two or three real workspaces.
-3. **Saved conversations.** Designed (plan, section 4); building it reverses the promise that conversations are not stored.
-4. **The dragon artwork.** Its usage rights are not confirmed; needed before a release.
+3. **The dragon artwork.** Its usage rights are not confirmed; needed before a release.
 
 ## Not done
 
 - Start menu shortcut, `setup.cmd` step, clean-account test (after decision 1).
 - A screen reader test.
-- Tabs and conversations are not kept after closing, by design.
+- Tabs and conversations are not kept after closing: decided 2026-12-24 (plan, section 4).
