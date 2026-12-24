@@ -70,6 +70,8 @@ The greeting appears at once and Syami gets ready in the background, so the **fi
 
 Only one Syami window can change files at a time. A second window can search, but tells you to use the first for file tasks.
 
+**In a window (in development):** double-click `syami-desktop.cmd` for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. It needs Microsoft Edge, which Windows includes. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. Files change only after you press the gold button on a preview.
+
 ## 3. Workspaces and folders
 
 A **workspace** is a named set of folders. Searches look in the active workspace.

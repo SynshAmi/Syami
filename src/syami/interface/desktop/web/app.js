@@ -1,0 +1,676 @@
+"use strict";
+/* The page: draws what the session says and sends what the user does. It decides nothing about files. All text from
+   files goes in as text nodes (`h`), never as markup. */
+
+// ---------- talking to Syami
+const waiting = new Map();
+let calls = 0;
+function call(method, args) {
+  return new Promise((resolve, reject) => {
+    const id = ++calls;
+    waiting.set(id, { resolve, reject });
+    window.syamiSend(JSON.stringify({ id, method, args: args || {} }));
+  });
+}
+window.syamiReceive = text => {
+  const message = JSON.parse(text);
+  if (message.activity) return activity(message.activity);
+  const one = waiting.get(message.id);
+  if (!one) return;
+  waiting.delete(message.id);
+  if (message.error !== undefined) one.reject(new Error(message.error)); else one.resolve(message.result);
+};
+
+// ---------- small helpers
+const $ = id => document.getElementById(id);
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class") el.className = value;
+    else if (key === "vars") for (const [name, v] of Object.entries(value)) el.style.setProperty(name, v);
+    else if (key === "value") el.value = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  el.append(...children.flat(3).filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+const SVG = "http://www.w3.org/2000/svg";
+function svg(attrs, ...paths) {
+  const el = document.createElementNS(SVG, "svg");
+  for (const [k, v] of Object.entries({ "aria-hidden": "true", ...attrs })) el.setAttribute(k, v);
+  el.append(...paths);
+  return el;
+}
+function path(d) { const el = document.createElementNS(SVG, "path"); el.setAttribute("d", d); return el; }
+const G = { home: "M2 7.5 8 2.5l6 5V14H2z", folder: "M1.5 3.5h5l1.5 2h6.5v8h-13z", plus: "M8 3v10M3 8h10", x: "M4 4l8 8M12 4l-8 8",
+  left: "M1.5 2.5h13v11h-13zM6 2.5v11", right: "M1.5 2.5h13v11h-13zM10 2.5v11", hist: "M8 4.5V8l2.5 2M2.5 8a5.5 5.5 0 1 0 1.8-4M2.5 2v3h3",
+  gear: "M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7M9 2.8h3.4v3.4H9zM3 9.8h3.4v3.4H3z", find: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14",
+  send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
+const icon = (name, size) => svg({ width: size || 16, height: size || 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "square" }, path(G[name]));
+const PAGE = { pdf: "M3 5h5v1H3zM3 7h5v1H3zM3 9h3v1H3z", image: "M3 9l2-3 1 1 1-2 2 4zM3 4h1v1H3z", markdown: "M3 5h1v5H3zM5 6h1v1H5zM7 5h1v5H7z",
+  spreadsheet: "M3 4h2v2H3zM6 4h2v2H6zM3 7h2v2H3zM6 7h2v2H6z", code: "M3 7l2-2v1L4 7l1 1v1zM8 7L6 5v1l1 1-1 1v1z", doc: "M3 4h5v1H3zM3 6h3v1H3zM3 8h5v1H3zM3 10h5v1H3z", other: "M5 5h2v2H5zM5 9h2v1H5z" };
+const KIND = {};
+for (const [kind, list] of Object.entries({ pdf: "pdf", image: "png jpg jpeg gif bmp webp tif tiff", markdown: "md markdown mdx", spreadsheet: "xlsx xls csv tsv ods xlsm",
+  code: "py js ts html css json java c cpp h cs go rs rb php sql ipynb sh ps1 bat yaml yml toml xml m r", doc: "docx doc txt rtf odt pptx ppt log tex" }))
+  for (const ext of list.split(" ")) KIND["." + ext] = kind;
+function sheet(ext) {
+  const group = document.createElementNS(SVG, "g");
+  group.setAttribute("class", "pgi");
+  group.append(path("M1 0h6v1h1v1h1v1h1v10H1z"), path(PAGE[KIND[ext] || "other"]));
+  return svg({ width: 15, height: 18, viewBox: "0 0 11 13", "shape-rendering": "crispEdges" }, group);
+}
+const extOf = name => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i).toLowerCase() : ""; };
+const fileName = (name, tag) => h("div", { class: "nm", title: name }, sheet(extOf(name)), h(tag || "span", null, name));
+const num = n => n.toLocaleString("en-US");
+const files = n => n === 1 ? "1 file" : num(n) + " files";
+const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+let toastTimer;
+function toast(text) { clearTimeout(toastTimer); $("toast").textContent = text; toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 7000); }
+const guard = job => Promise.resolve(job).catch(error => { toast(error.message); });
+
+// ---------- state
+const HOME = { id: "home", kind: "home", title: "Overview" };
+const S = { tabs: [], on: "home", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
+  opened: null, busy: 0, working: "", draft: null, small: false };
+const tab = () => S.tabs.find(t => t.id === S.on) || HOME;
+const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
+const lists = () => S.tabs.filter(isList);
+const active = () => S.overview && S.overview.active;
+const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
+function shown(t) {
+  const want = (t.filter || "").toLowerCase(), base = matched(t);
+  return want ? base.filter(r => r.name.toLowerCase().includes(want)) : base;
+}
+const picked = t => isList(t) ? shown(t).filter(r => t.sel.has(r.id)) : [];
+
+/* Put a view from the session in its tab: the same id returns to the same tab. */
+function put(view, after) {
+  const old = S.tabs.find(t => t.id === view.id);
+  const made = { sel: new Set(), filter: "", weak: false, top: 0, ...(old || {}), ...view };
+  if (old && old.token !== view.token) made.top = 0;
+  if (made.rows) { const ids = new Set(made.rows.map(r => r.id)); made.sel = new Set([...made.sel].filter(id => ids.has(id))); }
+  if (old) S.tabs[S.tabs.indexOf(old)] = made;
+  else if (after && S.tabs.some(t => t.id === after)) S.tabs[S.tabs.findIndex(t => t.id === after)] = made;
+  else S.tabs.push(made);
+  if (old && after && after !== view.id) S.tabs = S.tabs.filter(t => t.id !== after);
+  return made;
+}
+function go(id) {
+  const from = tab();
+  if (from !== HOME || S.on === "home") from.top = $("view").scrollTop;
+  S.on = id;
+  draw();
+  $("view").scrollTop = tab().top || 0;
+  const t = tab();
+  if (isList(t)) refresh(t);  // files left out or gone since are not shown
+}
+async function refresh(t) {
+  try { put(await call("show", { view_id: t.id })); if (S.on === t.id) draw(); } catch { /* closed meanwhile */ }
+}
+function close(id) {
+  const at = S.tabs.findIndex(t => t.id === id);
+  if (at < 0) return;
+  const [gone] = S.tabs.splice(at, 1);
+  if (/^v\d/.test(id)) call("close_view", { view_id: id });
+  if (S.on === id) { S.on = (S.tabs[at] || S.tabs[at - 1] || HOME).id; }
+  if (gone.kind === "preview" && gone.approvable) toast("Preview closed. Nothing was changed.");
+  draw();
+}
+function local(id, title) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id, kind: id, title }); go(id); }
+
+// ---------- doing things
+let loads = 0;
+async function find(text, everywhere, again) {
+  text = text.trim();
+  if (!text) return focusSearch();
+  const id = "load" + (++loads);
+  S.tabs.push({ id, kind: "load", title: text });
+  go(id);
+  await showInto(id, call("search", { text, everywhere: !!everywhere, again: !!again }));
+}
+async function showInto(placeholder, job) {
+  try {
+    const view = await job, here = S.on === placeholder || S.on === view.id;
+    if (!S.tabs.some(t => t.id === placeholder) && placeholder) { call("close_view", { view_id: view.id }); return; } // closed while it ran
+    put(view, placeholder);
+    if (here) { S.on = view.id; draw(); $("view").scrollTop = 0; } else draw();
+  } catch (error) {
+    S.tabs = S.tabs.filter(t => t.id !== placeholder);
+    if (S.on === placeholder) S.on = "home";
+    draw();
+    toast(error.message);
+  }
+}
+async function openList(method, args) { await guard(call(method, args).then(view => { put(view); go(view.id); })); }
+
+async function attach(t, rows, whole) {
+  if (!rows.length) return;
+  await guard(call("attach", { view_id: t.id, document_ids: rows.map(r => r.id), whole }).then(set => {
+    addSet({ ...set, title: t.title });
+    if (!whole) t.sel.clear();
+    draw();
+  }));
+}
+function addSet(set) {
+  const same = a => a.ids.length === set.ids.length && a.ids.every((id, i) => id === set.ids[i]);
+  if (!S.attached.some(same)) S.attached = S.attached.filter(a => !(a.whole && set.whole && a.view === set.view)).concat(set);
+  S.menu = false;
+  S.opened = null;
+  if (!S.settings.right_open) setting({ right_open: true });
+  drawRight();
+  $("say").focus({ preventScroll: true });
+}
+const attachTab = t => attach(t, shown(t), !t.filter && !(t.kind === "search" && t.weak));
+
+async function send(text) {
+  text = text.trim();
+  if (!text || S.busy) return;
+  const t = tab(), sel = picked(t);
+  const attached = S.attached.slice();
+  const seen = attached.length ? null : sel.length || isList(t) ? { label: t.title } : null;
+  const mine = { me: true, text, sets: attached, seen };
+  S.log.push(mine);
+  S.attached = [];  // an old attachment never slips into the next instruction
+  S.menu = false; S.opened = null;
+  $("say").value = "";
+  await turn(call("ask", { text, attached: attached.map(a => a.id), selected: attached.length ? [] : sel.map(r => r.id),
+    active: /^v\d/.test(t.id) ? t.id : null, lists: lists().map(x => x.id) }), mine);
+}
+async function turn(job, mine) {
+  S.busy++;
+  drawRight();
+  try {
+    const reply = await job;
+    if (mine && reply.used) mine.sets = reply.used.sets;
+    answer(reply);
+  } catch (error) {
+    S.log.push({ text: error.message, error: true });
+  } finally {
+    S.busy--;
+    mood();
+    draw();
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+}
+function answer(reply) {
+  for (const m of S.log) { delete m.choices; delete m.which; }  // an old question can't be answered twice
+  if (reply.closed) S.tabs = S.tabs.filter(t => t.id !== reply.closed), S.on = S.tabs.some(t => t.id === S.on) ? S.on : "home";
+  if (reply.open) { put(reply.open); S.on = reply.open.id; }
+  if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
+  if (reply.warning) warn(reply.warning);
+  if (reply.text || reply.which || reply.choices) S.log.push({ text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
+    tabs: reply.tabs, choices: reply.choices, which: reply.which });
+  if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
+  if (reply.changed) reload();
+  if (reply.open && reply.open.kind === "report") mood(reply.open.ok ? "happy" : "away");
+}
+async function reload() {
+  try { S.overview = await call("overview"); draw(); findThemes(); } catch { /* the next look shows it */ }
+}
+async function openFile(t, row, explorer) {
+  await guard(call("open_file", { view_id: t.id, number: row.n, explorer: !!explorer }).then(done => {
+    if (done.warning) warn(done.warning); else toast((explorer ? "Showing in File Explorer: " : "Opened ") + done.opened);
+  }));
+}
+function warn(warning) {
+  const old = $("ask"); if (old) old.remove();
+  const box = h("dialog", { id: "ask", class: "dlg", "aria-label": "Open this file?" },
+    h("h1", { class: "q" }, "Open " + warning.name + "?"), h("p", null, "It is a " + (warning.extension || "risky") + " file: " + warning.reason + ". Open it only if you know where it came from."),
+    h("div", { class: "row" }, h("button", { class: "bt", type: "button", autofocus: true, onclick: () => box.close() }, "Don't open"),
+      h("button", { class: "bt", type: "button", onclick: () => { box.close(); guard(call("open_anyway", { token: warning.token }).then(d => toast("Opened " + d.opened))); } }, "Open anyway")));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+}
+function decide(t, yes) {
+  t.working = true;
+  draw();
+  return turn(call(yes ? "approve" : "reject", { view_id: t.id, token: t.token })).finally(() => { t.working = false; const now = S.tabs.find(x => x.id === t.id); if (now) now.working = false; draw(); });
+}
+const undo = (task, finish) => turn(call("undo", { task, finish: !!finish }));
+async function setting(changes) {
+  Object.assign(S.settings, changes);
+  look();
+  await guard(call("settings", { changes }));
+}
+function look() {
+  const s = S.settings, app = $("app"), dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.mode = s.mode === "system" ? (dark ? "dark" : "light") : s.mode;
+  S.small = innerWidth < 1000;
+  app.classList.toggle("nl", !s.left_open || S.small);
+  app.classList.toggle("nr", !s.right_open);
+  app.classList.toggle("nodragon", !s.dragon);
+  app.style.setProperty("--l", s.left_width + "px");
+  app.style.setProperty("--r", Math.min(s.right_width, Math.max(320, innerWidth - 52 - 420)) + "px");
+}
+
+// ---------- the centre
+function searchBar(text, big) {
+  const input = h("input", { id: "q", "aria-label": "Describe the file you are looking for", placeholder: "Describe what you’re looking for", value: text || "", autocomplete: "off", spellcheck: "false", maxlength: 1000 });
+  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); find(input.value, false, input.value.trim() === (text || "")); } },
+    icon("find", 18), input, big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
+}
+function focusSearch() { if (!$("q")) go("home"); const q = $("q"); if (q) { q.focus(); q.select(); } }
+
+function homeView() {
+  const a = active();
+  if (!a) return S.overview ? startView() : h("div", { class: "emp" }, h("p", null, "Getting ready…"));
+  const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 28));
+  const by = a.files - a.searchable - a.waiting;
+  const examples = ["files modified this week", "PDFs modified last month"].concat(a.folders[0] ? ["images in " + a.folders[0].name] : []);
+  return [searchBar("", true),
+    a.files ? h("div", { class: "egs" }, h("span", null, "For example"), examples.map(x => h("button", { class: "lk", type: "button", onclick: () => find(x) }, x))) : h("div", { class: "egs" }),
+    h("h1", null, a.name),
+    h("div", { class: "stats" }, h("div", null, h("b", null, num(a.files)), a.files === 1 ? "file" : "files"), h("div", null, h("b", null, num(a.searchable)), "searchable by contents"),
+      a.waiting ? h("div", null, h("b", null, num(a.waiting)), "still to read") : null, by > 0 ? h("div", null, h("b", null, num(by)), "found by name and details") : null,
+      h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders")),
+    h("div", { id: "progress" }, progress()),
+    a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles" }, a.groups.map(g =>
+      h("button", { class: "pile", type: "button", "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
+        h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files))))),
+      h("p", { class: "hint" }, (per > 1 ? "Each sheet is about " + per + " files. " : "") + "Open a pile to see every file of that type. Your files stay in their own folders.")] :
+      h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
+    themeSection()];
+}
+function themeSection() {
+  const t = S.themes;
+  if (!S.settings.themes || !t || !t.themes.length && !t.hidden) return null;
+  const hide = x => guard(call("hide_theme", { key: x.key }).then(findThemes));
+  return h("div", { class: "sec" }, h("h2", null, "Themes"), t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => h("div", { class: "th1" },
+    h("button", { type: "button", onclick: () => openList("theme", { key: x.key }) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
+    h("button", { class: "ic", type: "button", title: "Hide this theme", "aria-label": "Hide the theme " + x.name, onclick: () => hide(x) }, icon("x", 12))))) : null,
+    h("p", { class: "hint" }, "Files whose text is alike. It’s a guess: some may not belong, and others may be missing. Nothing is moved. ",
+      t.hidden ? h("button", { class: "lk", type: "button", onclick: () => guard(call("show_themes_again").then(findThemes)) }, "Show " + t.hidden + " hidden") : null, t.hidden ? " " : null,
+      h("button", { class: "lk", type: "button", onclick: () => { setting({ themes: false }); draw(); toast("Themes are hidden. Settings brings them back."); } }, "Hide this section")));
+}
+let finding = false;
+async function findThemes() {
+  if (finding || !S.settings.themes || !active() || S.status.stage !== "ready") return;
+  finding = true;
+  const place = active().id;
+  try {
+    for (const named of [false, true]) {  // the groups first; names from the language model when it is ready
+      const found = await call("themes", { named });
+      if (!active() || active().id !== place) break;
+      const changed = JSON.stringify(found) !== JSON.stringify(S.themes);
+      S.themes = found;
+      if (changed && S.on === "home") draw();
+      if (!found.themes.length) break;
+    }
+  } catch { /* the overview is complete without them */ }
+  finding = false;
+}
+function progress() {
+  const s = S.status, busy = ["first_look", "looking", "reading", "elsewhere"].includes(s.stage);
+  if (!busy) return null;
+  const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
+  return h("div", { vars: { "margin-bottom": "26px" } }, share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })), h("p", { class: "soft" }, s.text + ". You can search now; results grow as it goes."));
+}
+function startView() {
+  const some = S.overview.workspaces.length > 0;
+  const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [] });
+  const name = h("input", { type: "text", value: d.name, maxlength: 60, oninput: e => { d.name = e.target.value; } });
+  const pick = () => guard(call("pick_folder").then(f => { if (f && !d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } draw(); }));
+  const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path) }).then(o => { S.draft = null; switched(o); })); };
+  return h("div", null, h("h1", null, some ? "New workspace" : "Which files should I look after?"),
+    h("p", { class: "hint" }, "Pick the folders to include. Your files stay exactly where they are, everything stays on this computer, and nothing is read until you create the workspace."),
+    h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
+      d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Leave out " + f.name, onclick: () => { d.folders = d.folders.filter(x => x !== f); draw(); } }, icon("x"))))) : null,
+      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add another folder" : "Choose a folder"),
+        d.folders.length ? h("button", { class: "go" }, "Create workspace") : null)));
+}
+function switched(overview) {
+  for (const t of S.tabs) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
+  Object.assign(S, { overview, themes: null, tabs: [], on: "home", attached: [], menu: false, opened: null });
+  poll();
+  draw();
+}
+
+const pips = level => [h("span", { class: "pip", "aria-hidden": "true" }, [1, 2, 3].map(i => h("u", { class: i <= level ? "f" : "" }))), ["", "Low", "Medium", "High"][level]];
+const ROW = 36;
+function table(t) {
+  const rows = shown(t), ranked = t.kind === "search";
+  const head = ranked ? [["n", "#"], ["", "Name"], ["e", "Folder"], ["d", "Modified"], ["", "Match"], ["w", "Why"]] : [["n", "#"], ["", "Name"], ["e", "Folder"], ["", "Modified"], ["d", "Size"]];
+  const body = h("div", { class: "body", vars: { height: rows.length * ROW + "px" } });
+  const grid = h("div", { class: ranked ? "ranked" : "plain", role: "grid", "aria-label": t.title, "aria-rowcount": rows.length + 1, "aria-multiselectable": "true" },
+    h("div", { class: "tr th", role: "row" }, head.map(([c, x]) => h("div", { class: c, role: "columnheader" }, x))), body);
+  let from = -1, to = -1;
+  function paint(force) {
+    const view = $("view"), top = Math.max(0, view.scrollTop - offset(body, view)), a = Math.max(0, Math.floor(top / ROW) - 12), b = Math.min(rows.length, a + Math.ceil(view.clientHeight / ROW) + 28);
+    if (!force && a === from && b === to) return;
+    [from, to] = [a, b];
+    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.at : undefined;
+    body.replaceChildren(...rows.slice(a, b).map((r, i) => line(t, r, a + i, ranked, paint)));
+    if (focused !== undefined) { const again = body.querySelector(`[data-at="${focused}"]`); if (again) again.focus({ preventScroll: true }); }
+  }
+  t.paint = paint;
+  t.count = rows.length;
+  return grid;
+}
+const offset = (el, view) => el.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop;
+function line(t, r, at, ranked, paint) {
+  const cells = ranked ? [h("div", { class: "e", title: r.path }, r.folder), h("div", { class: "d" }, day(r.modified)), h("div", null, r.level ? pips(r.level) : r.why.length < 14 ? r.why : "Yes"), h("div", { class: "w", title: r.why }, r.why)]
+    : [h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size)];
+  return h("div", { class: "tr", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-selected": String(t.sel.has(r.id)), draggable: "true", vars: { top: at * ROW + "px" },
+    onclick: e => { choose(t, at, e.ctrlKey ? "toggle" : e.shiftKey ? "range" : "one"); },
+    ondblclick: () => openFile(t, r),
+    onkeydown: e => keys(t, at, r, e),
+    ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
+    h("div", { class: "n" }, r.n), h("div", { class: "nm", title: r.path }, sheet(r.ext), h("span", null, r.name)), cells);
+}
+function choose(t, at, how) {
+  const rows = shown(t), id = rows[at].id;
+  if (how === "toggle") { if (t.sel.has(id)) t.sel.delete(id); else t.sel.add(id); t.from = at; }
+  else if (how === "range") { const a = t.from === undefined ? at : t.from; t.sel = new Set(rows.slice(Math.min(a, at), Math.max(a, at) + 1).map(r => r.id)); }
+  else { t.sel = t.sel.size === 1 && t.sel.has(id) ? new Set() : new Set([id]); t.from = at; }
+  t.at = at;
+  t.paint(true);
+  const old = $("picked"); if (old) old.replaceWith(pickBar(t));
+  drawRight();
+}
+function keys(t, at, r, e) {
+  const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 12, PageUp: -12, Home: -1e9, End: 1e9 }[e.key];
+  if (step !== undefined) {
+    e.preventDefault();
+    const to = Math.min(t.count - 1, Math.max(0, at + step)), view = $("view"), body = view.querySelector(".body"), y = offset(body, view) + to * ROW;
+    if (y < view.scrollTop + 48) view.scrollTop = y - 60; else if (y + ROW > view.scrollTop + view.clientHeight - 60) view.scrollTop = y + ROW - view.clientHeight + 64;
+    t.at = to;
+    if (e.shiftKey) choose(t, to, "range"); else t.paint(true);
+    const el = body.querySelector(`[data-at="${to}"]`); if (el) el.focus({ preventScroll: true });
+  } else if (e.key === " ") { e.preventDefault(); choose(t, at, "toggle"); }
+  else if (e.key === "Enter") { e.preventDefault(); openFile(t, r); }
+  else if (e.key === "Escape" && t.sel.size) { t.sel.clear(); draw(); }
+  else if (e.key.toLowerCase() === "a" && e.ctrlKey) { e.preventDefault(); selectAll(t); }
+}
+function selectAll(t) { t.sel = new Set(shown(t).map(x => x.id)); t.paint(true); $("picked").replaceWith(pickBar(t)); drawRight(); }
+function pickBar(t) {
+  const sel = picked(t);
+  if (!sel.length) return h("div", { id: "picked" });
+  return h("div", { id: "picked", class: "pick" }, h("b", null, num(sel.length) + " selected"),
+    sel.length === 1 ? [h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0]) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0], true) }, "Show in Explorer")] : null,
+    h("button", { class: "bt full", type: "button", onclick: () => attach(t, sel, false) }, "Attach to chat"),
+    h("button", { class: "ic", type: "button", "aria-label": "Clear selection", onclick: () => { t.sel.clear(); draw(); } }, icon("x")));
+}
+const attachButton = t => { const n = shown(t).length; return n ? h("button", { class: "bt", type: "button", onclick: () => attachTab(t) }, icon("plus", 14), n === 1 ? "Attach this file to chat" : "Attach these " + num(n) + " to chat") : null; };
+const notes = t => [t.incomplete ? h("p", { class: "hint" }, t.incomplete) : null, (t.warnings || []).map(w => h("p", { class: "hint" }, w))];
+
+function searchView(t) {
+  if (t.questions && t.questions.length) return questionView(t);
+  const more = t.rows.length - t.matches;
+  const everywhere = h("button", { class: "bt", type: "button", onclick: () => find(t.title, true) }, "Search all workspaces");
+  const wider = t.broader ? h("button", { class: "bt", type: "button", onclick: () => showInto(null, call("broader", { view_id: t.id })) }, "Search more widely") : null;
+  if (!t.matches || !t.confident && !t.weak && !t.matches) return [searchBar(t.title), h("div", { class: "emp" }, h("h1", null, "No confident match"),
+    h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " backs that up. Try fewer words, or something you remember from inside the file."), notes(t),
+    h("div", { class: "row" }, wider, S.overview.workspaces.length > 1 ? everywhere : null),
+    more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), t.rows.slice(0, 5).map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)))) : null)];
+  const best = t.rows[0];
+  return [searchBar(t.title),
+    h("div", { class: "rh" }, h("p", { class: "soft" }, h("b", { class: "mono" }, t.handle + "  "), (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."), attachButton(t)),
+    notes(t),
+    t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
+    t.passage && !t.filter ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
+      h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
+      h("blockquote", null, "“" + t.passage + "”")) : null,
+    table(t),
+    h("div", { class: "row", vars: { "margin-top": "16px" } }, more > 0 && !t.weak ? h("button", { class: "lk", type: "button", onclick: () => { t.weak = true; draw(); } }, "Show " + num(more) + " weaker " + (more === 1 ? "match" : "matches")) : null, wider),
+    pickBar(t)];
+}
+function questionView(t) {
+  const chosen = t.questions.map(() => 0);
+  const reply = () => showInto(null, call("answer", { view_id: t.id, numbers: chosen }));
+  return [searchBar(t.title), h("div", { class: "form" }, h("h1", { class: "q" }, "One detail before I search"), t.questions.map((q, i) => h("div", null, h("p", null, q.text),
+    h("div", { class: "row", vars: { "margin-top": "10px" } }, q.options.map((o, n) => h("button", { class: "bt", type: "button", onclick: e => { chosen[i] = n + 1; for (const b of e.target.parentNode.children) b.classList.toggle("full", b === e.target); if (chosen.every(Boolean)) reply(); } }, o)),
+      q.options.length ? null : h("p", { class: "soft" }, "Reword the search above, or search without that part.")))))];
+}
+function listView(t) {
+  if (t.questions && t.questions.length) return questionView(t);
+  const n = t.rows.length;
+  const filter = h("input", { "aria-label": "Filter this list by name", placeholder: "Filter by name", value: t.filter || "", spellcheck: "false", oninput: e => { t.filter = e.target.value; t.at = 0; $("table").replaceChildren(table(t)); t.paint(true); $("count").replaceChildren(...[attachButton(t)].filter(Boolean)); $("picked").replaceWith(pickBar(t)); drawRight(); } });
+  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle + "  "), files(n) + (t.theme ? " with similar text. This is a guess: some may not belong, and others may be missing. Nothing was moved." : ". This is a complete list. The files are still in their own folders.")), notes(t),
+    n ? [h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t))), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
+}
+function loadView(t) {
+  return [searchBar(t.title), h("div", { class: "rh" }, h("p", { class: "soft", role: "status" }, "Looking through " + (active() ? files(active().files) : "your files") + "…")), h("div", { "aria-hidden": "true" }, [72, 54, 80, 61, 47].map(w => h("div", { class: "sk", vars: { width: w + "%" } })))];
+}
+
+// where a file goes, with its name picked out of the exact path
+function place(text, cls) {
+  const cut = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/")) + 1;
+  return h("div", { class: "mono " + (cls || "") }, text.slice(0, cut), h("b", null, text.slice(cut)));
+}
+function operations(list, state) {
+  return h("div", { class: "ops", role: "list" }, list.map(o => h("div", { class: "op" + (state ? " st" : ""), role: "listitem" }, h("div", null, o.verb), place(o.from || o.to, o.from ? "" : "to"), o.from && o.to ? icon("arr", 14) : h("span"), o.from && o.to ? place(o.to, "to") : h("span"),
+    state ? h("div", { class: o.ok ? "" : "no" }, o.state, o.detail ? h("div", { class: "hint", vars: { margin: "0" } }, o.detail) : null) : null)));
+}
+const using = t => t.using && t.using.length ? h("div", { class: "scope" }, h("span", null, "Using"), t.using.map(u => h("i", null, u.label + (u.count === 1 ? "" : ", " + files(u.count))))) : null;
+function previewView(t) {
+  const bin = t.task === "recycle", n = t.operations.length;
+  const verb = { move: "move", copy: "copy", rename: "rename", recycle: "recycle", undo: "undo it", create_folder: "create" }[t.task];
+  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, t.failed ? "This did not finish. History shows what was changed." : "This is a preview. Nothing has changed yet."),
+    t.stale ? h("div", { class: "note", vars: { "margin-top": "14px" } }, h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.")) : null, using(t),
+    t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
+    n ? operations(t.operations) : null,
+    h("div", { class: "note" }, n ? h("p", null, num(n) + (n === 1 ? " step, " : " steps, ") + t.size + (t.picked ? ". Only the results you picked, not every matching file." : ".")) : null,
+      t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : ""))), t.undo_note && t.approvable ? h("p", null, t.undo_note) : null),
+    t.approvable && !t.failed ? h("div", { class: "acts row" }, h("button", { class: "go" + (bin ? " bad" : ""), type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, true) }, t.working ? "Working…" : "Yes, " + (verb || "do this") + (n > 1 && verb && verb !== "undo it" ? " (" + num(n) + " steps)" : "")),
+      h("button", { class: "bt", type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, false) }, "No, change nothing")) : null];
+}
+function reportView(t) {
+  return [h("h1", { class: "q" }, t.heading + ": " + num(t.done) + " of " + num(t.operations.length)), t.undoable ? h("p", { class: "soft", vars: { "margin-top": "6px" } }, "You can undo this from here or from History. " + t.undo_note) : null, using(t), operations(t.operations, true),
+    t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
+    h("div", { class: "row" }, t.undoable ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(t.task) }, "Undo…") : null, t.both_exist ? h("button", { class: "bt", type: "button", onclick: () => undo(t.task, true) }, "Finish…") : null)];
+}
+function historyView() {
+  if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return h("p", { class: "soft" }, "Loading…"); }
+  return [h("h1", null, "History and undo"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows a preview first."),
+    S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, "#" + e.task + "  " + new Date(e.at * 1000).toLocaleString() + "  " + e.state + " (" + e.done + " of " + e.total + ")")),
+      e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
+}
+const segment = (options, now, pick) => h("div", { class: "seg" }, options.map(([v, label]) => h("button", { type: "button", "aria-pressed": String(v === now), onclick: () => pick(v) }, label)));
+function settingsView() {
+  const a = active();
+  if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
+  const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; reload(); draw(); };
+  const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out", placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
+  const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here: true }).then(rules)); };
+  return [h("h1", null, "Settings"),
+    h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
+      h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
+      h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
+      h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { setting({ themes: v }).then(findThemes); draw(); })))),
+    a ? h("div", { class: "sec" }, h("h2", null, "Folders in " + a.name), h("div", { class: "set" }, a.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "bt", type: "button", onclick: () => guard(call("remove_folder", { path: f.path }).then(o => { S.overview = o; toast("Syami no longer looks after that folder. Its files were not touched."); draw(); })) }, "Stop looking after"))),
+      h("div", null, h("span", { class: "soft" }, "Files are read where they are. Nothing leaves this computer."), h("button", { class: "bt", type: "button", onclick: addFolder }, icon("plus", 14), "Add a folder")))) : null,
+    a ? h("div", { class: "sec" }, h("h2", null, "Left out"), h("p", { class: "hint", vars: { "margin-top": "6px" } }, "Files left out disappear from search and open lists at once. They stay on your disk."),
+      h("div", { class: "set" }, own.map(r => h("div", null, h("span", null, h("span", { class: "mono" }, r.text), h("p", { class: "soft" }, r.note)), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
+        h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out"))))) : null,
+    h("div", { class: "sec" }, h("h2", null, "Status and models"), h("pre", null, S.about ? S.about.status + "\n\n" + S.about.models : "Loading…"), h("p", { class: "hint" }, "Models are installed with setup.cmd or syami models in a terminal.")),
+    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
+}
+const addFolder = () => guard(call("pick_folder").then(f => f && call("add_folder", { path: f.path }).then(o => { S.overview = o; draw(); poll(); })));
+const VIEWS = { home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, create: startView };
+const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", create: "plus" };
+
+// ---------- drawing
+function drawTabs() {
+  const all = [HOME, ...S.tabs], strip = $("tabs");
+  strip.replaceChildren(...all.map(t => h("div", { class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); } },
+    h("button", { type: "button", role: "tab", "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
+    t === HOME ? null : h("button", { class: "x", type: "button", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
+  const on = strip.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  $("tools").replaceChildren(S.settings.right_open ? h("button", { class: "ic", type: "button", "aria-label": "Hide the assistant", title: "Hide the assistant", onclick: () => { setting({ right_open: false }); draw(); } }, icon("right"))
+    : h("button", { class: "ask", type: "button", onclick: () => { setting({ right_open: true }); draw(); } }, "Ask Syami"));
+}
+function drawLeft() {
+  const o = S.overview, a = active();
+  const top = $("left").scrollTop;
+  $("left").replaceChildren(h("div", { class: "grip", "data-grip": "left" }),
+    h("div", { class: "brand" }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami"), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
+    h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => { S.draft = null; if (a) local("create", "New workspace"); else go("home"); } }, icon("plus"))),
+    ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active), onclick: () => w.active ? go("home") : guard(call("use_workspace", { workspace_id: w.id }).then(switched)) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
+      ...(w.active && a ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
+    h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History and undo", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History and undo")),
+      h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
+  $("left").scrollTop = top;
+}
+const toggleLeft = () => { setting({ left_open: !S.settings.left_open }); draw(); };
+function names(set) {
+  const box = h("div", { class: "fx" }, "…");
+  call("files_of", { set_id: set.id }).then(list => box.replaceChildren(...list.slice(0, 200).map(f => fileName(f.name)), ...(list.length > 200 ? [h("p", { class: "soft" }, "and " + num(list.length - 200) + " more")] : [])), error => { box.textContent = error.message; });
+  return box;
+}
+function drawContext() {
+  const t = tab(), sel = picked(t);
+  let inside;
+  if (S.attached.length) {
+    const all = new Set(S.attached.flatMap(a => a.ids)), sum = S.attached.reduce((n, a) => n + a.count, 0), open = S.attached.find(a => a.id === S.opened);
+    inside = [S.attached.map(a => h("div", { class: "chip" }, h("button", { type: "button", title: "Show the files", "aria-expanded": String(S.opened === a.id), onclick: () => { S.opened = S.opened === a.id ? null : a.id; drawContext(); } }, icon(a.whole ? "folder" : "task", 13), h("b", null, a.label), a.count === 1 ? null : h("span", null, files(a.count))),
+      h("button", { class: "x", type: "button", "aria-label": "Remove " + a.label, onclick: () => { S.attached = S.attached.filter(x => x !== a); drawContext(); } }, icon("x", 11)))),
+      S.attached.length > 1 ? h("p", { class: "sum" }, files(all.size) + " in all" + (sum > all.size ? ", " + num(sum - all.size) + " counted once" : "")) : null, open ? names(open) : null];
+  } else if (active()) {
+    const one = isList(t) && shown(t).length ? (sel.length ? [sel.length === 1 ? sel[0].name : "Selected in " + t.title, sel.length, () => attach(t, sel, false)] : [t.title, shown(t).length, () => attachTab(t)]) : null;
+    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one ? one[0] : t.kind === "preview" ? "This preview" : "All of " + active().name), one && one[1] > 1 ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, "Attach") : null);
+  }
+  $("context").replaceChildren(...(inside ? [h("div", { class: "cx" }, inside)] : []));
+  $("attach").setAttribute("aria-expanded", String(S.menu));
+  const ls = lists();
+  $("menu").replaceChildren(...(S.menu ? [h("div", { class: "pop" }, h("p", null, ls.length ? "Attach the files of an open tab" : "Open a search or a file type first. Its files can then be attached here."),
+    ls.map(x => h("button", { class: "it", type: "button", onclick: () => attachTab(x) }, icon(ICONS[x.kind]), h("span", null, x.title), h("small", null, files(shown(x).length)))))] : []));
+}
+function message(m) {
+  if (m.me) return h("div", { class: "msg me" }, h("p", null, m.text), (m.sets || []).map(s => [h("button", { class: "use", type: "button", title: "Show the files", "aria-expanded": String(m.open === s.id), onclick: () => { m.open = m.open === s.id ? null : s.id; drawRight(true); } }, icon(s.whole ? "folder" : "task", 13), h("b", null, s.label), h("span", null, files(s.count))),
+    m.open === s.id ? [names(s), h("button", { class: "lk", type: "button", onclick: () => addSet(s) }, "Attach again")] : null]), m.seen && !(m.sets || []).length ? h("div", { class: "use" }, icon("eye", 13), h("b", null, m.seen.label)) : null);
+  const boxed = /\S {3,}\S/.test(m.text || "");
+  return h("div", { class: "msg sy" + (m.error ? " err" : "") }, m.text ? h("p", { class: boxed ? "mono" : "" }, m.text) : null,
+    m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
+    m.which ? m.which.options.map(o => h("button", { class: "ref", type: "button", disabled: S.busy > 0, onclick: () => { S.log.push({ me: true, text: "Use " + o.label, sets: [o] }); turn(call("choose", { which_id: m.which.id, set_id: o.id })); } }, icon("folder"), h("span", null, o.label), h("small", null, files(o.count)))) : null,
+    m.choices && m.choices.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.choices.map((c, i) => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(/^(yes|no)$/.test(c) ? c : String(i + 1)) }, c))) : null);
+}
+const reference = o => { const here = S.tabs.some(t => t.id === o.id); return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, here ? o.count ? files(o.count) : "Open" : "Closed")); };
+function drawRight(keep) {
+  const log = $("log"), end = keep ? null : log.scrollHeight - log.scrollTop - log.clientHeight < 80, top = log.scrollTop;
+  log.replaceChildren(...(S.log.length ? S.log.map(message) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show a preview before anything changes." : "Create a workspace first. Then you can ask about your files here."))]));
+  log.scrollTop = end ? log.scrollHeight : top;
+  $("send").disabled = S.busy > 0;
+  drawContext();
+  drawStatus();
+}
+function drawStatus() {
+  $("doing").textContent = S.working || (S.busy ? "Working on it…" : "");
+  const a = active();
+  $("bar").replaceChildren(h("span", null, a ? a.name + ", " + files(a.files) : "No workspace yet"), h("span", null, S.status.text || ""), h("span", null, "Everything stays on this computer"));
+  const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
+}
+function draw() {
+  const t = tab(), view = $("view"), top = view.scrollTop, row = view.contains(document.activeElement) && document.activeElement.dataset.at, typing = document.activeElement && document.activeElement.id === "q" ? $("q") : null, was = typing && { v: typing.value, a: typing.selectionStart, b: typing.selectionEnd };
+  look();
+  drawTabs();
+  drawLeft();
+  view.replaceChildren(...[VIEWS[t.kind](t)].flat(4).filter(c => c !== null && c !== undefined && c !== false));
+  view.scrollTop = top;
+  if (t.paint && isList(t) && view.querySelector(".body")) t.paint(true);
+  if (row) { const again = view.querySelector(`[data-at="${row}"]`); if (again) again.focus({ preventScroll: true }); }
+  if (was && $("q")) { const q = $("q"); q.value = was.v; q.focus({ preventScroll: true }); q.setSelectionRange(was.a, was.b); }
+  document.title = t === HOME ? "Syami" : t.title + " - Syami";
+  drawRight();
+}
+
+// ---------- the dragon and the words beside it
+const DOING = { searching: ["look", "Searching…"], interpreting: ["curious", "Reading your message…"], working: ["work", "Working on it…"], file_operation: ["work", "Changing files…"], starting: ["curious", "Starting…"] };
+let calm;
+function activity(name) {
+  const now = DOING[name];
+  if (now) { S.working = now[1]; $("dragon").dataset.state = now[0]; clearTimeout(calm); }
+  else if (name === "error") { S.working = ""; mood("away"); }  // never beside bad news
+  else if (!S.busy) { S.working = ""; mood(); }
+  drawStatus();
+}
+function mood(state) {
+  S.working = "";
+  clearTimeout(calm);
+  $("dragon").dataset.state = state || "idle";
+  calm = setTimeout(() => { $("dragon").dataset.state = "idle"; calm = setTimeout(() => { $("dragon").dataset.state = "sleep"; }, 300000); }, 4000);
+}
+
+// ---------- dragging files and tabs to the chat
+const DRAG = "application/x-syami";
+let dragged = null;
+function drag(e, t, rows, whole) { dragged = { t, rows, whole }; e.dataTransfer.setData(DRAG, "files"); e.dataTransfer.effectAllowed = "copy"; }
+for (const kind of ["dragover", "drop", "dragend"]) document.addEventListener(kind, e => {
+  const over = dragged && e.target instanceof Element && e.target.closest("#right");
+  $("composer").classList.toggle("drop", !!over && kind === "dragover");
+  if (kind !== "dragend") { e.preventDefault(); if (!over) e.dataTransfer.dropEffect = "none"; }  // a file from Explorer must not replace this page
+  if (kind === "drop" && over) { const d = dragged; dragged = null; if (d.whole) attachTab(d.t); else attach(d.t, d.rows, false); }
+  if (kind === "dragend") dragged = null;
+});
+
+// ---------- keyboard, resizing, start
+document.addEventListener("keydown", e => {
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey && !e.altKey) {
+    if (key === "k") { e.preventDefault(); focusSearch(); }
+    else if (key === "j") { e.preventDefault(); if (!S.settings.right_open) { setting({ right_open: true }); draw(); } $("say").focus(); }
+    else if (key === "b") { e.preventDefault(); toggleLeft(); }
+    else if (key === "w") { e.preventDefault(); if (S.on !== "home") close(S.on); }
+    else if (key === "a" && !e.target.closest("input,textarea,[data-at]")) { e.preventDefault(); if (isList(tab()) && $("picked")) selectAll(tab()); }
+    else if (key === "tab") { e.preventDefault(); const all = ["home", ...S.tabs.map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
+    else if (["o", "p", "s", "n", "t", "u", "r", "h", "d", "g", "f"].includes(key)) e.preventDefault();  // the browser's own; here they would leave the page
+  } else if (key === "f5" || (e.altKey && (key === "arrowleft" || key === "arrowright"))) e.preventDefault();
+  else if (key === "escape" && S.menu) { S.menu = false; drawContext(); $("attach").focus(); }
+});
+document.addEventListener("contextmenu", e => { if (!(e.target instanceof Element && e.target.closest("input,textarea"))) e.preventDefault(); });
+document.addEventListener("pointerdown", e => {
+  if (S.menu && !e.target.closest("#composer")) { S.menu = false; drawContext(); }
+  const grip = e.target.closest("[data-grip]");
+  if (!grip) return;
+  e.preventDefault();
+  const side = grip.dataset.grip, key = side + "_width", [low, high] = side === "left" ? [180, 360] : [320, 560];
+  const move = m => { S.settings[key] = Math.round(Math.min(high, Math.max(low, side === "left" ? m.clientX : innerWidth - m.clientX))); look(); };
+  const up = () => { document.removeEventListener("pointermove", move); setting({ [key]: S.settings[key] }); };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up, { once: true });
+});
+$("view").addEventListener("scroll", () => { const t = tab(); if (t.paint && isList(t)) t.paint(false); }, { passive: true });
+$("chat").addEventListener("submit", e => { e.preventDefault(); send($("say").value); });
+$("say").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
+$("attach").addEventListener("click", () => { S.menu = !S.menu; drawContext(); });
+$("fresh").addEventListener("click", () => { S.log = []; S.attached = []; drawRight(); });
+addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isList(t)) t.paint(true); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
+$("attach").append(icon("plus", 14), "Attach");
+$("send").append(icon("send"));
+$("fresh").append(icon("plus"));
+$("fresh").setAttribute("aria-label", "Clear this conversation");
+$("fresh").title = "Clear this conversation";
+{
+  const layer = name => h("img", { class: name, src: "assets/dragon-" + name + ".png", alt: "", draggable: "false" });
+  $("dragon").append(...["shadow", "tail", "lw", "rw", "body"].map(layer), h("div", { class: "hd" }, ["head", "closed", "happy"].map(layer)), layer("flame"));
+  $("dragon").dataset.state = "idle";
+}
+
+let polling;
+async function poll() {
+  clearTimeout(polling);
+  try {
+    const before = S.status, now = await call("status");
+    S.status = now;
+    for (const text of now.notices || []) S.log.push({ text });
+    if (now.notices && now.notices.length) drawRight(); else drawStatus();
+    if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready)) { S.overview = await call("overview"); findThemes(); if (tab().kind === "home" && active()) draw(); else { drawLeft(); drawStatus(); } }
+  } catch { /* tried again below */ }
+  polling = setTimeout(poll, S.status.stage === "ready" ? 5000 : 2500);
+}
+async function boot() {
+  try {
+    const first = await call("start");
+    S.settings = first.settings;
+    S.overview = first.overview;
+    S.status = first.status;
+    for (const text of first.status.notices || []) S.log.push({ text });
+    draw();
+    findThemes();
+    polling = setTimeout(poll, 2500);
+  } catch (error) { toast(error.message); }
+}
+if (window.syamiSend) boot();

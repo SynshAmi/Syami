@@ -2810,6 +2810,86 @@ class SessionCoordinator:
         return self._run_search(latest.search_text, latest.answers, True, latest.handle,
                                 everywhere=latest.everywhere, workspace_id=latest.workspace_id)
 
+    # --- explicit file sets and previews, for interfaces that show several lists at once ------------------------
+
+    def fixed_set(self, label: str, document_ids: Sequence[int]) -> ResultSet | Message:
+        """A complete handle over exactly these files, in this order: what "these" means next. For files the user
+        picked by hand or attached; nothing is added to them or left out silently. A Message when one of them is no
+        longer in the index, or no workspace is active."""
+        from syami.application.tasks.duplicates import Candidate
+        from syami.infrastructure.database.db import get_connection
+
+        scope = self._scope(False)
+        if scope is None:
+            return Message("no_folders")
+        wanted = tuple(dict.fromkeys(document_ids))
+        rows: dict[int, Any] = {}
+        connection = get_connection(self.db_path)
+        try:
+            for start in range(0, len(wanted), 500):
+                part = wanted[start:start + 500]
+                rows.update({row["id"]: row for row in connection.execute(
+                    "SELECT id, path, display_path, size, modified_at FROM documents WHERE deleted_at IS NULL "
+                    f"AND id IN ({','.join('?' * len(part))})", part)})
+        finally:
+            connection.close()
+        gone = len(wanted) - len(rows)
+        if gone:
+            return Message("reference_problem", {
+                "message": f"{gone} of these {len(wanted)} files {'is' if gone == 1 else 'are'} no longer where Syami "
+                           "found them. Pick the files again.", "code": "stale_item"}, error=True)
+        return self._complete_set(label, [Candidate(i, rows[i]["display_path"] or rows[i]["path"], rows[i]["size"] or 0,
+                                                    rows[i]["modified_at"] or 0.0) for i in wanted], scope)
+
+    def focus(self, result_set: ResultSet) -> None:
+        """Make a result set shown earlier the one "these" and plain numbers refer to, under its own handle, also
+        when it is older than the sets kept."""
+        with self._lock:
+            self._result_sets = [s for s in self._result_sets if s.handle != result_set.handle] + [result_set]
+            del self._result_sets[:-MAX_RESULT_SETS]
+
+    @property
+    def last_handle_number(self) -> int:
+        """The number of the newest handle ("R7" -> 7), 0 before the first."""
+        with self._lock:
+            return self._next_handle - 1
+
+    def left_out_numbers(self, result_set: ResultSet) -> list[int]:
+        """The numbers of a set shown earlier that an exclusion leaves out now."""
+        return self._left_out_of(result_set, range(1, len(result_set.items) + 1))
+
+    def vector_store(self) -> Any:
+        """The active index's vectors, for reading; None before there are any."""
+        return self._active_store()
+
+    def is_waiting(self, result_set: ResultSet) -> bool:
+        """Whether this search's question is the one an answer would go to."""
+        with self._lock:
+            return self._pending is not None and self._pending.handle == result_set.handle
+
+    def needs_files(self, text: str) -> bool:
+        """Whether an instruction names its files only by pointing ("these", "it", "1-3"), so what it acts on depends
+        on the lists on screen. False when it gives paths or describes the files itself."""
+        from syami.application.session.router import refers_back
+        from syami.application.tasks.syntax import ParsedTask, ScopedTask, parse_scoped, parse_task, task_body
+
+        if self._PRONOUN.match(task_body(text)):
+            return True
+        if isinstance(parse_scoped(text, self._places()), ScopedTask):
+            return False
+        parsed = parse_task(text, self._places())
+        if isinstance(parsed, ParsedTask):
+            return parsed.reference is not None and not parsed.paths
+        return refers_back(text)  # incomplete ("move these"): what is missing is asked after the files are known
+
+    def approve_task(self, pending) -> Outcome:
+        """The user's yes to this one preview, wherever the conversation went since. It is revalidated like any
+        approval: a plan that no longer matches the disk runs nothing and comes back as a new preview."""
+        with self._lock:
+            self._task_question = self._paused_question = self._paused_confirm = None
+            self._confirm = ("task", pending)
+        return self.handle(Request(RequestKind.APPROVE, Source.COMMAND, "yes"))
+
     # --- commands --------------------------------------------------------------------------------
 
     def _command(self, name: str, args: tuple[str, ...], raw: str = "", *, allow_fallback: bool = True) -> Outcome:

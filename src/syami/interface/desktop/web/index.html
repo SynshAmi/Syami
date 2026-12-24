@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:; font-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syami</title>
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="lf" id="left" aria-label="Workspaces"></aside>
+  <main class="md">
+    <div class="strip">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Open tabs"></div>
+      <div class="tools" id="tools"></div>
+    </div>
+    <div class="vw" id="view" tabindex="-1"></div>
+  </main>
+  <aside class="rt" id="right" aria-label="Ask Syami">
+    <div class="grip" data-grip="right"></div>
+    <div class="top"><h2>Ask Syami</h2><button class="ic" id="fresh" type="button"></button></div>
+    <div class="out" id="log" role="log" aria-live="polite"></div>
+    <div class="stat"><p id="doing" role="status"></p><div class="dragon" id="dragon" aria-hidden="true"></div></div>
+    <div class="cmp" id="composer">
+      <div id="menu"></div>
+      <div id="context"></div>
+      <form id="chat">
+        <textarea id="say" rows="2" aria-label="Ask a question or give a task" placeholder="Ask a question or give a task" spellcheck="false" autocomplete="off" maxlength="4000"></textarea>
+        <div class="cr"><button class="bt" type="button" id="attach" aria-expanded="false"></button><button class="send" id="send" type="submit" aria-label="Send"></button></div>
+      </form>
+    </div>
+  </aside>
+  <footer class="sb" id="bar"></footer>
+</div>
+<div id="toast" role="alert"></div>
+<script src="app.js"></script>
+</body>
+</html>

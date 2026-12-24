@@ -1,0 +1,807 @@
+"""One desktop session over one `SessionCoordinator`: its tabs, attachments and previews, as plain data.
+
+The coordinator searches, reads instructions, plans, checks, runs and undoes; nothing of that is repeated here. This
+module only decides **which files the user is pointing at**, because a window shows several lists at once and a
+terminal shows one:
+
+1. files attached to the message (fixed lists: they never follow the tab they came from);
+2. else the files selected in the open tab;
+3. else, for a question, the list in the open tab;
+4. else, for a change, the open tab only when it is the one list open and a complete one. Otherwise Syami asks.
+
+A change never acts on a list the user did not point at: `_checked` refuses every preview whose files came from a
+result set other than the one bound to this message or named in it ("R2"), however the words were read.
+
+A preview is approved by its own token, so a yes can only ever approve the plan on screen.
+
+Calls that take a turn must not overlap (`bridge.py` runs them on one thread). `status`, `overview` and the settings
+only read and may be called meanwhile.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+import logging
+import os
+import re
+import threading
+from typing import Any
+
+from syami.application import overview as files
+from syami.application import themes as grouping
+from syami.application.overview import FileRef
+from syami.application.session.coordinator import (
+    CleanupOutcome, DuplicatesOutcome, ExclusionsOutcome, HistoryOutcome, Message, OpenOutcome, Quit,
+    RemoveWorkspacePreview, ResultSet, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
+    TaskReportOutcome, match_count)
+from syami.application.session.router import refers_back, route
+from syami.application.workspaces import active_workspace
+from syami.domain.request import Request, RequestKind, Source
+from syami.interface.console import safe_text
+from syami.interface.desktop import present, settings
+from syami.interface.progress import describe
+
+logger = logging.getLogger(__name__)
+
+_HANDLE = re.compile(r"\br\d+\b", re.I)
+_NUMBERED = re.compile(r"\b(?:\d+|first|second|third|fourth|fifth|last|top)\b", re.I)
+_DESTINATION = re.compile(r"\"[^\"]*\"|\s(?:to|into|in|as|with)\s.*$", re.I)  # digits there number no files
+HELP = """Search for files in the box in the centre. Ask me here about what is in them, or tell me what to do with them:
+
+"which of these mention GPS?"
+"move these to Research"
+"rename these with prefix old_"
+"find duplicates"
+"undo"
+
+Attach a list, or select files, to say which ones. I always show a preview first, and only your yes runs it."""
+_YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
+
+
+class DesktopError(Exception):
+    """Something the user should read; its text is shown as it is."""
+
+
+@dataclass
+class View:
+    """One tab. `result_set` for a list, `pending` for a preview that waits for an answer."""
+    id: str
+    kind: str  # search | list | preview | report
+    key: str  # what reopening looks for
+    title: str
+    workspace_id: int | None
+    result_set: ResultSet | None = None
+    data: dict[str, Any] = field(default_factory=dict)
+    pending: Any = None  # tasks.service.PendingTask
+
+    @property
+    def is_list(self) -> bool:
+        return self.result_set is not None
+
+
+@dataclass(frozen=True)
+class FileSet:
+    """Files fixed at the moment the user pointed at them."""
+    id: str
+    label: str
+    files: tuple[FileRef, ...]
+    view: str | None = None  # the tab it came from
+    whole: bool = False  # the tab's list, not files picked from it
+
+
+@dataclass(frozen=True)
+class _Bound:
+    """The files one message is about."""
+    sets: tuple[FileSet, ...]
+    result_set: ResultSet
+    how: str  # attached | selected | open
+
+
+@dataclass(frozen=True)
+class _Which:
+    """A change whose files are not settled: the instruction waits for the user's choice of list."""
+    id: str
+    text: str
+    options: tuple[FileSet, ...]
+
+
+class DesktopSession:
+    def __init__(self, coordinator: SessionCoordinator, *, pick_folder: Callable[[str], str | None] | None = None):
+        self.coordinator = coordinator
+        self._pick = pick_folder
+        self._views: dict[str, View] = {}
+        self._sets: dict[str, FileSet] = {}
+        self._count = 0
+        self._started = False
+        self._lock = threading.RLock()  # views and sets are also read by `status` and `overview`
+        self._which: _Which | None = None
+        self._asking = False  # Syami asked for one missing part of a change ("where to?")
+        self._question: _Bound | None = None  # and the files that change is about
+        self._themes: tuple[Any, tuple[grouping.Theme, ...]] | None = None  # what they were found from, and them
+        self._theme_names: dict[str, str] = {}
+        self._risky: tuple[str, str] | None = None  # (token, "R2.3") waiting for its own yes
+
+    # --- lifecycle ------------------------------------------------------------------------------------------------
+
+    def start(self) -> dict[str, Any]:
+        """The first view of everything. Called again when the page loads (again): its tabs start empty then."""
+        if not self._started:
+            self._started = True
+            self.coordinator.start()
+        with self._lock:
+            self._views.clear()
+        return {"settings": settings.load(), "overview": self.overview(), "status": self.status()}
+
+    def close(self, timeout: float = 30.0) -> bool:
+        return self.coordinator.shutdown(timeout)
+
+    # --- reading: safe during a turn --------------------------------------------------------------------------------
+
+    @property
+    def _db(self):
+        return self.coordinator.db_path
+
+    def overview(self) -> dict[str, Any]:
+        summaries = self.coordinator.workspace_summaries()
+        data: dict[str, Any] = {"workspaces": [{"id": s.workspace.id, "name": safe_text(s.workspace.name),
+                                                "files": s.documents, "active": s.active} for s in summaries],
+                                "active": None}
+        start = self.coordinator.workspace_start(True)
+        if start is None:
+            return data
+        coverage = start.progress.coverage
+        data["active"] = {
+            "id": start.workspace.id, "name": safe_text(start.workspace.name), "files": start.progress.files,
+            "searchable": coverage.get("content", 0), "waiting": coverage.get("waiting", 0),
+            "folders": [{"path": safe_text(f.path), "name": safe_text(os.path.basename(f.path.rstrip("\\/")) or f.path)}
+                        for f in start.progress.folders],
+            "groups": [{"key": g.key, "title": g.title, "files": g.files}
+                       for g in files.type_groups(self._db, start.workspace)]}
+        return data
+
+    def status(self) -> dict[str, Any]:
+        """What Syami is doing with the files now; read every few seconds."""
+        start = self.coordinator.workspace_start(True)
+        stage, line = describe(start)
+        progress = start.progress if start is not None else None
+        waiting = progress.coverage.get("waiting", 0) if progress is not None else 0
+        total = progress.files if progress is not None else 0
+        return {"stage": stage, "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
+                "indexing": self.coordinator.closing_state() == "indexing",
+                "notices": [present.words(n) for n in self.coordinator.notices() if n.code != "no_folders"]}
+
+    def settings(self, changes: dict[str, Any] | None = None) -> dict[str, Any]:
+        return settings.save(changes) if changes else settings.load()
+
+    # --- tabs -------------------------------------------------------------------------------------------------------
+
+    def _new_id(self, prefix: str) -> str:
+        with self._lock:
+            self._count += 1
+            return f"{prefix}{self._count}"
+
+    def _active_id(self) -> int | None:
+        active = active_workspace(self._db)
+        return active.id if active is not None else None
+
+    def _open_as(self, kind: str, key: str) -> View | None:
+        workspace = self._active_id()
+        with self._lock:
+            return next((v for v in self._views.values() if v.kind == kind and v.key == key
+                         and v.workspace_id == workspace), None)
+
+    def _add(self, view: View) -> View:
+        with self._lock:
+            self._views[view.id] = view
+        return view
+
+    def _view(self, view_id: str) -> View:
+        with self._lock:
+            view = self._views.get(view_id)
+        if view is None:
+            raise DesktopError("That tab is closed.")
+        return view
+
+    def _left_out(self, result_set: ResultSet) -> list[int]:
+        """The numbers an exclusion leaves out now, whenever the list was made."""
+        return self.coordinator.left_out_numbers(result_set)
+
+    def show(self, view_id: str) -> dict[str, Any]:
+        """A tab's contents as they may be shown now."""
+        view = self._view(view_id)
+        out: dict[str, Any] = {"id": view.id, "kind": view.kind, "title": safe_text(view.title), **view.data}
+        if view.result_set is not None:
+            start = self.coordinator.workspace_start(True)
+            roots = tuple(f.path for f in start.progress.folders) if start is not None else ()
+            left_out = self._left_out(view.result_set)
+            out |= {"handle": view.result_set.handle, "rows": present.rows(view.result_set, roots, left_out)}
+            if view.kind == "search":
+                hidden = sum(1 for number in left_out if number <= out["matches"])
+                out["matches"] -= hidden  # the matches come first
+                if 1 in left_out:
+                    out["passage"] = ""  # the best match's own words
+        return out
+
+    def close_view(self, view_id: str) -> None:
+        with self._lock:
+            self._views.pop(view_id, None)
+
+    def _list_view(self, outcome: SearchOutcome, title: str | None = None, key: str | None = None) -> View:
+        result_set = outcome.result_set
+        kind = "search" if result_set.kind != "complete" else "list"
+        title = title or result_set.derivation or result_set.search_text
+        existing = self._open_as(kind, key) if key else None
+        view = existing or View(self._new_id("v"), kind, key or result_set.handle, title, self._active_id())
+        view.title, view.result_set, view.data = title, result_set, present.search(outcome)
+        return self._add(view)
+
+    # --- turns -------------------------------------------------------------------------------------------------------
+
+    def _handle(self, request: Request) -> Any:
+        self._risky = None  # a warning is answered at once or not at all
+        return self.coordinator.handle(request)
+
+    def _command(self, name: str, *args: str) -> Any:
+        return self._handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join((name, *args)), command=name, args=args))
+
+    def search(self, text: str, everywhere: bool = False, again: bool = False) -> dict[str, Any]:
+        """The search field: always a search, never an instruction. The same words return to their open tab."""
+        text = " ".join(text.split())
+        if not text:
+            raise DesktopError("Type what you remember about the file.")
+        key = f"{'all:' if everywhere else ''}{text.casefold()}"
+        open_already = self._open_as("search", key) or self._open_as("list", key)
+        if open_already is not None and not again:
+            return self.show(open_already.id)
+        outcome = self._handle(Request(RequestKind.SEARCH, Source.COMMAND, text, search_text=text, everywhere=everywhere))
+        if self._asking:  # the search field is not a reply to what the assistant asked
+            self._command("resume_task")
+        if not isinstance(outcome, SearchOutcome):
+            raise DesktopError(present.words(outcome))
+        if open_already is not None and (outcome.result_set.kind == "complete") != (open_already.kind == "list"):
+            self.close_view(open_already.id)
+        return self.show(self._list_view(outcome, text, key).id)
+
+    def answer(self, view_id: str, numbers: Sequence[int]) -> dict[str, Any]:
+        """The choices for the question a search asked, in its own tab."""
+        view = self._view(view_id)
+        if view.result_set is None or not self.coordinator.is_waiting(view.result_set):
+            raise DesktopError("That question is no longer open. Search again.")
+        outcome = self._handle(Request(RequestKind.ANSWER, Source.COMMAND, " ".join(map(str, numbers)),
+                                       answers=tuple(int(n) for n in numbers)))
+        return self._replace_list(view, outcome)
+
+    def broader(self, view_id: str) -> dict[str, Any]:
+        view = self._view(view_id)
+        if view.result_set is None:
+            raise DesktopError("Only a search can be widened.")
+        self.coordinator.focus(view.result_set)
+        return self._replace_list(view, self._command("broader"))
+
+    def _replace_list(self, view: View, outcome: Any) -> dict[str, Any]:
+        if not isinstance(outcome, SearchOutcome):
+            raise DesktopError(present.words(outcome))
+        view.result_set, view.data = outcome.result_set, present.search(outcome)
+        view.kind = "search" if outcome.result_set.kind != "complete" else "list"
+        return self.show(view.id)
+
+    def group(self, key: str) -> dict[str, Any]:
+        """Every file of one kind in the workspace, made anew each time it is opened."""
+        title, workspace = files.group_title(key), active_workspace(self._db)
+        if title is None or workspace is None:
+            raise DesktopError("There is no such group.")
+        return self._complete(title, f"group:{key}", files.files_in_group(self._db, workspace, key))
+
+    def folder(self, path: str) -> dict[str, Any]:
+        """Every file in one of the workspace's folders."""
+        workspace = active_workspace(self._db)
+        root = next((r for r in workspace.roots if r.path == path), None) if workspace is not None else None
+        if workspace is None or root is None:
+            raise DesktopError("That folder is not in this workspace.")
+        title = os.path.basename(path.rstrip("\\/")) or path
+        return self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path))
+
+    def _complete(self, title: str, key: str, document_ids: Sequence[int]) -> dict[str, Any]:
+        made = self.coordinator.fixed_set(title, document_ids)
+        if isinstance(made, Message):
+            raise DesktopError(present.words(made))
+        return self.show(self._list_view(SearchOutcome(made), title, key).id)
+
+    # --- themes: a guess to look around with; nothing else reads them ----------------------------------------------------
+
+    def themes(self, named: bool = False) -> dict[str, Any]:
+        """The active workspace's themes (`application/themes.py`), found again when its readable files changed. Files
+        left out or gone since are never in one, whenever it was found. `named` also asks the language model for the
+        names still missing, which may first have to load; without it the words the files share stand in."""
+        workspace = active_workspace(self._db)
+        if workspace is None or not settings.load()["themes"]:
+            return {"themes": [], "hidden": 0}
+        state = files.content_state(self._db, workspace)
+        if self._themes is None or self._themes[0] != state:
+            self._themes = (state, grouping.find_themes(self._db, workspace, self.coordinator.vector_store()))
+        found = self._themes[1]
+        now = files.file_refs(self._db, [i for t in found for i in t.documents], workspace)
+        hidden, shown, away = settings.hidden_themes(), [], 0
+        for theme in found:
+            live = [i for i in theme.documents if i in now]
+            if len(live) < grouping.MIN_ITEMS:
+                continue
+            if any(_alike(live, group) for group in hidden):
+                away += 1
+                continue
+            key = grouping.key_of(theme.documents)
+            samples = [os.path.basename(now[i].path) for i in live[:6]]
+            words = ", ".join(theme.words)
+            shown.append({"key": key, "name": safe_text(self._theme_name(key, samples, named) or words or samples[0]),
+                          "words": safe_text(words), "files": len(live), "samples": [safe_text(s) for s in samples[:3]]})
+        if len(shown) + away < grouping.MIN_THEMES:
+            return {"themes": [], "hidden": 0}
+        return {"themes": shown, "hidden": away}
+
+    def _theme_name(self, key: str, samples: list[str], ask: bool) -> str | None:
+        """A name from the local language model, given these file names only; None without the model."""
+        if key not in self._theme_names:
+            llm = self.coordinator.llm
+            if not ask or not llm.usable() or llm.low_memory_machine():  # never worth loading a model on a small machine
+                return None
+            try:
+                self._theme_names[key] = grouping.name_from_filenames(self.coordinator.llm.chat, samples) or ""
+            except Exception as error:  # the words stand in; asked again next time
+                logger.warning("A theme could not be named (%s).", type(error).__name__)
+                return None
+        return self._theme_names[key] or None
+
+    def _theme(self, key: str) -> grouping.Theme:
+        found = self._themes[1] if self._themes is not None else ()
+        theme = next((t for t in found if grouping.key_of(t.documents) == key), None)
+        if theme is None:
+            raise DesktopError("That theme has changed. Look at the overview again.")
+        return theme
+
+    def theme(self, key: str) -> dict[str, Any]:
+        """A theme's files as an ordinary list."""
+        theme, workspace = self._theme(key), active_workspace(self._db)
+        assert workspace is not None
+        now = files.file_refs(self._db, theme.documents, workspace)
+        title = self._theme_names.get(key) or ", ".join(theme.words) or "Theme"
+        view = self._complete(title, f"theme:{key}", [i for i in theme.documents if i in now])
+        self._view(view["id"]).data["theme"] = True
+        return self.show(view["id"])
+
+    def hide_theme(self, key: str) -> None:
+        """Hidden until shown again, also after its files change a little."""
+        settings.hidden_themes([*settings.hidden_themes(), list(self._theme(key).documents)][-50:])
+
+    def show_themes_again(self) -> None:
+        settings.hidden_themes([])
+
+    # --- pointing at files --------------------------------------------------------------------------------------------
+
+    def attach(self, view_id: str, document_ids: Sequence[int], whole: bool = False) -> dict[str, Any]:
+        """Fix these files of a tab as a set. Only files the tab lists, and none that are left out, can be attached."""
+        return self._set_data(self._fix(self._view(view_id), document_ids, whole))
+
+    def _fix(self, view: View, document_ids: Sequence[int], whole: bool) -> FileSet:
+        if view.result_set is None:
+            raise DesktopError("This tab has no list of files to attach.")
+        hidden = set(self._left_out(view.result_set))
+        listed = {r.document_id for n, r in enumerate(view.result_set.items, 1) if n not in hidden}
+        wanted = tuple(dict.fromkeys(int(i) for i in document_ids))
+        if not wanted:
+            raise DesktopError("Pick at least one file.")
+        now = files.file_refs(self._db, wanted)
+        if any(i not in listed or i not in now for i in wanted):
+            raise DesktopError("Some of those files are no longer in this list. Search again, then attach them.")
+        label = view.title if whole else os.path.basename(now[wanted[0]].path) if len(wanted) == 1 \
+            else f"{len(wanted)} picked from {view.title}"
+        made = FileSet(self._new_id("s"), label, tuple(now[i] for i in wanted), view.id, whole)
+        with self._lock:
+            self._sets[made.id] = made
+        return made
+
+    @staticmethod
+    def _set_data(made: FileSet) -> dict[str, Any]:
+        return {"id": made.id, "label": safe_text(made.label), "count": len(made.files), "view": made.view,
+                "whole": made.whole, "ids": [f.document_id for f in made.files]}
+
+    def files_of(self, set_id: str) -> list[dict[str, str]]:
+        """The names behind an attachment, as they were when it was made."""
+        return [{"name": safe_text(os.path.basename(f.path)), "path": safe_text(f.path)} for f in self._set(set_id).files]
+
+    def _set(self, set_id: str) -> FileSet:
+        with self._lock:
+            made = self._sets.get(set_id)
+        if made is None:
+            raise DesktopError("That attachment is no longer available. Attach the files again.")
+        return made
+
+    def _bind(self, sets: Sequence[FileSet], how: str) -> _Bound:
+        """The union of these sets, each file once, as what "these" means. A file that is not the one the user
+        pointed at any more stops the message: it is never dropped or swapped silently."""
+        wanted = {f.document_id: f for made in sets for f in made.files}
+        now = files.file_refs(self._db, wanted)
+        changed = [f for i, f in wanted.items() if i not in now or now[i].file_id != f.file_id]
+        if changed:
+            names = ", ".join(os.path.basename(f.path) for f in changed[:3]) + (" and others" if len(changed) > 3 else "")
+            raise DesktopError(f"{names} changed or went away since you picked {'it' if len(changed) == 1 else 'them'}. "
+                               "Nothing was done. Attach the files again.")
+        label = sets[0].label if len(sets) == 1 else f"{len(wanted)} attached files"
+        made = self.coordinator.fixed_set(label, tuple(wanted))
+        if isinstance(made, Message):
+            raise DesktopError(present.words(made))
+        return _Bound(tuple(sets), made, how)
+
+    # --- the assistant ------------------------------------------------------------------------------------------------
+
+    def ask(self, text: str, attached: Sequence[str] = (), selected: Sequence[int] = (), active: str | None = None,
+            lists: Sequence[str] = ()) -> dict[str, Any]:
+        """One message. `attached`: set ids; `selected`: files picked in the open tab; `active`: the open tab;
+        `lists`: the list tabs open, in order."""
+        text = text.strip()
+        if not text:
+            raise DesktopError("Type a question or an instruction.")
+        self._which = None
+        with self._lock:
+            tab = self._views.get(active) if active else None
+        reply = self._yes_or_no(text, tab)
+        if reply is not None:
+            return reply
+        if self._asking and not attached:
+            answer = self.coordinator.route(text)
+            if answer is not None and answer.kind is RequestKind.ANSWER:
+                return self._continue(text)
+        self._asking, self._question = False, None
+        if attached:
+            return self._send(text, self._bind([self._set(i) for i in attached], "attached"))
+        if selected and tab is not None and tab.is_list:
+            return self._send(text, self._bind([self._fix(tab, selected, False)], "selected"))
+        request = self.coordinator.route(text)
+        if request is None:
+            raise DesktopError("Type a question or an instruction.")
+        named = _HANDLE.search(text) is not None
+        if request.kind is RequestKind.TASK and not named and self.coordinator.needs_files(text):
+            return self._unattached_change(text, tab, lists)
+        if tab is not None and tab.result_set is not None and not named:
+            self.coordinator.focus(tab.result_set)  # a question follows the open tab; `_checked` guards changes
+        return self._send(text, None, tab, lists)
+
+    def _unattached_change(self, text: str, tab: View | None, lists: Sequence[str]) -> dict[str, Any]:
+        """A change to "these" with nothing attached or selected: settled only by the one open list, when its
+        members are defined (a complete list) or picked by number."""
+        with self._lock:
+            open_lists = [v for i in lists if (v := self._views.get(i)) is not None and v.is_list]
+        if len(open_lists) == 1 and tab is open_lists[0] and tab.result_set is not None:
+            if tab.result_set.kind == "complete" or _NUMBERED.search(_DESTINATION.sub("", text)):
+                self.coordinator.focus(tab.result_set)
+                return self._send(text, _Bound((), tab.result_set, "open"))
+        return self._ask_which(text, tab, open_lists)
+
+    def _ask_which(self, text: str, tab: View | None, open_lists: Sequence[View]) -> dict[str, Any]:
+        options = []
+        for view in sorted(open_lists, key=lambda v: v is not tab):  # the open one first
+            shown = self._shown_ids(view)
+            if shown:
+                options.append(self._fix(view, shown, True))
+        if not options:
+            return _reply("Which files do you mean? Search for them or open a file type, then attach the ones you want.")
+        self._which = _Which(self._new_id("q"), text, tuple(options))
+        return {**_reply("Which files do you mean?"),
+                "which": {"id": self._which.id, "options": [self._set_data(o) for o in options]}}
+
+    def _shown_ids(self, view: View) -> list[int]:
+        """The files a tab stands for: a search's matches (not the weaker files after them), or the whole list."""
+        assert view.result_set is not None
+        hidden = set(self._left_out(view.result_set))
+        end = match_count(view.result_set.response) if view.kind == "search" else len(view.result_set.items)
+        return [r.document_id for n, r in enumerate(view.result_set.items[:end], 1) if n not in hidden]
+
+    def choose(self, which_id: str, set_id: str) -> dict[str, Any]:
+        """The list the user meant: the instruction that waited runs on it, as if it had been attached."""
+        waiting = self._which
+        if waiting is None or waiting.id != which_id or set_id not in [o.id for o in waiting.options]:
+            raise DesktopError("That question is no longer open. Give the instruction again.")
+        self._which = None
+        return self._send(waiting.text, self._bind([self._set(set_id)], "attached"))
+
+    def _continue(self, text: str) -> dict[str, Any]:
+        """A reply to a question about a change: about the same files as the change, whatever was opened since."""
+        bound, self._question, self._asking = self._question, None, False
+        if bound is not None and bound.sets:
+            bound = self._bind(bound.sets, bound.how)  # checked again, and "these" once more
+        elif bound is not None:
+            self.coordinator.focus(bound.result_set)
+        return self._send(text, bound)
+
+    def _send(self, text: str, bound: _Bound | None, tab: View | None = None, lists: Sequence[str] = ()) -> dict[str, Any]:
+        on_screen = tab is not None and tab.pending is not None
+        if self.coordinator.pending_confirmation() == "task" and not on_screen:
+            self._drop_confirmation()  # "copy them instead" is about the preview on screen, never one behind it
+        before = self.coordinator.last_handle_number
+        request = self.coordinator.route(text)
+        if request is None:
+            raise DesktopError("Type a question or an instruction.")
+        outcome = self._handle(request)
+        if not self._checked(outcome, text, bound, tab, before):
+            self._drop_confirmation()
+            if bound is not None and bound.sets:
+                return _reply("Those words describe other files than the ones you "
+                              f"{'attached' if bound.how == 'attached' else 'selected'}. Say \"these\" to use them, or "
+                              "remove them and ask again. Nothing has changed.", True)
+            with self._lock:
+                open_lists = [v for i in lists if (v := self._views.get(i)) is not None and v.is_list]
+            return self._ask_which(text, tab, open_lists)
+        reply = self._reply_to(outcome, bound)
+        if bound is not None and bound.sets:
+            reply["used"] = {"how": bound.how, "sets": [self._set_data(s) for s in bound.sets],
+                             "count": len(bound.result_set.items)}
+        return reply
+
+    def _drop_confirmation(self) -> None:
+        self._handle(Request(RequestKind.REJECT, Source.COMMAND, "no"))
+
+    @staticmethod
+    def _checked(outcome: Any, text: str, bound: _Bound | None, tab: View | None, before: int) -> bool:
+        """Whether a preview's files are the ones the user pointed at. Paths named in the words are the user's own; a
+        result set must be this message's, named in it ("R2"), the one of the preview on screen (a correction to it),
+        or, with nothing attached or selected, a complete list just made from the words themselves."""
+        if not isinstance(outcome, TaskPreviewOutcome):
+            return True
+        selection = outcome.pending.spec.selection
+        if selection is None or selection.source != "handle" or selection.handle is None:
+            return True
+        handle = selection.handle
+        if re.search(rf"\b{re.escape(handle)}\b", text, re.I):
+            return True
+        if bound is not None and handle == bound.result_set.handle:
+            return True
+        if bound is not None and bound.sets:
+            return False
+        if tab is not None and tab.pending is not None:
+            shown = tab.pending.spec.selection
+            if shown is not None and shown.handle == handle:
+                return True
+        return selection.handle_kind == "complete" and int(handle[1:]) > before
+
+    def _reply_to(self, outcome: Any, bound: _Bound | None = None) -> dict[str, Any]:
+        if isinstance(outcome, SearchOutcome):
+            view = self._list_view(outcome)
+            count = view.data["matches"] if view.kind == "search" else view.data["total"]
+            if view.data["questions"]:
+                return {**_reply("I need one more detail before I search."), "open": self.show(view.id)}
+            noun = "match" if view.kind == "search" else "file"
+            text = f"{count:,} {noun}{'' if count == 1 else 'es' if noun == 'match' else 's'}." if count else \
+                "I found nothing that backs that up."
+            return {**_reply(text), "open": self.show(view.id)}
+        if isinstance(outcome, TaskPreviewOutcome):
+            return self._preview_reply(outcome, bound)
+        if isinstance(outcome, TaskReportOutcome):
+            return self._report_reply(outcome)
+        if isinstance(outcome, TaskQuestionOutcome):
+            self._asking, self._question = True, bound
+            slot = outcome.question.slot
+            text = "\n".join(p for p in (outcome.question.problem, slot.prompt) if p)
+            return {**_reply(text), "choices": [safe_text(label) for _, label, _ in slot.options]}
+        if isinstance(outcome, DuplicatesOutcome):
+            return self._with_lists(outcome, [("Extra copies", outcome.result_set)])
+        if isinstance(outcome, CleanupOutcome):
+            return self._with_lists(outcome, [(s.title, s.result_set) for s in outcome.sections])
+        if isinstance(outcome, HistoryOutcome):
+            return {**_reply("Here is what Syami changed."), "history": present.history(outcome.entries)}
+        if isinstance(outcome, OpenOutcome):
+            return {**_reply(present.words(outcome) if not outcome.confirm else ""), **self._opened(outcome)}
+        if isinstance(outcome, Quit):
+            return _reply("Close the window to leave Syami.")
+        if isinstance(outcome, RemoveWorkspacePreview):
+            return {**_reply(present.words(outcome)), "choices": ["yes", "no"]}
+        if isinstance(outcome, Message) and outcome.code == "help":
+            return _reply(HELP)
+        reply = _reply(present.words(outcome), bool(getattr(outcome, "error", False)))
+        if self.coordinator.pending_confirmation() is not None:
+            reply["choices"] = ["yes", "no"]
+        reply["changed"] = isinstance(outcome, ExclusionsOutcome) or type(outcome).__name__ in (
+            "WorkspacesOutcome", "FolderAdded", "FolderRemoved")
+        return reply
+
+    def _with_lists(self, outcome: Any, lists: Sequence[tuple[str, ResultSet | None]]) -> dict[str, Any]:
+        opened = [self._list_view(SearchOutcome(s), title) for title, s in lists if s is not None and s.items]
+        return {**_reply(present.words(outcome)),
+                "tabs": [{"id": v.id, "title": safe_text(v.title), "count": v.data["total"]} for v in opened]}
+
+    # --- changes: preview, approval, undo -------------------------------------------------------------------------------
+
+    def _preview_reply(self, outcome: TaskPreviewOutcome, bound: _Bound | None = None, view: View | None = None) -> dict[str, Any]:
+        data = present.preview(outcome)
+        if bound is not None and bound.sets:
+            data["using"] = [{"label": safe_text(s.label), "count": len(s.files)} for s in bound.sets]
+        count = len(data["operations"])
+        if view is None:
+            view = self._add(View(self._new_id("v"), "preview", data["token"], "", self._active_id()))
+        else:
+            data.setdefault("using", view.data.get("using", []))
+        view.kind, view.key, view.title = "preview", data["token"], data["title"]
+        view.data, view.pending = data, outcome.pending if data["approvable"] else None
+        steps = f"{count:,} step{'' if count == 1 else 's'}"
+        text = f"Here's the plan: {steps}. Nothing has changed yet." if data["approvable"] else \
+            "This can't be done as it stands. The preview says why. Nothing has changed."
+        if data["stale"]:
+            text = f"Not done: {data['stale']}. Check the new preview."
+        return {**_reply(text), "open": self.show(view.id)}
+
+    def _report_reply(self, outcome: TaskReportOutcome, view: View | None = None) -> dict[str, Any]:
+        data = present.report(outcome.report)
+        view = view or self._add(View(self._new_id("v"), "report", "", "", self._active_id()))
+        data["using"] = view.data.get("using", [])
+        view.title = f"{data['heading']}: {view.title}" if view.title else data["heading"]
+        view.kind, view.data, view.pending = "report", data, None
+        done, total = data["done"], len(data["operations"])
+        text = f"{data['heading']}: {done:,} of {total:,} steps." if done != total else \
+            f"{data['heading']}. {done:,} step{'' if done == 1 else 's'}."
+        return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True}
+
+    def _yes_or_no(self, text: str, tab: View | None) -> dict[str, Any] | None:
+        """A typed yes or no is about the preview on screen, and only that one."""
+        with self._lock:
+            waiting = [v for v in self._views.values() if v.kind == "preview" and v.pending is not None
+                       and v.workspace_id == self._active_id()]
+        if not waiting or self._asking:
+            return None
+        if self.coordinator.pending_confirmation() not in (None, "task"):
+            return None  # the assistant's own question (removing a workspace, installing a model)
+        read = route(text, pending_confirmation=True)
+        if read is None or read.kind not in _YES_NO:
+            return None
+        if tab in waiting and tab is not None:
+            token = tab.data["token"]
+            return self.approve(tab.id, token) if read.kind is RequestKind.APPROVE else self.reject(tab.id, token)
+        return {**_reply("Check this preview first, then say yes or no."), "open": self.show(waiting[-1].id)}
+
+    def _waiting(self, view_id: str, token: str) -> View:
+        view = self._view(view_id)
+        if view.pending is None or view.data.get("token") != token:
+            raise DesktopError("That preview is no longer waiting for an answer. Nothing was done.")
+        return view
+
+    def approve(self, view_id: str, token: str) -> dict[str, Any]:
+        """Run exactly the plan with this token. If the disk no longer matches it, nothing runs and the tab shows the
+        new plan, which needs its own yes."""
+        view = self._waiting(view_id, token)
+        pending, view.pending = view.pending, None  # one yes, one run
+        self._risky = None
+        try:
+            outcome = self.coordinator.approve_task(pending)
+        except Exception:
+            view.data = {**view.data, "approvable": False, "failed": True}
+            raise
+        if isinstance(outcome, TaskPreviewOutcome):
+            return self._preview_reply(outcome, view=view)
+        if isinstance(outcome, TaskReportOutcome):
+            return self._report_reply(outcome, view)
+        if isinstance(outcome, Message) and outcome.code == "tasks_locked":
+            view.pending = pending  # nothing ran: another Syami window is changing files
+        return {**_reply(present.words(outcome), True), "open": self.show(view.id)}
+
+    def reject(self, view_id: str, token: str) -> dict[str, Any]:
+        self._waiting(view_id, token)
+        self.close_view(view_id)
+        if self.coordinator.pending_confirmation() == "task":
+            self._handle(Request(RequestKind.REJECT, Source.COMMAND, "no"))
+        return {**_reply("Okay. Nothing changed."), "closed": view_id}
+
+    def undo(self, task: int, finish: bool = False) -> dict[str, Any]:
+        """An undo is a change like any other: a preview first."""
+        text = f"/{'finish' if finish else 'undo'} {int(task)}"
+        return self._send(text, None)
+
+    def history(self) -> list[dict[str, Any]]:
+        return present.history(self.coordinator.tasks.history(100))
+
+    # --- opening files ---------------------------------------------------------------------------------------------------
+
+    def open_file(self, view_id: str, number: int, explorer: bool = False) -> dict[str, Any]:
+        view = self._view(view_id)
+        if view.result_set is None:
+            raise DesktopError("This tab has no files to open.")
+        self.coordinator.focus(view.result_set)
+        reference = f"{view.result_set.handle}.{int(number)}"
+        outcome = self._handle(Request(RequestKind.REFERENCE_ACTION, Source.COMMAND, reference,
+                                       args=("explorer" if explorer else "open", reference)))
+        if not isinstance(outcome, OpenOutcome):
+            raise DesktopError(present.words(outcome))
+        return self._opened(outcome)
+
+    def _opened(self, outcome: OpenOutcome) -> dict[str, Any]:
+        name = safe_text(os.path.basename(outcome.path))
+        if outcome.confirm:
+            self._risky = (self._new_id("o"), outcome.reference)
+            return {"warning": {"token": self._risky[0], "name": name, "reason": safe_text(outcome.reason or ""),
+                                "extension": outcome.extension}}
+        if not outcome.done:
+            raise DesktopError(f"{name} wasn't opened: {safe_text(outcome.reason or 'Windows could not open it')}.")
+        return {"opened": name}
+
+    def open_anyway(self, token: str) -> dict[str, Any]:
+        """The yes to the warning just shown, and to no other."""
+        if self._risky is None or self._risky[0] != token or self.coordinator.pending_confirmation() != "open_risky":
+            raise DesktopError("That warning is no longer current. Open the file again.")
+        outcome = self._handle(Request(RequestKind.APPROVE, Source.COMMAND, "yes"))
+        if not isinstance(outcome, OpenOutcome):
+            raise DesktopError(present.words(outcome))
+        return self._opened(outcome)
+
+    # --- workspaces and settings ----------------------------------------------------------------------------------------------
+
+    def _changed(self, outcome: Any) -> dict[str, Any]:
+        if isinstance(outcome, Message):
+            raise DesktopError(present.words(outcome))
+        return self.overview()
+
+    def pick_folder(self) -> dict[str, Any] | None:
+        """The Windows folder window; the folder is only checked, nothing is added."""
+        if self._pick is None:
+            raise DesktopError("The folder window isn't available here.")
+        chosen = self._pick("Choose a folder for Syami")
+        if chosen is None:
+            return None
+        path, reason = self.coordinator.check_folder(chosen)
+        if path is None:
+            raise DesktopError(reason or "Syami can't use that folder.")
+        return {"path": path, "name": os.path.basename(path.rstrip("\\/")) or path}
+
+    def create_workspace(self, name: str, paths: Sequence[str]) -> dict[str, Any]:
+        if not paths:
+            raise DesktopError("Choose at least one folder.")
+        self._leave_workspace()
+        return self._changed(self.coordinator.create_workspace(name.strip(), list(paths)))
+
+    def use_workspace(self, workspace_id: int) -> dict[str, Any]:
+        found = next((s.workspace for s in self.coordinator.workspace_summaries() if s.workspace.id == workspace_id), None)
+        if found is None:
+            raise DesktopError("That workspace no longer exists.")
+        self._leave_workspace()
+        return self._changed(self._command("workspaces", "use", found.name))
+
+    def _leave_workspace(self) -> None:
+        """Nothing asked in one workspace is answered in another."""
+        self._which = self._question = self._risky = None
+        self._asking = False
+
+    def add_folder(self, path: str) -> dict[str, Any]:
+        return self._changed(self._command("folders", "add", path))
+
+    def remove_folder(self, path: str) -> dict[str, Any]:
+        return self._changed(self._command("folders", "remove", path))
+
+    def exclusions(self) -> dict[str, Any]:
+        outcome = self._command("exclude")
+        active = self._active_id()
+        return {"rules": [{"id": r["id"], "text": safe_text(", ".join(r["patterns"])),
+                           "own": r["source"] == "user", "on": r["enabled"], "note": safe_text(r["description"]),
+                           "here": r.get("workspace_id") is not None and r.get("workspace_id") == active}
+                          for r in outcome.rules]}
+
+    def exclude(self, pattern: str, here: bool = True) -> dict[str, Any]:
+        """Leave files out; open tabs stop showing them at once (`show`)."""
+        self._changed(self._command("exclude", "add", *(["-w"] if here else []), pattern))
+        return self.exclusions()
+
+    def include_again(self, rule_id: str) -> dict[str, Any]:
+        self._changed(self._command("exclude", "remove", rule_id))
+        return self.exclusions()
+
+    def about(self) -> dict[str, Any]:
+        """The models' state, in the command line's words."""
+        return {"status": present.words(self._command("status"), 72),
+                "models": present.words(self._command("models"), 72)}
+
+
+def _alike(files_now: Sequence[int], hidden: Sequence[int]) -> bool:
+    now, then = set(files_now), set(hidden)
+    return len(now & then) >= 0.5 * len(now | then)
+
+
+def _reply(text: str, error: bool = False) -> dict[str, Any]:
+    return {"text": safe_text(text), "error": error}
+
+
+def _without_bar(line: str) -> str:
+    return " ".join(re.sub(r"▕[█░]*▏", "", line).replace("✓ ", "").replace("(/status)", "").split())

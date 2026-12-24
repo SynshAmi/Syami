@@ -44,6 +44,7 @@ INCLUDE = (
     "uninstall.cmd",
     "setup.cmd",
     "syami.cmd",
+    "syami-desktop.cmd",
     "bin/syami.cmd",
     "pyproject.toml",
     "uv.lock",

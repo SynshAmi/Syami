@@ -10,6 +10,7 @@ from typing import Any
 import lancedb
 from lancedb.index import FTS
 from lancedb.query import FullTextOperator, MatchQuery, PhraseQuery
+import numpy as np
 import pyarrow as pa
 
 from syami.domain.phrases import contains_phrase, fold
@@ -493,6 +494,30 @@ class LanceDBVectorStore:
         return self._version_rows(self._chunks_table_name, document_id, row_version,
                                   ["document_id", "chunk_index", "row_version", "content_hash", "text", "unit_type",
                                    "locator"])
+
+    def file_vectors(self, versions: dict[int, int]) -> tuple[dict[int, np.ndarray], dict[int, str]]:
+        """For each document in one version (`{document id: row version}`): the mean of its chunk vectors, and the text
+        of its first chunk. One pass over the table; documents without stored chunks are missing from both."""
+        table = self._get_table(self._chunks_table_name)
+        if table is None or not versions:
+            return {}, {}
+        try:
+            rows = table.search().select(["document_id", "row_version", "vector"]).limit(None).to_arrow()
+            first = (table.search().where("chunk_index = 1").select(["document_id", "row_version", "text"])
+                     .limit(None).to_arrow().to_pylist())
+        except Exception as error:
+            raise VectorStoreUnavailable(
+                f"Could not read stored embeddings ({type(error).__name__}: {error})"
+            ) from error
+        ids, version = rows.column("document_id").to_numpy(), rows.column("row_version").to_numpy()
+        vectors = rows.column("vector").combine_chunks().flatten().to_numpy(zero_copy_only=False).reshape(len(ids), -1)
+        live = np.fromiter((versions.get(int(i)) == int(v) for i, v in zip(ids, version)), bool, len(ids))
+        documents, place = np.unique(ids[live], return_inverse=True)
+        sums = np.zeros((len(documents), vectors.shape[1] if len(ids) else 0), "f4")
+        np.add.at(sums, place, vectors[live])
+        counts = np.bincount(place, minlength=len(documents))
+        return ({int(d): sums[i] / counts[i] for i, d in enumerate(documents)},
+                {row["document_id"]: row["text"] for row in first if versions.get(row["document_id"]) == row["row_version"]})
 
     def filename_embedding(self, document_id: int, row_version: int) -> tuple[str, list[float]] | None:
         """(filename text, vector) of one version of a document's filename row, if stored."""

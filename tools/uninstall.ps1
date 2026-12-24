@@ -21,7 +21,7 @@ $EnvironmentKey = 'Environment'  # under HKEY_CURRENT_USER
 # was interrupted can be run again.
 $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l6-v2', 'tools\__pycache__',
     'bin\syami.cmd', 'docs\SETUP.md', 'docs\USER_GUIDE.md', 'tools\setup_syami.py', 'tools\install_python.ps1',
-    'setup.cmd', 'syami.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
+    'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
     'QUERY_CAPABILITIES.md'
 $LastItems = 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
 $ProgramFolders = 'bin', 'docs', 'src', 'tools', 'models'  # removed only when empty
