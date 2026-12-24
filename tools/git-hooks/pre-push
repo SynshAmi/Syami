@@ -1,0 +1,21 @@
+#!/bin/sh
+# Refuses to push a branch or tag if any commit in its history credits Claude or Anthropic, however it was made
+# (commit --no-verify, a rebase, the history replaced on 2026-12-24). Deleting a remote branch is not checked.
+# Installation and limits: docs/DEVELOPMENT.md, "Commit attribution".
+credit='^[[:space:]]*([a-z-]+-by:.*(claude|anthropic)|claude-session:|(🤖 *)?generated with .*claude)'
+who='claude|anthropic'
+while read -r ref sha remote_ref remote_sha; do
+    case "$sha" in *[!0]*) ;; *) continue ;; esac
+    bad=$(git log --format='%h %s' -i -E --grep="$credit" "$sha" &&
+          git log --format='%h %s' -i -E --author="$who" "$sha" &&
+          git log --format='%h %s' -i -E --committer="$who" "$sha") ||
+        { echo "pre-push: rejected: $ref could not be checked" >&2; exit 1; }
+    if [ "$(git cat-file -t "$sha")" = tag ] &&
+       git cat-file tag "$sha" | grep -q -i -E "^tagger .*($who)|$credit"; then bad="the tag itself
+$bad"; fi
+    if [ -n "$bad" ]; then
+        printf 'pre-push: rejected: %s credits Claude or Anthropic in:\n%s\n' "$ref" "$(printf '%s\n' "$bad" | sort -u)" >&2
+        exit 1
+    fi
+done
+exit 0

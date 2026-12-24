@@ -4,3 +4,6 @@
 
 # Shell scripts must keep LF, or bash cannot run them
 *.sh text eol=lf
+
+# Git hooks are shell scripts without an extension
+tools/git-hooks/* text eol=lf

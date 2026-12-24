@@ -1,0 +1,17 @@
+#!/bin/sh
+# Rejects a commit that credits Claude or Anthropic, or that is not made with the identity configured in git.
+# Installation and limits: docs/DEVELOPMENT.md, "Commit attribution".
+fail() { echo "commit-msg: rejected: $1" >&2; exit 1; }
+
+author=$(git var GIT_AUTHOR_IDENT) && committer=$(git var GIT_COMMITTER_IDENT) || fail "git gives no author or committer"
+owner=$(git config user.email) || fail "git has no user.email"
+for who in "author:$author" "committer:$committer"; do
+    if printf '%s' "$who" | grep -q -i -E 'claude|anthropic'; then fail "the ${who%%:*} is Claude or Anthropic"; fi
+    case "$who" in *"<$owner>"*) ;; *) fail "the ${who%%:*} is not the configured user.email" ;; esac
+done
+
+# git commit -v puts the diff below the scissors line; it is not part of the message
+credit=$(sed '/^# -* >8 -*$/,$d' "$1" | grep -i -E \
+    '^[[:space:]]*([a-z-]+-by:.*(claude|anthropic)|claude-session:|(🤖 *)?generated with .*claude)') || true
+if [ -n "$credit" ]; then fail "the message credits Claude or Anthropic; remove: $credit"; fi
+exit 0

@@ -55,6 +55,25 @@ $env:SYAMI_HOME = "$env:TEMP\syami-dev"; .\syami.cmd     # a throwaway data fold
 Evaluation and benchmark scripts write only to `eval\local\` (git-ignored). Indexing benchmarks (`eval/indexing/`)
 always run inside `disk_guard.py` (60 GB free-space floor, per-run budget, watchdog); see its README.
 
+## Commit attribution
+
+Commits carry only the repository owner's identity; Claude and Anthropic are never credited (rule: [CLAUDE.md](../CLAUDE.md)).
+Two git hooks check this. Git does not install hooks by itself, so do it once in every fresh clone, and again when
+`tools/git-hooks/` changes:
+
+```powershell
+Copy-Item tools\git-hooks\* .git\hooks\
+```
+
+| Hook | Rejects |
+|---|---|
+| `commit-msg` | Claude or Anthropic as author, committer or co-author; "Generated with Claude" lines; any identity other than the configured `user.email` |
+| `pre-push` | a branch or tag with such a credit anywhere in its history, not only in the newest commit |
+
+**Limits.** The hooks are local and can be bypassed: `git commit --no-verify` skips the first (the second still finds the
+commit when it is pushed), `git push --no-verify` skips the second, and a clone without them checks nothing. Commits made
+on github.com are not checked either. Nothing on the GitHub side enforces the rule.
+
 ## Releases
 
 1. Commit everything the release needs (the build refuses files that are not committed).
@@ -81,7 +100,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | `src/syami/` | The program: `domain`, `application` (search, indexing, tasks, session), `infrastructure` (SQLite, LanceDB, models, files), `interface` (CLI, REPL) |
 | `tests/` | unit and integration tests; `process_harness.py` and `process_child.py` run real processes for kill tests |
-| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there) |
+| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
 | `experiments/`, `spikes/`, `scratch/` | earlier experiments and measurements; not part of the program |
