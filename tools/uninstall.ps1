@@ -5,6 +5,7 @@ need the Python environment it removes.
 What it can remove, and nothing else:
 - the program: the files listed in $ProgramItems (what the release ZIP and setup.cmd put in this folder);
 - this folder's `bin` entry in your user PATH (the `syami` command);
+- the Start menu shortcut Syami, if it opens this copy;
 - after a second yes, Syami's data in %LOCALAPPDATA%\Syami: the names in $DataItems.
 It deletes by these lists, never "the whole folder": a file it doesn't know stays where it is and is named at
 the end, and a folder is removed only once it is empty. Links and junctions are never followed.
@@ -16,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $DataFolder = Join-Path $env:LOCALAPPDATA 'Syami'
 $EnvironmentKey = 'Environment'  # under HKEY_CURRENT_USER
+$StartMenu = [Environment]::GetFolderPath('Programs')  # the user's own
 
 # Matches INCLUDE in tools\build_release.py, plus what setup.cmd creates. $LastItems go last, so an uninstall that
 # was interrupted can be run again.
@@ -68,6 +70,16 @@ function Remove-Command {
     try { $key.SetValue('Path', ($kept -join ';'), $path.Kind) } finally { $key.Close() }
     # Clearing a variable that doesn't exist changes nothing but tells Windows the environment changed.
     [Environment]::SetEnvironmentVariable('SyamiUninstallNotice', $null, 'User')
+}
+
+# --- the Start menu shortcut ----------------------------------------------------------------------------------
+function Test-Shortcut {
+    # Only a shortcut that opens this copy; another copy's, or anything else called Syami, stays.
+    if (-not (Test-Path -LiteralPath (Join-Path $StartMenu 'Syami.lnk'))) { return $false }
+    try {
+        $link = (New-Object -ComObject Shell.Application).NameSpace($StartMenu).ParseName('Syami.lnk').GetLink
+        return $link.Path -eq (Join-Path $Root '.venv\Scripts\pythonw.exe')
+    } catch { return $false }
 }
 
 # --- finding and deleting ------------------------------------------------------------------------------------
@@ -155,12 +167,14 @@ function Invoke-Main {
         return 1
     }
     $hasCommand = Test-Command
+    $hasShortcut = Test-Shortcut
     $dataIsLink = (Test-Path -LiteralPath $DataFolder) -and (Test-Link $DataFolder)
     $data = if ($dataIsLink) { @() } else { @(Get-Present $DataFolder $DataItems) }
 
     Say 'This removes:'
     Say "  - the Syami program in $Root"
     if ($hasCommand) { Say '  - the syami command from your terminals (one entry in your user PATH)' }
+    if ($hasShortcut) { Say '  - Syami from your Start menu' }
     Say
     Say 'Your own files are not touched, and neither are the folders you added to Syami.'
     Say 'Files you added to the Syami folder stay there, except inside the folders Syami made (such as .venv).'
@@ -181,6 +195,7 @@ function Invoke-Main {
     Say
     Say 'Removing Syami (this can take a minute)...'
     if ($hasCommand) { Remove-Command; Say '  the syami command: removed' }
+    if ($hasShortcut) { Remove-Tree "\\?\$(Join-Path $StartMenu 'Syami.lnk')"; if (-not $script:Failed.Count) { Say '  the Start menu shortcut: removed' } }
     if ($removeData) {
         foreach ($path in $data) { Remove-Tree "\\?\$path" }
         $gone = Remove-IfEmpty $DataFolder

@@ -344,6 +344,7 @@ class WorkspaceInfo:
 class RemoveWorkspacePreview:
     workspace: Any
     documents: int
+    rules: int = 0  # its own exclusions, which go with it
 
 
 @dataclass(frozen=True)
@@ -3263,7 +3264,8 @@ class SessionCoordinator:
                 target = ws.find_workspace(self.db_path, rest)
                 with self._lock:
                     self._confirm = ("remove_workspace", target)
-                return RemoveWorkspacePreview(target, ws.workspace_document_count(self.db_path, target))
+                rules = sum(r.get("workspace_id") == target.id for r in exclusions.exclusion_rules(self.db_path))
+                return RemoveWorkspacePreview(target, ws.workspace_document_count(self.db_path, target), rules)
         except ws.WorkspaceError as error:
             return Message("workspace_error", {"reason": str(error)}, error=True)
         return Message("usage", {"command": "workspaces"}, error=True)

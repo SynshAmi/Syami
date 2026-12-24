@@ -161,3 +161,78 @@ def test_the_search_model_comes_from_the_included_copy_else_a_download(tmp_path,
     with pytest.raises(setup_syami.SetupError, match="continues where it stopped"):
         setup_syami.install_search_model(run=run)
     assert [c[0] for c in calls] == [["models", "install"]]
+
+
+# --- Syami in the Start menu (step 6); every test uses its own folder, never the real Start menu ----------------------
+
+@pytest.fixture
+def menu(tmp_path, monkeypatch):
+    """A Syami folder and a Start menu folder whose names are outside the Windows code page."""
+    root, folder = tmp_path / "My Apps (x86) & 'co' \u0938\u092f" / "syami 1.0", tmp_path / "Programs \u0938\u092f"
+    (root / ".venv" / "Scripts").mkdir(parents=True)
+    folder.mkdir()
+    (root / ".venv" / "Scripts" / "pythonw.exe").write_bytes(b"")
+    monkeypatch.setattr(setup_syami, "ROOT", root)
+    monkeypatch.setattr(setup_syami, "VENV_PYTHONW", root / ".venv" / "Scripts" / "pythonw.exe")
+    monkeypatch.setattr(setup_syami, "LOG", tmp_path / "setup.log")
+    return folder
+
+
+def _answers(monkeypatch, *answers: str) -> list[str]:
+    left = list(answers)
+
+    def read(prompt=""):
+        if not left:
+            raise EOFError
+        return left.pop(0)
+    monkeypatch.setattr("builtins.input", read)
+    return left
+
+
+def test_the_shortcut_is_added_only_after_a_yes_and_opens_this_copy(menu, monkeypatch, capsys):
+    for answer in ((), ("",), ("y",)):
+        _answers(monkeypatch, *answer)
+        setup_syami.offer_shortcut(menu)
+        assert list(menu.iterdir()) == []
+    _answers(monkeypatch, "yes")
+    setup_syami.offer_shortcut(menu)
+    assert [p.name for p in menu.iterdir()] == ["Syami.lnk"]
+    assert setup_syami._shortcut("read", menu) == {"path": str(setup_syami.VENV_PYTHONW),
+                                                  "arguments": "-m syami.interface.desktop"}
+    capsys.readouterr()
+    _answers(monkeypatch)  # a second setup asks nothing
+    setup_syami.offer_shortcut(menu)
+    assert "already there" in capsys.readouterr().out
+    assert setup_syami.remove_shortcut(menu) == 0 and list(menu.iterdir()) == []
+    assert setup_syami.remove_shortcut(menu) == 0
+
+
+def test_another_copys_shortcut_is_replaced_after_a_yes_but_never_removed(menu, monkeypatch, capsys):
+    mine, other = setup_syami.VENV_PYTHONW, menu.parent / "old" / "pythonw.exe"
+    monkeypatch.setattr(setup_syami, "VENV_PYTHONW", other)
+    setup_syami._shortcut("write", menu)
+    monkeypatch.setattr(setup_syami, "VENV_PYTHONW", mine)
+    assert setup_syami.shortcut_state(menu) == "other"
+    setup_syami.remove_shortcut(menu)
+    assert setup_syami.shortcut_state(menu) == "other"
+    _answers(monkeypatch, "yes")
+    setup_syami.offer_shortcut(menu)
+    assert "another copy" in capsys.readouterr().out and setup_syami.shortcut_state(menu) == "ours"
+
+
+def test_a_shortcut_that_is_not_syamis_is_left_alone(menu, monkeypatch):
+    (menu / "Syami.lnk").write_bytes(b"something else")
+    _answers(monkeypatch, "yes")
+    setup_syami.offer_shortcut(menu)
+    setup_syami.remove_shortcut(menu)
+    assert (menu / "Syami.lnk").read_bytes() == b"something else"
+
+
+def test_a_start_menu_that_cannot_be_written_does_not_stop_setup(menu, monkeypatch, capsys):
+    _answers(monkeypatch, "yes")
+    setup_syami.offer_shortcut(menu / "missing")
+    assert "not added" in capsys.readouterr().out
+
+
+def test_the_shortcuts_icon_is_in_the_release():
+    assert setup_syami.ICON.read_bytes()[:4] == b"\0\0\1\0" and setup_syami.ICON.is_relative_to(ROOT / "src" / "syami")

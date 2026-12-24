@@ -271,7 +271,7 @@ function confirmBox(title, text, no, yes, job) {
 const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
 const removeWorkspace = () => guard(call("remove_workspace").then(w => confirmBox("Remove the workspace " + w.name + "?",
-  "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable.",
+  "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable." + (w.rules ? " " + w.rules : ""),
   "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => { switched(o); toast("The workspace was removed. Your files were not touched."); }))));
 function decide(t, yes) {
   t.working = true;

@@ -423,3 +423,69 @@ def test_clearing_one_windows_chat_leaves_the_other_and_what_they_share_alone(op
     left = desktop.call("remove_workspace_now", token=desktop.call("remove_workspace")["token"])
     assert left["active"] is None and cli.run("c.active_workspace()") is None
     assert (notes / "kalman.txt").exists()
+
+
+def names(front_end: FrontEnd, text: str) -> list[str]:
+    if front_end.kind == "cli":
+        said = front_end.say(text)["text"]
+        return sorted(n for n in ("kalman.txt", "raft.txt", "bread.md") if n in said)
+    return sorted(row["name"] for row in front_end.call("search", text=text)["rows"])
+
+
+@pytest.mark.parametrize("remover", ["cli", "desktop"])
+def test_removing_a_workspace_in_one_leaves_what_others_need_the_shared_rules_and_undo(remover, opened, notes, tmp_path, syami_home):
+    cli, desktop = opened("cli"), opened("desktop")
+    desktop.call("create_workspace", name="First", paths=[str(notes)])
+    ready(cli, 3)
+    desktop.call("create_workspace", name="Second", paths=[str(notes)])
+    cli.say("/workspaces use First")
+    assert cli.say(f'/exclude add -w "{notes / "bread.md"}"')["kind"] == "ExclusionsOutcome"
+    cli.say("/exclude add *.tmp")
+    cli.say("raft consensus")
+    cli.say(f'move 1 to "{tmp_path / "Notes" / "Moved"}"')
+    assert cli.say("yes")["kind"] == "TaskReportOutcome" and (notes / "Moved" / "raft.txt").exists()
+    until(lambda: rows(syami_home, "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND path LIKE '%moved%'")[0][0] == 1, "re-read")
+    assert "bread.md" not in names(cli, "bread flour")
+    assert "bread.md" in names(desktop, "bread flour")
+
+    if remover == "cli":
+        assert "Its own rule for files to leave out goes with it" in cli.say("/workspaces remove First")["text"]
+        cli.say("yes")
+    else:
+        first = next(w["id"] for w in desktop.call("overview")["workspaces"] if w["name"] == "First")
+        desktop.call("use_workspace", workspace_id=first)
+        asked = desktop.call("remove_workspace")
+        assert "Its own rule" in asked["rules"]
+        desktop.call("remove_workspace_now", token=asked["token"])
+    assert rows(syami_home, "SELECT name FROM workspaces") == [("Second",)]
+    assert [r[0] for r in rows(syami_home, "SELECT pattern FROM user_exclusions")] == ["*.tmp"]
+    assert rows(syami_home, "SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL")[0][0] == 3
+    for front_end in (cli, desktop):
+        until(lambda: front_end.run("c.active_workspace().name if c.active_workspace() else None") == "Second", "moved on")  # noqa: B023
+        assert "bread.md" in names(front_end, "bread flour")
+    # A change made in the removed workspace is still in the history, and undone from the other interface.
+    other = desktop if remover == "cli" else cli
+    if other is desktop:
+        view = desktop.call("undo", task=desktop.call("history")[0]["task"])["open"]
+        desktop.call("approve", view_id=view["id"], token=view["token"])
+    else:
+        cli.say("/undo")
+        cli.say("yes")
+    assert (notes / "raft.txt").exists() and rows(syami_home, "PRAGMA integrity_check") == [("ok",)]
+
+
+def test_a_workspace_renamed_or_removed_while_the_other_has_a_preview_waiting(opened, notes, tmp_path):
+    cli, desktop = opened("cli"), opened("desktop")
+    desktop.call("create_workspace", name="Study", paths=[str(notes)])
+    ready(cli, 3)
+    cli.say("raft consensus")
+    assert cli.say(f'move 1 to "{notes / "A"}"')["kind"] == "TaskPreviewOutcome"
+    desktop.call("rename_workspace", name="Renamed")
+    assert cli.say("yes")["kind"] == "TaskReportOutcome" and (notes / "A" / "raft.txt").exists()
+    cli.say("kalman prediction")
+    assert cli.say(f'move 1 to "{notes / "B"}"')["kind"] == "TaskPreviewOutcome"
+    desktop.call("remove_workspace_now", token=desktop.call("remove_workspace")["token"])
+    said = cli.say("yes")
+    moved, stayed = (notes / "B" / "kalman.txt").exists(), (notes / "kalman.txt").exists()
+    assert moved is not stayed and moved is (said["kind"] == "TaskReportOutcome")
+    assert (notes / "bread.md").exists() and cli.run("c.active_workspace()") is None

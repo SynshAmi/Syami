@@ -39,6 +39,8 @@ class Install:
                      "tasks.lock"):
             self.write(self.data / name)
         self.write(self.mine / "thesis.txt")
+        self.menu = base / "start menu"
+        self.menu.mkdir()
 
     @staticmethod
     def write(path: Path) -> Path:
@@ -54,7 +56,8 @@ class Install:
         """Invoke-Main with the user PATH read from `key` instead of the real one."""
         script = str(self.root / "tools" / "uninstall.ps1").replace("'", "''")
         harness = self.local.parent / "harness.ps1"
-        harness.write_text(f". '{script}'\n$EnvironmentKey = '{key}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
+        harness.write_text(f". '{script}'\n$EnvironmentKey = '{key}'\n"
+                           f"$StartMenu = '{self.menu}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
         done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
                               input="".join(a + "\n" for a in answers), env=self.env(**extra), cwd=self.local.parent,
                               capture_output=True, text=True, timeout=120)
@@ -203,6 +206,26 @@ def test_only_this_copys_path_entry_is_removed(installed):
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\SyamiSetupTest")
         except OSError:
             pass
+
+
+def test_only_this_copys_start_menu_shortcut_is_removed(installed):
+    def shortcut(target: Path) -> None:
+        (installed.menu / "Syami.lnk").write_bytes(b"")
+        script = ("$l = (New-Object -ComObject Shell.Application).NameSpace($env:M).ParseName('Syami.lnk').GetLink; "
+                  "$l.Path = $env:T; $l.Save((Join-Path $env:M 'Syami.lnk'))")
+        subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True,
+                       env={**os.environ, "M": str(installed.menu), "T": str(target)})
+    installed.write(installed.root / ".venv" / "Scripts" / "pythonw.exe")
+    installed.write(installed.menu / "Other.lnk")
+    shortcut(installed.mine / "pythonw.exe")
+    code, out = installed.run("no")
+    assert code == 2 and "Start menu" not in out
+    shortcut(installed.root / ".venv" / "Scripts" / "pythonw.exe")
+    code, out = installed.run("no")
+    assert code == 2 and "Syami from your Start menu" in out and (installed.menu / "Syami.lnk").exists()
+    code, out = installed.run("yes", "")
+    assert code == 0 and "shortcut: removed" in out
+    assert [p.name for p in installed.menu.iterdir()] == ["Other.lnk"]
 
 
 def test_uninstall_cmd_removes_itself_cleanly(installed):

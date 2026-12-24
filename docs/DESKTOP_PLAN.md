@@ -28,12 +28,16 @@ another, in the same process. So the page only needs messages, not an API server
 
 **The host is one file.** `window.py` shows the page in Microsoft Edge's app mode and talks to it over two private
 pipes. There is no server and no open port, and it needs no new package. The page knows only `syamiSend` and
-`syamiReceive`, so WebView2 can replace Edge without touching the rest.
+`syamiReceive`, so another host could replace Edge without touching the rest.
 
-**Recommended permanent host: WebView2 through `pywebview`** (BSD). It is made for embedding: own taskbar identity,
-no browser shortcuts to block, and a supported way to control it. It is not installed: a new runtime package needs the
-owner's approval and a licence check of each file (`pywebview`, `pythonnet`, `clr_loader`, `bottle`, `proxy_tools`,
-`typing_extensions`, `cffi`).
+**Decided 2026-12-24 (owner): Edge stays the host for now.** No `pywebview`, Tauri or other host, and no new package. What
+that leaves:
+
+- It needs Microsoft Edge; without it Syami says so and points to the terminal.
+- The window belongs to Edge in the taskbar: pinning it there pins Edge's window, not Syami. Use the Start menu shortcut.
+- Edge is kept off the network partly by feature names Microsoft does not document. An Edge update could change them; a
+  test watches for connections.
+- A company policy that blocks Edge's app mode or its control pipe also blocks this window.
 
 ## 2. Modules
 
@@ -184,8 +188,12 @@ only a new answer is read out, not the whole conversation.
 
 ## 10. Packaging
 
-Now: `syami-desktop.cmd` starts it from the installed environment. Later, with the owner's decision on the host: a Start
-menu shortcut from `setup.cmd`, the launcher in the release ZIP, and a test on a clean account.
+`syami-desktop.cmd` is in the release ZIP. `setup.cmd` (step 6) offers a shortcut, Syami, in the user's own Start menu
+after a typed yes. It starts `pythonw.exe` directly, so no terminal window appears. Another copy's shortcut is replaced
+only after that yes; one that is not Syami's is left alone. `setup.cmd --remove-shortcut` and `uninstall.cmd` take it out
+only when it opens their own copy.
+
+It is tested on the owner's own account, beside the installed command line: [DESKTOP_ACCOUNT_TEST.md](DESKTOP_ACCOUNT_TEST.md).
 
 ## 11. Tests
 
@@ -209,13 +217,13 @@ menu shortcut from `setup.cmd`, the launcher in the release ZIP, and a test on a
 | 4 | Previews, approval, undo | A yes runs only the preview on screen; undo restores |
 | 5 | Settings, shortcuts, polish | Dark and light; keyboard use; no network connection |
 | 6 | File themes | Useful on two or three different workspaces |
-| 7 | Permanent host, packaging | Installs and runs on a clean account |
+| 7 | Start menu, packaging | Installs and runs beside the command line on the owner's account, on the same data |
 
 ## 13. Risks
 
 | Risk | Handling |
 |---|---|
-| Edge changes and connects to Microsoft again | A test watches the window's processes; WebView2 is the way out |
+| Edge changes and connects to Microsoft again | A test watches the window's processes; the host is one file |
 | Both interfaces change the same data | The rules in section 4, tested with two processes |
 | The engine keeps one conversation, the window shows many lists | Files are bound to each message (section 6) |
 | The window grows its own logic | `service.py` may choose files; planning, checking and running stay in the engine |

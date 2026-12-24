@@ -124,7 +124,7 @@ try { $top = ($archive.Entries[0].FullName -split '[\\/]')[0] } finally { $archi
 $folder = Join-Path $Target $top
 if (Test-Path $folder) { throw "$folder already exists: remove it or choose another -Target." }
 Expand-Archive -LiteralPath $Zip -DestinationPath $Target
-$expected = "setup.cmd", "syami.cmd", "uninstall.cmd", "bin", "src", "docs", "RELEASE.txt"
+$expected = "setup.cmd", "syami.cmd", "syami-desktop.cmd", "uninstall.cmd", "bin", "src", "docs", "RELEASE.txt"
 $missing = $expected | Where-Object { -not (Test-Path (Join-Path $folder $_)) }
 Add-Result "2" "unzipped to a path with a space; the expected contents are there" (-not $missing) `
     $(if ($missing) { "missing: $($missing -join ', ')" } else { $folder })
@@ -279,11 +279,13 @@ Ask-Person "10" "Wait a minute, then type /status" "Searchable counts the files 
 Ask-Person "11" "Search for one of the files by what it is about, not by its exact words" "The right file among the first results"
 Ask-Person "12" "move <a result number> to <another folder, full path>, type yes, then /undo and yes" "A preview, done; an undo preview, undone"
 Ask-Person "13" "/quit, then double-click syami.cmd in $folder" "Welcome back, the restored workspace; a search works at once"
+Ask-Person "13b" "Run setup.cmd again if you did not add Syami to the Start menu. Then open the Start menu, type Syami and open it" "A window without a terminal, with the same workspace; a search works; both can be open at once"
 Ask-Person "14" "Add a bigger folder (/folders add <path>), and while /status shows files waiting, close the window with the X. Start Syami again" "It continues; /status shows no error"
 Ask-Person "15" "Close all Syami windows and any Explorer window or terminal in $folder. Double-click uninstall.cmd there and type yes to both questions" "It lists what it removes before asking; a new terminal no longer knows 'syami'; your test files are still there"
 if (-not $Rehearsal) {
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     Add-Result "15v" "the syami command is gone from the user PATH" (-not ($userPath -match [regex]::Escape($folder))) ""
+    Add-Result "15v" "Syami is gone from the Start menu" (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Syami.lnk'))) ""
     Add-Result "15v" "Syami's data folder and program folder are gone" (-not (Test-Path (Join-Path $env:LOCALAPPDATA "Syami")) -and -not (Test-Path $folder)) ""
 }
 

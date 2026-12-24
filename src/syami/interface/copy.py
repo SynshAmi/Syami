@@ -168,6 +168,15 @@ MESSAGES = {
 }
 
 
+def gone_rules(count: int) -> str:
+    """Said before a workspace is removed; empty when it has no exclusions of its own."""
+    if not count:
+        return ""
+    return (f"Its own {'rule' if count == 1 else f'{count} rules'} for files to leave out "
+            f"{'goes' if count == 1 else 'go'} with it: set {'it' if count == 1 else 'them'} again if you add these "
+            "folders later. ")
+
+
 def task_unavailable(task: str) -> str:
     action = _TASK_NAMES.get(task, task)
     return (f"I couldn't read that as a task to {action}. What works, each with a preview and your yes: move, copy, "

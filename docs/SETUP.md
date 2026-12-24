@@ -35,7 +35,9 @@ Unzip the release (or `git clone` the repository), then **double-click `setup.cm
 5. offers **the `syami` command for any terminal**: type `yes` and it adds the folder's `bin` subfolder (which
    holds only a small `syami.cmd`) to your user PATH. Nothing else is registered. If another Syami folder's
    command was on the PATH, it is replaced, so `syami` always means one copy;
-6. offers the **optional extras**, each with its size: the local language model (about 2.7 GB) and visual search
+6. offers **Syami in the Start menu**: type `yes` and it adds one shortcut to your own Start menu, which opens Syami in a
+   window (this needs Microsoft Edge, which is part of Windows). `setup.cmd --remove-shortcut` takes it out;
+7. offers the **optional extras**, each with its size: the local language model (about 2.7 GB) and visual search
    (about 610 MB). Type `yes` to install one; anything else skips it, and `/models install` adds it later.
 
 Choose where the folder lives **before** running setup (for example `Documents\Apps\syami`): the command points
@@ -210,12 +212,12 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 
 ## 9. Uninstall and clean up
 
-The only thing registered with Windows is the optional `syami` command (one entry in your user PATH); there is
-no service, scheduled task or installer. To remove Syami, close every session, open the Syami folder and
+The only things registered with Windows are the optional `syami` command (one entry in your user PATH) and the optional
+Start menu shortcut; there is no service, scheduled task or installer. To remove Syami, close every session, open the Syami folder and
 **double-click `uninstall.cmd`** (or run `.\uninstall.cmd` in PowerShell). It lists what it will remove, then asks:
 
-1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`) and the folder's `syami`
-   command from your user PATH. Anything else changes nothing.
+1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`), the folder's `syami`
+   command from your user PATH and its Start menu shortcut. Anything else changes nothing.
 2. **`Delete this data too?`** `yes` also removes Syami's data in `%LOCALAPPDATA%\Syami`: the index, settings, task
    history and downloaded models. `/undo` can then no longer reverse earlier changes. Press Enter to keep it: a later
    install carries on with it.

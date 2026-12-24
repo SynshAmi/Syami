@@ -39,6 +39,7 @@ from syami.application.session.coordinator import (
     TaskReportOutcome, match_count)
 from syami.application.session.router import refers_back, route
 from syami.domain.request import Request, RequestKind, Source
+from syami.interface import copy
 from syami.interface.console import safe_text
 from syami.interface.desktop import present, settings
 from syami.interface.progress import describe
@@ -837,7 +838,8 @@ class DesktopSession:
         if not isinstance(outcome, RemoveWorkspacePreview) or outcome.workspace.key != active.key:
             raise DesktopError(present.words(outcome))
         self._risky = (self._new_id("o"), "remove_workspace")
-        return {"token": self._risky[0], "name": safe_text(active.name), "files": outcome.documents}
+        return {"token": self._risky[0], "name": safe_text(active.name), "files": outcome.documents,
+                "rules": copy.gone_rules(outcome.rules).strip()}
 
     def remove_workspace_now(self, token: str) -> dict[str, Any]:
         return self._moved(self._go_ahead(token, "remove_workspace", "That question is no longer current. Nothing was removed."))

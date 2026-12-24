@@ -145,7 +145,7 @@ def render(console: Console, outcome) -> None:
         console.print(Text.assemble(
             ("Remove the workspace ", ""), (outcome.workspace.name, "bold"),
             (f" ({outcome.documents} files)? Your files are not touched, and files another workspace "
-             "includes stay searchable. (yes/no)", "")))
+             f"includes stay searchable. {copy.gone_rules(outcome.rules)}(yes/no)", "")))
     elif isinstance(outcome, ModelsOutcome):
         render_models(console, outcome.models)
     elif isinstance(outcome, ImportPreview):

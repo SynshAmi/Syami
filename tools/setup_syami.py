@@ -4,6 +4,7 @@
                                  verify, and offer the `syami` command for every terminal
     setup.cmd --check            verify only: changes nothing, uses no network
     setup.cmd --remove-command   take this folder's `syami` command off your user PATH (nothing else changes)
+    setup.cmd --remove-shortcut  take this folder's Syami out of the Start menu (nothing else changes)
 
 What it changes, and nothing else:
 - this folder's `.venv` (created, or completed: `uv sync --frozen --no-dev --inexact` installs exactly the
@@ -12,7 +13,8 @@ What it changes, and nothing else:
   (about 90 MB, Apache-2.0) from the verified copy in this folder's `models` (D-134), or, without it, downloaded;
 - after a yes: your user PATH (HKCU\\Environment), which gets this folder's `bin` (holding only `syami.cmd`), so
   `syami lockin` works in any new terminal. Another Syami folder's `bin` already there is replaced, so the
-  command always means one Syami.
+  command always means one Syami;
+- after another yes: one shortcut, Syami, in your own Start menu, which opens Syami in a window.
 It never touches Syami's index, history or settings (in %LOCALAPPDATA%\\Syami) and never installs anything
 outside the folder without asking (uv itself, if missing, only after a yes).
 Every step is printed and also written to setup.log in this folder.
@@ -31,7 +33,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
 VENV_PYTHON = VENV / "Scripts" / "python.exe"
+VENV_PYTHONW = VENV / "Scripts" / "pythonw.exe"  # no terminal window
 SYAMI_EXE = VENV / "Scripts" / "syami.exe"
+ICON = ROOT / "src" / "syami" / "interface" / "desktop" / "web" / "assets" / "icon.ico"
 LOG = ROOT / "setup.log"
 BUNDLED_MODEL = ROOT / "models" / "all-minilm-l6-v2"  # the search model's files, shipped in the release ZIP (D-134)
 SEARCH_MODEL = "all-minilm-l6-v2"
@@ -222,6 +226,101 @@ def remove_command() -> int:
     return 0
 
 
+# The shell's own shortcut object: WScript.Shell, the usual way, fails on folder names outside the Windows code page
+# (a user name in Hindi, for example). Values arrive as environment variables, so no name can become code.
+_SHORTCUT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+$folder = if ($env:SYAMI_LNK_FOLDER) { $env:SYAMI_LNK_FOLDER } else { [Environment]::GetFolderPath('Programs') }
+$file = Join-Path $folder 'Syami.lnk'
+if ($env:SYAMI_LNK_DO -eq 'write') {
+    $new = -not (Test-Path -LiteralPath $file)
+    if ($new) { [IO.File]::WriteAllBytes($file, @()) }
+    try {
+        $link = (New-Object -ComObject Shell.Application).NameSpace($folder).ParseName('Syami.lnk').GetLink
+        $link.Path = $env:SYAMI_LNK_TARGET
+        $link.Arguments = '-m syami.interface.desktop'
+        $link.WorkingDirectory = $env:SYAMI_LNK_ROOT
+        $link.Description = 'Find, ask about and organise your files'
+        $link.SetIconLocation($env:SYAMI_LNK_ICON, 0)
+        $link.Save($file)
+    } catch { if ($new) { [IO.File]::Delete($file) }; throw }
+}
+if ($env:SYAMI_LNK_DO -eq 'remove') { [IO.File]::Delete($file) }
+if (Test-Path -LiteralPath $file) {
+    $link = (New-Object -ComObject Shell.Application).NameSpace($folder).ParseName('Syami.lnk').GetLink
+    'path=' + $link.Path
+    'arguments=' + $link.Arguments
+}
+"""
+
+
+def _shortcut(do: str, folder: Path | None = None) -> dict[str, str]:
+    """`read`, `write` or `remove` Syami.lnk in the user's Start menu (or `folder`, for tests); what is there after."""
+    env = {**os.environ, "SYAMI_LNK_DO": do, "SYAMI_LNK_FOLDER": str(folder or ""), "SYAMI_LNK_ROOT": str(ROOT),
+           "SYAMI_LNK_TARGET": str(VENV_PYTHONW), "SYAMI_LNK_ICON": str(ICON)}
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SHORTCUT], env=env,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        with open(LOG, "a", encoding="utf-8") as log:
+            log.write(done.stderr + "\n")
+        raise OSError("the Start menu shortcut could not be read or changed")
+    return dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+
+
+def shortcut_state(folder: Path | None = None) -> str:
+    """`none`, `ours`, `other` (another copy of Syami) or `foreign` (something else called Syami)."""
+    found = _shortcut("read", folder)
+    if not found:
+        return "none"
+    if _same_folder(found.get("path", ""), VENV_PYTHONW):
+        return "ours"
+    return "other" if "syami.interface.desktop" in found.get("arguments", "") else "foreign"
+
+
+def offer_shortcut(folder: Path | None = None) -> None:
+    """Step 6: Syami's window in the Start menu, after a yes. Never fails the setup."""
+    say("6. Syami in the Start menu")
+    try:
+        state = shortcut_state(folder)
+        if state == "ours":
+            _shortcut("write", folder)  # the icon or the command may have changed since
+            say("  already there: open the Start menu and type  Syami")
+            return
+        if state == "foreign":
+            say("  skipped: your Start menu already has a different shortcut called Syami. "
+                "Start Syami's window with syami-desktop.cmd in this folder.")
+            return
+        say("  This adds one shortcut to your own Start menu. It opens Syami in a window (shown by Microsoft Edge).")
+        if state == "other":
+            say("  It replaces the one there now, which opens another copy of Syami.")
+        say("  setup.cmd --remove-shortcut takes it out again.")
+        try:
+            answer = input("  Add it? Type yes to add, anything else to skip: ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer != "yes":
+            say("  skipped: start the window with syami-desktop.cmd in this folder (run setup.cmd again to add it later)")
+            return
+        _shortcut("write", folder)
+        say("  added: open the Start menu and type  Syami")
+    except OSError as error:
+        say(f"  not added: {error}. Start the window with syami-desktop.cmd in this folder. Details: {LOG}")
+
+
+def remove_shortcut(folder: Path | None = None) -> int:
+    try:
+        if shortcut_state(folder) != "ours":
+            say("This folder's Syami is not in your Start menu; nothing changed.")
+            return 0
+        _shortcut("remove", folder)
+    except OSError as error:
+        say(f"Nothing was removed: {error}. Details: {LOG}")
+        return 1
+    say("Removed Syami from your Start menu. syami-desktop.cmd in this folder still opens the window.")
+    return 0
+
+
 def setup(check_only: bool) -> None:
     say("1. Checking this computer")
     check_platform()
@@ -273,8 +372,16 @@ def setup(check_only: bool) -> None:
         say("5. The syami command for any terminal")
         say("  set up: ok" if command_registered() else
             "  not set up (optional): run setup.cmd to add it, or start Syami with syami.cmd in this folder")
+        say("6. Syami in the Start menu")
+        try:
+            there = shortcut_state() == "ours"
+        except OSError:
+            there = False
+        say("  there: ok" if there else
+            "  not there (optional): run setup.cmd to add it, or open the window with syami-desktop.cmd in this folder")
     else:
         offer_command()
+        offer_shortcut()
         offer_extras()
 
 
@@ -310,8 +417,8 @@ EXTRAS = (  # (pack, what it does, sizes) - the one-step installs of `syami mode
 
 
 def offer_extras(ask=input, run=subprocess.run) -> list[str]:
-    """6. Optional extras: each asked with its size; installed only after a typed yes. Returns the packs installed."""
-    say("6. Optional extras (you can add them later with /models install in Syami)")
+    """7. Optional extras: each asked with its size; installed only after a typed yes. Returns the packs installed."""
+    say("7. Optional extras (you can add them later with /models install in Syami)")
     installed = []
     for pack, purpose, sizes in EXTRAS:
         say(f"  {purpose}")
@@ -342,6 +449,8 @@ def main(argv: list[str]) -> int:
         log.write(f"\n=== setup {' '.join(argv)}\n")
     if "--remove-command" in argv:
         return remove_command()
+    if "--remove-shortcut" in argv:
+        return remove_shortcut()
     say("Syami setup" + (" (check only: nothing is changed, no network)" if check_only else ""))
     say(f"Folder: {ROOT}")
     say("Your Syami data (%LOCALAPPDATA%\\Syami) is not touched by setup.")
@@ -362,7 +471,8 @@ def main(argv: list[str]) -> int:
         say("Everything is in place.")
     else:
         say("Setup complete. Start Syami: type  syami lockin  in a new terminal (if you added the command), or "
-            "double-click syami.cmd in this folder.")
+            "double-click syami.cmd in this folder. For the window: Syami in the Start menu (if you added it), or "
+            "syami-desktop.cmd.")
         say("Optional extras can be added any time: /models in Syami shows what is installed.")
     return 0
 

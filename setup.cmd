@@ -3,9 +3,11 @@ rem Syami one-step setup (Windows). Double-click it, or run it from this folder:
 rem   setup.cmd            set up or repair (needs the network once: packages and the search model)
 rem   setup.cmd --check    verify only: changes nothing, uses no network
 rem   setup.cmd --remove-command   take this folder's syami command off your user PATH
+rem   setup.cmd --remove-shortcut  take this folder's Syami out of your Start menu
 rem It finds 64-bit Python 3.12 (if it is missing, it offers to install it from python.org, only after a yes) and runs tools\setup_syami.py, which checks the computer, installs the pinned
 rem environment into .venv with uv, downloads and verifies the search model, offers the `syami` command for any
-rem terminal (adds this folder's bin to your user PATH, only after a yes), and explains any failure.
+rem terminal (adds this folder's bin to your user PATH, only after a yes) and a Start menu shortcut for the window
+rem (only after a yes), and explains any failure.
 rem It never touches Syami's data folder (%LOCALAPPDATA%\Syami). Details: docs\SETUP.md; log: setup.log.
 setlocal
 set "ROOT=%~dp0"
@@ -24,10 +26,11 @@ rem Python 3.12's own folders (per user, all users): found without PATH or the p
 if not defined PY call :probe "%OWN_PY%"
 if not defined PY call :probe "%ProgramFiles%\Python312\python.exe"
 if defined PY goto :run
-rem Not found. A normal setup (not --check or --remove-command, which change nothing) offers to install it;
+rem Not found. A normal setup (not --check or --remove-..., which install nothing) offers to install it;
 rem tools\install_python.ps1 asks first and does nothing without a typed yes.
 if "%~1"=="--check" goto :manual
 if "%~1"=="--remove-command" goto :manual
+if "%~1"=="--remove-shortcut" goto :manual
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\install_python.ps1" -Log "%ROOT%setup.log"
 if errorlevel 1 goto :manual
 call :probe "%OWN_PY%"

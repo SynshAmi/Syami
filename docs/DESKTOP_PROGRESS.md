@@ -2,7 +2,7 @@
 
 Plan: [DESKTOP_PLAN.md](DESKTOP_PLAN.md). Last updated 2026-12-24. Not released.
 
-Start it: double-click `syami-desktop.cmd`, or `.venv\Scripts\python.exe -m syami.interface.desktop`.
+Start it: Syami in the Start menu (offered by `setup.cmd`), `syami-desktop.cmd`, or `.venv\Scripts\python.exe -m syami.interface.desktop`.
 
 | Milestone | State |
 |---|---|
@@ -13,7 +13,7 @@ Start it: double-click `syami-desktop.cmd`, or `.venv\Scripts\python.exe -m syam
 | 5 Settings, shortcuts, polish | Done |
 | 5b One shared state with the command line | Done |
 | 6 File themes | Built; needs a look at two or three real workspaces |
-| 7 Permanent host, packaging | Launcher only; the host is the owner's decision |
+| 7 Start menu, packaging | Built and tested with temporary data; not yet tried on the owner's account |
 
 ## Measured on the development laptop, temporary data
 
@@ -60,14 +60,27 @@ Both interfaces already used the same data folder. These gaps were found and clo
 Seen and left: "delete kalman_1.md" (a bare file name) is searched for, not offered as a change; the terminal does the
 same, so it belongs to the engine.
 
-## Open decisions
+## Installing, and removing a workspace (2026-12-24)
 
-1. **Permanent window host.** Recommended: WebView2 through `pywebview`. It adds packages, so it needs approval and licence checks. Until then Edge is the host, kept quiet by undocumented feature flags that an Edge update could change.
-2. **File themes.** Keep them only if they look useful on two or three real workspaces.
-3. **The dragon artwork.** Its usage rights are not confirmed; needed before a release.
+| Found | Now |
+|---|---|
+| The usual way to make a shortcut fails when a folder name has letters outside the Windows code page (Hindi, for example) | The shell's own shortcut object is used; tested with such a name |
+| Removing a workspace also removes its own "left out" rules, and neither interface said so | Both say it when there are any |
+| Code run from a git clone uses `Syami-dev`, so Desktop started there never shows the installed copy's workspaces | By design; the account test uses an unzipped build |
+| While a v1.0.0 window is open, Desktop cannot change files (that version holds the lock for its whole session) | Desktop says so and changes nothing; the same yes works once that window is closed |
+
+Checked with separate processes and temporary data: a workspace removed in either interface keeps the files another
+workspace needs, the rules for every workspace, the history and undo; a preview waiting in one interface still does exactly
+what it showed after the other renames or removes its workspace. Once, by hand: the code of v1.0.0 and this Desktop on
+one data folder (workspace, rename, rule, move, history, integrity).
+
+## Decided by the owner (2026-12-24)
+
+1. **Window host:** Edge, for now (plan, section 1).
+2. **Dragon artwork:** made for Syami with AI assistance; its use is approved.
+3. **Conversations** are not kept after closing (plan, section 4).
 
 ## Not done
 
-- Start menu shortcut, `setup.cmd` step, clean-account test (after decision 1).
-- A screen reader test.
-- Tabs and conversations are not kept after closing: decided 2026-12-24 (plan, section 4).
+- The test on the owner's account, and the look at themes on real workspaces: [DESKTOP_ACCOUNT_TEST.md](DESKTOP_ACCOUNT_TEST.md).
+- A test with a real screen reader.
