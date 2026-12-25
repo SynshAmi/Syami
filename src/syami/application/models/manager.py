@@ -16,6 +16,7 @@ import threading
 from syami.application.models.catalog import load_catalog
 from syami.domain.model_catalog import Catalog, CatalogEntry
 from syami.infrastructure.models.store import InstalledModel, ModelStore, ModelStoreError, Progress, VerifyResult
+from syami.infrastructure.runtime.paths import CODE_ROOT
 
 
 class ModelManagerError(ValueError):
@@ -74,9 +75,11 @@ def known_local_copy(entry: CatalogEntry) -> Path | None:
     failed download leaves a partial one (D-134)."""
     source = entry.source
     locations = source.get("local_locations", [])
+    folders = [CODE_ROOT / "models" / entry.id]  # the copy a release brings with it (the search model, D-134)
     if "huggingface_cache" in locations and source.get("repository"):
-        folder = (huggingface_cache() / ("models--" + source["repository"].replace("/", "--"))
-                  / "snapshots" / source.get("revision", ""))
+        folders.append(huggingface_cache() / ("models--" + source["repository"].replace("/", "--"))
+                       / "snapshots" / source.get("revision", ""))
+    for folder in folders:
         if all((file := folder.joinpath(*f.path.split("/"))).is_file() and file.stat().st_size == f.size
                for f in entry.files):
             return folder

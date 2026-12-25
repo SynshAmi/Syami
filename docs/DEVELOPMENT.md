@@ -19,8 +19,8 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) and [TECHNICAL_OVERVIEW.md](TECHNICA
 
 ## Technology
 
-Python 3.12 with uv (pinned `uv.lock`) · SQLite · LanceDB (vectors and full-text) · sentence-transformers with
-all-MiniLM-L6-v2 and CLIP ViT-B/32 (LAION-2B weights) · Windows.Media.Ocr · llama.cpp `llama-server` with Qwen3.5
+Python 3.12 with uv (pinned `uv.lock`) · SQLite · LanceDB (vectors and full-text) · all-MiniLM-L6-v2 and
+CLIP ViT-B/32 (LAION-2B weights) computed with numpy, words split by tokenizers · Windows.Media.Ocr · llama.cpp `llama-server` with Qwen3.5
 4B Q4_K_M · Rich and prompt_toolkit · pytest and pyrefly. Every new dependency needs the owner's approval and a
 licence check of the pinned distribution.
 
@@ -80,24 +80,28 @@ on github.com are not checked either. Nothing on the GitHub side enforces the ru
 2. Build twice and compare: the same commit must give the same bytes.
 
    ```powershell
-   .venv\Scripts\python tools\build_release.py                 # dist\v<version>\: two ZIPs, their .sha256, the manifest
+   .venv\Scripts\python tools\build_release.py                 # dist\v<version>\: the packages, their .sha256, the manifest
    .venv\Scripts\python tools\build_release.py --worktree      # a test build of uncommitted work (v<version>-worktree)
    ```
 
    `Syami-v<version>-Windows.zip` is the command line, `Syami-Desktop-v<version>-Windows.zip` the window with its installer. Both
    hold one folder, `syami-<version>\`, with the same program, documents and search model; only the ways to install differ (`ONLY`
-   in `tools/build_release.py`). `RELEASE.txt` names the version, package and commit.
+   in `tools/build_release.py`). `RELEASE.txt` names the version, package and commit. Each has a small twin, `…-update.zip`
+   (about 1 MB: the same without the search model), which only `syami update` and the desktop's Update now fetch.
+   The search model comes from the developer's model store; `--model-from <folder>` names another verified copy.
 3. Run `tools\clean_install_check.ps1` on a fresh Windows account. This is the project's own release check: users never
    run it, and it is not in the ZIP.
-4. Publish: tag the commit `v<version>`, push **the tag only**, create a **draft** GitHub release for it, upload all five files
-   of `dist\v<version>\`, compare the checksums, then publish it as the latest release. Push `master` (which publishes the
+4. Publish: tag the commit `v<version>`, push **the tag only**, create a **draft** GitHub release for it, upload all seven
+   files of `dist\v<version>\`, compare the checksums, then publish it as the latest release. Push `master` (which publishes the
    website) only after that, so its links work.
 
 ### How installed copies find an update
 
 `syami-release.json` (written by the build) is the only thing an installed copy reads: the version, up to six lines of notes (the
 "In short" list of RELEASE_NOTES.md), the oldest version that can update itself (`MINIMUM`), and each package's address, size and
-SHA-256. Its address, `releases/latest/download/syami-release.json`, always means the newest *published, non-prerelease* release:
+SHA-256, and the same for its small twin with a fingerprint of the search model it leaves out. An installed copy takes the
+small one only if its own model folder, read file by file, has that fingerprint; if a file is missing or damaged, or the small
+one can't be fetched, it takes the whole package, which puts the model right again. The manifest's address, `releases/latest/download/syami-release.json`, always means the newest *published, non-prerelease* release:
 pushing code, a draft or a prerelease announces nothing. Pushing a tag doesn't either.
 
 `application/updates.py` checks, downloads and prepares; `tools/apply_update.ps1`, taken from the **new** package, swaps the files

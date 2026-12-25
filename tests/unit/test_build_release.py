@@ -55,3 +55,16 @@ def test_the_notes_installed_copies_show_come_from_the_release_notes():
     assert 1 <= len(notes) <= 6
     with pytest.raises(SystemExit, match="In short"):
         build_release.in_short("# Syami\n\n## Install\n- x\n")
+
+
+def test_the_builder_and_an_installed_copy_mean_the_same_by_the_same_search_model(tmp_path):
+    from syami.application.updates import MODEL, fingerprint
+
+    assert MODEL == f"models/{build_release.BUNDLED}"
+    files = {f"{MODEL}/model.safetensors": b"w", f"{MODEL}/1_Pooling/config.json": b"{}", f"{MODEL}/LICENSE.txt": b"l", "README.md": b"r"}
+    for name, data in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(data)
+    assert build_release.fingerprint(files) == fingerprint(tmp_path / MODEL)
+    files[f"{MODEL}/LICENSE.txt"] = b"L"
+    assert build_release.fingerprint(files) != fingerprint(tmp_path / MODEL)

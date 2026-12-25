@@ -208,6 +208,71 @@ def test_what_cannot_be_installed_is_said_and_changes_nothing(world, monkeypatch
     assert not list(world.root.parent.parent.glob("evil*"))
 
 
+def _with_small(world, extra: dict[str, str] | None = None, **change) -> None:
+    """Publish 1.2.0 with the model 1.0.0 has, and beside it the package without the model."""
+    files = {**release_files("1.2.0"), "models/all-minilm-l6-v2/model.bin": "1.0.0"}
+    world.publish(files=files)
+    with zipfile.ZipFile(world.served / "s.zip", "w") as archive:
+        for name, text in {**files, **(extra or {})}.items():
+            if not name.startswith("models/") or name in (extra or {}):
+                archive.writestr(f"syami-1.2.0/{name}", text)
+    data = (world.served / "s.zip").read_bytes()
+    manifest = json.loads((world.served / "m.json").read_text())
+    manifest["packages"]["cli"]["small"] = {"url": f"{world.url}/s.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                                            "model": updates.fingerprint(world.root / updates.MODEL), **change}
+    (world.served / "m.json").write_text(json.dumps(manifest))
+
+
+def _downloads(world, monkeypatch) -> list[str]:
+    asked, real = [], updates.download
+    monkeypatch.setattr(updates, "download", lambda url, *a, **k: asked.append(url.rsplit("/", 1)[1]) or real(url, *a, **k))
+    return asked
+
+
+def test_an_update_leaves_the_same_search_model_out_and_keeps_the_one_there(world, monkeypatch):
+    _with_small(world)
+    asked = _downloads(world, monkeypatch)
+    world.prepare()
+    assert asked == ["s.zip"]
+    code, out = world.apply()
+    assert code == 0, out
+    now = state(world.root)
+    assert now["README.md"] == "1.2.0" and now[r"models\all-minilm-l6-v2\model.bin"] == "1.0.0"
+
+
+@pytest.mark.parametrize("damage", ["changed", "missing", "no folder", "one more"])
+def test_a_search_model_that_is_not_whole_comes_with_the_update(world, monkeypatch, damage):
+    _with_small(world)
+    model = world.root / updates.MODEL
+    if damage == "no folder":
+        shutil.rmtree(model)
+    elif damage == "missing":
+        (model / "model.bin").unlink()
+    else:
+        (model / ("model.bin" if damage == "changed" else "other.bin")).write_text("1.0.1")  # changed: the same size
+    asked = _downloads(world, monkeypatch)
+    world.prepare()
+    assert asked == ["p.zip"] and world.apply()[0] == 0
+    assert [(p.name, p.read_text()) for p in model.iterdir()] == [("model.bin", "1.0.0")]
+
+
+@pytest.mark.parametrize("change, first", [(dict(url="http://example.com/s.zip"), []), (dict(sha256="0" * 64), ["s.zip"]),
+                                           (dict(size=None), []), (dict(model="x"), [])])
+def test_a_small_package_that_cannot_be_had_is_no_obstacle(world, monkeypatch, change, first):
+    _with_small(world, **change)
+    asked = _downloads(world, monkeypatch)
+    world.prepare()
+    assert asked == [*first, "p.zip"] and world.apply()[0] == 0
+
+
+def test_a_small_package_with_a_part_of_the_model_is_refused(world):
+    before = state(world.root)
+    _with_small(world, extra={"models/all-minilm-l6-v2/LICENSE.txt": "x"})
+    with pytest.raises(UpdateError, match="not the announced version"):
+        world.prepare()
+    assert state(world.root) == before
+
+
 # --- swapping -----------------------------------------------------------------------------------------------------
 
 def test_an_update_replaces_the_program_and_keeps_what_the_user_added(world):

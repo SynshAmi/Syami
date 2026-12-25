@@ -10,6 +10,8 @@
 Output in dist\\v<version>\\ (a test build: v<version>-worktree\\), all of it to be uploaded to one GitHub release:
     Syami-v<version>-Windows.zip            the command line (setup.cmd), with a .sha256 file next to it
     Syami-Desktop-v<version>-Windows.zip    Syami Desktop (install-desktop.cmd), with a .sha256 file next to it
+    ...-update.zip                          each of the two without the search model (about 1 MB), for an update of a copy that
+                                            has the same model already. The packages above stay what people download
     syami-release.json                      the manifest: version, notes, and each package's address, size and SHA-256.
                                             The notes are the "In short" lines of RELEASE_NOTES.md
 Both hold the same program; each holds only its own way to install it.
@@ -150,6 +152,13 @@ def write_zip(target: Path, files: dict[str, bytes], top: str, stamp: int) -> No
             archive.writestr(info, files[path])
 
 
+def fingerprint(files: dict[str, bytes]) -> str:
+    """The search model's files in one number: application/updates.py makes the same from an installed copy's."""
+    top = f"models/{BUNDLED}/"
+    lines = sorted(f"{hashlib.sha256(data).hexdigest()} {path.removeprefix(top)}\n" for path, data in files.items() if path.startswith(top))
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
 def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
     commit = git("rev-parse", ref).decode().strip()
     stamp = int(git("show", "-s", "--format=%ct", ref).decode().strip())
@@ -174,12 +183,18 @@ def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
         mine["RELEASE.txt"] = (f"Syami {version}\nPackage: {package}\nCommit: {commit}\n"
                                f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
                                f"{start[package]} Details: docs\\SETUP.md\n").encode("utf-8")
+
+        def pack(target: Path, files: dict[str, bytes]) -> dict:
+            write_zip(target, files, f"syami-{version}/", stamp)
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(files)} files)\nsha256 {digest}")
+            return {"url": f"{RELEASES}/v{version}/{target.name}", "size": target.stat().st_size, "sha256": digest}
         target = folder / f"{name.format(version)}.zip"
-        write_zip(target, mine, f"syami-{version}/", stamp)
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        (folder / f"{target.name}.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii", newline="\n")  # LF: sha256sum -c rejects CRLF
-        manifest["packages"][package] = {"url": f"{RELEASES}/v{version}/{target.name}", "size": target.stat().st_size, "sha256": digest}
-        print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(mine)} files)\nsha256 {digest}")
+        about = pack(target, mine)
+        (folder / f"{target.name}.sha256").write_text(f"{about['sha256']}  {target.name}\n", encoding="ascii", newline="\n")  # LF: sha256sum -c rejects CRLF
+        small = {path: data for path, data in mine.items() if not path.startswith(f"models/{BUNDLED}/")}  # all of that folder: it is swapped whole
+        about["small"] = {**pack(folder / f"{name.format(version)}-update.zip", small), "model": fingerprint(mine)}
+        manifest["packages"][package] = about
     (folder / "syami-release.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return folder
 

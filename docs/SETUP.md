@@ -11,7 +11,7 @@ For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 | Windows 10 or 11, 64-bit | Syami is Windows-only (Windows APIs for the Recycle Bin, file identity, OCR, opening files). |
 | Python 3.12, 64-bit | Check with `py -3.12 --version`. If it is missing, `setup.cmd` offers to install **Python 3.12.10** for your user and does so only after you type `yes`: it downloads the official installer from python.org, runs it only if both its published SHA-256 and the Python Software Foundation's digital signature check out, installs it in `%LOCALAPPDATA%\Programs\Python\Python312` without administrator rights, and leaves PATH, the `py` launcher, file associations and any other Python unchanged (remove it in Settings > Apps). If a Python 3.12 is already registered but does not start, setup does not touch it. To install it yourself instead: [python.org](https://www.python.org/downloads/release/python-31210/), "Windows installer (64-bit)", tick "Add python.exe to PATH". Later 3.12 releases are source-only, with no Windows installer. |
 | [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. If it is missing, `setup.cmd` offers to install it for your user (`pip install --user uv`) and does so only after you type `yes`. |
-| Disk | About 1.3 GB for the environment (mostly PyTorch, CPU build) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
+| Disk | About 0.5 GB for the environment and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
 | Memory | 8 GB of RAM is enough without the language model. With it, about 3 GB more must be free. |
 | Network | Once, for installation and model downloads. Afterwards everything works offline; only updates need it. |
 | Terminal | Windows Terminal is recommended. The classic console works, with simpler graphics. |
@@ -193,7 +193,8 @@ connection nothing happens: Syami works as always.
 | Only look | `syami update --check` | Settings > Updates > Check for updates |
 | Never look by itself, or do so again | `syami update --off`, `--on` | Settings > Updates |
 
-**What an update does.** It downloads the package (about 85 MB), checks it against its published SHA-256, unpacks it in a
+**What an update does.** It downloads the package (about 1 MB, or 85 MB when the search model in the folder is missing, damaged or
+an older one), checks it against its published SHA-256, unpacks it in a
 subfolder (`.update`) of the Syami folder, and starts the new version's code once. Only if all of that works are the files
 swapped, after Syami has closed. The new version must then start in place, or the old files are put back. If the computer stops in
 between, the old version is put back at the next sign-in or the next start of `syami`. When a version needs other components, they
@@ -236,7 +237,7 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `setup.cmd` stopped at "Installing Syami's components" | Usually the network or a proxy. Check the connection and run `setup.cmd` again (it continues). `setup.log` has the installer's full message. |
 | `setup.cmd` stopped at "Search by meaning" | The download needs the network once (huggingface.co). Run `setup.cmd` again when online. Without it Syami still runs, with name, word and date search only. |
 | `setup.cmd` says there is not enough space | It needs about 3 GB on the drive of the Syami folder. |
-| "Microsoft Visual C++ Redistributable is not installed", or the desktop installer says its runtime is missing | A new Windows may not have it, and the search model's library needs it. Install it from Microsoft: <https://aka.ms/vs/17/release/vc_redist.x64.exe>, then run setup again. |
+| The language model does not start on a new Windows, or the desktop installer says the Visual C++ runtime is missing | The language model's engine needs Microsoft's Visual C++ runtime; the rest of Syami does not. Install it from Microsoft: <https://aka.ms/vs/17/release/vc_redist.x64.exe>, then open Syami again. |
 | `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. If `py` is not recognised either, use the full path to Python (section 9). |
 | `uv sync` picks another Python | `uv sync --frozen --python 3.12`. |
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
@@ -293,7 +294,7 @@ To start fresh while keeping the program, delete only `%LOCALAPPDATA%\Syami`; th
 ## 10. About this package
 
 Syami is shared as a ZIP of its source with a pinned environment: `setup.cmd` installs exactly the versions in
-`uv.lock` into the folder. There is no standalone executable: PyTorch, LanceDB's native library, the llama.cpp
+`uv.lock` into the folder. There is no standalone executable: LanceDB's native library, the llama.cpp
 server and the models make a frozen build large and fragile. The ZIP includes one model, the 90 MB search model
 (MiniLM, Apache-2.0, unmodified, with its licence and notice), so setup needs no model download; it is checked
 against its pinned hash when installed. The optional models are never included: each is fetched by its own

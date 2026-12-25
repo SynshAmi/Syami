@@ -6,7 +6,8 @@ once a release with its manifest is published there.
 
     check()     is there a newer stable version? One request without anything about this computer or its user; its
                 answer is kept in update-check.json. A failure changes nothing and is tried again later.
-    prepare()   after the user's yes: download the package, check it against the manifest's SHA-256, unpack it in
+    prepare()   after the user's yes: download the package (the one without the search model, about 1 MB, if the model
+                here is the same, file by file), check it against the manifest's SHA-256, unpack it in
                 `.update` inside the program folder, get its components ready there if they changed, and start its code
                 once. The installed program is not touched.
     `.update\\apply.ps1` (tools/apply_update.ps1) then swaps the files once Syami has closed, checks the result and goes
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import hashlib
 import json
 import logging
 import os
@@ -46,6 +48,7 @@ STATE_FILE = "update-check.json"
 START_EVERY = 3600.0  # seconds: starting Syami again and again asks once an hour at most
 RUNNING_EVERY = 6 * 3600.0
 WORK = ".update"
+MODEL = "models/all-minilm-l6-v2"  # the search model a release brings with it
 READY = 75  # exit code of `syami update`: prepared, and syami.cmd starts apply.ps1 now
 UNAVAILABLE = "Update check unavailable. Syami is running normally."
 _MAX_PACKAGE = 2 * 2**30
@@ -59,11 +62,23 @@ class UpdateError(Exception):
     """Why there is no update now. The message is shown to the user; the installed Syami is unchanged."""
 
 
+class _NoDownload(UpdateError):
+    pass
+
+
 @dataclass(frozen=True)
 class Installation:
     root: Path
     version: str
     package: str  # "cli" or "desktop"
+
+
+@dataclass(frozen=True)
+class Package:
+    url: str
+    size: int
+    sha256: str
+    model: str = ""  # without the search model: for a copy whose model folder has this fingerprint
 
 
 @dataclass(frozen=True)
@@ -74,6 +89,7 @@ class Release:
     sha256: str
     notes: tuple[str, ...]
     minimum: str  # the oldest version that can update itself to this one
+    small: Package | None = None  # the same without the search model
 
 
 def installation(root: Path = CODE_ROOT) -> Installation | None:
@@ -109,7 +125,7 @@ def read_manifest(raw: bytes, package: str) -> Release:
                               "workspaces, index and settings stay.")
         part = data["packages"][package]
         release = Release(data["version"], part["url"], part["size"], part["sha256"].lower(),
-                          tuple(str(note)[:200] for note in data.get("notes", [])[:6]), data.get("minimum", "0.0.0"))
+                          tuple(str(note)[:200] for note in data.get("notes", [])[:6]), data.get("minimum", "0.0.0"), _small(part.get("small")))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise UpdateError(UNAVAILABLE) from error
     if (number(release.version) is None or number(release.minimum) is None or not isinstance(release.url, str)
@@ -117,6 +133,27 @@ def read_manifest(raw: bytes, package: str) -> Release:
             or not re.fullmatch(r"[0-9a-f]{64}", release.sha256)):
         raise UpdateError(UNAVAILABLE)
     return release
+
+
+def _small(part: Any) -> Package | None:
+    """The package without the search model. Anything wrong with it: the whole package is used."""
+    try:
+        small = Package(part["url"], part["size"], part["sha256"].lower(), part["model"])
+        if (allowed_url(small.url) and type(small.size) is int and 0 < small.size < _MAX_PACKAGE
+                and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (small.sha256, small.model))):
+            return small
+    except (KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def fingerprint(folder: Path) -> str:
+    """Which files are in `folder` and what is in them, from reading them all. tools/build_release.py makes the same."""
+    lines = []
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        with open(path, "rb") as stream:
+            lines.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()} {path.relative_to(folder).as_posix()}\n")
+    return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()
 
 
 def _state_path() -> Path:
@@ -252,13 +289,27 @@ def _free(folder: Path, need: int) -> None:
 
 def prepare(release: Release, here: Installation, progress: Progress = lambda what, done, total: None) -> Path:
     """Everything that can be done while Syami runs. Returns the script that finishes the update after it has closed."""
+    whole = Package(release.url, release.size, release.sha256)
+    try:
+        small = release.small if release.small and fingerprint(here.root / MODEL) == release.small.model else None
+    except OSError:
+        small = None  # not all of it can be read: the whole package brings it again
+    if small is not None:
+        try:
+            return _prepare(release, small, here, progress)
+        except _NoDownload as error:
+            logger.warning("The small package could not be downloaded (%s); trying the whole one.", error)
+    return _prepare(release, whole, here, progress)
+
+
+def _prepare(release: Release, wanted: Package, here: Installation, progress: Progress) -> Path:
     if _newer(release.minimum, here.version):
         raise UpdateError(f"Syami {release.version} can't be installed over {here.version}. Get it from {DOWNLOADS_PAGE}; "
                           "your workspaces, index and settings stay.")
     work = here.root / WORK
     if (work / "swapping").exists():
         raise UpdateError("Another update is being installed. Try again in a minute.")
-    new, package = work / "new", work / f"syami-{release.version}.zip"
+    new, package = work / "new", work / f"syami-{release.version}{'-small' if wanted.model else ''}.zip"
     try:
         if new.exists():  # of an update that was cut off; in here some paths pass Windows' 260 characters
             shutil.rmtree("\\\\?\\" + str(new.resolve()))
@@ -266,13 +317,14 @@ def prepare(release: Release, here: Installation, progress: Progress = lambda wh
         for old in work.glob("*.zip*"):  # of another version; this one's part continues
             if not old.name.startswith(package.name):
                 old.unlink()
-        _free(work, release.size * 4)
-        download(release.url, package, sha256=release.sha256, size=release.size, attempts=3,
-                 progress=lambda done, total, name: progress("Downloading", done, total or release.size))
+        _free(work, wanted.size * 4)
+        download(wanted.url, package, sha256=wanted.sha256, size=wanted.size, attempts=3,
+                 progress=lambda done, total, name: progress("Downloading", done, total or wanted.size))
         progress("Checking the package", 0, 0)
         _unpack(package, new, release.version)
         unpacked = installation(new)
-        if unpacked is None or (unpacked.version, unpacked.package) != (release.version, here.package):
+        if (unpacked is None or (unpacked.version, unpacked.package) != (release.version, here.package)
+                or (new / MODEL).exists() is bool(wanted.model)):  # a part of the model would replace all of it
             raise UpdateError("The downloaded package is not the announced version. Nothing was changed.")
         plan: dict[str, Any] = {"from": here.version, "to": release.version, "package": here.package, "uv": None}
         python = here.root / ".venv" / "Scripts" / "python.exe"
@@ -303,7 +355,7 @@ def prepare(release: Release, here: Installation, progress: Progress = lambda wh
         return script
     except DownloadError as error:
         words = str(error).replace("un the install", "un the update").replace("unning the install", "unning the update")
-        raise UpdateError(f"{words} Your Syami was not changed.") from error
+        raise _NoDownload(f"{words} Your Syami was not changed.") from error
     except (OSError, zipfile.BadZipFile, tomllib.TOMLDecodeError) as error:
         logger.warning("The update could not be prepared (%s).", type(error).__name__)
         raise UpdateError(f"The update couldn't be prepared ({getattr(error, 'strerror', None) or type(error).__name__}). "

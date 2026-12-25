@@ -4,10 +4,10 @@ Every socket call is blocked and recorded: a network attempt fails the test inst
 unnoticed. Tests that need the real model skip when it is not installed locally.
 """
 from pathlib import Path
+import shutil
 import socket
 
 import pytest
-import sentence_transformers
 
 from syami.application.documents.chunker import DocumentChunker
 from syami.application.documents.lifecycle import UNAVAILABLE_RETRY_SECONDS
@@ -63,10 +63,10 @@ def test_loading_is_local_only_by_default_and_download_is_the_verified_install(m
     calls, installs = [], []
 
     class Recorder:
-        def __init__(self, name, **kwargs):
-            calls.append((name, kwargs))
+        def __init__(self, folder):
+            calls.append(folder)
 
-    monkeypatch.setattr(sentence_transformers, "SentenceTransformer", Recorder)
+    monkeypatch.setattr("syami.infrastructure.embedding.transformer.TextModel", Recorder)
     monkeypatch.setattr("syami.infrastructure.embedding.embedder._store_location", lambda _name: None)
     monkeypatch.setattr("syami.infrastructure.embedding.embedder._cached_copy", lambda name: Path("cache") / name)
     import syami.application.models.installer as installer
@@ -74,7 +74,7 @@ def test_loading_is_local_only_by_default_and_download_is_the_verified_install(m
     monkeypatch.setattr(installer, "run_install", lambda manager, plan: installs.append(plan.pack))
     SentenceTransformerEmbedder()._get_model()
     download_model()
-    assert [kwargs for _, kwargs in calls] == [{"local_files_only": True}] and "MiniLM" in calls[0][0]  # D-134: never the hub's own download
+    assert calls == [Path("cache") / "all-MiniLM-L6-v2"]  # D-134: the local copy, never the hub's own download
     assert installs == ["search"]
 
 
@@ -84,7 +84,7 @@ def test_an_installed_model_loads_and_embeds_with_the_network_blocked(installed_
 
 
 def test_a_missing_model_is_a_clear_actionable_error_and_never_a_download(tmp_path, no_network):
-    embedder = SentenceTransformerEmbedder(cache_folder=tmp_path / "empty-cache")
+    embedder = SentenceTransformerEmbedder(model_path=tmp_path / "no-model")
     with pytest.raises(EmbeddingModelUnavailable) as raised:
         embedder.embed_text("anything")
     assert isinstance(raised.value, OSError)
@@ -119,7 +119,7 @@ def test_indexing_with_a_missing_model_records_the_reason_and_uses_no_attempt(tm
     db = tmp_path / "syami.db"
     ensure_registry(db)
     index_directory(str(root), db_path=db, vector_store=active_store(db))
-    embedder = SentenceTransformerEmbedder(cache_folder=tmp_path / "empty-cache")
+    embedder = SentenceTransformerEmbedder(model_path=tmp_path / "no-model")
     service = DocumentProcessingService(chunker=DocumentChunker(count_tokens=embedder.count_tokens),
                                         embedder=embedder, db_path=db)
     stats = DocumentProcessingWorker(processing_service=service, db_path=db).run(batch_size=10)
@@ -153,4 +153,27 @@ def test_indexing_and_search_end_to_end_make_no_network_connection(tmp_path, ins
 def test_the_setup_check_reports_a_missing_model_without_network(capsys, no_network):
     assert setup_cli.main(["--check", "--model", "syami-test-model-that-does-not-exist"]) == 1
     assert DOWNLOAD_COMMAND in capsys.readouterr().err
+    assert no_network == []
+
+
+def test_without_its_own_copy_syami_uses_the_one_in_the_program_folder(tmp_path, monkeypatch, installed_model, no_network):
+    """A lost or cut-short copy in the data folder doesn't stop search: a release brings the model with it (D-134)."""
+    from syami.application.models import manager
+    from syami.infrastructure.embedding import embedder as module
+
+    pinned = ModelManager().entry("all-minilm-l6-v2")
+    copy = manager.known_local_copy(pinned)
+    if copy is None:
+        pytest.skip("the model is not in this computer's cache")
+    (tmp_path / "models").mkdir()
+    bundled = tmp_path / "models" / pinned.id
+    shutil.copytree(copy, bundled)
+    monkeypatch.setattr(manager, "CODE_ROOT", tmp_path)
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "empty"))
+    monkeypatch.setattr(module, "_store_location", lambda _name: None)
+    assert manager.known_local_copy(pinned) == bundled
+    assert SentenceTransformerEmbedder().embed_text("kalman") == installed_model.embed_text("kalman")
+    (bundled / "model.safetensors").write_bytes(b"cut short")
+    with pytest.raises(EmbeddingModelUnavailable):
+        SentenceTransformerEmbedder().embed_text("kalman")
     assert no_network == []
