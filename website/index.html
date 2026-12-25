@@ -9,7 +9,7 @@
 <meta property="og:title" content="Syami: find files by what you remember about them">
 <meta property="og:description" content="A small dragon that looks after your files. Free, open source, and it stays on your Windows PC.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="assets/og.png">
+<meta property="og:image" content="https://syami.pages.dev/assets/og.png">
 <link rel="icon" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/icon.png">
 <link rel="preload" href="assets/fonts/pixelify-sans-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -123,7 +123,7 @@
 
     <div id="gallery">
     <ul class="gallery" data-for="cli">
-      <li><a href="assets/shots/start.webp"><img src="assets/shots/start.webp" width="1385" height="760" loading="lazy" alt="Syami’s start screen in Windows Terminal: the purple dragon, a greeting, and the workspace Hoard with 20 files ready to search."></a>
+      <li><a href="assets/shots/start.webp"><img src="assets/shots/start.webp" width="1385" height="760" loading="lazy" alt="Syami’s start screen in Windows Terminal: the purple dragon, a greeting, and the workspace Hoard with 30 files ready to search."></a>
         <h3>One line to type on</h3><p>Start it with <code>syami lockin</code>. It greets you, names the folders it looks after and says whether they are ready.</p></li>
       <li><a href="assets/shots/find.webp"><img src="assets/shots/find.webp" width="1385" height="760" loading="lazy" alt="A search for “how the drone works out where it is” finds a report and a Python file. “What matches?” then shows the passage in each."></a>
         <h3>Find by what it was about</h3><p>It checks file names, the words inside and passages that mean something similar. Ask <code>what matches?</code> to see why a file is there.</p></li>
@@ -133,13 +133,13 @@
         <h3>See the plan first</h3><p>Ask for a change and you get the plan: which files, from where, to where. Nothing has moved yet.</p></li>
       <li><a href="assets/shots/undo.webp"><img src="assets/shots/undo.webp" width="1385" height="760" loading="lazy" alt="After yes, the move is reported as done. “/undo” previews putting the file back, and a second yes restores it."></a>
         <h3>Say yes, and still go back</h3><p><code>/undo</code> reverses a task for 30 days, as long as nothing has taken the file’s old place. <code>/history</code> lists what was done.</p></li>
-      <li><a href="assets/shots/sort.webp"><img src="assets/shots/sort.webp" width="1385" height="760" loading="lazy" alt="A preview of sorting eight files in Downloads into new Documents, Images and Spreadsheets folders."></a>
+      <li><a href="assets/shots/sort.webp"><img src="assets/shots/sort.webp" width="1385" height="760" loading="lazy" alt="A preview of sorting six files in Downloads into new Documents and Images folders."></a>
         <h3>Sort a messy folder</h3><p>By type, extension, year, month or size. The preview lists every new folder and every file that would go into it.</p></li>
-      <li><a href="assets/shots/rename.webp"><img src="assets/shots/rename.webp" width="1385" height="760" loading="lazy" alt="“All png files” lists three pictures. “Number R8 as Scan” previews renaming them to Scan 01, Scan 02 and Scan 03."></a>
+      <li><a href="assets/shots/rename.webp"><img src="assets/shots/rename.webp" width="1385" height="760" loading="lazy" alt="“All png files” lists four pictures. “Number R2 as Scan” previews renaming them to Scan 01 up to Scan 04."></a>
         <h3>Rename a batch</h3><p>Number files, add a prefix, a suffix or a date, or replace a word in their names.</p></li>
       <li><a href="assets/shots/duplicates.webp"><img src="assets/shots/duplicates.webp" width="1385" height="760" loading="lazy" alt="“Find duplicates” shows two groups of identical files and which copy would be kept."></a>
         <h3>Find exact copies</h3><p>It compares what’s inside, not the names, and keeps the oldest copy. Anything you delete goes to the Recycle Bin.</p></li>
-      <li><a href="assets/shots/status.webp"><img src="assets/shots/status.webp" width="1385" height="760" loading="lazy" alt="“/status” shows 20 files searchable, search by meaning ready, the language model not installed, and the storage Syami uses."></a>
+      <li><a href="assets/shots/status.webp"><img src="assets/shots/status.webp" width="1385" height="760" loading="lazy" alt="“/status” shows 30 files, 27 of them searchable by their contents, search by meaning ready, the language model not installed, and the storage Syami uses."></a>
         <h3>Know where things stand</h3><p><code>/status</code> says what is ready to search and how much space Syami uses. In this picture no language model is installed.</p></li>
       <li><a href="assets/shots/photos.webp"><img src="assets/shots/photos.webp" width="1385" height="760" loading="lazy" alt="“/visual a lake with mountains” finds three photos with names like IMG_2113.jpg. “/visual a building with a tiled roof” finds one. The match column says: what the picture shows."></a>
         <h3>Optional: find photos by what they show</h3><p>Add the visual model and you can describe the picture. The best match comes first, and looser guesses may follow.</p></li>
@@ -390,7 +390,7 @@
           <div>
             <h4>Visual search</h4>
             <p>Find photos by what’s in them, such as <code>photos of a beach</code>. Text in pictures already works without it.</p>
-            <p><b>610 MB to download.</b> Syami then looks through your pictures in the background.</p>
+            <p><b>610 MB to download.</b> Syami then looks through your pictures in the background. It works best in English, and some matches will be wrong.</p>
             <pre class="cmd"><code>/models install visual</code></pre>
           </div>
         </div>
@@ -399,9 +399,9 @@
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
         <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">6f3bc4bafecd3c9d5b4c044b2bda989553b398ea24fc69cbbd6bdf3022b23bd7</code></p></div>
+        <p>The result should be <code class="hash" data-sha="cli">5c91e20ecf3618b7e324b10787b75b565e421822911271160f18b1d4be891757</code></p></div>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">1ec051c75c4b20b0c0f4f3eef13163c8656a24276cdbf0656dcb1ebc38c4aae9</code></p></div>
+        <p>The result should be <code class="hash" data-sha="desktop">6051c810ff628bea5c2f5fbf125c9bef6db31b6f479df62ab6e2711fd0d4e65a</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
@@ -1050,6 +1050,7 @@ R1 · Hoard · 3 matches
     <a href="https://github.com/SynshAmi/Syami/blob/master/RELEASE_NOTES.md" target="_blank" rel="noopener noreferrer">Release notes</a>
     <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">Report a problem</a>
     <a href="https://github.com/SynshAmi/Syami/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-party licences</a>
     <button type="button" id="replay">Watch the arrival again</button>
   </div>
 </footer>

@@ -27,11 +27,13 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; â
 | `js/learn.js` | Explore Syami: the guided lessons (`LESSONS`) and one topic at a time. The commands themselves are in `index.html`, once; a lesson names the entry it shows |
 | `js/site.js` | The arrival, naps, questions, copy buttons, navigation |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
-| `assets/shots/` | Unedited captures on a folder of invented files: Syami in Windows Terminal (window edge cropped; `find`, `pictures-dates` and `preview` from the final 1.0.0, the others from 0.1.0), and `d-*.webp`, the Desktop app's own page at 1385 x 760 |
+| `assets/shots/` | Unedited captures on a folder of invented files: Syami in Windows Terminal (window edge cropped; from the final 1.0.0, except `first-run` and `photos`, which are from 0.1.0 and look the same today), and `d-*.webp`, the Desktop app's own page at 1385 x 760 |
 
 ## When a new version is released
 
-The text, links, sizes and checksums are for the final build of **v1.0.0**, which is not on GitHub yet: the v1.0.0 there is an earlier build, with another checksum and without the Desktop package. A push to `master` publishes the site at once, so **the final files must be on GitHub first** (docs/DEVELOPMENT.md, "Publish"): until then the Desktop link leads nowhere and the command line's checksum doesn't match.
+The text, links, sizes and checksums are for the final build of **v1.0.0**. A push to `master` publishes the site at once, so **new files must be on GitHub first** (docs/DEVELOPMENT.md, "Publish"): until then a new link leads nowhere and a new checksum doesn't match.
+
+Take screenshots on a neutral account or setup with invented files only. No personal account name, folder, file or device brand may show, and what the app displays is never altered.
 
 The two checksums (`data-sha` in `index.html`) must be those of the files uploaded; they are in `dist\v1.0.0\syami-release.json`.
 
@@ -45,6 +47,6 @@ For a later version, update in `index.html`:
 
 ## Before publishing
 
-`og:image` must be a full address (`https://â€¦/assets/og.png`) for link previews to work; set it once the site has a domain.
+`og:image` is a full address (`https://syami.pages.dev/assets/og.png`), which link previews need. Change it if the site moves.
 
-Fonts: Pixelify Sans, Figtree and IBM Plex Mono, each under the SIL Open Font License 1.1.
+Fonts: Pixelify Sans, Figtree and IBM Plex Mono (IBM's own files), each under the SIL Open Font License 1.1. `assets/fonts/` holds the licence and the copyright notices; keep them beside the fonts.
