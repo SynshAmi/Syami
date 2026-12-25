@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import FormattedText
@@ -38,9 +37,10 @@ from rich.text import Text
 
 from syami.application.session.coordinator import Message, ModelState, Quit, SessionCoordinator
 from syami.domain.request import Request, RequestKind
+from syami.interface.background import continue_in_background
 from syami.interface.mascot import Companion
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
-from syami.interface.progress import IndexProgress, describe
+from syami.interface.progress import IndexProgress
 from syami.interface.render import render, render_message, render_workspace_start
 from syami.interface.win_input import make_input
 
@@ -195,23 +195,28 @@ def _interactive(text: str, console: Console, coordinator: SessionCoordinator, p
     return False
 
 
-def _leave(console: Console, coordinator: SessionCoordinator, session: PromptSession) -> None:
-    """The user wants to leave. Returns when Syami should close."""
+def _leave(console: Console, coordinator: SessionCoordinator, session: PromptSession) -> str:
+    """The user wants to leave: "close", "background" (close, and a hidden process goes on indexing) or "stay"."""
     state = _closing_state(coordinator)
     if state == "elsewhere":
         render_message(console, Message("closing_elsewhere"))
     if state != "indexing":
-        return
-    question = "closing_question"
+        return "close"
+    render_message(console, Message("closing_question"))
     while True:
-        render_message(console, Message(question))
-        question = "closing_again"
         try:
-            answer = session.prompt("Enter or STOP: ", refresh_interval=1.0, style=PROMPT_STYLE, placeholder="").strip()
-        except (KeyboardInterrupt, EOFError):  # pressed again to get out: the safe way out
-            return
-        if answer.upper() == "STOP" or not answer and _wait_until_ready(console, coordinator):
-            return
+            answer = session.prompt("yes or no: ", refresh_interval=1.0, style=PROMPT_STYLE, placeholder="").strip().lower()
+        except (KeyboardInterrupt, EOFError):  # pressed again to get out, or no input left to answer with
+            return "close"
+        if answer in ("y", "yes"):
+            if continue_in_background():
+                return "background"
+            render_message(console, Message("closing_background_failed"))
+            return "stay"
+        if answer in ("n", "no"):
+            render_message(console, Message("closing_kept"))
+            return "stay"
+        render_message(console, Message("closing_again"))
 
 
 def _closing_state(coordinator: SessionCoordinator) -> str:
@@ -222,33 +227,9 @@ def _closing_state(coordinator: SessionCoordinator) -> str:
         return "none"
 
 
-def _wait_until_ready(console: Console, coordinator: SessionCoordinator) -> bool:
-    """Stay open until the files are prepared, or can't be for now. False when Ctrl+C asks for the choice again."""
-    def line() -> str:
-        busy = describe(coordinator.workspace_start(True))
-        words = busy[1] if busy[0] in ("first_look", "looking", "reading") and busy[1] else "Preparing the last files"
-        return f"{words}  (Ctrl+C to choose again)"
-
-    try:
-        with console.status(line(), spinner="dots", spinner_style="brand") as status:
-            while _closing_state(coordinator) == "indexing":
-                time.sleep(1.0)
-                status.update(line())
-    except KeyboardInterrupt:
-        return False
-    if coordinator.pending_work() == 0:
-        render_message(console, Message("closing_ready"))
-        return True
-    snapshot = coordinator.lane.snapshot() if coordinator.lane is not None else None
-    stopped = ((snapshot.last_result if snapshot else None) or {}).get("stopped")
-    reason = ("there isn't enough free space" if stopped == "storage" else
-              "a folder or some files can't be read at the moment")
-    render_message(console, Message("closing_unfinished", {"reason": reason}))
-    return True
-
-
-def _close(console: Console, coordinator: SessionCoordinator, timeout: float = 30.0) -> None:
-    """Stop background work at a safe point. Ctrl+C meanwhile closes at once: the next start recovers."""
+def _close(console: Console, coordinator: SessionCoordinator, timeout: float = 30.0, *, background: bool = False) -> None:
+    """Stop this window's work at a safe point; with `background`, another process then goes on from there. Ctrl+C
+    meanwhile closes at once: the next start recovers."""
     interrupted = _closing_state(coordinator) == "indexing"
     try:
         if coordinator.lane is not None and coordinator.lane.busy:
@@ -263,7 +244,9 @@ def _close(console: Console, coordinator: SessionCoordinator, timeout: float = 3
             coordinator.shutdown(timeout=0.0)
         except KeyboardInterrupt:
             pass
-    if not stopped:
+    if background:  # it waits for this process to let go of the index, at the latest when it ends
+        render_message(console, Message("closing_background"))
+    elif not stopped:
         render_message(console, Message("closing_cut"))
     elif interrupted:
         render_message(console, Message("closing_stopped"))
@@ -308,8 +291,11 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
     if not created:  # onboarding has just said what it created (D-129): not said twice
         render_workspace_start(console, coordinator.workspace_start(restored))
     progress = IndexProgress(coordinator).start()  # the line under the input while files are prepared (D-129)
-    interrupted = False
-    try:
+    leaving = "close"
+
+    def converse() -> None:
+        """Until the user wants to leave."""
+        interrupted = False
         while True:
             for notice in coordinator.notices():
                 render_message(console, notice)
@@ -320,12 +306,12 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
                                       placeholder=PLACEHOLDER)
             except KeyboardInterrupt:
                 if interrupted:
-                    break
+                    return
                 interrupted = True
                 console.print(Text("Press Ctrl+C again to leave, or type /quit.", "muted"))
                 continue
             except EOFError:
-                break
+                return
             interrupted = False
             if text.strip():
                 companion.echo(text)
@@ -336,10 +322,14 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
             if prompts is not None and _interactive(text, console, coordinator, prompts, run_line):
                 continue
             if isinstance(run_line(text), Quit):
-                break
-        _leave(console, coordinator, session)
+                return
+
+    try:
+        converse()
+        while (leaving := _leave(console, coordinator, session)) == "stay":
+            converse()
     finally:
         progress.stop()
         unsubscribe()
-        _close(console, coordinator)
+        _close(console, coordinator, background=leaving == "background")
     return 0

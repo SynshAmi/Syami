@@ -78,6 +78,39 @@ The release ZIP was built, set up in a scratch folder with its own data folder, 
 window and the command line ran together, the uninstaller refused while it was open and removed everything afterwards. The
 shortcut itself was made and started in a scratch folder, not in the real Start menu.
 
+## After the owner's first look (2026-12-25)
+
+| Found | Now |
+|---|---|
+| Lists refused ("couldn't check your folders") whenever the other interface did the indexing | The list is made from the last look and says when that was; the other process is asked to look again. A change chosen by such words alone still refuses |
+| Themes never appeared beside an open terminal: the page waited for a stage only the indexing process reached. No reason was ever given | The stage comes from the shared counts; without themes, the section says why |
+| Files that could not be read were counted as ready | Counted, listed and marked apart, in lists and on the overview |
+| Two of three example searches found nothing on real files and fell through to an unrelated search | Only examples that find files are offered |
+| Leaving could only wait or stop | One question in both interfaces; "yes" goes on in a process without a window |
+| Opened files and Explorer stayed behind the window | They come to the front |
+| Status was the terminal's text | A page of its own; the text is kept under "Full technical report" |
+| Edge showed a warning bar for `--host-rules` | A proxy that does not exist blocks the network instead; the connection test still passes |
+| Started from a path with a small drive letter ("c:"), the window stayed empty | The address is compared without regard to case |
+
+Checked in the real window with temporary data: closing during indexing with "No" and "Yes" (700 files, finished in the
+background, no duplicates), the background process frozen for 30 seconds and resumed (not a real sleep), and the code of
+v1.0.0 indexing beside this window. Themes on eight workspaces of a copy of the real index, by counts only: eight groups
+in one, none with a reason in seven.
+
+## Before the owner's second review (2026-12-25)
+
+| Found | Now |
+|---|---|
+| "Search by meaning" looked missing, or in use without being installed. The computer already had the same model from another program, so setup's check ("does it load?") passed and Syami's own verified copy was never put in its store | Setup asks for Syami's own copy and imports the one shipped with it. A copy of another program is still used, and both interfaces call it that |
+| CPU and Vulkan engines read like two things to install | They are two builds of one engine and either is enough. Only `/models details` and the technical report name them |
+| Opening a file from the terminal of VS Code printed that program's log over Syami: an Electron program attaches to the console of the process that started it | Files are opened by a short helper process that has no console |
+| "move this to ..." with one file attached was not understood, only "these" | "this", "it" and "this file" mean the attached or selected files |
+| The window opened in the last workspace, lists were flat, a hidden theme could only come back with all others | A home page, a folder tree with a filter, themes restored one at a time |
+
+Checked with two running processes on one data folder (invented files): workspaces, search, a file indexed by one and found
+in the other, exclusions, a move in the terminal undone in the window, history, and a single indexing process. The same with
+the released v1.0.0 terminal, except that it holds the lock for changes as long as it is open (see above).
+
 ## Decided by the owner (2026-12-24)
 
 1. **Window host:** Edge, for now (plan, section 1).
@@ -88,3 +121,15 @@ shortcut itself was made and started in a scratch folder, not in the real Start 
 
 - The test on the owner's account, and the look at themes on real workspaces: [DESKTOP_ACCOUNT_TEST.md](DESKTOP_ACCOUNT_TEST.md).
 - A test with a real screen reader.
+
+## Technical audit and installer (2026-12-25)
+
+| Found | Now |
+|---|---|
+| Settings stayed on "Checking…" for up to a minute after start, and searches waited behind it: asking for the language model's state waited until the model had loaded (55 s on the owner's data) | The state is answered at once (`LLMRuntime.status`) |
+| A Hugging Face copy of another revision was loaded by name while `/models` said "not installed"; an incomplete one ended in the loader's own error | Only the pinned revision, complete, is used; otherwise search by meaning is "not installed" everywhere |
+| Two type errors in `documents/worker.py` since 2026-12-10: the counts also carry the refusal for space | The annotations say so; nothing changes at run time |
+| PyTorch needs Microsoft's Visual C++ runtime, which a new Windows may lack; the earlier clean-account test ran on a computer that has it | The desktop installer checks first and says where to get it; SETUP names it |
+
+`install-desktop.cmd` was built into a test ZIP and driven through its window in scratch folders: install, update, open from its
+shortcut, refuse removal while open, remove and keep the data. Not run on a clean Windows.

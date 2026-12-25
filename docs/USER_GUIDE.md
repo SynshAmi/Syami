@@ -57,20 +57,22 @@ Windows may show the files without their endings: **setup** installs Syami and i
 
 ### Leaving while files are being prepared
 
-Syami prepares files only while it is open: there is no background program. If you leave while this window is preparing files, it asks:
+If you leave while this window is preparing files, Syami asks: "Would you like to continue indexing in the background?"
 
-- **Enter** keeps Syami open until your files are ready, then closes it. Ctrl+C brings the question back. If the rest can't be prepared now (too little free space, a drive that isn't connected), Syami says so and closes.
-- **STOP** stops now and closes, usually within a few seconds and after 30 seconds at most. If the current step isn't finished by then (a very large file, a slow drive), Syami closes anyway, says so, and does that step again next time. What is ready stays ready. A long file it was in the middle of is started again the next time you open Syami, and everything else continues where it was.
+- **yes** closes Syami, and the preparing goes on without a window until it is done; then that ends by itself too. Nothing starts with Windows and nothing stays running. Open Syami again at any time: it shows the progress, and you can search meanwhile.
+- **no** keeps Syami open, and the preparing goes on.
 
-Pressing Ctrl+C at the question does the same as STOP. Pressing it again while Syami is stopping, or closing the terminal window, ends it at once; the next start checks and repairs what was in progress.
+If the computer sleeps or its lid is closed, preparing pauses with it and continues when it wakes. If the computer shuts down, the rest is prepared the next time you open Syami.
 
-It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window is doing it: that one goes on by itself, and closing this one doesn't stop it.
+To stop preparing instead, type `/pause` first, or press Ctrl+C at the question: Syami then stops at a safe point (30 seconds at most) and closes. What is ready stays ready. Closing the terminal window ends it at once; the next start checks and repairs what was in progress.
+
+It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window, or the background, is doing it.
 
 The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
 
 You can have several Syami windows open, in terminals or on the desktop. They share your workspaces, index, exclusions, preferences and history, and one can undo what another did. Each stays in the workspace you opened in it. File changes run one after another: if another window is changing files at that moment, Syami says so; say yes again when it has finished.
 
-**In a window (in development):** double-click `syami-desktop.cmd` for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. **Clear this conversation** there makes Syami forget what was said in the chat; your files, settings and history stay. It needs Microsoft Edge, which Windows includes. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. Files change only after you press the gold button on a preview.
+**In a window (in development):** double-click `syami-desktop.cmd` for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. **Clear this conversation** there makes Syami forget what was said in the chat; your files, settings and history stay. It needs Microsoft Edge, which Windows includes. It opens at a home page where you choose a workspace; the Syami logo brings you back there. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. A folder opens as a tree that you can filter by name, `*.pdf` or part of a path. Themes on the overview can be folded, hidden one by one and restored. The dragon can be picked up; it flies back when you let go. Files change only after you press the gold button on a preview.
 
 ## 3. Workspaces and folders
 

@@ -3,6 +3,7 @@
 Every socket call is blocked and recorded: a network attempt fails the test instead of passing
 unnoticed. Tests that need the real model skip when it is not installed locally.
 """
+from pathlib import Path
 import socket
 
 import pytest
@@ -14,6 +15,7 @@ from syami.application.documents.processing import DocumentProcessingService
 from syami.application.documents.worker import DocumentProcessingWorker
 from syami.application.index_registry import active_store, ensure_registry
 from syami.application.indexing import index_directory
+from syami.application.models.manager import ModelManager
 from syami.application.search.execution import SearchCoordinator
 from syami.infrastructure.database.db import get_connection
 from syami.infrastructure.embedding import __main__ as setup_cli
@@ -66,12 +68,13 @@ def test_loading_is_local_only_by_default_and_download_is_the_verified_install(m
 
     monkeypatch.setattr(sentence_transformers, "SentenceTransformer", Recorder)
     monkeypatch.setattr("syami.infrastructure.embedding.embedder._store_location", lambda _name: None)
+    monkeypatch.setattr("syami.infrastructure.embedding.embedder._cached_copy", lambda name: Path("cache") / name)
     import syami.application.models.installer as installer
 
     monkeypatch.setattr(installer, "run_install", lambda manager, plan: installs.append(plan.pack))
     SentenceTransformerEmbedder()._get_model()
     download_model()
-    assert calls == [("all-MiniLM-L6-v2", {"local_files_only": True})]  # D-134: never the hub's own download
+    assert [kwargs for _, kwargs in calls] == [{"local_files_only": True}] and "MiniLM" in calls[0][0]  # D-134: never the hub's own download
     assert installs == ["search"]
 
 
@@ -86,6 +89,26 @@ def test_a_missing_model_is_a_clear_actionable_error_and_never_a_download(tmp_pa
         embedder.embed_text("anything")
     assert isinstance(raised.value, OSError)
     assert DOWNLOAD_COMMAND in str(raised.value) and "all-MiniLM-L6-v2" in str(raised.value)
+    assert no_network == []
+
+
+@pytest.mark.parametrize("revision, size", [("0" * 40, None), (None, 1000)], ids=["another revision", "cut short"])
+def test_a_cached_copy_that_is_not_the_pinned_one_is_not_used(tmp_path, monkeypatch, no_network, revision, size):
+    """It was loaded by its name although `/models` said "not installed", or ended in the loader's own error."""
+    entry = ModelManager().entry("all-minilm-l6-v2")
+    cache = tmp_path / "hub" / "models--sentence-transformers--all-MiniLM-L6-v2"
+    for f in entry.files:
+        target = cache / "snapshots" / (revision or entry.source["revision"]) / f.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "wb") as made:
+            made.truncate(size or f.size)
+    (cache / "refs").mkdir()
+    (cache / "refs" / "main").write_text(revision or entry.source["revision"])
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setattr("syami.infrastructure.embedding.embedder._store_location", lambda _name: None)
+    assert next(i for i in ModelManager().models() if i.entry.id == entry.id).state == "missing"
+    with pytest.raises(EmbeddingModelUnavailable):
+        SentenceTransformerEmbedder().embed_text("anything")
     assert no_network == []
 
 

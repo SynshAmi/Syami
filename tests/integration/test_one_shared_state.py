@@ -209,6 +209,34 @@ def test_an_observing_desktop_adds_a_workspace_that_the_cli_then_indexes(notes, 
     assert desktop.run("c.lane.snapshot().cycles") == 0  # one process reads the files, never both
 
 
+@pytest.mark.parametrize("first,second", [("cli", "desktop"), ("desktop", "cli")])
+def test_the_window_that_does_not_index_still_lists_and_says_how_current_the_list_is(first, second, notes, opened):
+    """It used to refuse ("Couldn't check your folders for changes before listing"), and to say only that another window
+    was preparing the files, which also kept the themes away."""
+    owner = opened(first)
+    owner.run(f"c.create_workspace('Notes', [{str(notes)!r}]) and None")
+    ready(owner, 3)
+    observer = opened(second)
+    assert observer.run("c.observing")
+    ready(observer, 3)
+    (notes / "late.txt").write_text("written after the last look", encoding="utf-8")
+    if second == "desktop":
+        found = observer.call("search", text="txt files in Notes")
+        assert sorted(r["name"] for r in found["rows"]) == ["kalman.txt", "raft.txt"]
+        assert "when Syami last looked" in found["checked"] and "asked to look again" in found["checked"]
+        status = observer.call("status")
+        assert status["stage"] == "ready" and not [n for n in status["notices"] if "window" in n]
+    else:
+        text = observer.say("/list txt files in Notes")["text"]
+        assert "kalman.txt" in text and "late.txt" not in text and "when Syami last looked" in text
+    # a change that picks its files by these words alone still needs the folders looked through first
+    move = f'move all txt files to "{notes.parent / "Elsewhere"}"'
+    refused = observer.run(f"(lambda o: getattr(o, 'code', None) or str(o))(c.handle(c.route({move!r})))")
+    assert refused == "list_rescan_elsewhere"
+    # the request reaches the window that indexes, and the next list has the file
+    until(lambda: observer.run("c.count_listed('txt files in Notes')") == 3, "the new file listed")
+
+
 def test_exclusions_folders_and_preferences_are_the_same_in_both(tmp_path, notes, opened):
     more = tmp_path / "More"
     more.mkdir()

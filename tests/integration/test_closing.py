@@ -1,5 +1,5 @@
-"""Leaving while files are being prepared: the choice (Enter or STOP), stopping inside a long file, and that nothing
-is lost, claimed or counted as a failure. Real lane, scheduler, publisher and extraction; a deterministic embedder."""
+"""Leaving while files are being prepared: the question (go on in the background, or stay), the hidden process that goes
+on, stopping inside a long file, and that nothing is lost, claimed or counted as a failure. Real lane, scheduler, publisher and extraction; a deterministic embedder."""
 import io
 import os
 from pathlib import Path
@@ -22,7 +22,8 @@ from syami.application.indexing import index_directory
 from syami.application.session.coordinator import SessionCoordinator
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.documents.isolation import ExtractorPool, IsolatedExtractor, ProcessingStopped
-from syami.interface import repl
+from syami.infrastructure.runtime.owner_lock import LOCK_FILENAME, FileLock
+from syami.interface import background, repl
 from syami.interface.console import make_console
 from tests.search_env import BagOfWordsEmbedder
 
@@ -39,6 +40,13 @@ class SlowEmbedder(BagOfWordsEmbedder):
         self.started.set()
         time.sleep(self.delay)
         return super().embed_chunks(texts, *args, **kwargs)
+
+
+@pytest.fixture
+def in_background(monkeypatch):
+    """The hidden process is a real one, with this file's kind of embedder instead of the installed model."""
+    monkeypatch.setattr(background, "MODULE", "tests.background_child")
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[2]))
 
 
 def rows(db, sql="SELECT processing_status, attempt_count FROM documents WHERE deleted_at IS NULL"):
@@ -92,44 +100,73 @@ def world(tmp_path, syami_home):
     return w
 
 
-def test_stop_closes_soon_and_the_next_start_does_the_rest(world):
+def finished(db, count, seconds=60):
+    """Every file prepared, and the process that did it ended by itself and let go of the index."""
+    deadline = time.monotonic() + seconds
+    lock = FileLock(db.parent / LOCK_FILENAME)
+    while rows(db) != [("completed", 0)] * count or not lock.acquire():
+        assert time.monotonic() < deadline, rows(db)
+        time.sleep(0.2)
+    lock.release()
+
+
+def test_yes_closes_and_a_hidden_process_goes_on_until_every_file_is_ready(world, in_background):
     world.fill(40)
-    text, took = world.run("/quit\rSTOP\r", SlowEmbedder(0.3))
-    assert "That only goes on while Syami is open" in text and "type STOP" not in text.split("Type STOP")[0]
-    assert "Stopped. Syami prepares the rest the next time you open it." in text and took < 10  # not 40 files' worth
-    states = rows(world.db)
-    assert any(state != "completed" for state, _ in states)
-    assert all(state in ("completed", "pending") and attempts == 0 for state, attempts in states)
-    embedder = SlowEmbedder()
-    text, _ = world.run("/quit\r\r", embedder)
-    assert all(state == "completed" for state, _ in rows(world.db)) and len(rows(world.db)) == 40
+    text, took = world.run("/quit\ryes\r", SlowEmbedder(0.3))
+    assert "Would you like to continue indexing in the background?" in text and took < 15  # not 40 files' worth
+    assert "Indexing goes on in the background" in text and "Stopped" not in text
+    assert any(state != "completed" for state, _ in rows(world.db))  # it closed before the work was done
+    finished(world.db, 40)
+    consistent(world.db)
+    assert rows(world.db, "SELECT COUNT(*) FROM documents") == [(40,)]
+    assert len(active_store(world.db).version_summary()) == 40  # each file once: nothing was prepared twice
 
 
-def test_enter_keeps_syami_open_until_the_files_are_ready(world):
+def test_no_keeps_syami_open_and_indexing(world, monkeypatch):
+    def never():
+        raise AssertionError("started")
+    monkeypatch.setattr(repl, "continue_in_background", never)
     world.fill(12)
-    text, _ = world.run("/quit\r\r", SlowEmbedder(0.2))
-    assert "Your files are ready. Closing Syami." in text and "Stopped" not in text
-    assert len(rows(world.db)) == 12 and all(state == "completed" for state, _ in rows(world.db))
+    seen = []
+    real = repl.execute
+
+    def execute(console, session, request, companion):
+        if request.command == "status":  # typed after the no: the session still answers, and still indexes
+            seen.append(session.lane.busy)
+            deadline = time.monotonic() + 40
+            while session.closing_state() == "indexing" and time.monotonic() < deadline:
+                time.sleep(0.1)
+        return real(console, session, request, companion)
+    monkeypatch.setattr(repl, "execute", execute)
+    text, _ = world.run("/quit\rno\r/status\r/quit\r", SlowEmbedder(0.3))
+    assert "Syami stays open" in text and seen == [True] and text.count("Would you like") == 1
+    assert rows(world.db) == [("completed", 0)] * 12
 
 
-def test_other_answers_do_not_close_and_stop_is_not_case_sensitive(world):
+def test_only_yes_or_no_answers_the_question(world, monkeypatch):
+    monkeypatch.setattr(repl, "continue_in_background", lambda: True)
     world.fill(40)
-    text, _ = world.run("/quit\rno\rstop\r", SlowEmbedder(0.3))
-    assert text.count("or type STOP to close now") == 1 and "Stopped." in text
+    text, _ = world.run("/quit\r\rmaybe\rYES\r", SlowEmbedder(0.3))
+    assert text.count("or no to keep Syami open") == 2 and "Indexing goes on in the background" in text
 
 
-def test_ctrl_c_while_waiting_asks_again(world, monkeypatch):
+def test_syami_stays_open_when_background_indexing_cannot_start(world, monkeypatch):
+    monkeypatch.setattr(repl, "continue_in_background", lambda: False)
     world.fill(40)
-    real, pressed = time.sleep, []
+    text, _ = world.run("/quit\ryes\r\x03\x03\x03", SlowEmbedder(0.3))
+    assert "couldn't start indexing in the background, so it stays open" in text
+    assert "Stopped. Syami prepares the rest the next time you open it." in text  # Ctrl+C at the question: close, no process
 
-    def sleep(seconds):
-        if threading.current_thread() is threading.main_thread() and seconds == 1.0 and not pressed:
-            pressed.append(1)
-            raise KeyboardInterrupt
-        real(seconds)
-    monkeypatch.setattr(repl.time, "sleep", sleep)
-    text, _ = world.run("/quit\r\rSTOP\r", SlowEmbedder(0.3))
-    assert pressed and "or type STOP to close now" in text and "Stopped." in text
+
+def test_the_hidden_process_leaves_the_work_to_a_window_that_has_it(world, in_background):
+    world.fill(4)
+    owner = SessionCoordinator(world.db, embedder=SlowEmbedder())
+    owner.start()
+    try:
+        other = SessionCoordinator(world.db, embedder=SlowEmbedder())
+        assert not other.finish_indexing(0.5) and other.lane is None
+    finally:
+        assert owner.shutdown(timeout=20)
 
 
 def test_ctrl_c_at_the_question_and_during_the_stop_still_leaves_everything_consistent(world, monkeypatch):
@@ -149,7 +186,7 @@ def test_ctrl_c_at_the_question_and_during_the_stop_still_leaves_everything_cons
     monkeypatch.setattr(SessionCoordinator, "shutdown", real)
     world.session.shutdown()
     assert all(attempts == 0 for _, attempts in rows(world.db))
-    world.run("/quit\r\r", SlowEmbedder())
+    assert SessionCoordinator(world.db, embedder=SlowEmbedder()).finish_indexing(1)
     assert all(state == "completed" for state, _ in rows(world.db))
 
 
@@ -160,7 +197,7 @@ def test_nothing_is_asked_when_nothing_is_being_prepared_or_it_is_paused(world):
             time.sleep(0.1)
     world.fill(3)
     text, _ = world.run("/quit\r", SlowEmbedder(), before=ready)
-    assert "STOP" not in text and "Stopped" not in text
+    assert "Would you like" not in text and "Stopped" not in text
     world.fill(40)
 
     def paused(session):
@@ -171,7 +208,7 @@ def test_nothing_is_asked_when_nothing_is_being_prepared_or_it_is_paused(world):
             time.sleep(0.05)
     embedder = SlowEmbedder(0.2)
     text, _ = world.run("/quit\r", embedder, before=paused)
-    assert "Type STOP" not in text
+    assert "Would you like" not in text
 
 
 def test_another_windows_work_is_not_offered_to_stop(world):
@@ -186,8 +223,9 @@ def test_another_windows_work_is_not_offered_to_stop(world):
     class NeverAsked:
         def prompt(self, *_args, **_kwargs):
             raise AssertionError("asked")
-    repl._leave(make_console(file=buffer, width=200, color_system=None), Elsewhere(), NeverAsked())  # type: ignore[arg-type]
-    assert "goes on there" in buffer.getvalue() and "STOP" not in buffer.getvalue()
+    console = make_console(file=buffer, width=200, color_system=None)
+    assert repl._leave(console, Elsewhere(), NeverAsked()) == "close"  # type: ignore[arg-type]
+    assert "goes on preparing your files" in buffer.getvalue() and "Would you like" not in buffer.getvalue()
 
 
 def test_closing_state_tells_an_observer_from_the_owner(world, monkeypatch):
@@ -201,25 +239,6 @@ def test_closing_state_tells_an_observer_from_the_owner(world, monkeypatch):
     finally:
         monkeypatch.undo()
         assert session.shutdown(timeout=20)
-
-
-def test_waiting_ends_when_the_disk_is_too_full(world):
-    class Snapshot:
-        last_result = {"stopped": "storage"}
-
-    class Lane:
-        @staticmethod
-        def snapshot():
-            return Snapshot
-
-    class Full:
-        lane = Lane
-        closing_state = staticmethod(lambda: "none")
-        pending_work = staticmethod(lambda: 7)
-        workspace_start = staticmethod(lambda restored: None)
-    buffer = io.StringIO()
-    assert repl._wait_until_ready(make_console(file=buffer, width=200, color_system=None), Full())  # type: ignore[arg-type]
-    assert "enough free space" in buffer.getvalue() and "ready. Closing" not in buffer.getvalue()
 
 
 # --- stopping inside one long file -----------------------------------------------------------------------------------
@@ -323,11 +342,11 @@ def consistent(db):
 @pytest.mark.parametrize("mode,hold", [("long-embed", None), ("long-hash", None), ("", "chunks_appended"), ("", "admitted")])
 def test_a_step_longer_than_the_limit_is_cut_and_done_again_next_time(world, mode, hold):
     world.fill(6)
-    text, seconds = closed(window(world, r"/quit\rSTOP\r", 3, mode, hold))
+    text, seconds = closed(window(world, r"/quit\r\x03", 3, mode, hold))
     assert "Closed before the current step was finished. Nothing is lost" in text and "Stopped." not in text
     assert 2.5 <= seconds < 8
     consistent(world.db)
-    closed(window(world, r"/quit\r\r"))  # the next start: Enter, or nothing left to ask about
+    assert SessionCoordinator(world.db, embedder=BagOfWordsEmbedder()).finish_indexing(5)  # the next start
     consistent(world.db)
     assert rows(world.db) == [("completed", 0)] * 6
     assert rows(world.db, "SELECT COUNT(*) FROM publication_batches") == [(0,)]
@@ -340,7 +359,7 @@ def test_a_step_longer_than_the_limit_is_cut_and_done_again_next_time(world, mod
 def test_a_file_that_never_finishes_extracting_does_not_hold_up_closing(world):
     world.fill(3)
     (world.folder / "hang.txt").write_text("x", encoding="utf-8")
-    text, seconds = closed(window(world, r"/quit\rSTOP\r", 30, "hang-extract"))
+    text, seconds = closed(window(world, r"/quit\r\x03", 30, "hang-extract"))
     assert "Stopped. Syami prepares the rest" in text and seconds < 8
     consistent(world.db)
     assert not [state for state, _ in rows(world.db) if state == "processing"]
@@ -348,12 +367,12 @@ def test_a_file_that_never_finishes_extracting_does_not_hold_up_closing(world):
 
 def test_closing_a_second_window_leaves_the_first_ones_work_running(world):
     world.fill(60)
-    first = window(world, r"/quit\r\r", 30, "slow")
+    first = window(world, r"/quit\ryes\r", 30, "slow")
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline and not any(state == "completed" for state, _ in rows(world.db)):
         time.sleep(0.1)
     text, seconds = closed(window(world, r"/quit\r"))
-    assert "Another Syami window is preparing your files" in text and "STOP" not in text and seconds < 8
+    assert "goes on preparing your files" in text and "Would you like" not in text and seconds < 8
     text, _ = closed(first)
-    assert "Your files are ready. Closing Syami." in text
-    assert rows(world.db) == [("completed", 0)] * 60
+    assert "Indexing goes on in the background" in text
+    finished(world.db, 60)

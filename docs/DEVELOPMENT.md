@@ -85,7 +85,7 @@ on github.com are not checked either. Nothing on the GitHub side enforces the ru
    ```
 
    The ZIP holds one folder, `syami-<version>\`, with `src\syami`, `pyproject.toml`, `uv.lock`, `setup.cmd`,
-   `syami.cmd`, `bin\syami.cmd`, `tools\setup_syami.py`, README, LICENSE, SETUP, USER_GUIDE, RELEASE_NOTES, QUERY_CAPABILITIES,
+   `syami.cmd`, `bin\syami.cmd`, `install-desktop.cmd` (Syami Desktop on its own), `tools\setup_syami.py`, README, LICENSE, SETUP, USER_GUIDE, RELEASE_NOTES, QUERY_CAPABILITIES,
    the search model (`models\`) and `RELEASE.txt` (version and commit). The list is `INCLUDE` in `tools/build_release.py`.
 3. Run `tools\clean_install_check.ps1` on a fresh Windows account. This is the project's own release check: users never
    run it, and it is not in the ZIP.
@@ -100,7 +100,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | `src/syami/` | The program: `domain`, `application` (search, indexing, tasks, session), `infrastructure` (SQLite, LanceDB, models, files), `interface` (CLI, REPL) |
 | `tests/` | unit and integration tests; `process_harness.py` and `process_child.py` run real processes for kill tests |
-| `tools/` | `setup_syami.py` (run by `setup.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
+| `tools/` | `setup_syami.py` (run by `setup.cmd`), `install_desktop.ps1` and `setup_desktop.py` (run by `install-desktop.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
 | `experiments/`, `spikes/`, `scratch/` | earlier experiments and measurements; not part of the program |

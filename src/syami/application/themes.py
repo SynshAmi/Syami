@@ -141,8 +141,17 @@ def _shared_words(members: Sequence[set[str]], everywhere: Counter, total: int) 
     return tuple(w for _, w in sorted(scored, key=lambda pair: (-pair[0], pair[1]))[:3])
 
 
-def find_themes(db_path, workspace: Workspace, store: Any) -> tuple[Theme, ...]:
-    """The workspace's themes, best first; empty when it has no clear ones. Read-only."""
+@dataclass(frozen=True)
+class Found:
+    """The workspace's themes, best first, or why there are none: "few" (too few files with their own readable text) or
+    "unclear" (no MIN_THEMES groups stand out). `compared`: how many different texts there were."""
+    themes: tuple[Theme, ...]
+    compared: int
+    reason: str = ""
+
+
+def find_themes(db_path, workspace: Workspace, store: Any) -> Found:
+    """Read-only."""
     connection = get_connection(db_path)
     try:
         predicate = workspace_predicate(connection, workspace)
@@ -153,7 +162,7 @@ def find_themes(db_path, workspace: Workspace, store: Any) -> tuple[Theme, ...]:
     finally:
         connection.close()
     if len(rows) < MIN_THEMES * MIN_ITEMS or store is None:
-        return ()
+        return Found((), len(rows), "few")
     versions = {row["id"]: row["version"] for row in rows}
     vectors, openings = store.file_vectors(versions)
     # One piece per distinct content, and one per folder of code: twenty files of one program are one thing.
@@ -169,12 +178,12 @@ def find_themes(db_path, workspace: Workspace, store: Any) -> tuple[Theme, ...]:
         pieces.setdefault(key, []).append(document)
     items = [_Item(tuple(documents), _unit(np.mean([vectors[d] for d in documents], axis=0)))
              for documents in list(pieces.values())[:MAX_ITEMS]]
-    if not items:
-        return ()
+    if len(items) < MIN_THEMES * MIN_ITEMS:
+        return Found((), len(items), "few")
     matrix = np.stack([item.vector for item in items]).astype("f4")
     groups = stable_groups(matrix)[:MAX_THEMES]
     if len(groups) < MIN_THEMES:
-        return ()
+        return Found((), len(items), "unclear")
     words = [_words([*(os.path.splitext(names[d])[0] for d in item.documents), openings[item.documents[0]]])
              for item in items]
     everywhere = Counter(word for each in words for word in each)
@@ -186,7 +195,7 @@ def find_themes(db_path, workspace: Workspace, store: Any) -> tuple[Theme, ...]:
         documents = tuple(d for i in typical for d in items[i].documents)
         themes.append(Theme(documents, _shared_words([words[i] for i in typical], everywhere, len(items)),
                             tuple(names[items[i].documents[0]] for i in typical[:6])))
-    return tuple(themes)
+    return Found(tuple(themes), len(items))
 
 
 def key_of(documents: Iterable[int]) -> str:

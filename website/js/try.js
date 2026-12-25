@@ -1,4 +1,4 @@
-/* A browser simulation of a Syami session: 12 made-up files, a handful of requests, the wording of Syami
+/* A browser simulation of a Syami session, as a terminal or as the Desktop app's window: 12 made-up files, a handful of requests, the wording of Syami
    (interface/render.py, render_tasks.py). It is not the program: search here is a small word table. */
 (() => {
   const START = [
@@ -20,14 +20,15 @@
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const icon = { dir: '<svg width="20" height="16" viewBox="0 0 10 8" aria-hidden="true"><path fill="#C97F1B" d="M0 0h4v1h6v7H0z"/><path fill="#FFB143" d="M0 2h10v5H0z"/></svg>', file: '<svg width="14" height="18" viewBox="0 0 7 9" aria-hidden="true"><path fill="#6B46C1" d="M0 0h5v1h1v1h1v7H0z"/><path fill="#fff" d="M1 1h3v2h2v5H1z"/><path fill="#6B46C1" d="M2 4h3v1H2zM2 6h3v1H2z"/></svg>' };
   root.innerHTML = `<div class="console"><div class="bar"><span>Simulation, not the real program</span><button type="button" id="sim-reset">Start again</button></div>
-    <div class="log" role="log" tabindex="0" aria-label="Simulated session"></div>
-    <form class="entry"><label for="sim-in"><span class="sr">Type a request</span></label><input id="sim-in" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="describe a file, or pick a suggestion"><button>Enter</button></form></div>
+    <div class="tabs" aria-hidden="true"><span></span></div><div class="log" role="log" tabindex="0" aria-label="Simulated session"></div>
+    <form class="entry"><label for="sim-in"><span class="sr">Type a request</span></label><input id="sim-in" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="describe a file, or pick a suggestion"><button></button></form></div>
     <div class="folder"><div class="bar"><span>The sample folder</span></div><ul class="tree"></ul><footer></footer></div>
     <div class="hints"><p></p></div>`;
   const log = root.querySelector('.log'), tree = root.querySelector('.tree'), foot = root.querySelector('footer'), hints = root.querySelector('.hints'), input = root.querySelector('input');
   let files, folders, results, pending, done, sets, tasks, hot, busy = 0;
 
-  const say = (html, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; log.append(d); log.scrollTop = log.scrollHeight; };
+  let win = false;   // the Desktop app: each request opens a page of its own, and a plan has buttons
+  const say = (html, cls) => { if (win && cls === 'you') { log.innerHTML = ''; root.querySelector('.tabs span').innerHTML = html; } const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; log.append(d); log.scrollTop = win ? 0 : log.scrollHeight; };
   const tip = (text, options = []) => { hints.innerHTML = options.map((o, i) => `<button type="button"${i ? ' class="alt"' : ''}>${esc(o)}</button>`).join('') + `<p>${text}</p>`; };
   function drawTree(note) {
     const shown = [...folders].sort((a, b) => a.localeCompare(b));
@@ -36,7 +37,7 @@
   }
   function reset() {
     busy++; files = START.map(([name, dir, words, how]) => ({ name, dir, words, how })); folders = new Set(['College', 'Downloads', 'Home', 'Notes']); results = []; pending = null; done = null; sets = 0; tasks = 0; hot = new Set();
-    log.innerHTML = ''; say('<i>✦</i> <b>Syami</b><br>Hello! Ready when you are.'); drawTree('12 files, unchanged');
+    log.innerHTML = ''; root.querySelector('.tabs span').textContent = 'Overview'; say(win ? '<b>Sample</b><br>12 files, all ready to search' : '<i>✦</i> <b>Syami</b><br>Hello! Ready when you are.'); drawTree('12 files, unchanged');
     tip('Say what you remember. You don’t need the file’s name.', ['how the drone knows where it is', 'invoice 4471', 'the flat contract']); pet.set('idle'); pet.prop(null);
   }
   const STOP = new Set('a an the my me i of for to in on at is it its was were are that this those with about from and or how what where which find show search file files document documents some any please knows know works out'.split(' '));
@@ -62,7 +63,7 @@
   const path = (dir, name = '') => `C:\\Sample\\${dir}${name && '\\' + name}`;
   const step = (n, verb, what, where) => `<div class="o"><s>${n}</s><u>${verb}</u><span>${esc(what)}</span><s>${esc(where)}</s></div>`;
   const ASK = '<u>Type yes to do exactly this, or no. Anything else cancels it.</u>';
-  const preview = (title, steps) => { say(`<i>✦</i> <b>Syami</b><s> · preview: nothing changes until you say yes</s><br><b>Preview</b><s> · </s>${esc(title)}${steps.map((s, i) => step(i + 1, ...s)).join('')}${ASK}`); pet.prop('folder'); pet.react('look', 1500); };
+  const preview = (title, steps) => { if (win) { say(`<b>${esc(title)}</b><br><s>This is a preview. Nothing has changed yet.</s>${steps.map((s, i) => step(i + 1, ...s)).join('')}<p class="decide"><button type="button" data-say="yes">Yes, do it (${steps.length} step${steps.length > 1 ? 's' : ''})</button><button type="button" data-say="no">No, change nothing</button></p>`); pet.prop('folder'); return pet.react('look', 1500); } say(`<i>✦</i> <b>Syami</b><s> · preview: nothing changes until you say yes</s><br><b>Preview</b><s> · </s>${esc(title)}${steps.map((s, i) => step(i + 1, ...s)).join('')}${ASK}`); pet.prop('folder'); pet.react('look', 1500); };
   function pick(spec) {
     if (!results.length) { say('Search first, so I know which files you mean.'); tip('Requests can point at results by number.', ['the flat contract', 'notes about kalman filters']); return null; }
     const m = spec.match(/^(\d+)(?:\s*-\s*(\d+))?$/), all = /^(them|all|these)$/.test(spec), chosen = all ? results : m ? results.slice(m[1] - 1, m[2] || m[1]) : [];
@@ -70,7 +71,7 @@
     if (!live.length) { say(`There is no result ${esc(spec)} in R${sets}. Search again, or use a number from the list.`); tip('Numbers come from the latest results.', ['invoice 4471']); return null; }
     return live;
   }
-  function plan(list, title, steps, run, back, backSteps) { pending = { run, title, back, backSteps, list }; preview(title, steps); tip('This is only a plan. Look at the folder: nothing has moved.', ['yes', 'no']); }
+  function plan(list, title, steps, run, back, backSteps) { pending = { run, title, back, backSteps, list }; preview(title, steps); tip('This is only a plan. Look at the folder: nothing has moved.', win ? [] : ['yes', 'no']); }
   function move(spec, to) {
     const list = pick(spec); if (!list) return;
     const known = [...folders].find(d => d.toLowerCase() === to.toLowerCase()), dir = known || to, fresh = !known, was = list.map(f => f.dir);
@@ -96,16 +97,16 @@
   function approve() {
     const job = pending; pending = null; pet.prop(null); hot = new Set(); job.run(); tasks++; pet.react('proud', 1400);
     if (job.undoing) { done = null; say(`<i>✦</i> <b>Syami</b><s> · done</s><br><b>Undo ${tasks}</b><s> · </s><i>done</i>`); drawTree('Back as it was'); return tip('Everything is back where it started. That was the whole idea.', ['the flat contract', 'something to cook']); }
-    done = { ...job, n: tasks }; say(`<i>✦</i> <b>Syami</b><s> · done</s><br><b>Task ${tasks}</b><s> · </s><i>done</i><br>${esc(job.title)}<br><s>/undo reverses it.</s>`); drawTree('Changed, after your yes');
-    tip('Now it has changed, because you typed yes. Want it back?', ['/undo', 'invoice 4471']);
+    done = { ...job, n: tasks }; say(`<i>✦</i> <b>Syami</b><s> · done</s><br><b>Task ${tasks}</b><s> · </s><i>done</i><br>${esc(job.title)}<br><s>${win ? 'Undo is in the history, too.' : '/undo reverses it.'}</s>`); drawTree('Changed, after your yes');
+    tip('Now it has changed, because you said yes. Want it back?', [win ? 'undo' : '/undo', 'invoice 4471']);
   }
   function undo() {
     if (!done) { say('Nothing to undo.'); return tip('Change something first.', ['invoice 4471']); }
-    const job = done, title = `Undo task ${job.n}: ${job.title}`; pending = { run: job.back, title, undoing: true }; preview(title, job.backSteps); tip('Undo is a change too, so you see it first and say yes.', ['yes', 'no']);
+    const job = done, title = `Undo task ${job.n}: ${job.title}`; pending = { run: job.back, title, undoing: true }; preview(title, job.backSteps); tip('Undo is a change too, so you see it first and say yes.', win ? [] : ['yes', 'no']);
   }
   function answer(text) {
     const t = text.trim().replace(/[.!]+$/, ''), low = t.toLowerCase(); let m;
-    if (pending) { if (low === 'yes' || low === 'y') return approve(); const was = pending; pending = null; pet.prop(null); if (/^(no|n|cancel)$/.test(low)) { say('Okay, not doing it.'); pet.react('happy', 900); return tip('Plan dropped. The files are exactly as they were.', was.undoing ? ['/undo', 'invoice 4471'] : ['move 1 to Archive', 'the flat contract']); } say('<s>The plan was cancelled: only yes runs it.</s>'); }
+    if (pending) { if (low === 'yes' || low === 'y') return approve(); const was = pending; pending = null; pet.prop(null); if (/^(no|n|cancel)$/.test(low)) { say('Okay, not doing it.'); pet.react('happy', 900); return tip('Plan dropped. The files are exactly as they were.', was.undoing ? [win ? 'undo' : '/undo', 'invoice 4471'] : ['move 1 to Archive', 'the flat contract']); } say('<s>The plan was cancelled: only yes runs it.</s>'); }
     if (/^(yes|y|no)$/.test(low)) { say('There’s nothing waiting for a yes.'); return tip('Ask for a change to see a plan.', results.length ? ['move 1 to Archive'] : ['invoice 4471']); }
     if (/^\/?undo( that)?$/.test(low)) return undo();
     if (/^\/?help$/.test(low)) { say('This simulation knows:<br><u>a description</u><s> · finds files</s><br><u>move 1 to Archive</u><br><u>rename 1 to found-it</u><br><u>delete 1</u><br><u>yes, no, /undo</u>'); return tip('The real Syami does much more.', ['invoice 4471', 'notes about kalman filters']); }
@@ -122,6 +123,8 @@
   }
   root.querySelector('form').onsubmit = e => { e.preventDefault(); send(input.value); input.value = ''; };
   hints.onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { send(b.textContent); if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true }); else log.focus({ preventScroll: true }); } };
+  log.onclick = e => { const b = e.target.closest('[data-say]'); if (b && pending) { send(b.dataset.say); log.focus({ preventScroll: true }); } };
   document.getElementById('sim-reset').onclick = reset;
-  reset();
+  function load(ui) { win = ui === 'desktop'; root.classList.toggle('win', win); root.querySelector('.entry button').textContent = win ? 'Ask' : 'Enter'; input.placeholder = win ? 'Ask a question or give a task' : 'describe a file, or pick a suggestion'; reset(); }
+  load(SyamiChoice.now); SyamiChoice.heard(load);
 })();

@@ -122,6 +122,35 @@ def shared_mark(db_path) -> str:
         connection.close()
 
 
+def files_unread(db_path, workspace: Workspace) -> tuple[int, ...]:
+    """The ids of every live file whose reading failed, by name: found by name only, nothing inside them is indexed."""
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        return tuple(row["id"] for row in connection.execute(
+            "SELECT id FROM documents WHERE deleted_at IS NULL AND processing_status = 'failed' "
+            f"AND ({predicate.sql}) ORDER BY filename COLLATE NOCASE, path", predicate.params))
+    finally:
+        connection.close()
+
+
+def reading_states(db_path, document_ids) -> dict[int, str]:
+    """How far Syami got with each of these files: the same categories as `/status` (status.COVERAGE_KEYS)."""
+    from syami.application.status import category_of
+
+    wanted, found = tuple(dict.fromkeys(document_ids)), {}
+    connection = get_connection(db_path)
+    try:
+        for start in range(0, len(wanted), 500):
+            part = wanted[start:start + 500]
+            for row in connection.execute("SELECT id, processing_status, content_state FROM documents WHERE id IN "
+                                          f"({','.join('?' * len(part))})", part):
+                found[row["id"]] = category_of(row["processing_status"], row["content_state"])
+    finally:
+        connection.close()
+    return found
+
+
 def content_state(db_path, workspace: Workspace) -> tuple[int, int, int]:
     """Changes whenever a readable file of the workspace is added, removed, left out or read again."""
     connection = get_connection(db_path)
@@ -155,3 +184,22 @@ def file_refs(db_path, document_ids, workspace: Workspace | None = None) -> dict
     finally:
         connection.close()
     return found
+
+
+def ready_files(db_path, workspaces) -> int:
+    """How many files searches can find now, in all these workspaces together: not those still to be read, nor those that
+    could not be read. A file in two of them counts once."""
+    from syami.application.status import category_of
+
+    connection = get_connection(db_path)
+    try:
+        inside = [workspace_predicate(connection, workspace) for workspace in workspaces]
+        if not inside:
+            return 0
+        rows = connection.execute(
+            "SELECT processing_status AS status, content_state AS state, COUNT(*) AS n FROM documents WHERE deleted_at IS NULL "
+            f"AND ({' OR '.join(f'({p.sql})' for p in inside)}) GROUP BY processing_status, content_state",
+            [value for p in inside for value in p.params]).fetchall()
+    finally:
+        connection.close()
+    return sum(row["n"] for row in rows if category_of(row["status"], row["state"]) not in ("waiting", "failed"))

@@ -41,6 +41,9 @@ INCLUDE = (
     "tools/setup_syami.py",
     "tools/install_python.ps1",  # setup.cmd offers it when Python 3.12 is missing
     "tools/uninstall.ps1",
+    "tools/install_desktop.ps1",  # Syami Desktop in its own folder, without a terminal (install-desktop.cmd)
+    "tools/setup_desktop.py",
+    "install-desktop.cmd",
     "uninstall.cmd",
     "setup.cmd",
     "syami.cmd",

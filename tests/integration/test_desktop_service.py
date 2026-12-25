@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 
 import pytest
 
 from syami.application.session.coordinator import SessionCoordinator
 from syami.application.tasks.service import TaskService
-from syami.interface.desktop import settings
+from syami.infrastructure.database.db import get_connection
+from syami.interface.desktop import service, settings
 from syami.interface.desktop.service import DesktopError, DesktopSession
 from tests.search_env import SearchEnv
 from tests.task_env import make_env
@@ -80,6 +82,23 @@ def test_groups_are_complete_and_add_up_to_the_workspace(desktop):
     assert {g["key"]: g["files"] for g in active["groups"]} == {"text": 5, "markdown": 2, "code": 1, "other": 1}
     assert sum(g["files"] for g in active["groups"]) == active["files"] == 9
     assert names(desktop.group("markdown")) == ["paxos.md", "summary.md"]
+
+
+def test_the_files_ready_to_search_are_counted_over_every_workspace(desktop, coordinator, env):
+    first = coordinator.active_workspace()
+    everything = desktop.overview()["ready"]
+    assert everything == desktop.overview()["active"]["files"] == 9
+    desktop.create_workspace("Notes only", [str(env.root / "Notes")])  # files of the first one too
+    inside = desktop.overview()
+    assert 0 < inside["active"]["files"] < 9 and inside["ready"] == desktop.status()["all_ready"] == 9  # each file once
+    with sqlite3.connect(env.db) as db:
+        one, two = [row[0] for row in db.execute("SELECT id FROM documents WHERE filename IN ('paxos.md', 'raft.txt')")]
+        db.execute("UPDATE documents SET processing_status = 'failed', content_state = NULL WHERE id = ?", (one,))
+        db.execute("UPDATE documents SET processing_status = 'pending', content_state = NULL WHERE id = ?", (two,))
+    assert desktop.overview()["ready"] == desktop.status()["all_ready"] == 7  # not the unreadable, nor the waiting
+    desktop.use_workspace(first.id)
+    active = desktop.overview()["active"]
+    assert (active["files"], active["unread"], active["waiting"]) == (9, 1, 1)
 
 
 def test_reopening_a_group_or_a_search_uses_its_tab(desktop):
@@ -573,3 +592,87 @@ def test_the_command_lines_clear_still_only_clears_the_screen(desktop, coordinat
     found = desktop.search("kalman filter")
     coordinator.handle(coordinator.route("/clear"))
     assert coordinator.latest().handle == found["handle"]
+
+
+# --- what the lists, the overview and the Status page say -----------------------------------------------------------------
+
+def _mark(env, name, **columns):
+    connection = get_connection(env.db)
+    try:
+        changed = connection.execute(f"UPDATE documents SET {', '.join(f'{c} = ?' for c in columns)} WHERE filename = ?",
+                                     (*columns.values(), name)).rowcount
+        connection.commit()
+        assert changed == 1
+    finally:
+        connection.close()
+
+
+def test_a_file_that_could_not_be_read_is_said_to_be(desktop, env):
+    names = sorted(p.name for p in env.root.rglob("*") if p.is_file())
+    _mark(env, names[0], processing_status="failed", content_state=None, attempt_count=5)
+    _mark(env, names[1], processing_status="pending", content_state=None)
+    here = desktop.overview()["active"]
+    assert (here["unread"], here["waiting"]) == (1, 1)
+    unread = desktop.group("unread")
+    assert [(r["name"], r["read"]) for r in unread["rows"]] == [(names[0], "failed")]
+    everything = desktop.folder(here["folders"][0]["path"])
+    states = {r["name"]: r["read"] for r in everything["rows"]}
+    assert states[names[0]] == "failed" and states[names[1]] == "waiting" and "content" in states.values()
+    page = desktop.about()["index"]
+    assert {c["name"]: c["files"] for c in page["counts"]}["Could not be read"] == 1
+    assert page["summary"]["state"] == "Reading your files"  # one still waits
+
+
+def test_a_list_from_the_index_says_when_the_folders_were_last_looked_through(desktop, env):
+    folder = desktop.overview()["active"]["folders"][0]["path"]
+    assert "when Syami last looked through these folders" in desktop.folder(folder)["checked"]
+    connection = get_connection(env.db)
+    connection.execute("UPDATE scan_sessions SET status = 'failed'")
+    connection.commit()
+    connection.close()
+    assert desktop.folder(folder)["checked"].startswith("Not complete yet")
+
+
+def test_every_example_search_finds_files(desktop):
+    examples = desktop.overview()["active"]["examples"]
+    assert examples and all(desktop.search(text)["total"] for text in examples)
+
+
+def test_the_status_page_has_its_sections_and_keeps_the_report(desktop):
+    page = desktop.about()
+    assert page["index"]["summary"]["state"] == "Up to date" and page["index"]["folders"][0]["state"] == "Checked"
+    assert [line["name"] for line in page["search"]] == ["Names, words and dates", "Search by meaning", "Everyday language",
+                                                         "Search in pictures"]
+    primary = repr([page["index"], page["search"], page["storage"]]).lower()
+    assert not any(word in primary for word in ("vulkan", "cpu", "llama", "minilm"))  # how it runs: only in the report
+    assert page["storage"]["used"] and page["storage"]["free"]
+    report = {section["title"]: section["rows"] for section in page["report"]}
+    assert list(report)[:4] == ["Indexing, all workspaces", "Folders", "Search", "Models and engines"]
+    assert any("vulkan" in name for name, _ in report["Models and engines"]) and all(
+        name and value for rows in report.values() for name, value in rows)
+
+
+def test_the_window_closes_only_when_indexing_really_goes_on(desktop, monkeypatch):
+    closed = []
+    desktop.on_leave = lambda: closed.append(1)
+    monkeypatch.setattr(service, "continue_in_background", lambda: False)
+    with pytest.raises(DesktopError, match="stays open"):
+        desktop.leave(keep_indexing=True)
+    assert not closed and not desktop.left
+    monkeypatch.setattr(service, "continue_in_background", lambda: True)
+    desktop.leave(keep_indexing=True)
+    assert closed and desktop.left
+
+
+@pytest.mark.parametrize("words", ["move this", "move it", "Please move this file", "move that one"])
+def test_this_means_the_attached_file(desktop, env, words):
+    text = desktop.group("text")
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    assert sources(ask(desktop, f'{words} to "{env.root / "New"}"', text, attached=[made["id"]])) == ["raft.txt"]
+
+
+def test_this_folder_is_not_the_attached_file(desktop, env):
+    text = desktop.group("text")
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    reply = ask(desktop, f'move this folder to "{env.root / "New"}"', text, attached=[made["id"]])
+    assert "open" not in reply or sources(reply) != ["raft.txt"]

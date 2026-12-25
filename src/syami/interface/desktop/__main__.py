@@ -6,6 +6,7 @@ import logging
 import sqlite3
 import sys
 import traceback
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,23 @@ def _remember(shape: tuple[int, int, bool] | None, known: tuple[int, int, bool] 
     return shape
 
 
+def _may_leave(session: Any) -> bool:
+    """The page asks before its window closes while files are being indexed. When it could not (Edge ended, or indexing
+    began in the last seconds), the question is asked here; False opens the window again."""
+    from syami.interface.background import continue_in_background
+
+    user32 = ctypes.windll.user32
+    shutting_down = user32.GetSystemMetrics(0x2000)  # SM_SHUTTINGDOWN: nobody can answer, and nothing would go on
+    if session.left or shutting_down or session.coordinator.closing_state() != "indexing":
+        return True
+    question = "Indexing is still in progress. Would you like to continue indexing in the background?"
+    yes = user32.MessageBoxW(None, f"{question}\n\nNo keeps Syami open.", "Syami", 0x4 | 0x20 | 0x10000) == 6
+    if yes and not continue_in_background():
+        _say("Indexing could not be started in the background, so Syami stays open. Details are in Syami's log.")
+        return False
+    return yes
+
+
 def _run() -> int:
     from syami.application.session.coordinator import SessionCoordinator
     from syami.infrastructure.runtime.logging_setup import configure_logging
@@ -87,18 +105,21 @@ def _run() -> int:
         _say(str(error))
         return 1
     try:
-        saved = settings.load()
-        window = Window(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"])
-        bridge = Bridge(session, window.send)
-        try:
-            window.load(bridge.receive)
-            known = window.shape()
-            while not window.closed.wait(LOOK):
-                known = _remember(window.shape(), known)
-        finally:
-            bridge.close()
-            window.close()
-        return 0
+        while True:
+            saved = settings.load()
+            window = Window(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"])
+            session.on_leave = window.end
+            bridge = Bridge(session, window.send)
+            try:
+                window.load(bridge.receive)
+                known = window.shape()
+                while not window.closed.wait(LOOK):
+                    known = _remember(window.shape(), known)
+            finally:
+                bridge.close()
+                window.close()
+            if _may_leave(session):
+                return 0
     except WindowUnavailable as error:
         _say(str(error))
         return 1

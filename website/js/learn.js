@@ -2,7 +2,7 @@
    guided mode walks through some of the same entries, with Syami talking. */
 (() => {
   const $ = id => document.getElementById(id);
-  const LESSONS = [
+  const CLI = [
     ['Start', 'c-lockin', 'Two words and I’m up', 'Open PowerShell, type this and press Enter. You type, I answer. That’s all there is to it.', 'happy', null],
     ['Folders', 'c-add', 'Show me where to look', 'I only know the folders you give me. You picked some at the start; here’s how to add another.', 'curious', 'folder'],
     ['Reading', 'c-status', 'Then I read', 'I go through your files in the background. Ask me how far I am whenever you like.', 'look', 'page'],
@@ -15,21 +15,32 @@
     ['Tidy', 'c-sort', 'My favourite part', 'Give me a messy folder and stand back. Well, read the plan, say yes, then stand back.', 'proud', 'folder'],
     ['Leave', 'c-quit', 'Off you go', 'You know enough to use me now. The rest is here whenever you’re curious.', 'happy', null],
   ];
+  const DESKTOP = [
+    ['Home', 'd-home', 'My front door', 'Pick a workspace and come in. The logo always brings you back here.', 'happy', null],
+    ['Overview', 'd-overview', 'The lay of the land', 'What you have, sorted by type. A good place to start when you don’t know what you’re after.', 'look', 'folder'],
+    ['Search', 'd-search', 'Now ask me something', 'Don’t worry about the file’s name. Tell me what you remember, however you’d say it.', 'curious', 'lens'],
+    ['Folders', 'd-folders', 'Or walk there', 'If you’d rather look around yourself, your folders are all here.', 'idle', 'folder'],
+    ['Ask', 'd-attach', 'Put me to work', 'Give me the files, then the job. No guessing which ones you meant.', 'look', 'page'],
+    ['Change', 'd-preview', 'Your word, not mine', 'I show the plan and wait. Nothing moves before your yes.', 'proud', 'folder'],
+    ['Undo', 'd-history', 'Oops is fine', 'I write down everything I do, so I can put it back.', 'happy', 'folder'],
+    ['Themes', 'd-themes', 'I noticed something', 'These files seem to belong together. I could be wrong, so I leave them where they are.', 'curious', 'page'],
+    ['Settings', 'd-status', 'Under the hood', 'That’s the whole window. If something seems off, look here first.', 'idle', null],
+  ];
+  let LESSONS;
   const lesson = $('lesson'), commands = $('commands'), modes = $('learn-mode'), card = $('lesson-card'), bubble = $('lesson-bubble'), next = $('lesson-next'), back = $('lesson-back'), strip = $('lesson-stops'), pet = SyamiDragon($('lesson-pet'));
   const topics = [...$('topics').querySelectorAll('a')], sections = [...commands.querySelectorAll('section')];
   let at = 0;
 
   // --- guided
-  strip.innerHTML = LESSONS.map(([name], i) => `<li><button type="button" data-lesson="${i}">${name}</button></li>`).join('');
-  const stops = [...strip.children];
-  for (const [, id] of LESSONS) {
+  let stops;
+  for (const [, id] of [...CLI, ...DESKTOP]) {
     const entry = $(id), page = document.createElement('div'), title = document.createElement('h3'), what = document.createElement('p');
-    title.append(entry.querySelector('summary code').cloneNode(true)); what.textContent = entry.querySelector('summary span').textContent;
+    page.dataset.entry = id; title.append(entry.querySelector('summary > :first-child').cloneNode(true)); what.textContent = entry.querySelector('summary span').textContent;
     page.append(title, what, ...[...entry.children].slice(1).map(el => el.cloneNode(true))); card.append(page);
   }
   function show(i, moved = true) {
-    at = Math.max(0, Math.min(LESSONS.length - 1, i)); const [, , title, text, mood, prop] = LESSONS[at];
-    [...card.children].forEach((c, j) => { c.hidden = j !== at; });
+    at = Math.max(0, Math.min(LESSONS.length - 1, i)); const [, id, title, text, mood, prop] = LESSONS[at];
+    for (const c of card.children) c.hidden = c.dataset.entry !== id;
     $('lesson-title').textContent = title; $('lesson-text').textContent = text;
     stops.forEach((li, j) => { li.classList.toggle('done', j < at); const b = li.firstChild; j === at ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'); });
     const li = stops[at]; if (strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: li.offsetLeft - strip.clientWidth / 2 + li.clientWidth / 2, behavior: 'smooth' });
@@ -38,7 +49,7 @@
     bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop'); pet.prop(prop); mood === 'idle' ? pet.set('idle') : pet.react(mood, 1800);
     const top = lesson.getBoundingClientRect().top; if (top < 80) scrollBy({ top: top - 90 });
   }
-  next.onclick = () => { if (at === LESSONS.length - 1) { mode(true); topics[0].focus({ preventScroll: true }); $('learn').scrollIntoView(); } else show(at + 1); };
+  next.onclick = () => { if (at === LESSONS.length - 1) { mode(true); topics.find(a => a.offsetParent).focus({ preventScroll: true }); $('learn').scrollIntoView(); } else show(at + 1); };
   back.onclick = () => { show(at - 1); if (back.disabled) next.focus({ preventScroll: true }); };
   strip.onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.lesson); };
 
@@ -53,7 +64,11 @@
   modes.onclick = e => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode === 'free'); };
 
   // a link to a topic or a command opens it
-  function reveal(hash) { const el = /^#[lc]-[a-z]+$/.test(hash) && $(hash.slice(1)); if (!el || !commands.contains(el)) return; mode(true); topic(el.closest('section').id); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); }
+  function reveal(hash) { const el = /^#[lcwd]-[a-z]+$/.test(hash) && $(hash.slice(1)); if (!el || !commands.contains(el)) return; SyamiChoice.set(/^#[lc]/.test(hash) ? 'cli' : 'desktop'); mode(true); topic(el.closest('section').id); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); }
   addEventListener('hashchange', () => reveal(location.hash));
-  modes.hidden = false; mode(false); topic('l-start'); show(0, false); reveal(location.hash);
+  function load(ui) {
+    LESSONS = ui === 'desktop' ? DESKTOP : CLI; topic(ui === 'desktop' ? 'w-home' : 'l-start');
+    strip.innerHTML = LESSONS.map(([name], i) => `<li><button type="button" data-lesson="${i}">${name}</button></li>`).join(''); stops = [...strip.children]; show(0, false);
+  }
+  modes.hidden = false; mode(false); load(SyamiChoice.now); SyamiChoice.heard(load); reveal(location.hash);
 })();

@@ -29,6 +29,22 @@ class ModelInfo:
     legacy_copy: Path | None  # an unverified copy in a known location, not yet imported
     usable: bool = True  # installed with every file there and no failed verification
 
+    @property
+    def state(self) -> str:
+        """What every interface says about it: "installed" (Syami's own verified copy), "damaged", "shared" (not in
+        Syami's store, but it works: search by meaning and visual search also load the pinned files from the Hugging
+        Face cache, where another program put them), "found" (a copy that has to be installed before it is used) or
+        "missing"."""
+        if self.installed is not None:
+            return "installed" if self.usable else "damaged"
+        if self.legacy_copy is None:
+            return "missing"
+        return "shared" if self.entry.capability in ("embedding", "vision") else "found"
+
+    @property
+    def works(self) -> bool:
+        return self.state in ("installed", "shared")
+
 
 @dataclass(frozen=True)
 class ImportPlan:

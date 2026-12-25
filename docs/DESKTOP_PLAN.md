@@ -161,12 +161,13 @@ happened to each file. Undo and finish are previews too. A running change is com
 
 ## 8. Settings and themes
 
-Colours follow Windows or are fixed to dark or light. The dragon can be hidden; it has one place, and the words beside
-it always say the same.
+Colours follow Windows or are fixed to dark or light. The dragon can be hidden. It can be picked up and flies back to its one
+place; the words beside it always say the same.
 
 **File themes come last and are optional:** up to eight groups of similar files on the overview, none when fewer than
 three are clear. Names come from file names; contents never go to the language model. Themes are guesses, may overlap,
-and never change files, search or the index. The section and each theme can be hidden.
+and never change files, search or the index. When there are none, the section says why. The section folds away; each theme can be
+hidden, and restored on its own.
 
 **Workspaces.** The open workspace is renamed and removed here too. Removing asks in its own dialog; only that dialog's
 button answers it, and a "yes" typed later does not.
@@ -184,6 +185,7 @@ only a new answer is read out, not the whole conversation.
 | Anything else goes wrong before the window shows (a damaged index, an incomplete installation) | A message box says what kind of problem it is and where the log is; nothing is changed |
 | The page is replaced or reloaded | It is brought back; other pages are not listened to |
 | The window closes | Nothing new starts, a running change finishes, indexing stops at a safe point (30 seconds at most) |
+| The window closes while it is indexing | The page asks. "Yes" starts `interface/background.py` and closes; "No" keeps the window and the indexing. A changed file, a crash or sleep is handled by the same queue and `index.lock` as always |
 | A crash | The engine's start-up recovery reports it; left-over window profiles are removed at the next start |
 
 ## 10. Packaging
@@ -192,6 +194,26 @@ only a new answer is read out, not the whole conversation.
 after a typed yes. It starts `pythonw.exe` directly, so no terminal window appears. Another copy's shortcut is replaced
 only after that yes; one that is not Syami's is left alone. `setup.cmd --remove-shortcut` and `uninstall.cmd` take it out
 only when it opens their own copy.
+
+**On its own (prepared 2026-12-25, waiting for the owner's approval).** `install-desktop.cmd`, in the same ZIP, opens a small
+window (`tools/install_desktop.ps1`, Windows' own Forms) and needs no terminal. One package keeps one build, one checksum and one version. It
+copies the program to `%LOCALAPPDATA%\Programs\Syami Desktop`, runs `tools/setup_desktop.py` (the steps of
+`setup_syami.py`, without the `syami` command), adds the chosen shortcuts and an entry in Settings > Apps. An update replaces `src\syami`,
+keeps `.venv` and never touches the data. `uninstall.ps1` removes what it added.
+
+| Kind | Where | On update | On removal |
+|---|---|---|---|
+| Program | `%LOCALAPPDATA%\Programs\Syami Desktop` (or the `setup.cmd` folder) | replaced | removed |
+| Shared data: workspaces, index, rules, settings, history | `%LOCALAPPDATA%\Syami` | kept | kept, unless a second question is answered with yes |
+| Models | `%LOCALAPPDATA%\Syami\models` | kept | as the shared data |
+| The user's files | where they are | never touched | never touched |
+
+Trade-offs: no signed installer, so Windows may warn about a downloaded `.cmd`; the first installation needs the network; a
+second copy beside the command line takes its own 1.2 GB of components. A frozen `.exe` or MSI would need a new build tool and
+a signing certificate.
+
+Still to do before it is published: a version number after 1.0.0, a run on a clean Windows without the Visual C++ runtime, Python
+and uv, and the release itself.
 
 It is tested on the owner's own account, beside the installed command line: [DESKTOP_ACCOUNT_TEST.md](DESKTOP_ACCOUNT_TEST.md).
 

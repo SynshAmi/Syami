@@ -55,6 +55,23 @@ The search model (`all-MiniLM-L6-v2`, Apache-2.0, about 90 MB) goes into Syami's
 it Syami still works: search uses names, words and dates only, and says so; `/models install search` adds it later.
 The language model and visual search are never included in the ZIP: each is downloaded only when you install it.
 
+### Syami Desktop on its own
+
+To use only the window, unzip the release anywhere and **double-click `install-desktop.cmd`** instead of `setup.cmd`. A small
+window says what it installs, offers a Start menu shortcut and a desktop icon, and starts only when you choose **Install**.
+It then:
+
+- copies the program to `%LOCALAPPDATA%\Programs\Syami Desktop` and installs its components there (the same pinned ones);
+- installs Python 3.12 (from python.org, checked as described in section 1) and uv for your user, only if they are missing;
+- puts the search model in Syami's model store, if it isn't there yet;
+- adds the shortcuts you ticked and **Syami Desktop** in Windows Settings > Apps, from which it can be removed.
+
+It needs no administrator rights or terminal. It doesn't change the `syami` command or another copy of Syami, and it uses the same
+workspaces, index, settings, history and models (section 6). Afterwards the unzipped folder can be deleted.
+
+**To update it,** close its window, unzip the new version and run its `install-desktop.cmd`: the program is replaced, your data
+stays. If it stops part-way (no network, for example), it says why; **Try again** continues.
+
 ## 3. Start
 
 | How | Command |
@@ -189,6 +206,7 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `setup.cmd` stopped at "Installing Syami's components" | Usually the network or a proxy. Check the connection and run `setup.cmd` again (it continues). `setup.log` has the installer's full message. |
 | `setup.cmd` stopped at "Search by meaning" | The download needs the network once (huggingface.co). Run `setup.cmd` again when online. Without it Syami still runs, with name, word and date search only. |
 | `setup.cmd` says there is not enough space | It needs about 3 GB on the drive of the Syami folder. |
+| "Microsoft Visual C++ Redistributable is not installed", or the desktop installer says its runtime is missing | A new Windows may not have it, and the search model's library needs it. Install it from Microsoft: <https://aka.ms/vs/17/release/vc_redist.x64.exe>, then run setup again. |
 | `uv` is not recognised | Install it (`py -3.12 -m pip install uv`) and open a new terminal, or run `py -3.12 -m uv sync --frozen`. If `py` is not recognised either, use the full path to Python (section 9). |
 | `uv sync` picks another Python | `uv sync --frozen --python 3.12`. |
 | `syami lockin needs an interactive terminal` | Run it in Windows Terminal or PowerShell directly, not piped or redirected. For scripts use `syami search <words> --json`. |
@@ -212,8 +230,10 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 
 ## 9. Uninstall and clean up
 
-The only things registered with Windows are the optional `syami` command (one entry in your user PATH) and the optional
-Start menu shortcut; there is no service, scheduled task or installer. To remove Syami, close every session, open the Syami folder and
+The only things registered with Windows are the optional `syami` command (one entry in your user PATH), the optional
+shortcuts and, for Syami Desktop installed on its own, its entry in Settings > Apps; there is no service or scheduled task.
+**Syami Desktop on its own** is removed from Settings > Apps, which runs the same `uninstall.cmd`: other copies of Syami stay, and
+so does the shared data unless you say yes to the second question. To remove Syami, close every session, open the Syami folder and
 **double-click `uninstall.cmd`** (or run `.\uninstall.cmd` in PowerShell). It lists what it will remove, then asks:
 
 1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`), the folder's `syami`

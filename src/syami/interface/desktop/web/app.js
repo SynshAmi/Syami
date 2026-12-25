@@ -15,6 +15,7 @@ function call(method, args) {
 window.syamiReceive = text => {
   const message = JSON.parse(text);
   if (message.activity) return activity(message.activity);
+  if (message.closing) return closing();
   const one = waiting.get(message.id);
   if (!one) return;
   waiting.delete(message.id);
@@ -92,10 +93,12 @@ function keeping(job) {
 const guard = job => Promise.resolve(job).catch(error => { toast(error.message); });
 
 // ---------- state
+const DEN = { id: "den", kind: "den", title: "Syami" };  // the app's home: nothing of a workspace is shown there
 const HOME = { id: "home", kind: "home", title: "Overview" };
-const S = { tabs: [], on: "home", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
+const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
   opened: null, busy: 0, working: "", draft: null, small: false };
-const tab = () => S.tabs.find(t => t.id === S.on) || HOME;
+const base = () => active() ? "home" : "den";
+const tab = () => S.on === "den" ? DEN : S.tabs.find(t => t.id === S.on) || HOME;
 const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
 const lists = () => S.tabs.filter(isList);
 const pointed = t => isList(t) && !t.apart;  // lists from before the conversation was cleared are only looked at
@@ -103,9 +106,26 @@ const active = () => S.overview && S.overview.active;
 const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
 function shown(t) {
   const want = (t.filter || "").toLowerCase(), base = matched(t);
-  return want ? base.filter(r => r.name.toLowerCase().includes(want)) : base;
+  return want ? base.filter(filterOf(want)) : base;
 }
 const picked = t => isList(t) ? shown(t).filter(r => t.sel.has(r.id)) : [];
+
+/* The filter above a list, as in a file manager: part of a name or path, *.pdf, or both, all of them wanted. It only
+   narrows the files listed; searching by meaning is the search bar's job. */
+function filterOf(text) {
+  const tests = (text.match(/"[^"]*"?|\S+/g) || []).map(word => {
+    const quoted = word[0] === '"';
+    word = word.replace(/"/g, "");
+    if (!quoted && /[*?]/.test(word)) {
+      const like = new RegExp("^" + word.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+      return r => like.test(r.name.toLowerCase());
+    }
+    if (!quoted && /^\.[a-z0-9]+$/.test(word)) return r => r.name.toLowerCase().includes(word);
+    word = word.replace(/\//g, "\\");
+    return r => (word.includes("\\") ? r.path : r.name + "\n" + r.folder).toLowerCase().includes(word);
+  });
+  return r => tests.every(test => test(r));
+}
 
 /* Put a view from the session in its tab: the same id returns to the same tab. */
 function put(view, after) {
@@ -136,7 +156,7 @@ function close(id) {
   if (at < 0) return;
   const [gone] = S.tabs.splice(at, 1);
   if (/^v\d/.test(id)) call("close_view", { view_id: id });
-  if (S.on === id) { S.on = (S.tabs[at] || S.tabs[at - 1] || HOME).id; }
+  if (S.on === id) { S.on = (S.tabs[at] || S.tabs[at - 1] || { id: base() }).id; }
   if (gone.kind === "preview" && gone.approvable) toast("Preview closed. Nothing was changed.");
   draw();
 }
@@ -160,7 +180,7 @@ async function showInto(placeholder, job) {
     if (here) { S.on = view.id; draw(); $("view").scrollTop = 0; } else draw();
   } catch (error) {
     S.tabs = S.tabs.filter(t => t.id !== placeholder);
-    if (S.on === placeholder) S.on = "home";
+    if (S.on === placeholder) S.on = base();
     draw();
     toast(error.message);
   }
@@ -233,14 +253,14 @@ function cleared(done) {
   const waited = S.tabs.some(t => done.closed.includes(t.id) && t.kind === "preview");
   S.tabs = S.tabs.filter(t => !done.closed.includes(t.id));
   for (const t of S.tabs) if (isList(t)) { t.apart = true; t.handle = ""; t.sel = new Set(); }
-  if (!S.tabs.some(t => t.id === S.on)) S.on = "home";
+  if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = base();
   Object.assign(S, { log: [], attached: [], menu: false, opened: null });
   if (waited) toast("The preview that was waiting is withdrawn. Nothing was changed.");
 }
 function answer(reply) {
   if (reply.cleared) return cleared(reply.cleared);
   for (const m of S.log) { delete m.choices; delete m.which; }  // an old question can't be answered twice
-  if (reply.closed) S.tabs = S.tabs.filter(t => t.id !== reply.closed), S.on = S.tabs.some(t => t.id === S.on) ? S.on : "home";
+  if (reply.closed) S.tabs = S.tabs.filter(t => t.id !== reply.closed), S.on = S.tabs.some(t => t.id === S.on) ? S.on : base();
   if (reply.open) { put(reply.open); S.on = reply.open.id; }
   if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
   if (reply.warning) warn(reply.warning);
@@ -249,6 +269,19 @@ function answer(reply) {
   if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
   if (reply.changed) reload();
   if (reply.open && reply.open.kind === "report") mood(reply.open.ok ? "happy" : "away");
+}
+/* The window's own close button. While files are being indexed the browser is told to stay (beforeunload), Syami's side
+   answers its box, and the question is asked here. */
+addEventListener("beforeunload", e => { if (S.status.indexing && !S.leaving) { e.preventDefault(); e.returnValue = "indexing"; } });
+async function leave(keep) {
+  S.leaving = true;
+  try { await call("leave", { keep_indexing: keep }); } catch (error) { S.leaving = false; throw error; }
+}
+async function closing() {
+  const now = await call("status").catch(() => S.status);
+  if (!now.indexing) return guard(leave(false));  // finished since the page last looked
+  confirmBox("Indexing is still in progress", "Would you like to continue indexing in the background? Syami then closes, and indexing goes on without a window until it is done.",
+    "No, keep Syami open", "Yes, continue in the background", () => { toast("Moving the indexing to the background…"); return leave(true); });
 }
 async function reload() {
   try { S.overview = await call("overview"); draw(); findThemes(); } catch { /* the next look shows it */ }
@@ -272,7 +305,7 @@ const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension |
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
 const removeWorkspace = () => guard(call("remove_workspace").then(w => confirmBox("Remove the workspace " + w.name + "?",
   "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable." + (w.rules ? " " + w.rules : ""),
-  "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => { switched(o); toast("The workspace was removed. Your files were not touched."); }))));
+  "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => { switched(o); go("den"); toast("The workspace was removed. Your files were not touched."); }))));
 function decide(t, yes) {
   t.working = true;
   draw();
@@ -289,7 +322,8 @@ function look() {
   document.documentElement.dataset.mode = s.mode === "system" ? (dark ? "dark" : "light") : s.mode;
   S.small = innerWidth < 1000;
   app.classList.toggle("nl", !s.left_open || S.small);
-  app.classList.toggle("nr", !s.right_open);
+  app.classList.toggle("atden", S.on === "den");  // no workspace is open there: no tabs, nothing to ask about
+  app.classList.toggle("nr", !s.right_open || S.on === "den");
   app.classList.toggle("nodragon", !s.dragon);
   app.style.setProperty("--l", s.left_width + "px");
   app.style.setProperty("--r", Math.min(s.right_width, Math.max(320, innerWidth - 52 - 420)) + "px");
@@ -301,38 +335,73 @@ function searchBar(text, big) {
   return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); find(input.value, false, input.value.trim() === (text || "")); } },
     icon("find", 18), input, big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
 }
-function focusSearch() { if (!$("q")) go("home"); const q = $("q"); if (q) { q.focus(); q.select(); } }
+function focusSearch() { if (!$("q")) go(active() ? "home" : "den"); const q = $("q"); if (q) { q.focus(); q.select(); } }
+
+let den = null;
+/* The painted den: one element kept for as long as the window is open, so going back to it costs nothing. */
+function Den() {
+  const back = h("canvas", { class: "rock" }), front = h("canvas", { class: "rock" }), seat = h("div", { class: "dragon", "aria-hidden": "true" });
+  const el = h("div", { class: "scene", "aria-hidden": "true" }, back, seat, front);
+  const pet = SyamiDragon(seat, () => pet.set("idle"));
+  const at = () => {  // whole screen pixels for every pixel of the drawing
+    const w = el.clientWidth, height = el.clientHeight, wide = w > 720, n = Math.max(1, Math.round(Math.min(2, Math.max(.75, Math.min(w / (wide ? 640 : 460), height / 480))) * devicePixelRatio)), scale = n / devicePixelRatio;
+    const x = Math.round(w * (wide ? .7 : .5)), y = Math.round(height * (wide ? .84 : .9));
+    for (const [k, v] of Object.entries({ "--px": scale + "px", "--x": x + "px", "--y": y + "px" })) el.style.setProperty(k, v);
+    return { x, y, scale };
+  };
+  const cave = SyamiDen(back, front, at);
+  let lit = false;
+  return { el, show(seen) { if (seen && !lit) { lit = true; setTimeout(() => cave.light(1, 1200), 250); } } };
+}
+/* The first thing the window shows: Syami in its den, and the way into each workspace. */
+function denView() {
+  const o = S.overview, some = o && o.workspaces.length;
+  den = den || Den();
+  return h("div", { class: "den" }, den.el,
+    h("div", { class: "pitch" }, h("p", { class: "word", "aria-hidden": "true" }, "syami"),
+      h("h1", { class: "q" }, "Every file you forgot, remembered."),
+      h("p", null, o ? some ? "Choose a workspace. Everything stays on this computer." : "Choose a folder and Syami reads it where it is. Everything stays on this computer." : "Getting ready…"),
+      some ? h("div", { class: "doors", role: "group", "aria-label": "Workspaces" }, o.workspaces.map(w => h("button", { type: "button", title: w.name, onclick: () => enter(w) }, icon("folder", 18), h("b", null, w.name), h("small", null, files(w.files)), icon("arr")))) : null,
+      o ? h("button", { class: some ? "lk" : "go", type: "button", onclick: () => { S.draft = null; local("create", "New workspace"); } }, some ? "New workspace" : "Set up a workspace") : null));
+}
+const enter = w => w.active ? go("home") : guard(call("use_workspace", { workspace_id: w.id }).then(switched));
 
 function homeView() {
   const a = active();
-  if (!a) return S.overview ? startView() : h("div", { class: "emp" }, h("p", null, "Getting ready…"));
+  if (!a) return denView();
   const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 28));
-  const by = a.files - a.searchable - a.waiting;
-  const examples = ["files modified this week", "PDFs modified last month"].concat(a.folders[0] ? ["images in " + a.folders[0].name] : []);
+  const by = a.files - a.searchable - a.waiting - a.unread;
   return [searchBar("", true),
-    a.files ? h("div", { class: "egs" }, h("span", null, "For example"), examples.map(x => h("button", { class: "lk", type: "button", onclick: () => find(x) }, x))) : h("div", { class: "egs" }),
+    a.examples.length ? h("div", { class: "egs" }, h("span", null, "For example"), a.examples.map(x => h("button", { class: "lk", type: "button", onclick: () => find(x) }, x))) : h("div", { class: "egs" }),
     h("h1", null, a.name),
     h("div", { class: "stats" }, h("div", null, h("b", null, num(a.files)), a.files === 1 ? "file" : "files"), h("div", null, h("b", null, num(a.searchable)), "searchable by contents"),
       a.waiting ? h("div", null, h("b", null, num(a.waiting)), "still to read") : null, by > 0 ? h("div", null, h("b", null, num(by)), "found by name and details") : null,
+      a.unread ? h("button", { type: "button", title: "Found by name only. Opens the list.", onclick: () => openList("group", { key: "unread" }) }, h("b", null, num(a.unread)), "not readable", icon("arr", 12)) : null,
       h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders")),
     h("div", { id: "progress" }, progress()),
     a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles" }, a.groups.map(g =>
       h("button", { class: "pile", type: "button", "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
-        h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files))))),
-      h("p", { class: "hint" }, (per > 1 ? "Each sheet is about " + per + " files. " : "") + "Open a pile to see every file of that type. Your files stay in their own folders.")] :
+        h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files)))))] :
       h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
     themeSection()];
 }
 function themeSection() {
-  const t = S.themes;
-  if (!S.settings.themes || !t || !t.themes.length && !t.hidden) return null;
-  const hide = x => guard(call("hide_theme", { key: x.key }).then(findThemes));
-  return h("div", { class: "sec" }, h("h2", null, "Themes"), t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => h("div", { class: "th1" },
+  const t = S.themes, open = S.settings.themes_open;
+  if (!S.settings.themes || !active().files) return null;
+  const move = (x, back) => {  // at once, also while files are still being read
+    const [from, to] = back ? ["hidden", "themes"] : ["themes", "hidden"];
+    S.themes = { ...t, [from]: t[from].filter(y => y !== x), [to]: [...t[to], x] };
+    draw();
+    guard(call(back ? "restore_theme" : "hide_theme", { key: x.key }).finally(findThemes));
+  };
+  const card = (x, away) => h("div", { class: "th1" },
     h("button", { type: "button", onclick: () => openList("theme", { key: x.key }) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
-    h("button", { class: "ic", type: "button", title: "Hide this theme", "aria-label": "Hide the theme " + x.name, onclick: () => hide(x) }, icon("x", 12))))) : null,
-    h("p", { class: "hint" }, "Files whose text is alike. It’s a guess: some may not belong, and others may be missing. Nothing is moved. ",
-      t.hidden ? h("button", { class: "lk", type: "button", onclick: () => guard(call("show_themes_again").then(findThemes)) }, "Show " + t.hidden + " hidden") : null, t.hidden ? " " : null,
-      h("button", { class: "lk", type: "button", onclick: () => { setting({ themes: false }); draw(); toast("Themes are hidden. Settings brings them back."); } }, "Hide this section")));
+    h("button", { class: away ? "lk back" : "ic", type: "button", title: away ? "Show this theme again" : "Hide this theme", "aria-label": (away ? "Restore the theme " : "Hide the theme ") + x.name, onclick: () => move(x, away) }, away ? "Restore" : icon("x", 12)));
+  const none = !t || !t.themes.length && !t.hidden.length;
+  return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes")),
+    !open ? null : none ? h("p", { class: "hint" }, t && t.why || (S.status.stage === "ready" ? "Looking for files whose text is alike…" : "Themes appear once Syami has finished reading your files."))
+      : [t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => card(x))) : null,
+        t.hidden.length ? h("div", { class: "away" }, h("button", { class: "lk", type: "button", "aria-expanded": String(!!S.away), onclick: () => { S.away = !S.away; draw(); } }, (S.away ? "Close hidden themes" : "Hidden themes (" + t.hidden.length + ")")), S.away ? h("div", { class: "lnks" }, t.hidden.map(x => card(x, true))) : null) : null]);
 }
 let finding = false;
 async function findThemes() {
@@ -346,13 +415,17 @@ async function findThemes() {
       const changed = JSON.stringify(found) !== JSON.stringify(S.themes);
       S.themes = found;
       if (changed && S.on === "home") draw();
-      if (!found.themes.length) break;
+      if (!found.themes.length && !found.hidden.length) break;
     }
-  } catch { /* the overview is complete without them */ }
+  } catch {
+    S.themes = { themes: [], hidden: [], why: "Syami couldn’t look for themes just now. Details are in its log." };
+    if (S.on === "home") draw();
+  }
   finding = false;
+  if (active() && active().id !== place) findThemes();  // another workspace was opened meanwhile
 }
 function progress() {
-  const s = S.status, busy = ["first_look", "looking", "reading", "elsewhere"].includes(s.stage);
+  const s = S.status, busy = ["first_look", "looking", "reading"].includes(s.stage);
   if (!busy) return null;
   const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
   return h("div", { vars: { "margin-bottom": "26px" } }, share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })), h("p", { class: "soft" }, s.text + ". You can search now; results grow as it goes."));
@@ -372,18 +445,24 @@ function startView() {
 }
 function switched(overview) {
   for (const t of S.tabs) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
-  Object.assign(S, { overview, themes: null, tabs: [], on: "home", attached: [], log: [], menu: false, opened: null });
+  Object.assign(S, { overview, themes: null, tabs: [], on: base(), attached: [], log: [], menu: false, opened: null });
   poll();
   draw();
 }
 
 const pips = level => [h("span", { class: "pip", "aria-hidden": "true" }, [1, 2, 3].map(i => h("u", { class: i <= level ? "f" : "" }))), ["", "Low", "Medium", "High"][level]];
 const ROW = 36;
+/* How far Syami got with a file (status.py, COVERAGE_KEYS): the word in the list, and what it means. */
+const READ = { content: ["Searchable", "Syami has read this file; its contents are in search."], waiting: ["Waiting", "Not read yet. Found by its name meanwhile."],
+  failed: ["Not readable", "Found by its name only."],
+  details: ["Name only", "There is no readable text in this file. Found by its name and details."], unsupported: ["Name only", "Syami doesn’t read this type of file. Found by its name and details."],
+  other: ["Name only", "Found by its name and details."] };
 function table(t) {
-  const rows = shown(t), ranked = t.kind === "search";
-  const head = ranked ? [["n", "#"], ["", "Name"], ["e", "Folder"], ["d", "Modified"], ["", "Match"], ["w", "Why"]] : [["n", "#"], ["", "Name"], ["e", "Folder"], ["", "Modified"], ["d", "Size"]];
+  const rows = items(t), ranked = t.kind === "search";
+  t.list = rows;
+  const head = ranked ? [["n", "#"], ["", "Name"], ["e", "Folder"], ["d", "Modified"], ["", "Match"], ["w", "Why"]] : [...(t.tree ? [["", "Name"]] : [["n", "#"], ["", "Name"], ["e", "Folder"]]), ["", "Modified"], ["d", "Size"], ["s", "Contents"]];
   const body = h("div", { class: "body", role: "rowgroup", vars: { height: rows.length * ROW + "px" } });
-  const grid = h("div", { class: ranked ? "ranked" : "plain", role: "grid", "aria-label": t.title, "aria-rowcount": rows.length + 1, "aria-multiselectable": "true" },
+  const grid = h("div", { class: ranked ? "ranked" : t.tree ? "tree" : "plain", role: t.tree ? "treegrid" : "grid", "aria-label": t.title, "aria-rowcount": rows.length + 1, "aria-multiselectable": "true" },
     h("div", { class: "tr th", role: "row" }, head.map(([c, x]) => h("div", { class: c, role: "columnheader" }, x))), body);
   let from = -1, to = -1;
   function paint(force) {
@@ -391,28 +470,74 @@ function table(t) {
     if (!force && a === from && b === to) return;
     [from, to] = [a, b];
     const focused = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.at : undefined;
-    body.replaceChildren(...rows.slice(a, b).map((r, i) => line(t, r, a + i, ranked, paint)));
+    body.replaceChildren(...rows.slice(a, b).map((x, i) => x.dir ? folderLine(t, x, a + i, paint) : line(t, fileOf(x), a + i, ranked, paint, x.depth)));
     if (focused !== undefined) { const again = body.querySelector(`[data-at="${focused}"]`); if (again) again.focus({ preventScroll: true }); }
   }
   t.paint = paint;
   t.count = rows.length;
   return grid;
 }
+/* A folder's files in their own folders, folders first, as File Explorer shows them. Only what is unfolded is listed;
+   while a filter is on, everything that matches is. */
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+function treeOf(t) {
+  const rows = shown(t), cut = t.tree.replace(/\\+$/, "").length + 1, open = t.open || (t.open = new Set([""]));
+  const root = { dir: true, name: t.title, key: "", path: t.tree, depth: 0, dirs: new Map(), files: [], all: [] }, out = [];
+  for (const r of rows) {
+    const parts = r.path.slice(cut).split("\\");
+    parts.pop();
+    let node = root;
+    node.all.push(r);
+    for (const name of parts) {
+      const key = node.key + "\\" + name.toLowerCase();
+      if (!node.dirs.has(key)) node.dirs.set(key, { dir: true, name, key, path: node.path.replace(/\\+$/, "") + "\\" + name, depth: node.depth + 1, dirs: new Map(), files: [], all: [] });
+      node = node.dirs.get(key);
+      node.all.push(r);
+    }
+    node.files.push(r);
+  }
+  (function list(node) {
+    out.push(node);
+    node.open = !!t.filter || open.has(node.key);
+    if (!node.open) return;
+    for (const d of [...node.dirs.values()].sort((a, b) => byName.compare(a.name, b.name))) list(d);
+    for (const r of node.files.sort((a, b) => byName.compare(a.name, b.name))) out.push({ row: r, depth: node.depth + 1 });
+  })(root);
+  return out;
+}
+const items = t => t.tree ? treeOf(t) : shown(t);
+const fileOf = x => x.dir ? null : x.row || x;
+const filesIn = list => [...new Set(list.flatMap(x => x.dir ? x.open ? [] : x.all : [fileOf(x)]))];  // an unfolded folder's files are in the list themselves
+function fold(t, x, open) {
+  if (t.filter) return;
+  if (open === undefined ? t.open.has(x.key) : !open) t.open.delete(x.key); else t.open.add(x.key);
+  $("table").replaceChildren(table(t));
+  t.paint(true);
+}
 const offset = (el, view) => el.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop;
-function line(t, r, at, ranked, paint) {
+const indent = depth => 10 + Math.min(depth, 14) * 18 + "px";
+function folderLine(t, x, at, paint) {
+  const all = x.all.length && x.all.every(r => t.sel.has(r.id));
+  return h("div", { class: "tr dir", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-level": x.depth + 1, "aria-expanded": String(x.open), "aria-selected": String(all), draggable: "true", vars: { top: at * ROW + "px" },
+    onclick: e => { t.at = at; if (e.ctrlKey || e.shiftKey) choose(t, at, e.ctrlKey ? "toggle" : "range"); else fold(t, x); },
+    onkeydown: e => keys(t, at, x, e), ondragstart: e => drag(e, t, x.all, !x.key && !t.filter) },
+    h("div", { class: "nm", title: x.path, role: "gridcell", vars: { "padding-left": indent(x.depth) } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, x.name)),
+    h("div", { class: "in", role: "gridcell" }, files(x.all.length)), h("div", { class: "pk", role: "gridcell" }, h("button", { class: "lk", type: "button", tabindex: "-1", onclick: e => { e.stopPropagation(); choose(t, at, "toggle"); } }, all ? "Clear" : "Select all")));
+}
+function line(t, r, at, ranked, paint, depth) {
   const cells = ranked ? [h("div", { class: "e", title: r.path }, r.folder), h("div", { class: "d" }, day(r.modified)), h("div", null, r.level ? pips(r.level) : r.why.length < 14 ? r.why : "Yes"), h("div", { class: "w", title: r.why }, r.why)]
-    : [h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size)];
-  return h("div", { class: "tr", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-selected": String(t.sel.has(r.id)), draggable: "true", vars: { top: at * ROW + "px" },
+    : [t.tree ? null : h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size), h("div", { class: "s" + (r.read === "content" ? "" : " soft"), title: (READ[r.read] || READ.other)[1] }, (READ[r.read] || READ.other)[0])];
+  return h("div", { class: "tr", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-level": depth === undefined ? null : depth + 1, "aria-selected": String(t.sel.has(r.id)), draggable: "true", vars: { top: at * ROW + "px" },
     onclick: e => { choose(t, at, e.ctrlKey ? "toggle" : e.shiftKey ? "range" : "one"); },
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
     ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
-    h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path, role: "gridcell" }, sheet(r.ext), h("span", null, r.name)), cells.map(c => { c.setAttribute("role", "gridcell"); return c; }));
+    t.tree ? null : h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path, role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
 function choose(t, at, how) {
-  const rows = shown(t), id = rows[at].id;
-  if (how === "toggle") { if (t.sel.has(id)) t.sel.delete(id); else t.sel.add(id); t.from = at; }
-  else if (how === "range") { const a = t.from === undefined ? at : t.from; t.sel = new Set(rows.slice(Math.min(a, at), Math.max(a, at) + 1).map(r => r.id)); }
+  const rows = t.list, x = rows[at], ids = (x.dir ? x.all : [fileOf(x)]).map(r => r.id), id = ids[0];
+  if (how === "toggle") { const on = ids.every(i => t.sel.has(i)); for (const i of ids) if (on) t.sel.delete(i); else t.sel.add(i); t.from = at; }
+  else if (how === "range") { const a = t.from === undefined ? at : t.from; t.sel = new Set(filesIn(rows.slice(Math.min(a, at), Math.max(a, at) + 1)).map(r => r.id)); }
   else { t.sel = t.sel.size === 1 && t.sel.has(id) ? new Set() : new Set([id]); t.from = at; }
   t.at = at;
   t.paint(true);
@@ -429,7 +554,13 @@ function keys(t, at, r, e) {
     if (e.shiftKey) choose(t, to, "range"); else t.paint(true);
     const el = body.querySelector(`[data-at="${to}"]`); if (el) el.focus({ preventScroll: true });
   } else if (e.key === " ") { e.preventDefault(); choose(t, at, "toggle"); }
-  else if (e.key === "Enter") { e.preventDefault(); openFile(t, r); }
+  else if (t.tree && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault();
+    const open = e.key === "ArrowRight", up = () => { for (let i = at - 1; i >= 0; i--) if (t.list[i].dir && t.list[i].depth < t.list[at].depth) return i; return at; };
+    if (r.dir && r.open !== open) fold(t, r, open); else if (open !== !!r.dir || open) { if (open && !r.dir) return; t.at = open ? Math.min(t.count - 1, at + 1) : up(); t.paint(true); } else { t.at = up(); t.paint(true); }
+    const el = $("view").querySelector(`[data-at="${t.at || 0}"]`); if (el) el.focus();
+  }
+  else if (e.key === "Enter") { e.preventDefault(); if (r.dir) fold(t, r); else openFile(t, r); }
   else if (e.key === "Escape" && t.sel.size) { t.sel.clear(); draw(); }
   else if (e.key.toLowerCase() === "a" && e.ctrlKey) { e.preventDefault(); selectAll(t); }
 }
@@ -443,6 +574,11 @@ function pickBar(t) {
     h("button", { class: "ic", type: "button", "aria-label": "Clear selection", onclick: () => { t.sel.clear(); draw(); } }, icon("x")));
 }
 const attachButton = t => { const n = shown(t).length; return n ? h("button", { class: "bt", type: "button", onclick: () => attachTab(t) }, icon("plus", 14), n === 1 ? "Attach this file to chat" : "Attach these " + num(n) + " to chat") : null; };
+function readingNotes(t) {
+  const count = state => t.rows.filter(r => r.read === state).length, failed = count("failed"), waits = count("waiting");
+  return [failed && failed === t.rows.length ? h("p", { class: "hint" }, "Search finds " + (failed === 1 ? "this file" : "these files") + " by name only.") : null,  // elsewhere the mark in the list says it
+    waits ? h("p", { class: "hint" }, files(waits) + " still to be read.") : null];
+}
 const notes = t => [t.incomplete ? h("p", { class: "hint" }, t.incomplete) : null, (t.warnings || []).map(w => h("p", { class: "hint" }, w))];
 
 function searchView(t) {
@@ -476,8 +612,8 @@ function questionView(t) {
 function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   const n = t.rows.length;
-  const filter = h("input", { "aria-label": "Filter this list by name", placeholder: "Filter by name", value: t.filter || "", spellcheck: "false", oninput: e => { t.filter = e.target.value; t.at = 0; $("table").replaceChildren(table(t)); t.paint(true); $("count").replaceChildren(...[attachButton(t)].filter(Boolean)); $("picked").replaceWith(pickBar(t)); drawRight(); } });
-  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), files(n) + (t.theme ? " with similar text. This is a guess: some may not belong, and others may be missing. Nothing was moved." : ". This is a complete list. The files are still in their own folders.")), notes(t),
+  const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Shows only the listed files whose name or path contains this. Use * and ? as in Windows. To search inside files, use the search bar.", value: t.filter || "", spellcheck: "false", oninput: e => { t.filter = e.target.value; t.at = 0; $("table").replaceChildren(table(t)); t.paint(true); $("count").replaceChildren(...[attachButton(t)].filter(Boolean)); $("picked").replaceWith(pickBar(t)); drawRight(); } });
+  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), notes(t), readingNotes(t),
     n ? [h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t))), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
@@ -529,7 +665,7 @@ function settingsView() {
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
       h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
-      h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { setting({ themes: v }).then(findThemes); draw(); })))),
+      h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
     a ? h("div", { class: "sec" }, h("h2", null, "Workspace"), h("div", { class: "set" },
       h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: named.value }).then(o => { S.overview = o; toast("Renamed."); draw(); })); } }, h("label", { class: "fl" }, named), h("button", { class: "bt" }, "Rename"))),
       h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: removeWorkspace }, "Remove workspace…")))) : null,
@@ -538,39 +674,65 @@ function settingsView() {
     a ? h("div", { class: "sec" }, h("h2", null, "Left out"), h("p", { class: "hint", vars: { "margin-top": "6px" } }, "Files left out disappear from search and open lists at once. They stay on your disk."),
       h("div", { class: "set" }, own.map(r => h("div", null, h("span", null, h("span", { class: "mono" }, r.text), h("p", { class: "soft" }, r.note)), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
         h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out"))))) : null,
-    h("div", { class: "sec" }, h("h2", null, "Status and models"), h("pre", null, S.about ? S.about.status + "\n\n" + S.about.models : "Loading…"), h("p", { class: "hint" }, "Models are installed with setup.cmd or syami models in a terminal.")),
+    h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
     h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
+const lookAgain = () => guard(call("about").then(x => { S.about = x; if (S.on === "settings") draw(); }));
+const mark = tone => h("i", { class: "mk " + tone, "aria-hidden": "true" });
+/* A bar of parts with its key; the numbers are always written out, never only drawn. */
+function parts(list) {
+  const all = list.reduce((n, p) => n + p.size, 0) || 1;
+  return [h("div", { class: "parts", "aria-hidden": "true" }, list.filter(p => p.size).map(p => h("i", { class: p.cls, vars: { flex: Math.max(p.size / all, .006) + " 1 0" } }))),
+    h("ul", { class: "key" }, list.map(p => h("li", null, h("i", { class: p.cls, "aria-hidden": "true" }), h("span", null, p.name), h("b", null, p.text))))];
+}
+function statusView(x) {
+  const rows = list => h("ul", { class: "lines" }, list.map(l => h("li", null, mark(l.tone), h("div", null, h("span", null, l.name), l.note ? h("small", null, l.note) : null), h("b", null, l.state))));
+  const i = x.index, s = x.storage;
+  return [h("div", { class: "cards" },
+    h("section", { class: "card wide" }, h("h3", null, "Workspace and indexing"), h("div", { class: "lead" }, mark(i.summary.tone), h("div", null, h("b", null, i.summary.state), i.summary.note ? h("p", { class: "soft" }, i.summary.note) : null)),
+      i.counts.length ? parts(i.counts.map(c => ({ name: c.name, size: c.files, text: num(c.files), cls: "r-" + c.tone }))) : null,
+      i.folders.length ? h("ul", { class: "lines" }, i.folders.map(f => h("li", null, mark(f.tone), h("div", null, h("span", { class: "mono" }, f.path), h("small", null, files(f.files) + (f.checked ? ", last looked through " + new Date(f.checked * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""))), h("b", null, f.state)))) : null),
+    h("section", { class: "card" }, h("h3", null, "Search and models"), rows(x.search)),
+    h("section", { class: "card" }, h("h3", null, "Storage"), s ? [h("div", { class: "lead" }, h("div", null, h("b", null, s.used), h("p", { class: "soft" }, "used by Syami" + (s.complete ? "" : " (some of it couldn’t be measured)")))),
+      parts(s.parts.map((p, n) => ({ name: p.name, size: p.bytes, text: p.size, cls: "c" + n }))),
+      h("div", { class: "disk" }, h("p", null, mark(s.tone), h("b", null, s.free + " free"), s.total ? " of " + s.total + " on " + s.drive : " on " + s.drive), s.full === null ? null : h("div", { class: "bar", "aria-hidden": "true" }, h("i", { vars: { width: s.full + "%" } })), h("small", null, "Syami always leaves at least " + s.reserve + " free.")),
+      s.notes.map(n => h("p", { class: "hint" }, n))] : h("p", { class: "hint" }, "Storage couldn’t be measured. Details are in Syami’s log.")),
+    ),
+    h("details", { class: "report", open: S.report, ontoggle: e => { S.report = e.target.open; } }, h("summary", null, "Technical report"),
+      h("p", { class: "hint" }, "For looking into a problem. Nothing here needs your attention."),
+      x.report.map(s => h("section", null, h("h3", null, s.title), h("dl", null, s.rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value)))))))];
+}
 const addFolder = () => guard(call("pick_folder").then(f => f && call("add_folder", { path: f.path }).then(o => { S.overview = o; draw(); poll(); })));
-const VIEWS = { home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, create: startView };
+const VIEWS = { den: denView, home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, create: startView };
 const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", create: "plus" };
 
 // ---------- drawing
 function drawTabs() {
-  const all = [HOME, ...S.tabs], strip = $("tabs");
+  const all = active() ? [HOME, ...S.tabs] : S.tabs, strip = $("tabs");
   const step = e => {
     const to = { ArrowRight: 1, ArrowLeft: -1, Home: -all.length, End: all.length }[e.key], here = all.findIndex(t => t.id === S.on);
     if (to !== undefined) { e.preventDefault(); go(all[Math.min(all.length - 1, Math.max(0, here + to))].id); }
-    else if (e.key === "Delete" && here > 0) { e.preventDefault(); close(S.on); }
+    else if (e.key === "Delete" && here >= 0 && S.on !== "home") { e.preventDefault(); close(S.on); }
     else return;
-    $("tabs").querySelector("[aria-selected=true]").focus();
+    ($("tabs").querySelector("[aria-selected=true]") || $("view")).focus();
   };
   strip.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); } },
     h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
     t === HOME ? null : h("button", { class: "x", type: "button", tabindex: "-1", title: "Close", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
-  $("view").setAttribute("aria-labelledby", "tab-" + S.on);
+  const view = $("view");
+  if (S.on === "den") { view.removeAttribute("aria-labelledby"); view.setAttribute("aria-label", "Syami's home"); } else { view.removeAttribute("aria-label"); view.setAttribute("aria-labelledby", "tab-" + S.on); }
   const on = strip.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   $("tools").replaceChildren(S.settings.right_open ? h("button", { class: "ic", type: "button", "aria-label": "Hide the assistant", title: "Hide the assistant", onclick: () => { setting({ right_open: false }); draw(); } }, icon("right"))
-    : h("button", { class: "ask", type: "button", onclick: () => { setting({ right_open: true }); draw(); } }, "Ask Syami"));
+    : h("button", { class: "ask", type: "button", "aria-label": "Ask Syami", title: "Ask Syami (Ctrl J)", onclick: () => { setting({ right_open: true }); draw(); } }, h("img", { src: "assets/icon.png", alt: "" })));
 }
 function drawLeft() {
   const o = S.overview, a = active();
   const top = $("left").scrollTop;
   $("left").replaceChildren(h("div", { class: "grip", "data-grip": "left" }),
-    h("div", { class: "brand" }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami"), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
-    h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => { S.draft = null; if (a) local("create", "New workspace"); else go("home"); } }, icon("plus"))),
-    ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active), onclick: () => w.active ? go("home") : guard(call("use_workspace", { workspace_id: w.id }).then(switched)) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
-      ...(w.active && a ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
+    h("div", { class: "brand" }, h("button", { class: "logo", type: "button", title: "Syami’s home", "aria-label": "Syami’s home", "aria-current": S.on === "den" ? "true" : null, onclick: () => go("den") }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami")), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
+    h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => { S.draft = null; local("create", "New workspace"); } }, icon("plus"))),
+    ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active && S.on !== "den"), onclick: () => enter(w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
+      ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
     h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History and undo", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History and undo")),
       h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
   $("left").scrollTop = top;
@@ -631,8 +793,8 @@ function drawRight(keep) {
 }
 function drawStatus() {
   $("doing").textContent = S.working || (S.busy ? "Working on it…" : "");
-  const a = active();
-  $("bar").replaceChildren(h("span", null, a ? a.name + ", " + files(a.files) : "No workspace yet"), h("span", null, S.status.text || ""), h("span", null, "Everything stays on this computer"));
+  const o = S.overview, a = active(), n = o ? o.workspaces.length : 0, ready = count => files(count) + " ready to search";
+  $("bar").replaceChildren(h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace · " : num(n) + " workspaces · ") + ready(o.ready) : a.name + " · " + ready(a.files - a.waiting - a.unread)), h("span", null, S.status.text || ""));
   const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
 }
 function draw() {
@@ -644,18 +806,20 @@ function draw() {
   view.scrollTop = top;
   if (t.paint && isList(t) && view.querySelector(".body")) t.paint(true);
   S.drawn = S.on;
-  document.title = t === HOME ? "Syami" : t.title + " - Syami";
+  if (den) den.show(t === DEN);
+  document.title = t === HOME || t === DEN ? "Syami" : t.title + " - Syami";
   drawRight();
 }
 
 [draw, drawLeft, drawContext, drawRight] = [draw, drawLeft, drawContext, drawRight].map(keeping);
 
-// ---------- the dragon and the words beside it
+// ---------- the dragon (dragon.js) and the words beside it
+const dragon = SyamiDragon($("dragon"), () => { if (!S.busy) mood(); }, true);  // woken by a click, it falls asleep again later
 const DOING = { searching: ["look", "Searching…"], interpreting: ["curious", "Reading your message…"], working: ["work", "Working on it…"], file_operation: ["work", "Changing files…"], starting: ["curious", "Starting…"] };
 let calm;
 function activity(name) {
   const now = DOING[name];
-  if (now) { S.working = now[1]; $("dragon").dataset.state = now[0]; clearTimeout(calm); }
+  if (now) { S.working = now[1]; dragon.set(now[0]); clearTimeout(calm); }
   else if (name === "error") { S.working = ""; mood("away"); }  // never beside bad news
   else if (!S.busy) { S.working = ""; mood(); }
   drawStatus();
@@ -663,8 +827,8 @@ function activity(name) {
 function mood(state) {
   S.working = "";
   clearTimeout(calm);
-  $("dragon").dataset.state = state || "idle";
-  calm = setTimeout(() => { $("dragon").dataset.state = "idle"; calm = setTimeout(() => { $("dragon").dataset.state = "sleep"; }, 300000); }, 4000);
+  dragon.set(state || "idle");
+  calm = setTimeout(() => { dragon.set("idle"); calm = setTimeout(() => dragon.set("sleep"), 300000); }, 4000);
 }
 
 // ---------- dragging files and tabs to the chat
@@ -684,11 +848,11 @@ document.addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
   if (e.ctrlKey && !e.altKey) {
     if (key === "k") { e.preventDefault(); focusSearch(); }
-    else if (key === "j") { e.preventDefault(); if (!S.settings.right_open) { setting({ right_open: true }); draw(); } $("say").focus(); }
+    else if (key === "j") { e.preventDefault(); if (S.on === "den") { if (!active()) return; go("home"); } if (!S.settings.right_open) { setting({ right_open: true }); draw(); } $("say").focus(); }
     else if (key === "b") { e.preventDefault(); toggleLeft(); }
-    else if (key === "w") { e.preventDefault(); if (S.on !== "home") close(S.on); }
+    else if (key === "w") { e.preventDefault(); if (S.on !== "home" && S.on !== "den") close(S.on); }
     else if (key === "a" && !e.target.closest("input,textarea,[data-at]")) { e.preventDefault(); if (isList(tab()) && $("picked")) selectAll(tab()); }
-    else if (key === "tab") { e.preventDefault(); const all = ["home", ...S.tabs.map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
+    else if (key === "tab") { e.preventDefault(); const all = ["den", ...(active() ? ["home"] : []), ...S.tabs.map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
     else if (["o", "p", "s", "n", "t", "u", "r", "h", "d", "g", "f"].includes(key)) e.preventDefault();  // the browser's own; here they would leave the page
   } else if (key === "f5" || (e.altKey && (key === "arrowleft" || key === "arrowright"))) e.preventDefault();
   else if (key === "escape" && S.menu) { S.menu = false; drawContext(); $("attach").focus(); }
@@ -717,22 +881,17 @@ $("send").append(icon("send"));
 $("fresh").append(icon("plus"));
 $("fresh").setAttribute("aria-label", "Clear this conversation");
 $("fresh").title = "Clear this conversation";
-{
-  const layer = name => h("img", { class: name, src: "assets/dragon-" + name + ".png", alt: "", draggable: "false" });
-  $("dragon").append(...["shadow", "tail", "lw", "rw", "body"].map(layer), h("div", { class: "hd" }, ["head", "closed", "happy"].map(layer)), layer("flame"));
-  $("dragon").dataset.state = "idle";
-}
 
 /* Workspaces, folders, exclusions or the history changed, here or in another Syami window (a terminal, say). */
 async function elsewhere(now) {
   const overview = await call("overview"), moved = active() && overview.active && overview.active.id !== active().id;
-  if (moved || (active() && !overview.active)) { call("clear"); return switched(overview); }  // the workspace open here was removed there
+  if (moved || (active() && !overview.active)) { const there = S.on === "den"; call("clear"); switched(overview); if (there) go("den"); return; }  // the workspace open here was removed there
   S.overview = overview;
   S.history = S.rules = null;
   S.rulesAsked = false;
   const t = tab();
   if (isList(t)) { drawLeft(); drawStatus(); refresh(t); }
-  else if (["home", "history", "settings"].includes(t.kind) && !/^(INPUT|TEXTAREA)$/.test($("view").querySelector(":focus")?.tagName)) draw();
+  else if (["den", "home", "history", "settings"].includes(t.kind) && !/^(INPUT|TEXTAREA)$/.test($("view").querySelector(":focus")?.tagName)) draw();
   else { drawLeft(); drawStatus(); }
   if (now.stage === "ready") findThemes();
 }
@@ -746,7 +905,7 @@ async function poll() {
     for (const text of now.notices || []) S.log.push({ text });
     if (now.notices && now.notices.length) drawRight(); else drawStatus();
     if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
-    else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready)) { S.overview = await call("overview"); findThemes(); if (tab().kind === "home" && active()) draw(); else { drawLeft(); drawStatus(); } }
+    else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { S.overview = await call("overview"); findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
   } catch { /* tried again below */ }
   polling = setTimeout(poll, S.status.stage === "ready" ? 5000 : 2500);
 }

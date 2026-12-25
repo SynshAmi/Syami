@@ -2,7 +2,8 @@
 both interfaces say the same thing; nothing here decides anything."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from datetime import datetime
 import io
 import os
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 from syami.application.session.coordinator import ResultSet, match_count
 from syami.domain.search import SearchResult
 from syami.domain.tasks import OperationKind, OpState, TaskReport, TaskState
+from syami.interface import copy
 from syami.interface.console import make_console, safe_text
 from syami.interface.render import _strength_text, folder_label, human_size, incomplete_words, relevance, render
 
@@ -24,7 +26,7 @@ def words(outcome: Any, width: int = _WIDTH) -> str:
     return "\n".join(line.rstrip() for line in out.getvalue().splitlines()).strip()
 
 
-def row(result: SearchResult, number: int, roots: tuple[str, ...]) -> dict[str, Any] | None:
+def row(result: SearchResult, number: int, roots: tuple[str, ...], read: str = "") -> dict[str, Any] | None:
     document = result.document
     if document is None:
         return None
@@ -33,14 +35,23 @@ def row(result: SearchResult, number: int, roots: tuple[str, ...]) -> dict[str, 
             "path": safe_text(document.path), "folder": safe_text(folder_label(document.path, roots)),
             "ext": (document.extension or "").lower(), "modified": document.modified_at,
             "size": human_size(document.size), "bytes": document.size, "level": _LEVEL.get(label, 0),
-            "why": safe_text(_strength_text(result))}
+            "why": safe_text(_strength_text(result)), "read": read}
 
 
-def rows(result_set: ResultSet, roots: tuple[str, ...], left_out: Iterable[int] = ()) -> list[dict[str, Any]]:
-    """The set's files under their own numbers ("R2.3"); `left_out` numbers are not shown."""
-    hidden = set(left_out)
-    made = (row(result, number, roots) for number, result in enumerate(result_set.items, 1) if number not in hidden)
+def rows(result_set: ResultSet, roots: tuple[str, ...], left_out: Iterable[int] = (),
+         read: Mapping[int, str] | None = None) -> list[dict[str, Any]]:
+    """The set's files under their own numbers ("R2.3"); `left_out` numbers are not shown. `read`: how far Syami got
+    with each file (overview.reading_states)."""
+    hidden, states = set(left_out), read or {}
+    made = (row(result, number, roots, states.get(result.document_id, "")) for number, result in enumerate(result_set.items, 1) if number not in hidden)
     return [item for item in made if item is not None]
+
+
+def moment(seconds: float | None) -> str:
+    if not seconds:
+        return ""
+    at = datetime.fromtimestamp(seconds)
+    return at.strftime("%H:%M") if at.date() == datetime.now().date() else f"{at.day} {at.strftime('%b %Y, %H:%M')}"
 
 
 def search(outcome: Any) -> dict[str, Any]:
@@ -58,6 +69,8 @@ def search(outcome: Any) -> dict[str, Any]:
         "broader": bool(response.broader_search_available),
         "warnings": [safe_text(w) for w in response.warnings] + [safe_text(d.effect) for d in response.degraded],
         "incomplete": incomplete_words(*outcome.incomplete) if outcome.incomplete else "",
+        "checked": copy.list_checked(outcome.checked, moment(outcome.checked.at)) if outcome.checked else "",
+        "unfinished": bool(outcome.checked and (outcome.checked.looking or not outcome.checked.at or outcome.checked.problem not in (None, "elsewhere"))),
         "elsewhere": [[safe_text(name), count] for name, count in outcome.elsewhere],
         "offer_all": outcome.offer_all,
         "folders": [safe_text(name) for name in outcome.folders],

@@ -3,7 +3,8 @@
     syami lockin                         start a conversational session
     syami search <query> [--json]        search once (the active workspace) and print the results
              [--all] [--broader] [--answer SPAN=READING ...]
-    syami models [list]                  the models Syami can use, and what is installed
+    syami models [list]                  what Syami can do with its models, and what is installed
+    syami models details                 every model and engine: size, licence, state
     syami models import <model> [path] [--yes]   copy a model in from a local file or folder, verified
     syami models verify [<model>]        re-check installed models against their pinned SHA-256
     syami models remove <model> [--yes]  delete Syami's copy of a model
@@ -43,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
     models = commands.add_parser("models", help="optional models: list, install (language or visual), or advanced "
                                                 "import, verify, remove")
-    models.add_argument("action", nargs="?", default="list", choices=["list", "install", "import", "verify", "remove"])
+    models.add_argument("action", nargs="?", default="list", choices=["list", "details", "install", "import", "verify", "remove"])
     models.add_argument("model", nargs="?", help="install: language or visual; otherwise a catalog id, e.g. "
                                                  "all-minilm-l6-v2")
     models.add_argument("path", nargs="?", help="import: the file or folder to copy from (default: a copy found locally)")

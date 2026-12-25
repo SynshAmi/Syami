@@ -4,6 +4,7 @@ restart, idle unload, device choice, the memory and 8 GB policies, and the sessi
 
 The real server is tested only when SYAMI_LLM_LIVE=1 (it loads a 2.6 GB model): see the last test.
 """
+import threading
 import ctypes
 import json
 import os
@@ -214,6 +215,27 @@ def test_nothing_loads_until_needed_then_it_stays_warm(model, env, tmp_path):
     assert runtime.ensure_ready() is first  # warm: the same server
     runtime.shutdown()
     assert runtime.status().state is LLMState.IDLE
+
+
+def test_the_state_can_be_asked_while_the_model_is_loading(model, env, tmp_path):
+    """It waited for the whole load: about a minute with nothing on the desktop's settings page."""
+    runtime = make_runtime(model, tmp_path)
+    loading, go_on = threading.Event(), threading.Event()
+    runtime._warm_interpreter_prefix = lambda server: (loading.set(), go_on.wait(30))
+    load = threading.Thread(target=runtime.ensure_ready)
+    load.start()
+    try:
+        assert loading.wait(20)
+        began = time.monotonic()
+        assert runtime.status().state is LLMState.LOADING
+        assert time.monotonic() - began < 5
+        go_on.set()
+        load.join(20)
+        assert runtime.status().state is LLMState.READY
+    finally:
+        go_on.set()
+        load.join(20)
+        runtime.unload()
 
 
 def test_off_by_default_on_8_gb_machines_and_on_otherwise(model, env, tmp_path):

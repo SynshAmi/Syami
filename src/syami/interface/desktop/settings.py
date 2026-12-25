@@ -13,7 +13,7 @@ from syami.infrastructure.runtime.paths import resolve_home
 logger = logging.getLogger(__name__)
 
 MODES = ("system", "dark", "light")
-DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "themes": True, "left_width": 236, "right_width": 372,
+DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "themes": True, "themes_open": True, "left_width": 236, "right_width": 372,
                             "left_open": True, "right_open": True, "window_width": 1280, "window_height": 820, "maximized": False}
 WIDTHS = {"left_width": (180, 360), "right_width": (320, 560), "window_width": (640, 10_000), "window_height": (400, 10_000)}
 

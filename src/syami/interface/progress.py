@@ -50,11 +50,10 @@ def bar(done: int, total: int, cells: int = BAR_CELLS) -> str:
 
 
 def describe(start: Any) -> tuple[str, str | None]:
-    """(stage, the line for it or None) for a `WorkspaceStart` (or None: no workspace)."""
+    """(stage, the line for it or None) for a `WorkspaceStart` (or None: no workspace). The same whichever Syami
+    process does the work: every window reads the counts from the one shared index."""
     if start is None:
         return "none", None
-    if getattr(start, "indexing_elsewhere", False):
-        return "elsewhere", "Another Syami window is preparing your files"
     progress = start.progress
     stage = progress.stage
     files = progress.files
@@ -67,8 +66,9 @@ def describe(start: Any) -> tuple[str, str | None]:
                        f"{time_left(progress.remaining_seconds)}").rstrip()
     if stage == "ready":
         unread = progress.coverage.get("failed", 0)
-        tail = f" · {unread:,} couldn't be read (/status)" if unread else ""
-        return stage, f"✓ All {files:,} file{'s' if files != 1 else ''} are ready to search{tail}"
+        if unread:  # found by name, but nothing inside them is in search: never "all ready"
+            return stage, f"{files - unread:,} of {files:,} files are ready to search · {unread:,} couldn't be read (/status)"
+        return stage, f"✓ All {files:,} file{'s' if files != 1 else ''} are ready to search"
     return stage, None
 
 
@@ -111,7 +111,7 @@ class IndexProgress:
             logger.debug("Progress line not updated (%s).", type(error).__name__)
             return
         now = self._clock()
-        if stage in BUSY_STAGES or stage == "elsewhere":
+        if stage in BUSY_STAGES:
             self._done_until = None
             if self._busy_since is None:
                 self._busy_since = now

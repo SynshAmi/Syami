@@ -228,7 +228,7 @@ class DocumentProcessingWorker:
         document_ids: list[int],
         will_yield=None,
         keep_buffer: bool = False,
-    ) -> dict[str, int]:
+    ) -> dict[str, Any]:
         """Process claimed documents. With the batched publisher, `keep_buffer=True` leaves prepared documents in
         the publisher; by default they are published before this returns."""
         if self._publisher is not None:
@@ -237,7 +237,7 @@ class DocumentProcessingWorker:
                 _add_counts(stats, self.flush("processed"))
             return stats
 
-        stats = {
+        stats: dict[str, Any] = {
             "claimed": len(document_ids),
             "completed": 0,
             "unsupported": 0,
@@ -366,7 +366,7 @@ class DocumentProcessingWorker:
         batch_size: int = 10,
         will_yield=None,
         keep_buffer: bool = False,
-    ) -> dict[str, int]:
+    ) -> dict[str, Any]:
         """Claim one batch and process it. With the batched publisher, `keep_buffer=True` (the scheduler's loop,
         `run`) leaves prepared documents in the publisher for the next batch; by default everything this call
         claimed is published before it returns, as with `single`."""
@@ -381,7 +381,7 @@ class DocumentProcessingWorker:
         claimed_ids = self.claim_pending_documents(batch_size=batch_size)
 
         if not claimed_ids:
-            empty = {
+            empty: dict[str, Any] = {
                 "claimed": 0,
                 "completed": 0,
                 "unsupported": 0,
@@ -415,9 +415,9 @@ class DocumentProcessingWorker:
     def run(
         self,
         batch_size: int = 10,
-    ) -> dict[str, int]:
+    ) -> dict[str, Any]:
 
-        total_stats = {
+        total_stats: dict[str, Any] = {
             "claimed": 0,
             "completed": 0,
             "unsupported": 0,

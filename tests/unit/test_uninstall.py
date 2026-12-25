@@ -40,7 +40,9 @@ class Install:
             self.write(self.data / name)
         self.write(self.mine / "thesis.txt")
         self.menu = base / "start menu"
+        self.icons = base / "desktop"
         self.menu.mkdir()
+        self.icons.mkdir()
 
     @staticmethod
     def write(path: Path) -> Path:
@@ -52,12 +54,12 @@ class Install:
         env = {k: v for k, v in os.environ.items() if k != "SYAMI_HOME"}
         return {**env, "LOCALAPPDATA": str(self.local), **extra}
 
-    def run(self, *answers: str, key: str = r"Software\SyamiNoSuchKey", **extra: str) -> tuple[int, str]:
+    def run(self, *answers: str, key: str = r"Software\SyamiNoSuchKey", apps: str = r"Software\SyamiNoSuchKey", **extra: str) -> tuple[int, str]:
         """Invoke-Main with the user PATH read from `key` instead of the real one."""
         script = str(self.root / "tools" / "uninstall.ps1").replace("'", "''")
         harness = self.local.parent / "harness.ps1"
         harness.write_text(f". '{script}'\n$EnvironmentKey = '{key}'\n"
-                           f"$StartMenu = '{self.menu}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
+                           f"$StartMenu = '{self.menu}'\n$DesktopIcons = '{self.icons}'\n$AppsKey = '{apps}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
         done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
                               input="".join(a + "\n" for a in answers), env=self.env(**extra), cwd=self.local.parent,
                               capture_output=True, text=True, timeout=120)
@@ -226,6 +228,35 @@ def test_only_this_copys_start_menu_shortcut_is_removed(installed):
     code, out = installed.run("yes", "")
     assert code == 0 and "shortcut: removed" in out
     assert [p.name for p in installed.menu.iterdir()] == ["Other.lnk"]
+
+
+def test_the_desktop_icon_and_the_entry_in_settings_go_only_with_their_own_copy(installed):
+    import winreg
+
+    spec = importlib.util.spec_from_file_location("setup_syami", ROOT / "tools" / "setup_syami.py")
+    assert spec is not None and spec.loader is not None
+    setup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup)
+    link, key = installed.icons / "Syami.lnk", rf"Software\SyamiTest-{uuid.uuid4().hex}"
+    pythonw = installed.write(installed.root / ".venv" / "Scripts" / "pythonw.exe")
+    other = installed.write(installed.root.parent / "other" / "pythonw.exe")
+    try:
+        for target, place, stays in ((other, installed.root.parent / "other", True), (pythonw, installed.root, False)):
+            setup.VENV_PYTHONW = target
+            setup._shortcut("write", installed.icons)
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as entry:
+                winreg.SetValueEx(entry, "InstallLocation", 0, winreg.REG_SZ, str(place))
+            code, out = installed.run("yes" if not stays else "no", "", apps=key)
+            assert code == (2 if stays else 0), out
+            assert ("icon from your desktop" in out) is not stays
+            assert link.exists() is stays
+        with pytest.raises(FileNotFoundError):
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, key)
+    finally:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        except FileNotFoundError:
+            pass
 
 
 def test_uninstall_cmd_removes_itself_cleanly(installed):

@@ -103,17 +103,33 @@ def test_hidden_themes_stay_hidden_and_can_come_back(make):
     first = desktop.themes()["themes"][0]
     desktop.hide_theme(first["key"])
     again = make(NoModel()).themes()
-    assert first["key"] not in [t["key"] for t in again["themes"]] and again["hidden"] == 1
-    desktop.show_themes_again()
+    assert first["key"] not in [t["key"] for t in again["themes"]] and [t["key"] for t in again["hidden"]] == [first["key"]]
+    desktop.restore_theme(first["key"])
     assert len(desktop.themes()["themes"]) == 4
     settings.save({"themes": False})
-    assert desktop.themes() == {"themes": [], "hidden": 0}
+    assert desktop.themes() == {"themes": [], "hidden": [], "why": ""}  # turned off: nothing to explain
 
 
 def test_too_few_themes_show_none(make, env):
     desktop = make(NoModel())
     for subject in ("Rent", "Biology"):
         desktop.exclude(str(env.root / subject))
-    assert desktop.themes() == {"themes": [], "hidden": 0}
+    found = desktop.themes()
+    assert not found["themes"] and "found no groups that stand out clearly" in found["why"]
     with pytest.raises(DesktopError):
         desktop.theme("nothing")
+
+
+def test_a_workspace_with_too_few_readable_files_says_so(tmp_path, syami_home):
+    few = SearchEnv(tmp_path / "few", syami_home / "syami.db")
+    for i in range(4):
+        few.write(f"note_{i}.txt", f"{SUBJECTS[list(SUBJECTS)[i]]} part{i}")
+    few.index()
+    c = SessionCoordinator(few.db, embedder=few.embedder, background=False, tasks=TaskService(few.db, make_env(tmp_path)))
+    desktop = DesktopSession(c)
+    desktop.start()
+    try:
+        found = desktop.themes()
+        assert not found["themes"] and "at least 9 files" in found["why"] and "has 4" in found["why"]
+    finally:
+        c.shutdown()

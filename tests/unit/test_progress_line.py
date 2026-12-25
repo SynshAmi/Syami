@@ -44,9 +44,10 @@ def test_each_stage_says_what_is_happening():
     estimating = describe(start("reading", files=120, waiting=75))[1]
     assert estimating is not None and estimating.endswith("ready ▕████░░░░░░▏")
     assert describe(start("ready", files=120))[1] == "✓ All 120 files are ready to search"
-    assert describe(start("ready", files=120, failed=3))[1] == ("✓ All 120 files are ready to search · 3 couldn't "
+    assert describe(start("ready", files=120, failed=3))[1] == ("117 of 120 files are ready to search · 3 couldn't "
                                                                  "be read (/status)")
-    assert describe(start("reading", elsewhere=True))[1] == "Another Syami window is preparing your files"
+    for stage in ("reading", "ready"):  # the counts are shared, so it doesn't matter which Syami process does the work
+        assert describe(start(stage, waiting=1, elsewhere=True)) == describe(start(stage, waiting=1))
     assert bar(5, 10) == "▕█████░░░░░▏" and bar(0, 0) == "▕░░░░░░░░░░▏"
 
 

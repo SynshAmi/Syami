@@ -5,7 +5,7 @@ need the Python environment it removes.
 What it can remove, and nothing else:
 - the program: the files listed in $ProgramItems (what the release ZIP and setup.cmd put in this folder);
 - this folder's `bin` entry in your user PATH (the `syami` command);
-- the Start menu shortcut Syami, if it opens this copy;
+- the Start menu and desktop shortcuts Syami, if they open this copy, and this copy's entry in Settings > Apps;
 - after a second yes, Syami's data in %LOCALAPPDATA%\Syami: the names in $DataItems.
 It deletes by these lists, never "the whole folder": a file it doesn't know stays where it is and is named at
 the end, and a folder is removed only once it is empty. Links and junctions are never followed.
@@ -18,12 +18,14 @@ $Root = Split-Path -Parent $PSScriptRoot
 $DataFolder = Join-Path $env:LOCALAPPDATA 'Syami'
 $EnvironmentKey = 'Environment'  # under HKEY_CURRENT_USER
 $StartMenu = [Environment]::GetFolderPath('Programs')  # the user's own
+$DesktopIcons = [Environment]::GetFolderPath('Desktop')
+$AppsKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Syami Desktop'  # written by tools\setup_desktop.py
 
 # Matches INCLUDE in tools\build_release.py, plus what setup.cmd creates. $LastItems go last, so an uninstall that
 # was interrupted can be run again.
 $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l6-v2', 'tools\__pycache__',
     'bin\syami.cmd', 'docs\SETUP.md', 'docs\USER_GUIDE.md', 'tools\setup_syami.py', 'tools\install_python.ps1',
-    'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
+    'tools\install_desktop.ps1', 'tools\setup_desktop.py', 'install-desktop.cmd', 'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
     'QUERY_CAPABILITIES.md'
 $LastItems = 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
 $ProgramFolders = 'bin', 'docs', 'src', 'tools', 'models'  # removed only when empty
@@ -73,13 +75,19 @@ function Remove-Command {
 }
 
 # --- the Start menu shortcut ----------------------------------------------------------------------------------
-function Test-Shortcut {
+function Test-Shortcut([string]$Folder = $StartMenu) {
     # Only a shortcut that opens this copy; another copy's, or anything else called Syami, stays.
-    if (-not (Test-Path -LiteralPath (Join-Path $StartMenu 'Syami.lnk'))) { return $false }
+    if (-not (Test-Path -LiteralPath (Join-Path $Folder 'Syami.lnk'))) { return $false }
     try {
-        $link = (New-Object -ComObject Shell.Application).NameSpace($StartMenu).ParseName('Syami.lnk').GetLink
+        $link = (New-Object -ComObject Shell.Application).NameSpace($Folder).ParseName('Syami.lnk').GetLink
         return $link.Path -eq (Join-Path $Root '.venv\Scripts\pythonw.exe')
     } catch { return $false }
+}
+
+function Test-AppsEntry {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($AppsKey)
+    if (-not $key) { return $false }
+    try { return Test-SameFolder ([string]$key.GetValue('InstallLocation')) $Root } finally { $key.Close() }
 }
 
 # --- finding and deleting ------------------------------------------------------------------------------------
@@ -168,6 +176,8 @@ function Invoke-Main {
     }
     $hasCommand = Test-Command
     $hasShortcut = Test-Shortcut
+    $hasIcon = Test-Shortcut $DesktopIcons
+    $hasEntry = Test-AppsEntry
     $dataIsLink = (Test-Path -LiteralPath $DataFolder) -and (Test-Link $DataFolder)
     $data = if ($dataIsLink) { @() } else { @(Get-Present $DataFolder $DataItems) }
 
@@ -175,6 +185,7 @@ function Invoke-Main {
     Say "  - the Syami program in $Root"
     if ($hasCommand) { Say '  - the syami command from your terminals (one entry in your user PATH)' }
     if ($hasShortcut) { Say '  - Syami from your Start menu' }
+    if ($hasIcon) { Say '  - the Syami icon from your desktop' }
     Say
     Say 'Your own files are not touched, and neither are the folders you added to Syami.'
     Say 'Files you added to the Syami folder stay there, except inside the folders Syami made (such as .venv).'
@@ -196,6 +207,7 @@ function Invoke-Main {
     Say 'Removing Syami (this can take a minute)...'
     if ($hasCommand) { Remove-Command; Say '  the syami command: removed' }
     if ($hasShortcut) { Remove-Tree "\\?\$(Join-Path $StartMenu 'Syami.lnk')"; if (-not $script:Failed.Count) { Say '  the Start menu shortcut: removed' } }
+    if ($hasIcon) { Remove-Tree "\\?\$(Join-Path $DesktopIcons 'Syami.lnk')"; if (-not $script:Failed.Count) { Say '  the desktop icon: removed' } }
     if ($removeData) {
         foreach ($path in $data) { Remove-Tree "\\?\$path" }
         $gone = Remove-IfEmpty $DataFolder
@@ -211,6 +223,7 @@ function Invoke-Main {
         return 1
     }
     foreach ($path in @(Get-Present $Root $LastItems)) { Remove-Tree "\\?\$path" }
+    if ($hasEntry) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($AppsKey, $false) }  # last: until here it can be run again from there
     foreach ($folder in $ProgramFolders) { $null = Remove-IfEmpty (Join-Path $Root $folder) }
     $rootGone = Remove-IfEmpty $Root
     Say '  the program: removed'

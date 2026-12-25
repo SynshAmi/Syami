@@ -3,6 +3,7 @@ approved change, and that nothing connects to the network. Skipped where Edge is
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import time
 
@@ -45,6 +46,8 @@ class App:
         self.bridge = Bridge(self.session, self.window.send)
         self.window.load(lambda text: self.bridge.receive(text))
         self.until("S.overview")
+        self.opened_on = self.js("S.on")
+        self.js("go('home')")  # into the workspace, as a click on it does
 
     def js(self, code):
         reply = self.window.call("Runtime.evaluate", {"expression": code, "returnByValue": True, "awaitPromise": True})
@@ -275,7 +278,7 @@ def test_a_workspace_is_renamed_and_removed_in_the_settings(app):
     app.js("removeWorkspace()")
     app.until("document.getElementById('ask')")
     app.js("document.querySelectorAll('#ask button')[1].click()")
-    app.until("!S.overview.active && document.getElementById('view').textContent.includes('Which files')")
+    app.until("!S.overview.active && document.getElementById('view').textContent.includes('Set up a workspace')")
     assert len(list((app.env.root / "Notes").iterdir())) == 4
 
 
@@ -304,3 +307,161 @@ def test_the_next_window_opens_at_the_last_size_and_fits_the_screen(tmp_path, sy
         app.close()
     assert app.window.shape() is None
     assert max(_fitting((100_000, 100_000))) < 100_000
+
+
+def _press_close(app):
+    app.window._quietly("Page.close", {})  # as the window's own X: the page is asked first
+
+
+def test_closing_while_files_are_indexed_asks_and_no_keeps_the_window(app, monkeypatch):
+    from syami.interface.desktop import service
+
+    monkeypatch.setattr(app.session.coordinator, "closing_state", lambda: "indexing")
+    app.session.on_leave = app.window.end
+    app.js("poll()")
+    app.until("S.status.indexing")
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    assert "Would you like to continue indexing in the background?" in app.js("document.querySelector('#ask').textContent")
+    app.js("document.querySelectorAll('#ask button')[0].click()")
+    app.until("!document.querySelector('#ask')")
+    assert not app.window.closed.wait(1) and not app.session.left
+    started = []
+    monkeypatch.setattr(service, "continue_in_background", lambda: started.append(1) or True)
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    app.js("document.querySelectorAll('#ask button')[1].click()")
+    assert app.window.closed.wait(10) and started == [1] and app.session.left
+
+
+def test_closing_with_nothing_to_index_asks_nothing(app):
+    _press_close(app)
+    assert app.window.closed.wait(10)
+
+
+def test_the_window_opens_on_syamis_home_and_a_workspace_is_entered_by_choice(app):
+    assert app.opened_on == "den"
+    app.js("go('den')")
+    assert app.js("document.querySelector('.den .word').textContent") == "syami"
+    assert app.js("getComputedStyle(document.getElementById('right')).display") == "none"  # nothing to ask about yet
+    app.js("document.querySelector('.doors button').click()")
+    assert app.js("tab().title") == "Overview" and app.js("!!document.querySelector('.stats')")
+    app.js("local('history', 'History'); go('den'); poll()")
+    time.sleep(.3)
+    assert app.js("S.on") == "den"  # nothing in the background leads away from it
+    assert app.js("S.tabs.map(t => t.kind).join()") == "history"  # and the workspace's tabs are kept
+
+
+def test_the_bar_counts_what_can_be_searched_and_the_unreadable_number_looks_like_the_others(app, tmp_path):
+    bar = "document.querySelector('#bar span').textContent"
+    (tmp_path / "Empty").mkdir()
+    first = app.js("S.overview.active.id")
+    app.session.create_workspace("Empty", [str(tmp_path / "Empty")])
+    app.session.use_workspace(first)
+    with sqlite3.connect(app.env.db) as db:
+        db.execute("UPDATE documents SET processing_status = 'failed', content_state = NULL WHERE filename = 'raft.txt'")
+    app.js("poll()")
+    app.until("S.overview.ready === 4 && S.overview.workspaces.length === 2")
+    app.js("go('den')")
+    assert app.js(bar) == "2 workspaces · 4 files ready to search"
+    app.js("go('home')")
+    assert app.js(bar) == app.js("S.overview.active.name") + " · 4 files ready to search"
+    assert "read" not in app.js("document.querySelector('#bar').textContent").replace("ready", "")
+    look = ("(s => ['fontSize', 'fontWeight', 'color', 'fontFamily', 'textDecorationLine'].map(k => getComputedStyle(s)[k]).join())"
+            "(document.querySelector('.stats %s'))")
+    assert app.js(look % "button") == app.js(look % "div") and app.js(look % "button b") == app.js(look % "div b")
+    assert app.js("new Set([...document.querySelectorAll('.stats b')].map(e => Math.round(e.getBoundingClientRect().bottom))).size") == 1
+    app.js("document.querySelector('.stats button').click()")
+    app.until("tab().kind === 'list'")
+    assert app.js("tab().rows.map(r => r.name).join()") == "raft.txt"
+
+
+def test_the_dragon_opens_the_assistant_again(app):
+    app.js("document.querySelector('.tools .ic').click()")
+    assert app.js("getComputedStyle(document.getElementById('right')).display") == "none"
+    button = "document.querySelector('.tools .ask')"
+    assert app.js(f"[{button}.textContent, {button}.getAttribute('aria-label'), !!{button}.querySelector('img')].join()") == ",Ask Syami,true"
+    app.js(f"{button}.click()")
+    assert app.js("getComputedStyle(document.getElementById('right')).display") != "none"
+    assert app.js("!document.querySelector('.tools .ask')")
+
+
+TREE = "[...document.querySelectorAll('.body .tr')].map(e => e.getAttribute('aria-level') + ' ' + e.querySelector('.nm').textContent)"
+
+
+def test_a_folder_opens_as_folders_in_folders(app):
+    app.js("document.querySelector('.it.sub').click()")
+    app.until("tab().tree && document.querySelector('.dir')")
+    assert app.js(TREE)[1:] == ["2 Archive", "2 Notes"]
+    app.js("document.querySelectorAll('.dir')[1].click()")
+    assert app.js(TREE)[1:] == ["2 Archive", "3 raft.txt", "2 Notes"]
+    app.js("[...document.querySelectorAll('.pk button')].at(-1).click()")  # Select all in Notes, still folded
+    assert app.js("picked(tab()).length") == 4
+    app.js("attach(tab(), picked(tab()), false)")
+    app.until("S.attached.length")
+    assert app.js("S.attached[0].count") == 4
+    app.js("t = tab(); t.filter = 'kalman_1'; draw()")
+    assert app.js(TREE)[1:] == ["2 Notes", "3 kalman_1.md"]  # what matches, in its own folder
+    app.js("t.filter = ''; t.at = 0; draw(); document.querySelector('.body .tr').focus()")
+    for key in ("ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight"):
+        app.js(f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{key: '{key}', bubbles: true}}))")
+    assert app.js("document.activeElement.textContent.includes('raft.txt')")
+
+
+@pytest.mark.parametrize("wanted, names", [
+    ("*.md", ["kalman_0.md", "kalman_1.md", "kalman_2.md"]), (".TXT archive", ["raft.txt"]), ("kalman_?.md 2", ["kalman_2.md"]),
+    ("files\\\\archive", ["raft.txt"]), ('"a &lt;b&gt;"', ["a &lt;b&gt; 'x' onload=.txt"]), ("consensus", [])])
+def test_the_filter_is_about_names_and_paths_only(app, wanted, names):
+    app.js("openList('folder', {path: S.overview.active.folders[0].path})")
+    app.until("tab().tree")
+    app.js(f"tab().filter = '{wanted}'")
+    assert sorted(app.js("shown(tab()).map(r => r.name)")) == names
+
+
+def test_every_bar_of_the_chart_stands_on_the_same_line(app):
+    app.js("S.overview.active.groups = [['a', 'PDFs', 9], ['b', 'Audio and video', 2], ['c', 'A name so long that it needs three lines', 1]]"
+           ".map(([key, title, files]) => ({key, title, files})); draw()")
+    for width in (1000, 1300, 1700):
+        app.window.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1.5, "mobile": False})
+        assert app.js("new Set([...document.querySelectorAll('.pile .sheets')].map(e => e.getBoundingClientRect().bottom)).size") == 1
+        assert app.js("new Set([...document.querySelectorAll('.pile > span')].map(e => e.getBoundingClientRect().top)).size") == 1
+
+
+def test_the_dragon_can_be_carried_and_always_flies_home(app):
+    app.js("document.hasFocus = () => true; document.getElementById('say').focus()")
+    where = "(r => [r.x, r.y])(document.getElementById('dragon').getBoundingClientRect())"
+    seat = app.js(where)
+    x, y = seat[0] + 60, seat[1] + 60
+
+    def mouse(kind, x, y, down=True):
+        app.window.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": int(down), "clickCount": 1})
+    for far in ((-400, -200), (3000, 3000)):  # inside the window, and let go outside it
+        mouse("mousePressed", x, y)
+        mouse("mouseMoved", x + far[0] / 2, y + far[1] / 2)
+        mouse("mouseMoved", x + far[0], y + far[1])
+        assert app.js(where) != seat and app.js("dragon.state") == "held"
+        mouse("mouseReleased", x + far[0], y + far[1], False)
+        app.until(f"JSON.stringify({where}) === JSON.stringify({json.dumps(seat)})", 5)
+        assert app.js("document.activeElement.id") == "say"  # the chat box keeps the keyboard
+    app.js("setting({dragon: false})")
+    assert app.js("document.getElementById('dragon').offsetWidth") == 0
+
+
+def test_the_logo_goes_home_and_the_page_draws_its_new_parts(app):
+    app.js("document.querySelector('[title=Settings]').click()")
+    app.until("document.querySelectorAll('.card').length === 3 && !document.querySelector('.parts:empty')")
+    app.js("document.querySelector('.logo').click()")
+    assert app.js("S.on") == "den"
+    app.js("go('home')")
+    app.until("document.querySelector('.piles')")
+    text = app.js("document.body.textContent")
+    assert "Each sheet" not in text and "Everything stays on this computer" not in text and "Another Syami window" not in text
+    app.until("[...document.querySelectorAll('h2')].some(e => e.textContent === 'Themes')")
+    assert app.js("document.querySelector('#dragon canvas').width") == 268
+
+
+def test_the_page_is_known_however_the_drive_letter_is_written():
+    from syami.interface.desktop.window import _same
+
+    assert _same("file:///C:/A%20b/index.html#x", "file:///c:/A%20b/index.html")
+    assert not _same("file:///C:/other.html", "file:///c:/A%20b/index.html")

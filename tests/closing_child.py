@@ -5,6 +5,7 @@ extraction processes; a deterministic embedder; keys typed from a script.
 
 SYAMI_HOME names the data. `SYAMI_TEST_BARRIER_*` can hold a step for longer than the limit. Prints what the user
 sees, then CLOSED <seconds between typing and the end of the session>."""
+import os
 from pathlib import Path
 import sys
 import threading
@@ -23,7 +24,7 @@ def main() -> int:
     from syami.application.documents import processing
     from syami.application.session.coordinator import SessionCoordinator
     from syami.infrastructure.documents.isolation import IsolatedExtractor
-    from syami.interface import repl
+    from syami.interface import background, repl
     from syami.interface.console import make_console
     from tests.search_env import BagOfWordsEmbedder
 
@@ -56,6 +57,8 @@ def main() -> int:
             return run(self, document_id, source_path)
         IsolatedExtractor.__call__ = noted  # type: ignore[method-assign]
     repl._close.__defaults__ = (limit,)
+    background.MODULE = "tests.background_child"
+    os.environ["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     session = SessionCoordinator(embedder=Embedder())
     typed: list[float] = []
     with create_pipe_input() as pipe:

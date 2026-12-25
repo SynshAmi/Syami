@@ -163,6 +163,15 @@ def test_the_search_model_comes_from_the_included_copy_else_a_download(tmp_path,
     assert [c[0] for c in calls] == [["models", "install"]]
 
 
+@pytest.mark.parametrize("code, state", [(0, "own"), (2, "shared"), (1, "missing")])
+def test_setup_tells_its_own_model_from_another_programs(monkeypatch, code, state):
+    from types import SimpleNamespace
+
+    asked = []
+    monkeypatch.setattr(setup_syami.subprocess, "run", lambda command, **_: asked.append(command) or SimpleNamespace(returncode=code))
+    assert setup_syami.model_state({}) == state and asked[0][-2:] == ["--check", "--own"]
+
+
 # --- Syami in the Start menu (step 6); every test uses its own folder, never the real Start menu ----------------------
 
 @pytest.fixture

@@ -122,10 +122,12 @@ def uv_version(uv: list[str]) -> str:
     return result.stdout.strip() or "unknown"
 
 
-def model_installed(env: dict) -> bool:
-    result = subprocess.run([str(VENV_PYTHON), "-m", "syami.infrastructure.embedding", "--check"], cwd=ROOT,
+def model_state(env: dict) -> str:
+    """"own" (in Syami's model store), "shared" (it only loads from the copy another program keeps on this computer,
+    which can go when that program does) or "missing"."""
+    result = subprocess.run([str(VENV_PYTHON), "-m", "syami.infrastructure.embedding", "--check", "--own"], cwd=ROOT,
                             env=env, capture_output=True, text=True)
-    return result.returncode == 0
+    return {0: "own", 2: "shared"}.get(result.returncode, "missing")
 
 
 def clean_env() -> dict:
@@ -348,13 +350,16 @@ def setup(check_only: bool) -> None:
             "Installing Syami's components")
 
     say("3. Search by meaning (about 90 MB)")
-    if model_installed(offline_env()):
+    state = model_state(offline_env())
+    if state == "own":
         say("  ready: ok")
+    elif check_only and state == "shared":
+        say("  ready, with the copy another program keeps on this computer; setup.cmd gives Syami its own")
     elif check_only:
         raise SetupError("Search by meaning is not set up yet. Run setup.cmd (without --check).")
     else:
         install_search_model()
-        if not model_installed(offline_env()):
+        if model_state(offline_env()) != "own":
             raise SetupError("Search by meaning was installed but doesn't start. Run setup.cmd again; if it "
                              "happens again, see \"Troubleshooting\" in docs\\SETUP.md.")
         say("  ready, and it loads without the network: ok")

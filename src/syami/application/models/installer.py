@@ -18,7 +18,7 @@ connection, Ctrl+C) keeps its partial file and continues on the next run.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import logging
 import os
@@ -27,7 +27,7 @@ import shutil
 import threading
 import zipfile
 
-from syami.application.models.manager import ModelManager, ModelManagerError, known_local_copy, ollama_blob
+from syami.application.models.manager import ModelInfo, ModelManager, ModelManagerError, known_local_copy, ollama_blob
 from syami.domain.model_catalog import CatalogEntry
 from syami.infrastructure.models.download import DownloadCancelled, DownloadError, Progress, download
 from syami.infrastructure.models.store import ImportCancelled, ModelStoreError
@@ -50,6 +50,42 @@ PURPOSE = {
               "without it.",
 }
 MARGIN = 512 * 1024 * 1024  # room beyond the download and the store copy
+
+
+@dataclass(frozen=True)
+class Component:
+    """One thing the user can have or not have, whatever pieces it is made of (`PACKS`)."""
+    pack: str
+    state: str  # a `ModelInfo.state`, or "incomplete": only a part of it is there
+    model: ModelInfo  # the model itself
+    runs_on: str = ""  # language: "processor" or "graphics card and processor"; the program that runs the model is there
+
+
+def components(models: Iterable[ModelInfo]) -> tuple[Component, ...]:
+    """The models as the user knows them. The language model needs its weights and a program that runs them; there is
+    one build for the processor and one for graphics cards, and either will do, so they are not models of their own."""
+    models = tuple(models)
+    by_id = {info.entry.id: info for info in models}
+    found = []
+    for pack, ids in PACKS.items():
+        parts = [by_id[i] for i in ids if i in by_id]
+        model = next((p for p in parts if p.entry.capability != "runtime"), None)
+        if model is None:
+            continue
+        if pack != "language":
+            found.append(Component(pack, model.state, model))
+            continue
+        engines = [info for info in models if info.entry.capability == "runtime" and info.installed is not None]
+        working = [info.entry.id for info in engines if info.usable]
+        if model.state == "damaged" or engines and not working:
+            state = "damaged"
+        elif model.works and working:
+            state = "installed"
+        else:
+            state = "incomplete" if model.works or working else "missing"
+        runs_on = "graphics card and processor" if any("vulkan" in i for i in working) else "processor" if working else ""
+        found.append(Component(pack, state, model, runs_on))
+    return tuple(found)
 
 
 def pack_name(word: str) -> str | None:

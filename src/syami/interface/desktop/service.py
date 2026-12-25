@@ -41,7 +41,9 @@ from syami.application.session.router import refers_back, route
 from syami.domain.request import Request, RequestKind, Source
 from syami.interface import copy
 from syami.interface.console import safe_text
+from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
+from syami.interface.desktop.condition import condition
 from syami.interface.progress import describe
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,17 @@ HELP = """Search for files in the box in the centre. Ask me here about what is i
 "undo"
 
 Attach a list, or select files, to say which ones. I always show a preview first, and only your yes runs it."""
+# Said on the page itself, where they are about the files and not about which Syami process does the work
+_QUIET = frozenset({"no_folders", "indexing_elsewhere", "indexing_taken_over"})
+UNREAD = "unread"  # the list of files Syami could not read, opened like a group
+# Example searches: each lists every file it describes. Only ones that find something here are offered.
+_EXAMPLES = (("files modified this week", "files modified this month", "files modified this year"),
+             ("PDFs in {folder}", "Word documents in {folder}", "presentations in {folder}"),
+             ("images in {folder}", "spreadsheets in {folder}", "markdown files in {folder}"),
+             ("files larger than 10 MB",))
+# "move this to ...": with files attached or selected, only those can be meant, one or many
+_THIS = re.compile(r"^((?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash)\s+)(?:it|(?:this|that)(?:\s+(?:file|one))?)"
+                   r"(?=[\s.!?]*$|\s+(?:to|as|into|in|inside|from|out|back|with)\b)", re.I)
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
 
 
@@ -120,9 +133,12 @@ class DesktopSession:
         self._which: _Which | None = None
         self._asking = False  # Syami asked for one missing part of a change ("where to?")
         self._question: _Bound | None = None  # and the files that change is about
-        self._themes: tuple[Any, tuple[grouping.Theme, ...]] | None = None  # what they were found from, and them
+        self._themes: tuple[Any, grouping.Found] | None = None  # what they were found from, and them
         self._theme_names: dict[str, str] = {}
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
+        self._examples: tuple[Any, list[str]] | None = None  # what they were counted in, and them
+        self.on_leave: Callable[[], None] | None = None  # closes the window
+        self.left = False  # the user was asked, or nothing had to be asked: the window may close
         self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
@@ -139,6 +155,15 @@ class DesktopSession:
 
     def close(self, timeout: float = 30.0) -> bool:
         return self.coordinator.shutdown(timeout)
+
+    def leave(self, keep_indexing: bool = False) -> None:
+        """The user closes the window. With `keep_indexing`, only once a hidden process waits to go on with it."""
+        if keep_indexing and not continue_in_background():
+            raise DesktopError("Indexing could not be started in the background, so Syami stays open and goes on here. "
+                               "Details are in Syami's log.")
+        self.left = True
+        if self.on_leave is not None:
+            self.on_leave()
 
     def clear(self) -> dict[str, Any]:
         """A new conversation. Everything still waiting for an answer is withdrawn, never answered; tabs that held only
@@ -167,7 +192,7 @@ class DesktopSession:
         summaries = self.coordinator.workspace_summaries()
         data: dict[str, Any] = {"workspaces": [{"id": s.workspace.id, "name": safe_text(s.workspace.name),
                                                 "files": s.documents, "active": s.active} for s in summaries],
-                                "active": None}
+                                "ready": files.ready_files(self._db, [s.workspace for s in summaries]), "active": None}
         start = self.coordinator.workspace_start(True)
         if start is None:
             return data
@@ -175,11 +200,25 @@ class DesktopSession:
         data["active"] = {
             "id": start.workspace.id, "name": safe_text(start.workspace.name), "files": start.progress.files,
             "searchable": coverage.get("content", 0), "waiting": coverage.get("waiting", 0),
+            "unread": coverage.get("failed", 0), "examples": self._example_searches(start),
             "folders": [{"path": safe_text(f.path), "name": safe_text(os.path.basename(f.path.rstrip("\\/")) or f.path)}
                         for f in start.progress.folders],
             "groups": [{"key": g.key, "title": g.title, "files": g.files}
                        for g in files.type_groups(self._db, start.workspace)]}
         return data
+
+    def _example_searches(self, start: Any) -> list[str]:
+        """Up to three searches that find files here now, counted again when the workspace's files change."""
+        folders = start.progress.folders
+        state = (start.workspace.id, start.progress.files, tuple((f.path, f.last_full_check_at) for f in folders))
+        if self._examples is None or self._examples[0] != state:
+            folder = os.path.basename(folders[0].path.rstrip("\\/")) if folders else ""
+            made = []
+            for choices in _EXAMPLES:
+                texts = [c.format(folder=folder) for c in choices if folder or "{" not in c]
+                made += [t for t in texts if self.coordinator.count_listed(t)][:1]
+            self._examples = (state, [safe_text(t) for t in made[:3]])
+        return self._examples[1]
 
     def status(self) -> dict[str, Any]:
         """What Syami is doing with the files now; read every few seconds."""
@@ -188,10 +227,13 @@ class DesktopSession:
         progress = start.progress if start is not None else None
         waiting = progress.coverage.get("waiting", 0) if progress is not None else 0
         total = progress.files if progress is not None else 0
+        if stage == "ready":
+            line = None  # the bar's own count says it
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
                 "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
+                "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
                 "indexing": self.coordinator.closing_state() == "indexing",
-                "notices": [present.words(n) for n in self.coordinator.notices() if n.code != "no_folders"]}
+                "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
 
     def settings(self, changes: dict[str, Any] | None = None) -> dict[str, Any]:
         return settings.save(changes) if changes else settings.load()
@@ -238,7 +280,9 @@ class DesktopSession:
             roots = tuple(f.path for f in start.progress.folders) if start is not None else ()
             left_out = self._left_out(view.result_set)
             apart = self._apart(view)  # its number means nothing in the conversation any more
-            out |= {"handle": "" if apart else view.result_set.handle, "apart": apart, "rows": present.rows(view.result_set, roots, left_out)}
+            out |= {"handle": "" if apart else view.result_set.handle, "apart": apart,
+                    "rows": present.rows(view.result_set, roots, left_out,
+                                         files.reading_states(self._db, [r.document_id for r in view.result_set.items]))}
             if view.kind == "search":
                 hidden = sum(1 for number in left_out if number <= out["matches"])
                 out["matches"] -= hidden  # the matches come first
@@ -319,7 +363,9 @@ class DesktopSession:
         return self.show(view.id)
 
     def group(self, key: str) -> dict[str, Any]:
-        """Every file of one kind in the workspace, made anew each time it is opened."""
+        """Every file of one kind in the workspace, or every one Syami couldn't read, made anew each time it is opened."""
+        if key == UNREAD and (here := self.coordinator.active_workspace()) is not None:
+            return self._complete("Files Syami couldn’t read", f"group:{key}", files.files_unread(self._db, here))
         title, workspace = files.group_title(key), self.coordinator.active_workspace()
         if title is None or workspace is None:
             raise DesktopError("There is no such group.")
@@ -332,13 +378,15 @@ class DesktopSession:
         if workspace is None or root is None:
             raise DesktopError("That folder is not in this workspace.")
         title = os.path.basename(path.rstrip("\\/")) or path
-        return self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path))
+        view = self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path))
+        self._view(view["id"]).data["tree"] = safe_text(path)  # shown as folders in folders, as on the disk
+        return self.show(view["id"])
 
     def _complete(self, title: str, key: str, document_ids: Sequence[int]) -> dict[str, Any]:
         made = self.coordinator.fixed_set(title, document_ids)
         if isinstance(made, Message):
             raise DesktopError(present.words(made))
-        return self.show(self._list_view(SearchOutcome(made), title, key).id)
+        return self.show(self._list_view(SearchOutcome(made, checked=self.coordinator.last_checked()), title, key).id)
 
     # --- themes: a guess to look around with; nothing else reads them ----------------------------------------------------
 
@@ -348,28 +396,26 @@ class DesktopSession:
         names still missing, which may first have to load; without it the words the files share stand in."""
         workspace = self.coordinator.active_workspace()
         if workspace is None or not settings.load()["themes"]:
-            return {"themes": [], "hidden": 0}
+            return {"themes": [], "hidden": [], "why": ""}
         state = files.content_state(self._db, workspace)
         if self._themes is None or self._themes[0] != state:
             self._themes = (state, grouping.find_themes(self._db, workspace, self.coordinator.vector_store()))
-        found = self._themes[1]
+        found = self._themes[1].themes
         now = files.file_refs(self._db, [i for t in found for i in t.documents], workspace)
-        hidden, shown, away = settings.hidden_themes(), [], 0
+        hidden, shown, away = settings.hidden_themes(), [], []
         for theme in found:
             live = [i for i in theme.documents if i in now]
             if len(live) < grouping.MIN_ITEMS:
                 continue
-            if any(_alike(live, group) for group in hidden):
-                away += 1
-                continue
             key = grouping.key_of(theme.documents)
             samples = [os.path.basename(now[i].path) for i in live[:6]]
             words = ", ".join(theme.words)
-            shown.append({"key": key, "name": safe_text(self._theme_name(key, samples, named) or words or samples[0]),
+            made = away if any(_alike(live, group) for group in hidden) else shown
+            made.append({"key": key, "name": safe_text(self._theme_name(key, samples, named) or words or samples[0]),
                           "words": safe_text(words), "files": len(live), "samples": [safe_text(s) for s in samples[:3]]})
-        if len(shown) + away < grouping.MIN_THEMES:
-            return {"themes": [], "hidden": 0}
-        return {"themes": shown, "hidden": away}
+        if len(shown) + len(away) < grouping.MIN_THEMES:
+            return {"themes": [], "hidden": [], "why": _no_themes(self._themes[1])}
+        return {"themes": shown, "hidden": away, "why": ""}
 
     def _theme_name(self, key: str, samples: list[str], ask: bool) -> str | None:
         """A name from the local language model, given these file names only; None without the model."""
@@ -385,7 +431,7 @@ class DesktopSession:
         return self._theme_names[key] or None
 
     def _theme(self, key: str) -> grouping.Theme:
-        found = self._themes[1] if self._themes is not None else ()
+        found = self._themes[1].themes if self._themes is not None else ()
         theme = next((t for t in found if grouping.key_of(t.documents) == key), None)
         if theme is None:
             raise DesktopError("That theme has changed. Look at the overview again.")
@@ -402,11 +448,12 @@ class DesktopSession:
         return self.show(view["id"])
 
     def hide_theme(self, key: str) -> None:
-        """Hidden until shown again, also after its files change a little."""
+        """Hidden until restored, also after its files change a little."""
         settings.hidden_themes([*settings.hidden_themes(), list(self._theme(key).documents)][-50:])
 
-    def show_themes_again(self) -> None:
-        settings.hidden_themes([])
+    def restore_theme(self, key: str) -> None:
+        now = self._theme(key).documents
+        settings.hidden_themes([group for group in settings.hidden_themes() if not _alike(now, group)])
 
     # --- pointing at files --------------------------------------------------------------------------------------------
 
@@ -564,6 +611,8 @@ class DesktopSession:
         if self.coordinator.pending_confirmation() == "task" and not on_screen:
             self._drop_confirmation()  # "copy them instead" is about the preview on screen, never one behind it
         before = self.coordinator.last_handle_number
+        if bound is not None and bound.sets:
+            text = _THIS.sub(r"\1these", text)
         request = self.coordinator.route(text)
         if request is None:
             raise DesktopError("Type a question or an instruction.")
@@ -874,9 +923,17 @@ class DesktopSession:
         return self.exclusions()
 
     def about(self) -> dict[str, Any]:
-        """The models' state, in the command line's words."""
-        return {"status": present.words(self._command("status"), 72),
-                "models": present.words(self._command("models"), 72)}
+        """What the Status page shows."""
+        return condition(self._command("status"), self._command("models"), self.coordinator.workspace_start(True))
+
+
+def _no_themes(found: grouping.Found) -> str:
+    least = grouping.MIN_THEMES * grouping.MIN_ITEMS
+    if found.reason == "few":
+        return (f"Themes need at least {least} files with different readable text. This workspace has "
+                f"{found.compared or 'none'}.")
+    return (f"Syami compared the text of {found.compared:,} different files or code folders and found no groups that "
+            "stand out clearly, so it shows none.")
 
 
 def _alike(files_now: Sequence[int], hidden: Sequence[int]) -> bool:
@@ -889,4 +946,4 @@ def _reply(text: str, error: bool = False) -> dict[str, Any]:
 
 
 def _without_bar(line: str) -> str:
-    return " ".join(re.sub(r"▕[█░]*▏", "", line).replace("✓ ", "").replace("(/status)", "").split())
+    return " ".join(re.sub(r" ▕[█░]*▏", "", re.sub(r" ▕[█░]*▏(?= \S)", ",", line)).replace("✓ ", "").replace("(/status)", "").split())

@@ -43,6 +43,22 @@ def _store_location(model_name: str) -> Path | None:
         return None
 
 
+def _cached_copy(model_name: str) -> Path:
+    """The pinned files in the Hugging Face cache, where another program or an earlier Syami put them. For a model of
+    the catalog only its pinned revision counts, complete: another revision or a part of one is what `/models` calls
+    missing, so it is not used either."""
+    from syami.application.models.catalog import load_catalog
+    from syami.application.models.manager import known_local_copy
+
+    entry = next((e for e in load_catalog().entries if e.model_id == model_name), None)
+    if entry is None:
+        return Path(model_name)  # not ours to pin: found by its name
+    copy = known_local_copy(entry)
+    if copy is None:
+        raise _missing(model_name)
+    return copy
+
+
 class SentenceTransformerEmbedder:
 
     def __init__(
@@ -109,6 +125,8 @@ class SentenceTransformerEmbedder:
                 stored = _store_location(self._model_name)
                 if stored is not None:
                     location, source = str(stored), "store"
+                else:
+                    location = str(_cached_copy(self._model_name))
             try:
                 self._model = SentenceTransformer(location, **options)
                 self._source = source

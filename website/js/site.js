@@ -14,7 +14,7 @@
     bubble.style.left = left + 'px'; bubble.style.top = Math.max(76, top - bubble.offsetHeight - 24) + 'px'; bubble.style.setProperty('--tail', Math.max(16, Math.min(w - 46, head - left - 8)) + 'px');
     if (ms) hush = setTimeout(() => { bubble.hidden = true; }, ms);
   }
-  const LINES = ['Careful, that’s a filing system.', 'Yes, I remember where you put it.', 'I don’t touch a thing until you type yes.', 'Four thousand files and you named them all “final”.', 'I live in a terminal. It’s cosier than it sounds.'];
+  const LINES = ['Careful, that’s a filing system.', 'Yes, I remember where you put it.', 'I don’t touch a thing until you say yes.', 'Four thousand files and you named them all “final”.', 'I live in a terminal. A window is on its way. Same dragon.'];
   let line = 0;
   function poke() { stir(); if (pet.state !== 'sleep' && !arriving) speak(LINES[line++ % LINES.length]); }
   function sleep(byHand) { bubble.hidden = true; pet.set('sleep'); den.light(0, 1500); nap.textContent = 'Wake Syami'; clearTimeout(doze); if (byHand) $('say').textContent = 'Syami is asleep.'; }
@@ -100,9 +100,9 @@
     };
   });
   const viewer = $('viewer');
-  all('.gallery a, .steps figure a').forEach(a => a.addEventListener('click', e => { if (!viewer.showModal || e.ctrlKey || e.metaKey) return; e.preventDefault(); const from = a.querySelector('img'), to = viewer.querySelector('img'); to.src = from.src; to.alt = from.alt; viewer.querySelector('p').textContent = from.alt; viewer.showModal(); }));
+  all('.gallery a, .steps figure a, .card figure a').forEach(a => a.addEventListener('click', e => { if (!viewer.showModal || e.ctrlKey || e.metaKey) return; e.preventDefault(); const from = a.querySelector('img'), to = viewer.querySelector('img'); to.src = from.src; to.alt = from.alt; viewer.querySelector('p').textContent = from.alt; viewer.showModal(); }));
   viewer.addEventListener('click', e => { if (e.target === viewer) viewer.close(); });
-  all('[data-download]').forEach(a => a.addEventListener('click', () => { if (hero.contains(a)) { pet.state === 'sleep' && wake(); pet.react('proud', 1400); speak('On its way. The setup guide has you covered from here.', 8000); } else $('say').textContent = 'The download is starting.'; }));
+  all('[data-download]').forEach(a => a.addEventListener('click', () => { $('say').textContent = 'The download is starting.'; }));
 
   // --- navigation -------------------------------------------------------------------------------------------------
   const nav = document.querySelector('.nav'), menu = nav.querySelector('.menu'), links = $('links');

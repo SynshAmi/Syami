@@ -184,17 +184,22 @@ class LLMRuntime:
     # --- status ------------------------------------------------------------------------------
 
     def status(self) -> LLMStatus:
-        """The current state, without loading anything."""
+        """The current state, without loading anything and without waiting for a load that is running (up to a minute
+        on a CPU, with the lock held)."""
         settings = self.settings()
         low = self.low_memory_machine()
         enabled = self.enabled(settings)
-        with self._lock:
+        free = self._lock.acquire(timeout=0.2)
+        try:
             loaded = self._server is not None and self._server.alive
             state, reason = self._state, self._reason
             if loaded:
                 state, reason = LLMState.READY, None
-            elif state in (LLMState.READY, LLMState.LOADING):
+            elif state is LLMState.READY or (state is LLMState.LOADING and free):
                 state = LLMState.IDLE
+        finally:
+            if free:
+                self._lock.release()
         installation = self._resolve() if not loaded else None
         if not loaded and installation is None:
             missing = missing_pieces() if self._resolve is store_installation else ()

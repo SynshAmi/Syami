@@ -71,11 +71,21 @@ class ResultSet:
     kind: str = "ranked"
     parent: str | None = None
     derivation: str | None = None
+    stale: bool = False  # a complete list whose folders could not be looked through again before it was made
     other_workspaces: bool = False  # possible matches from other workspaces, shown at the user's choice
 
     @property
     def items(self) -> tuple[SearchResult, ...]:
         return self.response.results
+
+
+@dataclass(frozen=True)
+class Checked:
+    """What a list was made from when its folders were not looked through just before: the last look instead."""
+    at: float | None  # when the last look that reached its end began; None: a first look has not ended yet
+    looking: bool = False  # folders are being looked through now, so files may still turn up
+    gaps: bool = False  # some paths could not be opened at that look, so files in them may be missing
+    problem: str | None = None  # "elsewhere" (another Syami process does the looking), or the error that stopped it
 
 
 @dataclass(frozen=True)
@@ -96,6 +106,7 @@ class SearchOutcome:
     folder: str | None = None
     folders: tuple[str, ...] = ()
     folders_left_out: frozenset[str] = frozenset()  # of `folders`: on disk, but left out by an exclusion
+    checked: Checked | None = None  # a complete list whose folders could not be looked through again first
 
 
 @dataclass(frozen=True)
@@ -375,6 +386,7 @@ class Quit:
 @dataclass(frozen=True)
 class ModelsOutcome:
     models: tuple  # ModelInfo, application.models.manager
+    details: bool = False  # every piece, with its id, size and licence
 
 
 @dataclass(frozen=True)
@@ -561,6 +573,7 @@ class SessionCoordinator:
         self._ownership: Any = None  # owner_lock.IndexOwnership, set by start() in a background session
         self._stopping = threading.Event()
         self._owner_watch: threading.Thread | None = None
+        self._llm_warmed_started = False
         self.recovery_report: Any = None  # application.recovery.RecoveryReport of the last owner start (G1.4)
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -635,6 +648,29 @@ class SessionCoordinator:
             return "indexing"
         encoder = self._vision  # not loaded: no picture is being prepared
         return "indexing" if encoder and images.pending(self.db_path, encoder.model_id, limit=1) else "none"
+
+    def finish_indexing(self, wait: float) -> bool:
+        """With no window open (interface/background.py): own the index within `wait` seconds, index until nothing is
+        left to do now, and stop. False when another Syami process has the index and so does the work."""
+        from syami.infrastructure.runtime.owner_lock import ownership_for
+        from syami.infrastructure.runtime.paths import default_sqlite_path
+
+        ownership = ownership_for(self.db_path if self.db_path is not None else default_sqlite_path())
+        deadline = time.monotonic() + wait
+        while not ownership.try_acquire(self):  # the closing window frees it once its last step is done
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
+        self._llm_warmed_started = True  # nobody is here to ask the language model anything
+        try:
+            self.start()
+            assert self._lane is not None
+            while self._lane.busy or self._lane.snapshot().cycles == 0 and self._lane.snapshot().last_error is None:
+                time.sleep(0.5)
+        finally:
+            self.shutdown(60.0)
+            ownership.release(self)  # also when `start` failed
+        return True
 
     def shutdown(self, timeout: float = 10.0) -> bool:
         """Stop background work at its next safe point. True if it stopped within `timeout`."""
@@ -1240,16 +1276,20 @@ class SessionCoordinator:
 
     # --- complete selections (§5.1, §8.1) ------------------------------------------------------------------
 
-    def _list(self, text: str, answers: dict[int, str] | None = None, refined_from: str | None = None) -> Outcome:
+    def _list(self, text: str, answers: dict[int, str] | None = None, refined_from: str | None = None, *,
+              for_change: bool = False) -> Outcome:
         """`/list <file details>`: every matching file in the active workspace, uncapped, after a rescan of its
-        folders so the list matches the disk (§8.2). Only deterministic criteria qualify."""
+        folders so the list matches the disk (§8.2). Only deterministic criteria qualify.
+
+        When the folders can't be looked through now, the list is what the last look found, and says so (`checked`);
+        `for_change` (files to act on, chosen by these words alone) refuses instead: nothing may be missed silently."""
         if not text.strip():
             return Message("usage", {"command": "list"}, error=True)
         text = self._folder_filter(text)
         scope = self._scope(False)
-        failed = self._rescan_scope(scope)
-        if failed is not None:
-            return failed
+        problem = self._rescan_scope(scope)
+        if problem is not None and for_change:
+            return self._not_rescanned(problem)
         outcome = self._searcher(scope).complete(text, answers)
         if isinstance(outcome, str):
             return Message("list_not_complete", {"text": text, "reason": outcome})
@@ -1257,13 +1297,31 @@ class SessionCoordinator:
         with self._lock:
             result_set = ResultSet(f"R{self._next_handle}", text, outcome, dict(answers or {}), False,
                                    scope.id if scope is not None else None, scope.name if scope is not None else None,
-                                   False, kind="complete")
+                                   False, kind="complete", stale=problem is not None)
             self._next_handle += 1
             self._result_sets.append(result_set)
             del self._result_sets[:-MAX_RESULT_SETS]
             asking = outcome.state is ResponseState.CLARIFICATION_REQUIRED and outcome.clarification is not None
             self._pending = result_set if asking else None
-        return SearchOutcome(result_set, refined_from, 0, self._roots())
+        checked = self.last_checked(problem)
+        return SearchOutcome(result_set, refined_from, 0, self._roots(),
+                             checked=checked if problem is not None or checked.gaps else None)
+
+    def last_checked(self, problem: str | None = None) -> Checked:
+        """How current the index is for the active workspace, from what the last looks recorded."""
+        scope = self._scope(False)
+        folders = ws.root_folders(self.db_path, scope) if scope is not None else []
+        ends = [folder.last_full_check_at for folder in folders]
+        known = [end for end in ends if end is not None]
+        return Checked(min(known) if known and len(known) == len(ends) else None,
+                       len(known) < len(ends) or any(folder.folders_to_list for folder in folders),
+                       any(folder.last_scan_outcome == "unreadable" for folder in folders), problem)
+
+    def count_listed(self, text: str) -> int:
+        """How many files `text` lists now, by the index alone; 0 when it is not a list by file details."""
+        searcher, text = self._searcher(self._scope(False)), self._folder_filter(text)
+        found = searcher.complete(text, None) if searcher.asks_for_complete_set(text) else None
+        return len(found.results) if isinstance(found, SearchResponse) and found.clarification is None else 0
 
     _PLACE_WORD = re.compile(r"\"[^\"]+\"|'[^']+'|[\w.&+-]+")
     _LEADS = ("in", "inside", "from", "under", "within")
@@ -1300,15 +1358,21 @@ class SessionCoordinator:
                 return f"{text[:begin]}in:\"{names[name.casefold()]}\"{text[finish:]}"
         return text
 
-    def _rescan_scope(self, scope: Any) -> Message | None:
+    @staticmethod
+    def _not_rescanned(problem: str) -> Message:
+        if problem == "elsewhere":
+            return Message("list_rescan_elsewhere", error=True)
+        return Message("list_rescan_failed", {"reason": problem}, error=True)
+
+    def _rescan_scope(self, scope: Any) -> str | None:
         """Rescan the scanned folders (scan scopes) that cover the workspace, as the background lane does, so a
         complete list matches the disk (§8.2); scanning a workspace root directly would create a second,
-        overlapping scope. A failure is returned (a stale index is stated, not hidden)."""
+        overlapping scope. What prevented it is returned (a stale index is stated, not hidden)."""
         if scope is None:
             return None
         if self.observing:  # never scan as an observer (G1.1): ask the owner, and say so
             self._request_rescan()
-            return Message("list_rescan_elsewhere", error=True)
+            return "elsewhere"
         from syami.application.indexing import index_directory
 
         covering = [folder for folder in list_folders(self.db_path)
@@ -1319,7 +1383,7 @@ class SessionCoordinator:
                     index_directory(folder.key, self.db_path, self._active_store_if_loaded())
                 except Exception as error:
                     logger.warning("Rescan before a complete list failed (%s).", type(error).__name__)
-                    return Message("list_rescan_failed", {"reason": type(error).__name__}, error=True)
+                    return type(error).__name__
         return None
 
     # --- visual search (M7, D-104) ---------------------------------------------------------------------------
@@ -1523,9 +1587,8 @@ class SessionCoordinator:
         if isinstance(where, Message):
             return where
         scope, folder, label = where
-        failed = self._rescan_scope(scope)
-        if failed is not None:
-            return failed
+        if (problem := self._rescan_scope(scope)) is not None:
+            return self._not_rescanned(problem)
         _, report = self._find_duplicates(scope, folder)
         result_set = self._complete_set(f"duplicates in {label}: the extra copies", report.copies, scope) if report.groups else None
         return DuplicatesOutcome(report, result_set, label)
@@ -1539,9 +1602,8 @@ class SessionCoordinator:
         if isinstance(where, Message):
             return where
         scope, folder, label = where
-        failed = self._rescan_scope(scope)
-        if failed is not None:
-            return failed
+        if (problem := self._rescan_scope(scope)) is not None:
+            return self._not_rescanned(problem)
         candidates, report = self._find_duplicates(scope, folder)
         sections = []
         for title, chosen in ((f"files of {LARGE_BYTES // (1024 * 1024)} MB or more", large_files(candidates)),
@@ -1562,7 +1624,7 @@ class SessionCoordinator:
         with self._lock:
             result_set = ResultSet(f"R{self._next_handle}", parent.search_text, response, dict(parent.answers),
                                    parent.broader, parent.workspace_id, parent.workspace, parent.everywhere,
-                                   kind=parent.kind, parent=parent.handle, derivation=derivation,
+                                   kind=parent.kind, stale=parent.stale, parent=parent.handle, derivation=derivation,
                                    other_workspaces=parent.other_workspaces)
             self._next_handle += 1
             self._result_sets.append(result_set)
@@ -2192,14 +2254,14 @@ class SessionCoordinator:
         verb = {"move": "move", "copy": "copy", "recycle": "send to the Recycle Bin"}.get(scoped.task_type.value,
                                                                                           scoped.task_type.value)
         latest = self.latest()
-        if not scoped.stated and latest is not None and latest.kind == "complete":
+        if not scoped.stated and latest is not None and latest.kind == "complete" and not latest.stale:
             # "/list pdf files in Inbox", then "move all the PDFs to temp": no place is stated and the complete list
             # just shown is exactly such files, so it is that list, never a wider one.
             shown = parse_task(text, self._places())
             if isinstance(shown, ParsedTask) and shown.reference is not None \
                     and not isinstance(self._resolve_items_phrase(shown.reference), Message):
                 return self._task_preview(shown, text)
-        listed = self._list(scoped.criteria)
+        listed = self._list(scoped.criteria, for_change=True)
         if isinstance(listed, Message):
             if listed.code == "list_not_complete":
                 return Message("task_help", {"message": (
@@ -3404,8 +3466,8 @@ class SessionCoordinator:
         rest = args[1:]
         try:
             manager = self._manager()
-            if action == "list":
-                return ModelsOutcome(tuple(manager.models()))
+            if action in ("list", "details"):
+                return ModelsOutcome(tuple(manager.models()), action == "details")
             if action == "install":
                 from syami.application.models.installer import pack_name, plan_install
 
@@ -3431,7 +3493,7 @@ class SessionCoordinator:
                     return Message("models_none_installed")
                 results = [manager.verify(t, self.progress) for t in targets]
                 return ModelVerified(results[0][0], results[0][1]) if len(results) == 1 else ModelsOutcome(
-                    tuple(manager.models()))
+                    tuple(manager.models()), True)
             if action in ("remove", "rm", "delete") and rest:
                 entry = manager.entry(rest[0])
                 if manager.store.installed(entry) is None:
@@ -3695,7 +3757,7 @@ class SessionCoordinator:
         from syami.application.folders import purge_removed_folders
 
         purge_removed_folders(self.db_path)
-        if self._background and not self._stopping.is_set() and not getattr(self, "_llm_warmed_started", False):
+        if self._background and not self._stopping.is_set() and not self._llm_warmed_started:
             if self.pending_work() == 0 and self.llm.usable() and not self.llm.low_memory_machine():
                 self._llm_warmed_started = True
                 threading.Thread(target=self.llm.warm_up_background, name="SyamiLLMWarmUp", daemon=True).start()

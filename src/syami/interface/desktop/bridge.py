@@ -21,7 +21,7 @@ TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "fo
                    "reject", "undo", "history", "open_file", "open_anyway", "pick_folder", "create_workspace", "use_workspace", "add_folder",
                    "remove_folder", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
 READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "hide_theme",
-                   "show_themes_again"})
+                   "restore_theme", "leave"})
 SLOW = frozenset({"themes"})
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."

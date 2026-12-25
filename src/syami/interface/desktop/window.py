@@ -30,9 +30,12 @@ logger = logging.getLogger(__name__)
 PAGE = Path(__file__).with_name("web") / "index.html"
 _FLAGS = ("--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync",
           "--disable-extensions", "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad",
-          "--no-pings", "--no-service-autorun", "--host-rules=MAP * ~NOTFOUND",
+          "--no-pings", "--no-service-autorun",
+          # Every connection goes to a proxy that does not exist (port 9, "discard"), this computer's own addresses too.
+          # --host-rules did the same, but Edge shows a warning bar above the page for it.
+          "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
           "--allow-browser-signin=false",
-          # The host rule covers the page, but Edge's own account sign-in (OneAuth) connects past it, to
+          # The proxy covers the page, but Edge's own account sign-in (OneAuth) connects past it, to
           # Microsoft's login service, a few seconds after the start. Without these features nothing connects
           # (measured with Edge 159, 2026-12-24; the names are not documented, so
           # tests/integration/test_desktop_window.py checks the result).
@@ -57,6 +60,11 @@ def edge_path() -> Path:
             return found
     raise WindowUnavailable("Syami Desktop shows its window with Microsoft Edge, which was not found on this computer. "
                             "Syami in the terminal works without it: syami lockin")
+
+
+def _same(url: str, page: str) -> bool:
+    """Whether the window shows this page. The browser writes the drive's letter its own way ("c:" becomes "C:")."""
+    return url.split("#")[0].casefold() == page.casefold()
 
 
 def _fitting(size: tuple[int, int]) -> tuple[int, int]:
@@ -191,10 +199,17 @@ class Window:
             if self._at_home and self._on_message is not None:  # only Syami's own page is listened to
                 self._on_message(params.get("payload", ""))
         elif method == "Page.frameNavigated" and "parentId" not in params["frame"]:
-            was, self._at_home = self._at_home, params["frame"]["url"].split("#")[0] == self._home
+            was, self._at_home = self._at_home, _same(params["frame"]["url"], self._home)
             if was and not self._at_home:
                 logger.warning("The window left Syami's page; going back.")
                 self._quietly("Page.navigate", {"url": self._home})
+        elif method == "Page.javascriptDialogOpening":
+            # The page asks to stay while files are being indexed. The browser's own box can't say why, so it is
+            # answered here with "stay", and the page asks in its own words.
+            stay = params.get("type") == "beforeunload"
+            self._quietly("Page.handleJavaScriptDialog", {"accept": False})
+            if stay:
+                self.send({"closing": True})
         elif method == "Target.targetDestroyed" and params.get("targetId") == self._target:
             self._quietly("Browser.close", {}, page=False)  # the window was closed: end the browser too
 
@@ -224,7 +239,12 @@ class Window:
     def send(self, message: dict[str, Any]) -> None:
         """Hand one message to the page, as text the page parses: it never becomes code."""
         text = json.dumps(json.dumps(message))
-        self._quietly("Runtime.evaluate", {"expression": f"window.syamiReceive && syamiReceive({text})"})
+        # As if the user had acted: a page nobody has clicked in may not ask to stay open when its window is closed.
+        self._quietly("Runtime.evaluate", {"expression": f"window.syamiReceive && syamiReceive({text})", "userGesture": True})
+
+    def end(self) -> None:
+        """Close the window without waiting for it (`closed` is set then)."""
+        self._quietly("Browser.close", {}, page=False)
 
     def shape(self) -> tuple[int, int, bool] | None:
         """Width, height and whether it is maximized; None while minimized or closing."""

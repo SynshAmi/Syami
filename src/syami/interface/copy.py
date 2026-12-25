@@ -5,6 +5,11 @@ previews and confirmations are plain and factual (D-060; ASSISTANT_TASKS_MODELS 
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from syami.application.session.coordinator import Checked
+
 TAGLINE = "Local File Intelligence"
 GREETING = "Welcome back. Ready when you are."  # used when no time of day is known
 
@@ -77,7 +82,7 @@ HELP_ADVANCED: tuple[tuple[str, str], ...] = (
     ("/exclusions", "what Syami leaves out  ·  add [-w] <path|*.ext> (-w: this workspace only)  ·  remove user:<n>  ·  "
                     "on|off <rule>  ·  why <path>"),
     ("/pause, /resume", "pause or resume preparing files in the background"),
-    ("/models", "optional models  ·  /models install language|visual  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
+    ("/models", "what search can use  ·  /models details  ·  /models install language|visual  ·  /models import <model> [path]  ·  /models verify  ·  /models remove <model>"),
     ("/llm", "the optional language model  ·  /llm on|off  ·  /llm test (a real request)  ·  /llm unload"),
 )
 
@@ -97,13 +102,15 @@ MESSAGES = {
     "no_results_yet": "No results to refer to yet. Search for something first.",
     "item_range": "{handle} has {count} results; pick a number from 1 to {count}.",
     "broader_unavailable": "{handle} has nothing to relax: every result already meets only what you asked.",
-    "closing_question": "Syami is still preparing your files. That only goes on while Syami is open.\n"
-                        "  Press Enter to keep it open until they are ready; it then closes by itself.\n"
-                        "  Type STOP to stop now and close. Nothing is lost: it continues the next time you open Syami.",
-    "closing_again": "Press Enter to keep Syami open until your files are ready, or type STOP to close now.",
-    "closing_elsewhere": "Another Syami window is preparing your files. That goes on there; closing this window doesn't stop it.",
-    "closing_ready": "Your files are ready. Closing Syami.",
-    "closing_unfinished": "Syami can't prepare the rest now: {reason}. What is done is kept, and it tries again the next time you open Syami.",
+    "closing_question": "Indexing is still in progress. Would you like to continue indexing in the background?\n"
+                        "  yes  Syami closes; indexing goes on without a window and ends by itself when it is done.\n"
+                        "  no   Syami stays open, and indexing goes on here.",
+    "closing_again": "Type yes to close Syami and go on indexing in the background, or no to keep Syami open. "
+                     "(Ctrl+C closes Syami and leaves the rest for the next time you open it.)",
+    "closing_kept": "Okay, Syami stays open and goes on indexing.",
+    "closing_background": "Indexing goes on in the background and ends by itself when it is done. You can open Syami again at any time.",
+    "closing_background_failed": "Syami couldn't start indexing in the background, so it stays open and goes on here. Details are in Syami's log.",
+    "closing_elsewhere": "Syami goes on preparing your files in its other window or in the background; closing this window doesn't stop it.",
     "closing_stopped": "Stopped. Syami prepares the rest the next time you open it.",
     "closing_cut": "Closed before the current step was finished. Nothing is lost: Syami does that step again the next time you open it.",
     "no_more": "That's all of {handle}.",
@@ -113,9 +120,9 @@ MESSAGES = {
     "background_paused": "Paused preparing files for search. /resume continues.",
     "background_resumed": "Preparing files for search again.",
     "background_off": "Syami doesn't prepare files in the background in this mode.",
-    "indexing_elsewhere": "Another Syami window is keeping your files up to date, so this one leaves that to it. Searching works here as usual, and changes you make here are picked up by that window. Close it and this window takes over within half a minute.",
-    "indexing_taken_over": "The other Syami window has closed: this window now keeps your files up to date.",
-    "list_rescan_elsewhere": "Couldn't check your folders for changes before listing: another Syami window does that, so no complete list was made here. Use /list in that window, or close it and try again in half a minute.",
+    "indexing_elsewhere": "Syami is already keeping your files up to date in another window or in the background, so this window leaves that to it. Searching works here as usual, and changes you make here are picked up there. When that ends, this window takes over within half a minute.",
+    "indexing_taken_over": "This window now keeps your files up to date.",
+    "list_rescan_elsewhere": "Nothing was planned: this needs every matching file, and Syami is already looking after your folders in another window or in the background, so this window can't look for new ones. Do it there, try again half a minute after that has ended, or list the files here first and then say what to do with them.",
     "unknown_command": "I don't know /{command}. /help lists what I can do.",
     "folder_error": "{reason}",
     "exclusion_error": "{reason}",
@@ -152,7 +159,7 @@ MESSAGES = {
     "reference_one": "That refers to {count} results; this works on one at a time. Pick one number.",
     "filter_unknown_type": "I don't know a file type called \"{what}\". Try pdf, word, slides, spreadsheets, images, or an extension.",
     "list_not_complete": "Not a complete list: \"{text}\" {reason}. /list takes file details only, e.g. /list pdf files in Downloads modified:<2024. For anything else, search and pick results by number.",
-    "list_rescan_failed": "Couldn't check your folders for changes before listing ({reason}), so no complete list was made. Try again, or /scan.",
+    "list_rescan_failed": "Nothing was planned: this needs every matching file, and Syami couldn't look through your folders for new ones ({reason}). Try again, or /scan.",
     "undo_not_possible": "{reason}",
     "tasks_locked": "Another Syami window is changing files at this moment, so nothing was done here. Say yes again when it has finished.",
     "workspace_gone": "The workspace {name} was removed in another Syami window. This window now uses {now}.",
@@ -166,6 +173,22 @@ MESSAGES = {
     "folder_left_out": "{folder} is on disk, but an exclusion leaves it out, so Syami doesn't list or search its files. /exclusions why <path> names the rule.",
     "exclusion_why_none": "Nothing leaves out {path}: Syami includes it if it is inside one of your workspaces.",
 }
+
+
+def list_checked(checked: Checked, when: str) -> str:
+    """How current a complete list is when its folders were not looked through again just before it was made."""
+    if checked.looking or not checked.at:
+        text = "Not complete yet: Syami is still looking through these folders, so more files may turn up."
+    else:
+        text = f"Every matching file as of {when}, when Syami last looked through these folders."
+    if checked.gaps:
+        text += " Some paths in them could not be opened, so files there may be missing."
+    if checked.problem == "elsewhere":
+        return text + (" Syami does that in another window or in the background now, and has been asked to look again; list this again in a "
+                       "minute to include files added since.")
+    if checked.problem:
+        return text + f" It couldn't look again just now ({checked.problem}), so files added since may be missing."
+    return text
 
 
 def gone_rules(count: int) -> str:

@@ -235,8 +235,62 @@ def test_the_real_embedding_model_loads_from_syamis_verified_copy(syami_home):
 def test_cli_models(syami_home, capsys):
     from syami.interface import cli
 
-    assert cli.main(["models"]) == 0 and "all-minilm-l6-v2" in capsys.readouterr().out
+    assert cli.main(["models"]) == 0 and "Search by meaning" in capsys.readouterr().out
+    assert cli.main(["models", "details"]) == 0 and "all-minilm-l6-v2" in capsys.readouterr().out
     assert cli.main(["models", "import", "no-such-model"]) == 1
     if known_local_copy(ModelManager().entry("all-minilm-l6-v2")) is not None:
         assert cli.main(["models", "import", "all-minilm-l6-v2"]) == 1  # no --yes: not done
         assert "add --yes" in capsys.readouterr().out
+
+
+# --- one meaning of "installed" for setup, the terminal and the window -------------------------------------------------
+
+def _info(entry_id, capability, installed=False, copy=None, usable=True):
+    from types import SimpleNamespace
+
+    from syami.application.models.manager import ModelInfo
+
+    return ModelInfo(SimpleNamespace(id=entry_id, capability=capability), object() if installed else None, copy, usable)
+
+
+@pytest.mark.parametrize("installed, copy, usable, capability, state", [
+    (True, None, True, "embedding", "installed"), (True, "x", False, "embedding", "damaged"),
+    (False, "x", True, "embedding", "shared"), (False, "x", True, "vision", "shared"),
+    (False, "x", True, "conversation", "found"), (False, None, True, "embedding", "missing")])
+def test_a_models_state_says_whether_it_works_not_only_whether_syami_stored_it(installed, copy, usable, capability, state):
+    info = _info("some-model", capability, installed, copy, usable)
+    assert info.state == state and info.works == (state in ("installed", "shared"))
+
+
+@pytest.mark.parametrize("weights, cpu, vulkan, state, runs_on", [
+    (True, True, False, "installed", "processor"), (True, False, True, "installed", "graphics card and processor"),
+    (True, True, True, "installed", "graphics card and processor"), (True, False, False, "incomplete", ""),
+    (False, True, False, "incomplete", "processor"), (False, False, False, "missing", "")])
+def test_the_language_model_is_one_thing_whichever_engine_runs_it(weights, cpu, vulkan, state, runs_on):
+    from syami.application.models.installer import PACKS, components
+
+    engine, model = PACKS["language"]
+    if "llama" not in engine:
+        engine, model = model, engine
+    found = components([_info(model, "conversation", weights), _info(engine, "runtime", cpu),
+                        _info(engine.replace("cpu", "vulkan"), "runtime", vulkan)])
+    assert [(c.pack, c.state, c.runs_on) for c in found] == [("language", state, runs_on)]
+
+
+def test_a_model_from_the_shared_cache_is_reported_as_working_and_setup_still_wants_its_own(syami_home, capsys):
+    """The bug: setup took another program's copy for an installed model, `/models` called the working model not
+    installed, and the window said both at once."""
+    from syami.application.session.coordinator import ModelsOutcome
+    from syami.infrastructure.embedding import __main__ as check
+    from syami.interface.desktop.present import words
+
+    manager = ModelManager()
+    if known_local_copy(manager.entry("all-minilm-l6-v2")) is None:
+        pytest.skip("the model is not in this computer's Hugging Face cache")
+    assert next(i for i in manager.models() if i.entry.id == "all-minilm-l6-v2").state == "shared"
+    assert "ready" in words(ModelsOutcome(tuple(manager.models()))).split("\n")[0]
+    assert "in use" in words(ModelsOutcome(tuple(manager.models()), True))
+    assert check.main(["--check"]) == 0 and check.main(["--check", "--own"]) == 2
+    manager.run_import(manager.plan_import("all-minilm-l6-v2"))
+    assert check.main(["--check", "--own"]) == 0
+    assert next(i for i in manager.models() if i.entry.id == "all-minilm-l6-v2").state == "installed"

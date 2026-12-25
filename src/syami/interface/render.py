@@ -147,7 +147,7 @@ def render(console: Console, outcome) -> None:
             (f" ({outcome.documents} files)? Your files are not touched, and files another workspace "
              f"includes stay searchable. {copy.gone_rules(outcome.rules)}(yes/no)", "")))
     elif isinstance(outcome, ModelsOutcome):
-        render_models(console, outcome.models)
+        render_models(console, outcome.models, outcome.details)
     elif isinstance(outcome, ImportPreview):
         render_import_preview(console, outcome.plan)
     elif isinstance(outcome, InstallPreview):
@@ -399,7 +399,8 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
         header.append(f"from {result_set.derivation}", "brand.soft")
         header.append(" · ", "muted")
     if result_set.kind == "complete":
-        header.append("complete list", "brand.soft")
+        current = outcome.checked is None or bool(outcome.checked.at) and not outcome.checked.looking and not outcome.checked.gaps
+        header.append("complete list" if current else "list so far", "brand.soft")
         header.append(" · ", "muted")
     if result_set.other_workspaces:
         header.append("other workspaces", "brand.soft")
@@ -467,6 +468,8 @@ def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) 
                                         (" looks in every workspace.", "muted")))
 
     on_first_page = not start
+    if outcome.checked is not None and on_first_page:
+        console.print(Text(copy.list_checked(outcome.checked, _datetime(outcome.checked.at)), "muted"))
     for reading in response.alternative_readings if on_first_page else ():
         console.print(Text.assemble(("Note: ", "muted"), (reading.text, ""), ("  ", ""), (reading.syntax, "brand.soft")))
     if response.broader_search_available and on_first_page:
@@ -744,8 +747,8 @@ def _start_activity(start) -> str:
     live = " /status shows live progress."
     if progress.stage == "no_folders":
         return "This workspace has no folders yet: /folders add <path> adds one."
-    if start.indexing_elsewhere:
-        return "Another Syami window is preparing these files; this one searches what is done so far."
+    if start.indexing_elsewhere and progress.stage != "ready":
+        return "Syami is already preparing these files in another window or in the background; this window searches what is done so far."
     if progress.stage == "not_started":
         return f"Syami hasn't looked through {folders} yet; it starts now, in the background.{live}"
     if progress.stage == "first_look":
@@ -1140,7 +1143,49 @@ def _repair(entry) -> str:
     return f"/models install {pack}" if pack else f"/models import {entry.id} <path>"
 
 
-def render_models(console: Console, models) -> None:
+COMPONENT_WORDS = {"search": "Search by meaning", "language": "Everyday language", "visual": "Search in pictures"}
+
+
+def component_words(component) -> tuple[str, str, str]:
+    """(state, note, style) of a component (application/models/installer.py), the same in every interface."""
+    install = f"/models install {component.pack}"
+    return {
+        "installed": ("installed", "", "ok"),
+        "shared": ("ready", f"uses the copy in the Hugging Face cache, which Syami has not checked; {install} gives Syami its own", "ok"),
+        "damaged": ("damaged", f"{install} repairs it", "error"),
+        "incomplete": ("not complete", f"{install} adds what is missing", "warn"),
+    }.get(component.state, ("not installed", f"{install} adds it" + ("" if component.pack == "search" else " (optional)"),
+                            "warn" if component.pack == "search" else "muted"))
+
+
+def render_models(console: Console, models, details: bool = False) -> None:
+    from syami.application.models.installer import components
+
+    if details:
+        return _render_model_pieces(console, models)
+    table = Table(box=None, show_header=False, pad_edge=False, expand=False)
+    table.add_column(no_wrap=True)
+    table.add_column(overflow="fold")
+    for component in components(models):
+        state, note, style = component_words(component)
+        table.add_row(Text(COMPONENT_WORDS[component.pack], "brand.soft"),
+                      Text.assemble((state, style), (f"  {note}" if note else "", "muted")))
+    console.print(table)
+    console.print(Text("/models details lists every file set, with sizes and licences. /models verify checks them all.",
+                       "muted"))
+
+
+def piece_words(info) -> tuple[str, str]:
+    """(state, style) of one catalog entry."""
+    return {"installed": lambda: (f"installed, verified {_date(info.installed.verified_at)}", "ok"),
+            "damaged": lambda: (f"damaged or incomplete: {_repair(info.entry)} repairs it", "error"),
+            "shared": lambda: ("in use from another program's copy", "ok"),
+            "found": lambda: ("found on this computer, not installed", "muted"),
+            "missing": lambda: ("not installed" + (" (optional: faster on some graphics cards)"
+                                                   if "vulkan" in info.entry.id else ""), "muted")}[info.state]()
+
+
+def _render_model_pieces(console: Console, models) -> None:
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False, header_style="brand.soft")
     # Ids are typed in commands (/models import <id>): never cut. Long licences wrap instead.
     table.add_column("Model", no_wrap=True, style="brand.soft",
@@ -1153,31 +1198,13 @@ def render_models(console: Console, models) -> None:
     table.add_column("State", overflow="fold")
     for info in models:
         entry = info.entry
-        if info.installed is not None and not info.usable:
-            state = Text(f"damaged or incomplete: {_repair(entry)} repairs it", "error")
-        elif info.installed is not None:
-            state = Text(f"installed, verified {_date(info.installed.verified_at)}", "ok")
-        elif info.legacy_copy is not None:
-            state = Text("found on this computer", "warn")
-        else:
-            state = Text("not installed", "muted")
         row = [Text(entry.id), Text(_CAPABILITY_WORDS.get(entry.capability, entry.capability)),
                Text(human_size(entry.total_size))]
         if wide:
             row.append(Text(entry.licence))
-        row.append(state)
+        row.append(Text(*piece_words(info)))
         table.add_row(*row)
     console.print(table)
-    present = {info.entry.id for info in models if info.installed is not None and info.usable}
-    from syami.application.models.installer import PACKS
-
-    missing = [pack for pack, ids in PACKS.items() if not set(ids) <= present]
-    if missing:
-        words = {"search": "/models install search (search by meaning; Syami needs it)",
-                 "language": "/models install language (the local language model)",
-                 "visual": "/models install visual (visual search)"}
-        console.print(Text("To add: " + "; ".join(words[pack] for pack in missing) + ". Syami shows the download size "
-                           "and asks first.", "muted"))
     console.print(Text("Advanced: /models import <model> [path] copies a model you already have and checks it.",
                        "muted"))
 

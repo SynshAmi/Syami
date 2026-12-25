@@ -62,7 +62,7 @@ COVERAGE_KEYS = ("waiting", "failed", "content", "details", "unsupported", "othe
 
 
 
-def _category(status: str | None, state: str | None) -> str:
+def category_of(status: str | None, state: str | None) -> str:
     """The one coverage category of a live file (COVERAGE_KEYS, in that precedence)."""
     if status in (ExtractionStatus.PENDING.value, ExtractionStatus.PROCESSING.value):
         return "waiting"
@@ -175,7 +175,7 @@ def index_status(db_path=None) -> IndexStatus:
                 continue
             files += row["n"]
             content[row["state"] or "not_processed"] = content.get(row["state"] or "not_processed", 0) + row["n"]
-            coverage[_category(row["status"], row["state"])] += row["n"]
+            coverage[category_of(row["status"], row["state"])] += row["n"]
         queued, failed = coverage["waiting"], coverage["failed"]
         held = connection.execute("SELECT COUNT(*) FROM absence_holds").fetchone()[0]
         held_removed = connection.execute(
@@ -249,7 +249,7 @@ def workspace_progress(db_path, workspace) -> WorkspaceProgress:
                 "SELECT processing_status AS status, content_state AS state, COUNT(*) AS n FROM documents "
                 f"WHERE deleted_at IS NULL AND ({predicate.sql}) GROUP BY processing_status, content_state",
                 predicate.params):
-            coverage[_category(row["status"], row["state"])] += row["n"]
+            coverage[category_of(row["status"], row["state"])] += row["n"]
         remaining = (remaining_seconds(connection, time.time(), predicate.sql, tuple(predicate.params))
                      if coverage["waiting"] else None)
         unread = _unread(connection, predicate.sql, predicate.params)

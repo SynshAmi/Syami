@@ -17,6 +17,7 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; �
 | File | Holds |
 |---|---|
 | `index.html` | All text: hero, promises, tour gallery, questions, setup guide, commands |
+| `js/choice.js` | Command line or Desktop app: one remembered choice for the page. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
 | `css/site.css` | Colours and type (`:root`), layout, breakpoints |
 | `js/dragon.js` | The dragon: poses, gaze, props. `SyamiDragon(button)` gives `set`, `react`, `prop` |
 | `js/den.js` | The cave and the hoard, relit by one number |
@@ -26,13 +27,15 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; �
 | `js/learn.js` | Explore Syami: the guided lessons (`LESSONS`) and one topic at a time. The commands themselves are in `index.html`, once; a lesson names the entry it shows |
 | `js/site.js` | The arrival, naps, questions, copy buttons, navigation |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
-| `assets/shots/` | Unedited captures of Syami 0.1.0 in Windows Terminal (window edge cropped), on a disposable folder of invented files |
+| `assets/shots/` | Unedited captures on a disposable folder of invented files: Syami 0.1.0 in Windows Terminal (window edge cropped), and `d-*.webp`, the Desktop app's own page at 1385 x 760, before its first release |
 
 ## When a new version is released
 
 The text, links, sizes and SHA-256 are for the **v1.0.0** ZIP published on 2026-12-24, which replaced the first one under the same version number. A push to `master` publishes the site at once: push new text only together with the ZIP that does what it says, and with that ZIP's checksum.
 
 Still to recapture: `find.webp`, `pictures-dates.webp` and `preview.webp` show the first v1.0.0's "+ N weaker" and "not shown" lines.
+
+The Desktop app is in no release yet, and the page says so. When a ZIP contains it, change in `index.html` every `data-for="desktop"` text that says it isn't out (search for “isn’t out” and “next release”), the Download section and the question about an app window; in `js/setup.js` the `DESKTOP` download card; and give the first step the real download link.
 
 For a later version, update in `index.html`:
 
