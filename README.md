@@ -1,6 +1,6 @@
 # Syami
 
-A local-first assistant for the files on your Windows computer. You talk to it in a terminal:
+A local-first assistant for the files on your Windows computer. You talk to it in a terminal or in its own window:
 
 - it **finds files** from whatever you remember: words inside them, what they're about, part of the name, the type, folder or dates, the text in a screenshot or scanned PDF, or what a photo shows;
 - it **organises them**: move, copy, rename, create folders, sort a folder, batch rename, find duplicates, clean up, delete to the Recycle Bin;
@@ -8,7 +8,7 @@ A local-first assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
-**Download:** [Syami-v1.0.0-Windows.zip](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0)) · **Status:** v1.0.0 · Windows 10/11, 64-bit
+**Download:** [command line](https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip) · [Desktop](https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-Desktop-v1.1.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.1.0)) · **Status:** v1.1.0 · Windows 10/11, 64-bit
 
 ## The problem
 
@@ -72,7 +72,8 @@ More: [technical overview](https://github.com/SynshAmi/Syami/blob/master/docs/TE
 ## Privacy
 
 - Everything runs on your computer: indexing, search, OCR and the optional models. No cloud service, no account, no telemetry.
-- The network is used only to install: the Python environment during setup, and an optional model when you choose to add it (shown with its size, after your `yes`). Every model file is checked against a pinned SHA-256.
+- Nothing about your files goes over the network. It is used to install: the Python environment during setup, and an optional model when you choose to add it (shown with its size, after your `yes`). Every model file is checked against a pinned SHA-256.
+- When it starts, Syami asks GitHub for one small file to see whether there is a newer version. It sends nothing about you or your files, and `syami update --off` turns it off. An update is installed only when you ask for it.
 - Syami's index lives in `%LOCALAPPDATA%\Syami`. It skips system folders, application data and credential files (such as `.env`, keys and certificates) by rule.
 - With the language model on, your request and session context (recent requests, file and folder names) are given to the model, which runs locally. File contents found by search are never put into the model's prompt.
 
@@ -93,16 +94,20 @@ The model is installed only if you choose it, and is on by default once installe
 - Windows 10 or 11, 64-bit; Python 3.12 (64-bit): if it is missing, setup offers to install [Python 3.12.10](https://www.python.org/downloads/release/python-31210/) for your user after asking (or install it yourself: "Windows installer (64-bit)"; later 3.12 releases have no Windows installer). Setup installs [uv](https://docs.astral.sh/uv/) if it is missing, after asking.
 - About 1.4 GB of disk for the environment and search model (setup checks for about 3 GB free during installation); 0.6 GB more for visual search, 2.7 GB more for the language model.
 - 8 GB of RAM without the language model; about 3 GB more free with it. CPU only is fine; no GPU required.
-- A network connection once, for installation; later only for the optional models.
+- A network connection once, for installation; later only for the optional models and updates.
 
 ## Install and first run
 
-1. **Download** [`Syami-v1.0.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip.sha256) from the [v1.0.0 release](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
+These are the steps for the command line. **For the window**, download `Syami-Desktop-v1.1.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`; Syami is then in your Start menu. Both use the same workspaces and index, so you can have either or both.
+
+1. **Download** [`Syami-v1.1.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip.sha256) from the [v1.1.0 release](https://github.com/SynshAmi/Syami/releases/tag/v1.1.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.1.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
 2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
-3. **Double-click `setup.cmd`** in the extracted `syami-1.0.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
+3. **Double-click `setup.cmd`** in the extracted `syami-1.1.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
 4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder). Choose the folders to index, and start searching.
 
 That is all: there is nothing to test or verify. Windows may show the files without their endings: **setup** installs Syami and is needed once; **syami** starts it every day.
+
+To update it later, type `syami update`: it installs the newest version in place and keeps your workspaces, index and settings.
 
 To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first.
 
@@ -128,7 +133,7 @@ Syami organises files; it does not change what is inside them. It answers these 
 
 ## Current limitations
 
-- Windows only; terminal interface only; no installer: Syami is a folder you set up with `setup.cmd`.
+- Windows only. The packages are not digitally signed, so Windows may ask before it runs their setup files.
 - Search quality has been measured on test collections, not yet on many people's real files.
 - Files Syami can't read (unsupported or damaged) are found by their name (words of it, `name:` or the exact name), not by their contents.
 - The first indexing of a large folder needs the session left open for a while: hours for tens of thousands of files, with the processor busy meanwhile.

@@ -80,15 +80,30 @@ on github.com are not checked either. Nothing on the GitHub side enforces the ru
 2. Build twice and compare: the same commit must give the same bytes.
 
    ```powershell
-   .venv\Scripts\python tools\build_release.py                 # dist\syami-<version>-<commit>.zip and .sha256
-   .venv\Scripts\python tools\build_release.py --worktree      # a test build of uncommitted work ("-worktree")
+   .venv\Scripts\python tools\build_release.py                 # dist\v<version>\: two ZIPs, their .sha256, the manifest
+   .venv\Scripts\python tools\build_release.py --worktree      # a test build of uncommitted work (v<version>-worktree)
    ```
 
-   The ZIP holds one folder, `syami-<version>\`, with `src\syami`, `pyproject.toml`, `uv.lock`, `setup.cmd`,
-   `syami.cmd`, `bin\syami.cmd`, `install-desktop.cmd` (Syami Desktop on its own), `tools\setup_syami.py`, README, LICENSE, SETUP, USER_GUIDE, RELEASE_NOTES, QUERY_CAPABILITIES,
-   the search model (`models\`) and `RELEASE.txt` (version and commit). The list is `INCLUDE` in `tools/build_release.py`.
+   `Syami-v<version>-Windows.zip` is the command line, `Syami-Desktop-v<version>-Windows.zip` the window with its installer. Both
+   hold one folder, `syami-<version>\`, with the same program, documents and search model; only the ways to install differ (`ONLY`
+   in `tools/build_release.py`). `RELEASE.txt` names the version, package and commit.
 3. Run `tools\clean_install_check.ps1` on a fresh Windows account. This is the project's own release check: users never
    run it, and it is not in the ZIP.
+4. Publish: tag the commit `v<version>`, push **the tag only**, create a **draft** GitHub release for it, upload all five files
+   of `dist\v<version>\`, compare the checksums, then publish it as the latest release. Push `master` (which publishes the
+   website) only after that, so its links work.
+
+### How installed copies find an update
+
+`syami-release.json` (written by the build) is the only thing an installed copy reads: the version, up to six lines of notes (the
+"In short" list of RELEASE_NOTES.md), the oldest version that can update itself (`MINIMUM`), and each package's address, size and
+SHA-256. Its address, `releases/latest/download/syami-release.json`, always means the newest *published, non-prerelease* release:
+pushing code, a draft or a prerelease announces nothing. Pushing a tag doesn't either.
+
+`application/updates.py` checks, downloads and prepares; `tools/apply_update.ps1`, taken from the **new** package, swaps the files
+and puts them back if anything fails (its header says how). Both apps share them. A release that needs another way to update raises
+`schema`; older copies then point to the website. To try it against a local server, set `SYAMI_UPDATE_URL`
+(`http://localhost:…/syami-release.json`).
 
 The version is `project.version` in `pyproject.toml`. A database layout change is a new migration in
 `src/syami/infrastructure/database/migrations.py` (append only); the owner process keeps a backup copy before

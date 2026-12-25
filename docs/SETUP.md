@@ -1,6 +1,6 @@
 # Setup
 
-How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami uses the network only when you ask it to install something (setup, `/models install`), and only after showing what it will download and getting your `yes`.
+How to install, configure, start, check and remove Syami on a Windows computer. Every step is marked **mandatory** or **optional**. Syami downloads something only when you ask it to (setup, `/models install`, `syami update`). When it starts it also asks GitHub whether there is a newer version, which you can turn off (section 7a).
 
 For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 
@@ -13,14 +13,17 @@ For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 | [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. If it is missing, `setup.cmd` offers to install it for your user (`pip install --user uv`) and does so only after you type `yes`. |
 | Disk | About 1.3 GB for the environment (mostly PyTorch, CPU build) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
 | Memory | 8 GB of RAM is enough without the language model. With it, about 3 GB more must be free. |
-| Network | Once, for installation and model downloads. Afterwards everything works offline. |
+| Network | Once, for installation and model downloads. Afterwards everything works offline; only updates need it. |
 | Terminal | Windows Terminal is recommended. The classic console works, with simpler graphics. |
 
 No GPU is needed. Everything runs on the CPU (see section 4.3 for the optional GPU engine).
 
 ## 2. Install (mandatory)
 
-Unzip the release (or `git clone` the repository), then **double-click `setup.cmd`** in that folder, or run
+There are two downloads with the same program inside: `Syami-v…-Windows.zip` for the command line, described here, and
+`Syami-Desktop-v…-Windows.zip` for [the window on its own](#syami-desktop-on-its-own).
+
+Unzip the first (or `git clone` the repository), then **double-click `setup.cmd`** in that folder, or run
 `.\setup.cmd` from PowerShell there. It:
 
 1. checks for Windows, 64-bit Python 3.12 (offering to install it, after a `yes`, if it is missing), about 3 GB of
@@ -57,7 +60,7 @@ The language model and visual search are never included in the ZIP: each is down
 
 ### Syami Desktop on its own
 
-To use only the window, unzip the release anywhere and **double-click `install-desktop.cmd`** instead of `setup.cmd`. A small
+Unzip `Syami-Desktop-v…-Windows.zip` anywhere and **double-click `install-desktop.cmd`**. A small
 window says what it installs, offers a Start menu shortcut and a desktop icon, and starts only when you choose **Install**.
 It then:
 
@@ -179,6 +182,33 @@ Without the command on your PATH, use `.\syami.cmd` in the Syami folder instead 
 
 ## 7a. Updating
 
+Syami looks for a newer version when it starts, at most once an hour, and while it is open every six hours. It asks GitHub for one
+small file and sends nothing about you, your files or your searches (GitHub sees your network address, as any website does). When
+there is a newer one, the terminal says so in one line and the window shows a card with **Update now** and **Later**. Without a
+connection nothing happens: Syami works as always.
+
+| To | Command line | Desktop |
+|---|---|---|
+| Install the newest version | `syami update` | **Update now**, or Settings > Updates |
+| Only look | `syami update --check` | Settings > Updates > Check for updates |
+| Never look by itself, or do so again | `syami update --off`, `--on` | Settings > Updates |
+
+**What an update does.** It downloads the package (about 85 MB), checks it against its published SHA-256, unpacks it in a
+subfolder (`.update`) of the Syami folder, and starts the new version's code once. Only if all of that works are the files
+swapped, after Syami has closed. The new version must then start in place, or the old files are put back. If the computer stops in
+between, the old version is put back at the next sign-in or the next start of `syami`. When a version needs other components, they
+are downloaded before the swap, and about 3 GB must be free. Files you added to the Syami folder stay. The folder keeps its name
+(`syami-1.1.0`, for example), whatever version is in it; `syami --version` says which.
+
+Your data is not part of it: workspaces, index, settings, history and models are never opened by an update. The new version may
+upgrade the database's layout when it first starts, with a full copy kept (below). If you use the command line and Desktop, update
+both: each is a program of its own, and an older one may refuse a database that a newer one has upgraded.
+
+The checksum finds a damaged or incomplete download. The packages are not digitally signed, so their safety rests on the HTTPS
+connection and on Syami's GitHub account.
+
+### From a version before 1.1.0, or by hand
+
 1. Unzip the new version to a **new** folder, double-click its `setup.cmd`, and type `yes` at step 5: the `syami`
    command now points to the new folder.
 2. Start it once with `syami lockin`. If the new version needs a newer database layout, it first keeps a full copy
@@ -226,6 +256,8 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | "Another Syami window is changing files at this moment" | Nothing was done here. Say yes again when the other window has finished. Windows releases the lock when that window ends, also after a crash. A window of an older copy (v1.0.0) blocks file changes elsewhere for as long as it is open: close it. |
 | `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; `/models install language` installs both pieces (4.2). Search keeps working on your words. |
 | The first answer from the language model is slow | It loads on first use (20–40 s on a laptop CPU); later answers take a few seconds. |
+| "Update check unavailable" | Syami couldn't reach GitHub, or nothing is published there. Everything else works; try `syami update` later. |
+| "Syami was not updated" | It says why, and the version you had is in place. Close other Syami windows, let background indexing finish, and run `syami update` again: a download that was cut off continues. Details: `.update\apply.log` in the Syami folder. |
 | Anything else | Details are in `%LOCALAPPDATA%\Syami\logs\syami.log` (or under `SYAMI_HOME`). |
 
 ## 9. Uninstall and clean up

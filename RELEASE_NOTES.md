@@ -1,6 +1,24 @@
-# Syami v1.0.0 Release Notes
+# Syami v1.1.0 Release Notes
 
-**Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs in a terminal, entirely on your computer: no cloud service, no account, no telemetry.
+**Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs entirely on your computer, in a terminal or in a window of its own: no cloud service, no account, no telemetry.
+
+## In short
+
+- Syami Desktop: the same search, assistant, previews and undo in a window
+- Syami tells you about new versions and installs them when you say so
+- Indexing can go on in the background after you close Syami
+
+## New in v1.1.0
+
+- **Syami Desktop.** A window with your workspaces, search, file lists and the assistant side by side, in dark or light. It has its own download and installer, and uses the same workspaces, index, history and settings as the command line; both can be open at once.
+- **Updates.** Syami looks for a newer version when it starts and says so in one line; `syami update` (or **Update now** in the window) installs it in place. Nothing has to be deleted, unzipped or set up again, and your workspaces, index, settings and models stay. If anything fails, the version you had is put back. `syami update --off` stops the looking. The check asks GitHub for one small file and sends nothing about you or your files.
+- **Indexing in the background.** If you leave while files are being read, Syami asks whether to go on in the background without a window.
+- **Themes** (Desktop): files with similar text, suggested as groups you can hide.
+- **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.
+- **`/status` and searches no longer wait for the language model to load.**
+- **"This" and "it" mean the attached or selected file** in requests such as `move this to Archive`.
+
+**Upgrading from v1.0.0 or v0.1.0**, which can't update themselves yet: extract this version into its own folder, run its `setup.cmd` and type `yes` for the `syami` command, start it once, then delete the old folder. Your workspaces, index and history carry over; the database layout is the same as in v1.0.0. From this version on, `syami update` does it all.
 
 ## New in v1.0.0
 
@@ -15,10 +33,6 @@
 - **Setup can install Python 3.12 for you.** If it is missing, `setup.cmd` offers the official installer, checks its published SHA-256 and signature, and installs it for your user only.
 - **A simple uninstall.** Double-click `uninstall.cmd`. It shows what it removes, asks first, and asks separately about your index, settings and models. Your own files are never touched.
 
-**If you downloaded v1.0.0 before 24 December 2026:** the ZIP was replaced that day, under the same version number, and the first six points above are new in it. Replace your copy: close Syami, delete its old folder, extract the new ZIP and run its `setup.cmd`. Your workspaces, index and history are kept, and no upgrade of the database is needed.
-
-**Upgrading from v0.1.0:** extract this version into its own folder, run its `setup.cmd` and type `yes` for the `syami` command, start it once, then delete the old folder. Your workspaces, index and history carry over. The first start upgrades the index database and keeps a backup copy first; v0.1.0 cannot open the upgraded database (`docs/SETUP.md`, section 7a, explains how to go back).
-
 ## Highlights
 
 - **Search across 144 file types** by words, by meaning and by file details: PDF, Word, PowerPoint, Excel, OpenDocument, Markdown, text, source code, configuration files, HTML, RTF, e-mail (`.eml`), EPUB and Jupyter notebooks. Built-in Windows OCR for screenshots, photos of documents and scanned PDFs. Optional visual photo search.
@@ -30,15 +44,15 @@
 
 ## Install
 
-1. Download `Syami-v1.0.0-Windows.zip` and check its SHA-256 (published with the release).
-2. Unblock the ZIP (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.0.0` folder.
-3. Open a new terminal and type `syami lockin`.
+**Command line:** download `Syami-v1.1.0-Windows.zip`, unblock it (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.1.0` folder. Then open a new terminal and type `syami lockin`.
 
-Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit; setup offers to install it), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Details: `docs/SETUP.md`.
+**Desktop:** download `Syami-Desktop-v1.1.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`. Syami is then in your Start menu.
+
+Each download's SHA-256 is published with it. Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit; setup offers to install it), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Desktop also needs Microsoft Edge, which is part of Windows. Details: `docs/SETUP.md`.
 
 ## Known Limitations
 
-- Windows 10/11 (64-bit) only, terminal interface (`syami lockin`); Syami is a folder set up with `setup.cmd`, not an installer.
+- Windows 10/11 (64-bit) only. The packages are not signed with a publisher certificate, so Windows may ask before it runs their setup files.
 - Search quality has been measured on test collections, not yet on many people's real files.
 - Syami organises files but does not create or edit their contents, convert, compress or extract archives, merge folders, or send files anywhere; such requests get a plain answer instead.
 - Full paths of 260 characters or more are skipped unless Windows long-path support is enabled.

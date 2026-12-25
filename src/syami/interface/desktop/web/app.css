@@ -173,6 +173,8 @@ textarea{display:block;width:100%;height:64px;background:none;border:0;outline:0
 .sum{width:100%;font-size:13px;color:var(--soft)}
 .pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:300px;overflow:auto;background:var(--card);border:1px solid var(--line);padding:8px;z-index:6;box-shadow:0 8px 24px #0005}.pop p{padding:4px 8px 6px;font-size:13px;color:var(--soft)}
 .sb{grid-column:1/-1;background:var(--side);border-top:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 12px;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden}.sb span:last-child{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+#update{position:fixed;left:12px;bottom:38px;width:min(330px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-left:3px solid var(--purple);padding:12px 14px;z-index:12;box-shadow:0 8px 24px #0005}#update:empty{display:none}
+#update p{margin:4px 0 0;font-size:13.5px;color:var(--t2);overflow-wrap:anywhere}#update ul{margin:6px 0 0;padding-left:17px;font-size:13px;color:var(--soft)}#update .row{margin-top:10px}
 #toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);max-width:min(620px,80vw);background:var(--plum);border:1px solid var(--line);padding:10px 16px;z-index:20;overflow-wrap:anywhere}#toast:empty{display:none}
 
 /* the dragon (dragon.js): one seat, and only ever repeating what the words beside it say */

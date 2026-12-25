@@ -43,3 +43,15 @@ def test_the_model_folder_and_its_licence_are_in_the_release():
     assert build_release.included(f"models/{build_release.BUNDLED}/LICENSE.txt")
     assert "Apache License" in (folder / "LICENSE.txt").read_text(encoding="utf-8")[:200]
     assert "1110a243fdf4706b3f48f1d95db1a4f5529b4d41" in (folder / "NOTICE.txt").read_text(encoding="utf-8")
+
+
+def test_each_package_holds_only_its_own_way_to_install_and_the_updater_for_both():
+    both = {name for names in build_release.ONLY.values() for name in names}
+    assert both <= set(build_release.INCLUDE) and "tools/apply_update.ps1" in set(build_release.INCLUDE) - both
+
+
+def test_the_notes_installed_copies_show_come_from_the_release_notes():
+    notes = build_release.in_short((ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8"))
+    assert 1 <= len(notes) <= 6
+    with pytest.raises(SystemExit, match="In short"):
+        build_release.in_short("# Syami\n\n## Install\n- x\n")

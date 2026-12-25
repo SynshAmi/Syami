@@ -608,7 +608,7 @@ class SessionCoordinator:
         ws.adopt_unowned_folders(self.db_path)
         active = self.active_workspace()
         if active is None or not active.roots:
-            self._notice(Message("no_folders"))
+            self.notice(Message("no_folders"))
         if self._embedder is None:
             self._embedder = _default_embedder()  # cheap: the model itself loads on first use
         if self._background:
@@ -621,7 +621,7 @@ class SessionCoordinator:
             else:
                 logger.info("Another Syami process owns the index; this session observes (retrying every %.0f s).",
                             self._owner_retry)
-                self._notice(Message("indexing_elsewhere"))
+                self.notice(Message("indexing_elsewhere"))
             self._owner_watch = threading.Thread(target=self._watch_ownership, name="SyamiIndexOwner", daemon=True)
             self._owner_watch.start()
         else:
@@ -706,7 +706,7 @@ class SessionCoordinator:
             report = self.tasks.recover()
         except Exception as error:  # recovery must never stop Syami from starting; it is retried next start
             logger.warning("File-task recovery failed (%s).", type(error).__name__)
-            self._notice(Message("recovery_failed", error=True))
+            self.notice(Message("recovery_failed", error=True))
             return
         self._say_recovered(report)
 
@@ -715,7 +715,7 @@ class SessionCoordinator:
             return
         tasks = sorted({o.task_id for o in report.operations})
         attention = sorted({o.task_id for o in report.needs_user})
-        self._notice(Message("recovery_report", {"tasks": ", ".join(str(t) for t in tasks),
+        self.notice(Message("recovery_report", {"tasks": ", ".join(str(t) for t in tasks),
                                                  "count": len(report.operations),
                                                  "attention": ", ".join(str(t) for t in attention),
                                                  "lines": [f"task {o.task_id}: {o.detail}" for o in report.operations]},
@@ -960,7 +960,7 @@ class SessionCoordinator:
             context = replace(self._context(), budget=reply_budget(self.style(), request.text))
             interpretation = Interpreter(self.llm.chat).interpret(request.text, context)
         except LLMUnavailable as error:
-            self._notice(Message("llm_fallback", {"reason": error.reason}))
+            self.notice(Message("llm_fallback", {"reason": error.reason}))
             if request.kind is RequestKind.SEARCH and (honest := self._not_a_search(request)) is not None:
                 return honest
             return self._dispatch(request)
@@ -1460,7 +1460,7 @@ class SessionCoordinator:
         outcome = SearchOutcome(result_set, None, 0, self._roots())
         total, done = counts(self.db_path, encoder.model_id, within)
         if done < total:
-            self._notice(Message("vision_partial", {"done": done, "total": total}))
+            self.notice(Message("vision_partial", {"done": done, "total": total}))
         return outcome
 
     def _similar(self, phrase: str) -> Outcome:
@@ -2450,7 +2450,7 @@ class SessionCoordinator:
         try:
             value = interpret_answer(self.llm.chat, question, reply)
         except LLMUnavailable as error:
-            self._notice(Message("llm_fallback", {"reason": error.reason}))
+            self.notice(Message("llm_fallback", {"reason": error.reason}))
             return None
         except InterpretationError as error:
             logger.info("The answer reading was not usable (%s).", error)
@@ -2624,7 +2624,7 @@ class SessionCoordinator:
 
     def _offer(self, suggestion) -> None:
         if suggestion is not None:
-            self._notice(Message("habit_learned" if suggestion.saved else "habit_offer", {
+            self.notice(Message("habit_learned" if suggestion.saved else "habit_offer", {
                 "key": suggestion.key, "value": suggestion.value, "reason": suggestion.reason,
                 "count": suggestion.count, "sessions": suggestion.sessions, "command": suggestion.command}))
 
@@ -3660,7 +3660,7 @@ class SessionCoordinator:
                     owner_since = time.time()
                     if self._ownership is not None and self._ownership.try_acquire(self):
                         logger.info("The index lock is free; this session is now the indexing owner.")
-                        self._notice(Message("indexing_taken_over"))
+                        self.notice(Message("indexing_taken_over"))
                         self.recover_tasks()  # the previous owner may have been killed, also during a file task
                         self.recover_index(owner_since)  # (G1.4)
                         if self._lane is not None:
@@ -3776,13 +3776,14 @@ class SessionCoordinator:
             self._embedding_state = ModelState.READY
         except EmbeddingModelUnavailable:
             self._embedding_state = ModelState.MISSING
-            self._notice(Message("embedding_missing"))
+            self.notice(Message("embedding_missing"))
         except Exception as error:
             self._embedding_state = ModelState.FAILED
             logger.warning("Model warm-up failed (%s).", type(error).__name__)
-            self._notice(Message("embedding_failed"))
+            self.notice(Message("embedding_failed"))
 
-    def _notice(self, message: Message) -> None:
+    def notice(self, message: Message) -> None:
+        """Said before the next prompt, or in the window's chat."""
         with self._lock:
             self._notices.append(message)
 

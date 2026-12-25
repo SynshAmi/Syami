@@ -8,9 +8,13 @@
     syami models import <model> [path] [--yes]   copy a model in from a local file or folder, verified
     syami models verify [<model>]        re-check installed models against their pinned SHA-256
     syami models remove <model> [--yes]  delete Syami's copy of a model
+    syami update                         install the newest version (the running one is replaced once it has ended)
+             [--check | --on | --off]    only look; look at every start, or never
+    syami --version
 
 `syami` on its own prints this usage. Data lives under %LOCALAPPDATA%\\Syami unless SYAMI_HOME is
-set (D-022). Nothing here contacts the network (invariant 11).
+set (D-022). Files, searches and what they contain never go over the network (invariant 11). An installed release asks
+GitHub now and then whether there is a newer version (application/updates.py); `syami update --off` stops that.
 """
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ def _quiet_libraries() -> None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syami", description="Syami: a local-first assistant for your files.",
                                      epilog=USAGE_HINT)
+    parser.add_argument("--version", action="store_true", help="print Syami's version")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("lockin", help="start a conversational session")
     search = commands.add_parser("search", help="search once and print the results")
@@ -42,6 +47,11 @@ def _parser() -> argparse.ArgumentParser:
                         help="search every workspace (default: the active workspace)")
     search.add_argument("--answer", action="append", default=[], metavar="SPAN=READING",
                         help="answer a clarification, as given in the JSON options (e.g. 11=modified)")
+    update = commands.add_parser("update", help="install the newest version of Syami; your data stays")
+    only = update.add_mutually_exclusive_group()
+    only.add_argument("--check", action="store_true", help="only look whether there is one")
+    only.add_argument("--on", action="store_true", help="look for a newer version when Syami starts (the default)")
+    only.add_argument("--off", action="store_true", help="never look by itself")
     models = commands.add_parser("models", help="optional models: list, install (language or visual), or advanced "
                                                 "import, verify, remove")
     models.add_argument("action", nargs="?", default="list", choices=["list", "details", "install", "import", "verify", "remove"])
@@ -89,6 +99,61 @@ def run_models(args: argparse.Namespace) -> int:
     return 1 if isinstance(outcome, Message) and outcome.error else 0
 
 
+def run_update(args: argparse.Namespace) -> int:
+    """`syami update`: everything up to the swap, which syami.cmd starts when this returns `updates.READY`."""
+    from syami.application import updates
+    from syami.infrastructure.runtime.logging_setup import configure_logging
+    from syami.interface.console import safe_text
+
+    configure_logging()
+    here = updates.installation()
+    try:
+        if args.on or args.off:
+            updates.checking(args.on)
+            print("Syami looks for a newer version when it starts." if args.on else
+                  "Syami no longer looks for newer versions by itself. `syami update` still does when you run it.")
+            return 0
+        if here is None:
+            print("This is a development copy of Syami; it is updated with git.")
+            return 1
+        release = updates.check(here)
+        if release is None:
+            print(f"Syami {here.version} is the newest version.")
+            return 0
+        print(f"A new version of Syami is available: v{release.version}. You are currently running v{here.version}.")
+        for note in release.notes:
+            print(f"  - {safe_text(note)}")
+        if args.check:
+            print("Run 'syami update' to install it.")
+            return 0
+        if os.environ.get("SYAMI_LAUNCHER") != "1":
+            print("To install it, run  syami update  in a terminal, or  syami.cmd update  in Syami's folder.")
+            return 1
+        updates.prepare(release, here, _show_update())
+        print()
+        return updates.READY
+    except updates.UpdateError as error:
+        print(f"\n{error}" if sys.stdout.isatty() else str(error))
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped. Your Syami was not changed; run it again to continue.")
+        return 1
+
+
+def _show_update():
+    """One line per step; the download's line counts up."""
+    shown: list[str] = []
+
+    def show(what: str, done: int, total: int) -> None:
+        text = f"{what}: {done / 2**20:.0f} of {total / 2**20:.0f} MB" if total else f"{what}..."
+        if what not in shown:
+            print(("\n" if shown else "") + text, end="", flush=True)
+            shown.append(what)
+        elif sys.stdout.isatty():
+            print(f"\r{text}", end="", flush=True)
+    return show
+
+
 def _answers(pairs: list[str]) -> dict[int, str]:
     answers: dict[int, str] = {}
     for pair in pairs:
@@ -121,7 +186,10 @@ def run_search(args: argparse.Namespace) -> int:
 
 
 def run_lockin() -> int:
-    from syami.application.session.coordinator import SessionCoordinator
+    import threading
+
+    from syami.application import updates
+    from syami.application.session.coordinator import Message, SessionCoordinator
     from syami.infrastructure.runtime.logging_setup import configure_logging
     from syami.interface.console import make_console
     from syami.interface.repl import run_repl
@@ -134,7 +202,18 @@ def run_lockin() -> int:
     configure_logging()
     from syami.interface.onboarding import terminal_prompts
 
-    return run_repl(console, SessionCoordinator(), prompts=terminal_prompts())
+    coordinator, stop = SessionCoordinator(), threading.Event()
+    here = updates.installation()
+    if here is not None:
+        ended = updates.last_result()
+        if ended and ended.get("ok") is False:
+            coordinator.notice(Message("update_failed", {"why": ended.get("why") or "unknown"}))
+        updates.watch(lambda release: coordinator.notice(Message("update_available", {"new": release.version, "now": here.version})),
+                      stop, here)
+    try:
+        return run_repl(console, coordinator, prompts=terminal_prompts())
+    finally:
+        stop.set()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,6 +222,15 @@ def main(argv: list[str] | None = None) -> int:
     ensure_utf8_output()
     _quiet_libraries()
     args = _parser().parse_args(argv)
+    from syami.application import updates
+
+    if updates.interrupted():
+        print("An update of Syami is being installed, or was cut off. Start Syami again with the syami command.", file=sys.stderr)
+        return 1
+    if args.version:
+        here = updates.installation()
+        print(f"Syami {here.version}" if here else "Syami (development copy)")
+        return 0
     from syami.infrastructure.runtime.owner_lock import SchemaUpgradeBlocked
 
     try:
@@ -152,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_search(args)
         if args.command == "models":
             return run_models(args)
+        if args.command == "update":
+            return run_update(args)
         _parser().print_help()
         return 0
     except SchemaUpgradeBlocked as error:

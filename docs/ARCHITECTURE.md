@@ -99,7 +99,7 @@ The data folder is `%LOCALAPPDATA%\Syami`, or `SYAMI_HOME`; a git checkout defau
 - **Extraction child processes** (`ExtractorPool`, 1–4 by processors and memory, `SYAMI_EXTRACTION_WORKERS` overrides): each claimed batch is extracted ahead in parallel while the parent embeds; each child has the per-file time limit and is killed and restarted on a hang or crash (D-051). The file's fingerprint is taken before its extraction starts and must still match at publication.
 - **`llama-server` child process**, only when the model is needed: suspended start inside a kill-on-close Job Object, `127.0.0.1` only, a random per-start API key, proxy bypassed (D-072).
 - **No generated commands:** Syami never runs generated PowerShell or shell. File operations and opening files use its own code and Windows APIs (D-088).
-- **Network:** only the explicit model installs (`/models install`, setup's fallback download of the search model, `embedding --download`, `vision --download`). Everything else is offline (invariant 11).
+- **Network:** the update check of an installed release (`application/updates.py`: one manifest file from GitHub Releases, nothing sent; can be turned off), `syami update`, and the explicit model installs (`/models install`, setup's fallback download of the search model, `embedding --download`, `vision --download`). Everything else is offline (invariant 11).
 
 ---
 

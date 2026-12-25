@@ -20,8 +20,8 @@ This guide is written for first-time Windows users. Every command and example be
 - **Memory:** 8 GB RAM (or >8 GB RAM to run the optional language model smoothly).
 
 ### Installing from the Windows ZIP
-1. Download `Syami-v1.0.0-Windows.zip` (and optionally verify its `.sha256` checksum).
-2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-1.0.0`).
+1. Download `Syami-v1.1.0-Windows.zip` (and optionally verify its `.sha256` checksum).
+2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-1.1.0`).
 3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
 4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
 
@@ -54,6 +54,7 @@ Windows may show the files without their endings: **setup** installs Syami and i
 | Leave | `/quit`, or Ctrl+C twice on an empty line ([while files are being prepared](#leaving-while-files-are-being-prepared), Syami asks first) |
 | Clear the screen | `/clear`, or just `cls` or `clear` (nothing else is lost) |
 | See what's going on | `/status` |
+| Install a newer version | `syami update` in a terminal, after leaving Syami ([SETUP.md §7a](SETUP.md#7a-updating)) |
 
 ### Leaving while files are being prepared
 
@@ -303,7 +304,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 - An exclusion of a single file follows its path: if you rename or move the file, exclude it again. A name pattern such as `*.old` also leaves out folders with a matching name.
 - Syami never decides for you that a folder of data isn't worth including. Apart from the rules above, everything in your folders is included unless you exclude it.
 
-- Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands.
+- Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands. At the start Syami asks GitHub whether there is a newer version, without saying anything about you or your files; `syami update --off` stops that.
 - What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
 - To remove everything Syami knows but keep the program, close it and delete `%LOCALAPPDATA%\Syami`. To remove Syami itself, double-click `uninstall.cmd` in its folder ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
 

@@ -283,6 +283,24 @@ async function closing() {
   confirmBox("Indexing is still in progress", "Would you like to continue indexing in the background? Syami then closes, and indexing goes on without a window until it is done.",
     "No, keep Syami open", "Yes, continue in the background", () => { toast("Moving the indexing to the background…"); return leave(true); });
 }
+/* A newer version: said once in a corner and never in the way. "Later" is until Syami is opened again. */
+function drawUpdate() {
+  const u = S.status.update || {}, box = $("update"), key = JSON.stringify([u, S.later]);
+  if (box.dataset.now === key) return;
+  box.dataset.now = key;
+  const install = () => { S.status.update = { state: "working", version: u.version, text: "Starting…" }; drawUpdate(); guard(call("update", { do: "install" }).then(poll)); };
+  const later = h("button", { class: "bt", type: "button", onclick: () => { S.later = u.version + u.state; drawUpdate(); } }, u.state === "available" ? "Later" : "Close");
+  const card = {
+    available: () => [h("b", null, "Syami " + u.version + " is available"), h("p", null, "You have " + u.now + ". Syami closes for the update and opens again by itself. Your workspaces and settings stay."),
+      u.notes.length ? h("ul", null, u.notes.map(n => h("li", null, n))) : null, h("div", { class: "row" }, h("button", { class: "bt full", type: "button", onclick: install }, "Update now"), later)],
+    working: () => [h("b", null, "Getting Syami " + u.version + " ready"), h("p", null, u.text), h("p", null, "You can go on using Syami.")],
+    ready: () => [h("b", null, "Installing Syami " + u.version), h("p", null, "Syami closes now and opens again by itself in a moment.")],
+    done: () => [h("b", null, "Syami was updated to " + u.version), h("div", { class: "row" }, later)],
+    failed: () => [h("b", null, "Syami was not updated"), h("p", null, u.text), h("div", { class: "row" }, later)],
+  }[u.state];
+  box.replaceChildren(...(card && S.later !== u.version + u.state ? card().filter(Boolean) : []));
+  if (u.state === "ready" && !S.leaving) guard(leave(false));
+}
 async function reload() {
   try { S.overview = await call("overview"); draw(); findThemes(); } catch { /* the next look shows it */ }
 }
@@ -656,7 +674,7 @@ function historyView() {
 const segment = (options, now, pick) => h("div", { class: "seg" }, options.map(([v, label]) => h("button", { type: "button", "aria-pressed": String(v === now), onclick: () => pick(v) }, label)));
 function settingsView() {
   const a = active();
-  if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
+  if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
   const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; reload(); draw(); };
   const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out", placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
   const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 60, spellcheck: "false" });
@@ -675,8 +693,12 @@ function settingsView() {
       h("div", { class: "set" }, own.map(r => h("div", null, h("span", null, h("span", { class: "mono" }, r.text), h("p", { class: "soft" }, r.note)), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
         h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out"))))) : null,
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
+    S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
+      h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
+      h("div", null, h("span", null, "Look for a newer version ", h("span", { class: "soft" }, "(asks GitHub; sends nothing about you or your files)")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
     h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
+const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
 const lookAgain = () => guard(call("about").then(x => { S.about = x; if (S.on === "settings") draw(); }));
 const mark = tone => h("i", { class: "mk " + tone, "aria-hidden": "true" });
 /* A bar of parts with its key; the numbers are always written out, never only drawn. */
@@ -794,6 +816,7 @@ function drawRight(keep) {
 function drawStatus() {
   $("doing").textContent = S.working || (S.busy ? "Working on it…" : "");
   const o = S.overview, a = active(), n = o ? o.workspaces.length : 0, ready = count => files(count) + " ready to search";
+  drawUpdate();
   $("bar").replaceChildren(h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace · " : num(n) + " workspaces · ") + ready(o.ready) : a.name + " · " + ready(a.files - a.waiting - a.unread)), h("span", null, S.status.text || ""));
   const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
 }
@@ -907,7 +930,7 @@ async function poll() {
     if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
     else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { S.overview = await call("overview"); findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
   } catch { /* tried again below */ }
-  polling = setTimeout(poll, S.status.stage === "ready" ? 5000 : 2500);
+  polling = setTimeout(poll, (S.status.update || {}).state === "working" ? 700 : S.status.stage === "ready" ? 5000 : 2500);
 }
 async function boot() {
   try {

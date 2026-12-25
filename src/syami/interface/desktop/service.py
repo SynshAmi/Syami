@@ -32,6 +32,7 @@ from typing import Any
 
 from syami.application import overview as files
 from syami.application import themes as grouping
+from syami.application import updates
 from syami.application.overview import FileRef
 from syami.application.session.coordinator import (
     CleanupOutcome, DuplicatesOutcome, ExclusionsOutcome, HistoryOutcome, Message, OpenOutcome, Quit,
@@ -139,6 +140,11 @@ class DesktopSession:
         self._examples: tuple[Any, list[str]] | None = None  # what they were counted in, and them
         self.on_leave: Callable[[], None] | None = None  # closes the window
         self.left = False  # the user was asked, or nothing had to be asked: the window may close
+        self._update: dict[str, Any] = {}  # the newer version found and how far its installation is; shown by the page
+        self._release: updates.Release | None = None
+        self._here = updates.installation()  # None in a development checkout: no updates there
+        self._stop = threading.Event()
+        self.updating = False  # prepared: the update is finished once this process has ended
         self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
@@ -148,12 +154,15 @@ class DesktopSession:
         if not self._started:
             self._started = True
             self.coordinator.start()
+            self._after_update()
+            updates.watch(self._found, self._stop, self._here)
         self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
             self._views.clear()
         return {"settings": settings.load(), "overview": self.overview(), "status": self.status()}
 
     def close(self, timeout: float = 30.0) -> bool:
+        self._stop.set()
         return self.coordinator.shutdown(timeout)
 
     def leave(self, keep_indexing: bool = False) -> None:
@@ -164,6 +173,60 @@ class DesktopSession:
         self.left = True
         if self.on_leave is not None:
             self.on_leave()
+
+    # --- a newer version --------------------------------------------------------------------------------------------
+
+    def _after_update(self) -> None:
+        ended = updates.last_result() if self._here else None
+        if ended and self._here:
+            self._update = ({"state": "done", "version": self._here.version} if ended.get("ok") else
+                            {"state": "failed", "version": str(ended.get("to", "")), "text": safe_text(str(ended.get("why") or ""))})
+
+    def _found(self, release: updates.Release) -> None:
+        with self._lock:
+            if self._update.get("state") != "working":
+                self._release = release
+                self._update = {"state": "available", "version": release.version, "now": self._here.version if self._here else "",
+                                "notes": [safe_text(note) for note in release.notes]}
+
+    def update(self, do: str) -> dict[str, Any]:
+        """`look` for a newer version now, `install` it, or `on`/`off`: whether Syami looks by itself. What the page shows."""
+        if self._here is None:
+            return {"can": False}
+        if do == "install":
+            with self._lock:
+                if self._release is not None and self._update.get("state") != "working":
+                    self._update = {"state": "working", "version": self._release.version, "text": "Starting…"}
+                    threading.Thread(target=self._install, args=(self._release, self._here), name="update", daemon=True).start()
+        elif do == "look":
+            try:
+                release = updates.check(self._here)
+            except updates.UpdateError as error:
+                raise DesktopError(str(error)) from error
+            if release is not None:
+                self._found(release)
+        elif do in ("on", "off"):
+            try:
+                updates.checking(do == "on")
+            except updates.UpdateError as error:
+                raise DesktopError(str(error)) from error
+        return {"can": True, "now": self._here.version, "checking": updates.checking(), "update": self._update}
+
+    def _install(self, release: updates.Release, here: updates.Installation) -> None:
+        def progress(what: str, done: int, total: int) -> None:
+            count = f": {done / 2**20:.0f} of {total / 2**20:.0f} MB" if total else "…"
+            self._update = {"state": "working", "version": release.version, "text": what + count}
+        try:
+            updates.prepare(release, here, progress)
+        except updates.UpdateError as error:
+            self._update = {"state": "failed", "version": release.version, "text": str(error)}
+            return
+        except Exception as error:
+            logger.error("The update could not be prepared (%s).", type(error).__name__)
+            self._update = {"state": "failed", "version": release.version, "text": "The update couldn't be prepared. Your Syami was not changed."}
+            return
+        self.updating = True
+        self._update = {"state": "ready", "version": release.version}  # the page closes its window now
 
     def clear(self) -> dict[str, Any]:
         """A new conversation. Everything still waiting for an answer is withdrawn, never answered; tabs that held only
@@ -232,7 +295,7 @@ class DesktopSession:
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
                 "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
                 "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
-                "indexing": self.coordinator.closing_state() == "indexing",
+                "indexing": self.coordinator.closing_state() == "indexing", "update": self._update,
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
 
     def settings(self, changes: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -1,12 +1,18 @@
 """Build Syami's release ZIP from a git commit, reproducibly. Standard library and git only.
 
-    .venv\\Scripts\\python tools\\build_release.py              the release of HEAD (committed files only)
+    .venv\\Scripts\\python tools\\build_release.py              the release of HEAD (committed files only): both ZIPs and
+                                                               the manifest installed copies read
     .venv\\Scripts\\python tools\\build_release.py --ref v1.0   another commit or tag
     .venv\\Scripts\\python tools\\build_release.py --worktree   a TEST build of the working tree (uncommitted
                                                                changes included; named "-worktree", not a release)
     --model-from <folder>   where to take the search model's files from (default: Syami's model store)
 
-Output: dist\\syami-<version>-<commit>.zip and a .sha256 file next to it.
+Output in dist\\v<version>\\ (a test build: v<version>-worktree\\), all of it to be uploaded to one GitHub release:
+    Syami-v<version>-Windows.zip            the command line (setup.cmd), with a .sha256 file next to it
+    Syami-Desktop-v<version>-Windows.zip    Syami Desktop (install-desktop.cmd), with a .sha256 file next to it
+    syami-release.json                      the manifest: version, notes, and each package's address, size and SHA-256.
+                                            The notes are the "In short" lines of RELEASE_NOTES.md
+Both hold the same program; each holds only its own way to install it.
 
 Reproducible: the files come from `git archive` (so .gitattributes line endings apply: .cmd files are CRLF), are
 written in sorted order with the commit's timestamp and fixed permissions, so the same commit always gives the
@@ -41,6 +47,7 @@ INCLUDE = (
     "tools/setup_syami.py",
     "tools/install_python.ps1",  # setup.cmd offers it when Python 3.12 is missing
     "tools/uninstall.ps1",
+    "tools/apply_update.ps1",  # finishes `syami update` and the window's "Update now"
     "tools/install_desktop.ps1",  # Syami Desktop in its own folder, without a terminal (install-desktop.cmd)
     "tools/setup_desktop.py",
     "install-desktop.cmd",
@@ -59,6 +66,11 @@ INCLUDE = (
     "docs/SETUP.md",
     "docs/USER_GUIDE.md",
 )  # Developer documents (DEVELOPMENT, ARCHITECTURE, ...) stay in the repository; the shipped ones link only here.
+ONLY = {"cli": ("setup.cmd", "syami.cmd", "syami-desktop.cmd", "bin/syami.cmd"),
+        "desktop": ("install-desktop.cmd", "tools/install_desktop.ps1", "tools/setup_desktop.py")}
+NAMES = {"cli": "Syami-v{}-Windows", "desktop": "Syami-Desktop-v{}-Windows"}
+RELEASES = "https://github.com/SynshAmi/Syami/releases/download"
+MINIMUM = "1.1.0"  # the oldest version that can update itself to this one: the first with an updater
 NEVER = ("__pycache__/", ".pyc")
 BUNDLED = "all-minilm-l6-v2"  # the search model: shipped so setup needs no model download (D-134)
 CATALOG = "src/syami/application/models/catalog.json"
@@ -118,38 +130,58 @@ def worktree_files() -> dict[str, bytes]:
     return files
 
 
-def build(ref: str, worktree: bool, model_from: Path | None = None, output_name: str | None = None) -> Path:
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    commit = git("rev-parse", "--short=10", ref).decode().strip()
+def in_short(release_notes: str) -> list[str]:
+    """The lines an installed copy shows for this version: the list under "## In short"."""
+    part = release_notes.replace("\r\n", "\n").partition("\n## In short\n")[2].partition("\n## ")[0]
+    notes = [line[2:].strip() for line in part.split("\n") if line.startswith("- ")]
+    if not 1 <= len(notes) <= 6 or any(len(note) > 200 for note in notes):
+        raise SystemExit('RELEASE_NOTES.md needs an "## In short" list of 1 to 6 lines, each of 200 characters at most.')
+    return notes
+
+
+def write_zip(target: Path, files: dict[str, bytes], top: str, stamp: int) -> None:
+    date_time = time.gmtime(max(stamp, 315532800))[:6]  # ZIP dates start in 1980
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in sorted(files):
+            info = zipfile.ZipInfo(top + path, date_time)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            info.create_system = 0
+            archive.writestr(info, files[path])
+
+
+def build(ref: str, worktree: bool, model_from: Path | None = None) -> Path:
+    commit = git("rev-parse", ref).decode().strip()
     stamp = int(git("show", "-s", "--format=%ct", ref).decode().strip())
     files = worktree_files() if worktree else committed_files(ref)
     missing = [item for item in INCLUDE if not any(included(name) and (name == item or name.startswith(item))
                                                    for name in files)]
     if missing:
         raise SystemExit(f"These release files are missing at {ref}: {', '.join(missing)} (are they committed?)")
+    version = tomllib.loads(files["pyproject.toml"].decode("utf-8"))["project"]["version"]
     files.update(bundled_model(files, model_from))
-    name = output_name or (f"syami-{version}-{commit}" + ("-worktree" if worktree else ""))
-    top = f"syami-{version}/"
-    files[top + "RELEASE.txt"] = (f"Syami {version}\nCommit: {git('rev-parse', ref).decode().strip()}\n"
-                                  f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
-                                  "Set up: double-click setup.cmd (type yes to add the syami command). "
-                                  "Start: type syami lockin in a new terminal, or double-click syami.cmd. "
-                                  "Details: docs\\SETUP.md\n").encode("utf-8")
-    DIST.mkdir(exist_ok=True)
-    target = DIST / f"{name}.zip"
-    date_time = time.gmtime(max(stamp, 315532800))[:6]  # ZIP dates start in 1980
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for path in sorted(files):
-            info = zipfile.ZipInfo(path if path.startswith(top) else top + path, date_time)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            info.create_system = 0
-            archive.writestr(info, files[path])
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    (DIST / f"{name}.zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii", newline="\n")  # LF: sha256sum -c rejects CRLF
-    print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(files)} files)")
-    print(f"sha256 {digest}")
-    return target
+    folder = DIST / (f"v{version}" + ("-worktree" if worktree else ""))
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = {"schema": 1, "version": version, "minimum": MINIMUM, "commit": commit,
+                "page": f"https://github.com/SynshAmi/Syami/releases/tag/v{version}",
+                "notes": in_short(files["RELEASE_NOTES.md"].decode("utf-8")), "packages": {}}
+    start = {"cli": "Set up: double-click setup.cmd (type yes to add the syami command). Start: type syami lockin in a new "
+                    "terminal, or double-click syami.cmd.",
+             "desktop": "Install: double-click install-desktop.cmd. Start: Syami in the Start menu."}
+    for package, name in NAMES.items():
+        others = {path for other, paths in ONLY.items() if other != package for path in paths}
+        mine = {path: data for path, data in files.items() if path not in others}
+        mine["RELEASE.txt"] = (f"Syami {version}\nPackage: {package}\nCommit: {commit}\n"
+                               f"{'Built from the working tree (test build, not a release).' if worktree else ''}\n"
+                               f"{start[package]} Details: docs\\SETUP.md\n").encode("utf-8")
+        target = folder / f"{name.format(version)}.zip"
+        write_zip(target, mine, f"syami-{version}/", stamp)
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        (folder / f"{target.name}.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii", newline="\n")  # LF: sha256sum -c rejects CRLF
+        manifest["packages"][package] = {"url": f"{RELEASES}/v{version}/{target.name}", "size": target.stat().st_size, "sha256": digest}
+        print(f"{target}  ({target.stat().st_size / 2**20:.1f} MiB, {len(mine)} files)\nsha256 {digest}")
+    (folder / "syami-release.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return folder
 
 
 def main(argv: list[str]) -> int:
@@ -157,12 +189,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--worktree", action="store_true", help="test build of the working tree (not a release)")
     parser.add_argument("--model-from", type=Path, help="folder holding the search model's pinned files")
-    parser.add_argument("--output-name", help="override the output ZIP base name (without .zip)")
     args = parser.parse_args(argv)
     if not args.worktree and git("status", "--porcelain", "--untracked-files=no", "--", *INCLUDE).strip() \
             and args.ref == "HEAD":
         print("Note: some release files have uncommitted changes; the ZIP contains the committed versions.")
-    build(args.ref, args.worktree, args.model_from, args.output_name)
+    build(args.ref, args.worktree, args.model_from)
     return 0
 
 

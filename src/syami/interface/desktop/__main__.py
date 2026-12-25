@@ -44,7 +44,8 @@ def main() -> int:
 
 def _advice(error: Exception) -> str:
     if isinstance(error, ImportError):
-        return "Its installation looks incomplete. Double-click setup.cmd in Syami's folder to repair it."
+        return ("Its installation looks incomplete. To repair it, double-click setup.cmd in Syami's folder, or install Syami "
+                "Desktop again; your workspaces, index and settings stay.")
     from syami.infrastructure.runtime.paths import resolve_home
 
     log = resolve_home() / "logs" / "syami.log"
@@ -88,8 +89,10 @@ def _may_leave(session: Any) -> bool:
 
 def _run() -> int:
     from syami.application.session.coordinator import SessionCoordinator
+    from syami.application import updates
     from syami.infrastructure.runtime.logging_setup import configure_logging
     from syami.infrastructure.runtime.owner_lock import SchemaUpgradeBlocked
+    from syami.infrastructure.runtime.paths import CODE_ROOT
     from syami.interface.cli import _quiet_libraries
     from syami.interface.desktop import settings
     from syami.interface.desktop.bridge import Bridge
@@ -97,6 +100,9 @@ def _run() -> int:
     from syami.interface.desktop.window import Window, WindowUnavailable
 
     _quiet_libraries()
+    if updates.interrupted():  # put back what an update left half done; that opens Syami again
+        updates.start_finishing(CODE_ROOT, "-Recover", "-Relaunch", "-Wait", "60")
+        return 0
     configure_logging()
     try:
         session = DesktopSession(SessionCoordinator(), pick_folder=_pick)
@@ -125,6 +131,8 @@ def _run() -> int:
         return 1
     finally:
         session.close()
+        if session.updating:
+            updates.start_finishing(CODE_ROOT, "-Relaunch", "-Wait", "60")
 
 
 if __name__ == "__main__":

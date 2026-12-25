@@ -47,7 +47,7 @@ class DownloadCancelled(DownloadError):
     pass
 
 
-def _allowed(url: str) -> bool:
+def allowed_url(url: str) -> bool:
     parts = urlparse(url)
     return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1"))
 
@@ -99,6 +99,23 @@ def failure_reason(error: BaseException) -> str:
     return f"{why} {technical}"
 
 
+def fetch_small(url: str, limit: int = 65_536, timeout: float = 5.0) -> bytes:
+    """A small published file, in one attempt. It sends nothing but the request itself."""
+    if not allowed_url(url):
+        raise DownloadError("Syami downloads only over HTTPS.")
+    try:
+        with build_opener(HTTPSHandler(context=_trust())).open(Request(url, headers={"User-Agent": "Syami"}),
+                                                               timeout=timeout) as response:
+            if not allowed_url(response.geturl()):
+                raise DownloadError("the answer did not come over HTTPS")
+            data = response.read(limit + 1)
+    except (OSError, http.client.HTTPException) as error:
+        raise DownloadError(failure_reason(error)) from error
+    if len(data) > limit:
+        raise DownloadError("the answer is too large")
+    return data
+
+
 def _saved(action: Callable, name: str):
     """A local write. A full disk or a locked file is not a network problem: said as it is, and not retried."""
     try:
@@ -122,7 +139,7 @@ def download(url: str, destination: Path, *, sha256: str, size: int | None = Non
              cancel: threading.Event | None = None, attempts: int = 4, timeout: float = 30.0,
              sleep: Callable[[float], None] = time.sleep) -> Path:
     """`url` into `destination`, verified against `sha256` (and `size` when known). Returns `destination`."""
-    if not _allowed(url):
+    if not allowed_url(url):
         raise DownloadError("Syami downloads only over HTTPS.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_file():  # finished by an earlier run whose import was stopped

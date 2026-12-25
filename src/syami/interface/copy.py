@@ -162,6 +162,8 @@ MESSAGES = {
     "list_rescan_failed": "Nothing was planned: this needs every matching file, and Syami couldn't look through your folders for new ones ({reason}). Try again, or /scan.",
     "undo_not_possible": "{reason}",
     "tasks_locked": "Another Syami window is changing files at this moment, so nothing was done here. Say yes again when it has finished.",
+    "update_available": "A new version of Syami is available: v{new}. You are currently running v{now}. Run 'syami update' in a terminal to install it.",
+    "update_failed": "The last update was not installed, and Syami is as it was: {why}",
     "workspace_gone": "The workspace {name} was removed in another Syami window. This window now uses {now}.",
     "task_already_ran": "That approval was already used. Nothing ran twice.",
     "recovery_failed": "Syami couldn't check for interrupted file tasks (details in Syami's log). Nothing was changed; it checks again next start.",

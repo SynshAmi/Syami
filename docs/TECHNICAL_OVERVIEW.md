@@ -10,7 +10,7 @@ People remember files by fragments: "the notes about Kalman filters", "that invo
 
 The principles that shaped every decision:
 
-- **Local only.** No cloud, no account, no telemetry. The network is used only by explicit model-download commands.
+- **Local only.** No cloud, no account, no telemetry. The network is used by explicit download commands, and by the update check, which reads one small file from GitHub and can be turned off.
 - **Evidence over assumption.** Ranking constants, safety margins and model choices come from measured experiments (E-numbers), and each decision records its evidence.
 - **Deterministic where it matters.** Search planning, ranking, file-task planning and validation are plain code: the same input gives the same output. The language model is an optional reader of requests, never the authority.
 - **Safe failure.** A file change happens only after a preview and an explicit `yes`. It is journaled before it happens and can be undone. Anything uncertain is refused rather than guessed.
@@ -192,7 +192,7 @@ Key mechanisms:
 - **One-step installs** (`application/models/installer.py`): each piece comes from Syami's store, Ollama's store, the Hugging Face cache or a download, in that order. Ollama's file, named by its SHA-256, is hard-linked when the drive allows it (nothing in the store is ever written to), else copied. Pieces are independent: `InstallIncomplete` lists what was installed and why the rest wasn't.
 - **Downloads** (`infrastructure/models/download.py`): resumable, retried, certificates checked against `certifi` only (D-076), size and SHA-256 checked. The real cause of a failure is shown and logged (`failure_reason`), without local paths.
 - **Own copy and shared copy:** the store is where a model belongs. A complete copy of the pinned revision in the Hugging Face cache is supported as a fallback: it is only read, works the same and is shown as "ready" with its source, but Syami hasn't checked its hashes and another program can remove it. `setup.cmd` and `/models install search` add Syami's own copy and leave that one alone. Any other revision, or an incomplete one, counts as not installed.
-- **No implicit network:** the embedder and CLIP load with the hub offline. The only network use is explicit download commands that the user runs.
+- **No implicit network:** the embedder and CLIP load with the hub offline. Apart from the update check (one small file, nothing sent), the only network use is explicit download commands that the user runs.
 - **Privacy in logs** (D-023): no document text, queries, conversations, prompts or full private paths. Conversations and searches are never stored, in the terminal or the desktop window (decided again for the window on 2026-12-24). Result sets live in memory for the session only.
 
 ## 13. Technology choices and why

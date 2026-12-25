@@ -22,7 +22,7 @@ TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "fo
                    "remove_folder", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
 READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "hide_theme",
                    "restore_theme", "leave"})
-SLOW = frozenset({"themes"})
+SLOW = frozenset({"themes", "update"})
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."
 

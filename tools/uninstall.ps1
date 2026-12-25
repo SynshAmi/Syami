@@ -25,12 +25,12 @@ $AppsKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Syami Desktop'  
 # was interrupted can be run again.
 $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l6-v2', 'tools\__pycache__',
     'bin\syami.cmd', 'docs\SETUP.md', 'docs\USER_GUIDE.md', 'tools\setup_syami.py', 'tools\install_python.ps1',
-    'tools\install_desktop.ps1', 'tools\setup_desktop.py', 'install-desktop.cmd', 'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
+    'tools\install_desktop.ps1', 'tools\apply_update.ps1', 'tools\setup_desktop.py', 'install-desktop.cmd', 'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
     'QUERY_CAPABILITIES.md'
-$LastItems = 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
+$LastItems = '.update', 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
 $ProgramFolders = 'bin', 'docs', 'src', 'tools', 'models'  # removed only when empty
 $DataItems = 'syami.db*', 'lancedb*', 'models', 'downloads', 'logs', 'settings.json', 'settings.json.tmp',
-    'settings.lock', 'desktop.json', 'desktop.json.new', 'desktop-themes.json', 'desktop-themes.json.new', 'desktop-window',
+    'settings.lock', 'desktop.json', 'desktop.json.new', 'desktop-themes.json', 'desktop-themes.json.new', 'desktop-window', 'update-check.json', 'update-check.json.*.new',
     'index.lock', 'tasks.lock'
 
 function Say([string]$Text = '') { Write-Host $Text }
