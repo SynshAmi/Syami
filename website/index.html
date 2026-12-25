@@ -331,13 +331,14 @@
           <h3>Start Syami</h3>
           <div data-for="desktop">
           <p>Open the Start menu, type <b>Syami</b> and press Enter.</p>
-          <figure><a href="assets/shots/d-create.webp"><img src="assets/shots/d-create.webp" width="1385" height="760" loading="lazy" alt="“Which files should I look after?” with the name Hoard, the folder C:\Hoard, and the buttons Add another folder and Create workspace."></a><figcaption>Setting up the first workspace</figcaption></figure>
+          <figure><a href="assets/shots/d-create.webp"><img src="assets/shots/d-create.webp" width="1385" height="760" loading="lazy" alt="“Which files should I look after?” with the name Hoard, the folder C:\Hoard, its Downloads folder left out, and the button Create workspace."></a><figcaption>Setting up the first workspace</figcaption></figure>
           <ol>
             <li>Choose <b>Set up a workspace</b>, then <b>Choose a folder</b>. Pick one you know well.</li>
+            <li>To skip something inside it, choose <b>Leave out a folder</b>.</li>
             <li>Give it a name and choose <b>Create workspace</b>. Syami reads nothing before that.</li>
             <li>Type what you remember about a file in the search box. That’s it, you’re searching.</li>
           </ol>
-          <p>You can search while Syami is still reading. If you close the window before it’s done, it asks whether to finish in the background. Already use the command line? Your workspaces are there. Next, <a href="#learn">look around the app</a>.</p>
+          <p>You can search while Syami is still reading. If you close the window before it’s done, it asks: keep it open, finish in the background, or stop and go on from there next time. Already use the command line? Your workspaces are there. Next, <a href="#learn">look around the app</a>.</p>
           </div>
           <div data-for="cli">
           <p>Open a <b>new</b> PowerShell window and type:</p>
@@ -399,9 +400,9 @@
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">017792c00f10c0cce7774b745e7eb0ab7aa8a404abb65d8033eca937d193d2a0</code></p></div>
+        <p>The result should be <code class="hash" data-sha="desktop">80b6b191e80ec776198191bf16af8533bca842af23808311b25b9d810a3c109a</code></p></div>
         <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">d0407a5e2f0e20817625e954489299201507ee562a2f62f3fa0700773f839e2b</code></p></div>
+        <p>The result should be <code class="hash" data-sha="cli">1053333eac0c244f5570bc1e123b637f537bed5f1c65e2c097c8ca77edf3a4ba</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
