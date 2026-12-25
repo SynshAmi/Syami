@@ -4,18 +4,18 @@
    interface/onboarding.py: recheck them when those change. */
 (() => {
   const $ = id => document.getElementById(id);
-  const zip = document.querySelector('[data-download]').href, file = zip.split('/').pop();
+  const link = which => document.querySelector(`[data-download="${which}"]`).href, named = url => url.split('/').pop(), zip = link('cli'), file = named(zip), app = link('desktop');
   const see = (html, title = 'You should see') => `<div class="see"><span>${title}</span>${html}</div>`, lines = text => see(`<pre>${text}</pre>`);
   const STEPS = [
     ['Your PC', 'First, a quick look', 'Nothing fancy needed. If this sounds like your PC, we’re good to go.', 'look', 'lens', `
       <h3>Check your PC</h3>
       <dl class="needs"><div><dt>Windows</dt><dd>10 or 11, 64-bit</dd></div><div><dt>Memory</dt><dd>8 GB. No graphics card needed.</dd></div>
       <div><dt>Free disk space</dt><dd>About 12 GB. I take 1.4 GB, and I stop reading files when less than 10 GB is left.</dd></div>
-      <div><dt>Python 3.12</dt><dd>If you don’t have it, setup offers to install it.</dd></div><div><dt>Internet</dt><dd>Only to set up</dd></div></dl>
+      <div><dt>Python 3.12</dt><dd>If you don’t have it, setup offers to install it.</dd></div><div><dt>Internet</dt><dd>Only to set up and update</dd></div></dl>
       <p>Not sure? Open Windows <b>Settings</b>, then <b>System</b> and <b>About</b>.</p>`],
     ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
       <h3>Download Syami</h3>
-      <a class="btn" href="${zip}" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a>
+      <a class="btn" href="${zip}" target="_blank" rel="noopener noreferrer">Download Syami 1.1.0</a>
       <p>If you’re on the GitHub page instead, take the file with this exact name. You don’t want the ones called “Source code”.</p>
       ${see(`<pre>${file}</pre><p>in your Downloads folder</p>`)}`],
     ['Unzip', 'Pick me a home', 'Somewhere you won’t move it. If you do, just run setup again from the new place.', 'curious', 'folder', `
@@ -23,10 +23,10 @@
       <ol><li>Right-click the ZIP and choose <b>Properties</b>. If there’s an <b>Unblock</b> box, tick it. Choose <b>OK</b>.</li>
       <li>Right-click the ZIP again and choose <b>Extract All</b>.</li>
       <li>Choose <b>Browse</b>, pick <b>Documents</b>, then <b>Extract</b>.</li></ol>
-      ${see('<pre>Documents\\syami-1.0.0</pre><p>with <code>setup.cmd</code> inside. Windows may show it as just “setup”.</p>')}`],
+      ${see('<pre>Documents\\syami-1.1.0</pre><p>with <code>setup.cmd</code> inside. Windows may show it as just “setup”.</p>')}`],
     ['Run setup', 'Now wake me up', 'I check your PC, then fetch what I need. The second step is the slow one, so go and get a drink.', 'proud', null, `
       <h3>Run setup.cmd</h3>
-      <ol><li>Open the <code>syami-1.0.0</code> folder.</li><li>Double-click <code>setup.cmd</code>.</li>
+      <ol><li>Open the <code>syami-1.1.0</code> folder.</li><li>Double-click <code>setup.cmd</code>.</li>
       <li>If Windows asks whether to run it, choose <b>Run</b>.</li><li>Leave the window open. It downloads about 1.3 GB.</li></ol>
       ${lines('1. Checking this computer\n2. Syami\'s components\n  installing them (about 1.3 GB; this takes a few minutes the first time)')}`],
     ['Answer', 'I’ll ask a few things', 'Type the answer and press Enter. You might not get all of these. I skip what you already have.', 'look', 'page', `
@@ -50,13 +50,13 @@
       <p>Now type something you remember about a file, or <a href="#learn">learn the commands</a> with me.</p>`],
   ];
   // the Desktop app: the same steps, with what is different about them
-  const soon = '<p><b>The Desktop app isn’t out yet.</b> It comes with the next release, in the same ZIP as the command line. Version 1.0.0 doesn’t have it.</p>';
   const DESKTOP = STEPS.map(s => [...s]);
   DESKTOP[0][5] = DESKTOP[0][5].replace('<div><dt>Internet', '<div><dt>Microsoft Edge</dt><dd>Part of Windows. I use it to draw my window, and nothing else.</dd></div><div><dt>Internet');
-  DESKTOP[1] = ['Download', 'Not just yet', 'My window is built, but it hasn’t been released. Here’s how it will go.', 'look', 'folder', `
-      <h3>Download Syami</h3>${soon}
-      <a class="btn" href="https://github.com/SynshAmi/Syami/releases" target="_blank" rel="noopener noreferrer">See the releases</a>
-      <p>Don’t want to wait? Start with the command line. The Desktop app will find your workspaces when it arrives.</p>`];
+  DESKTOP[1] = ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
+      <h3>Download Syami Desktop</h3>
+      <a class="btn" href="${app}" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.1.0</a>
+      <p>If you’re on the GitHub page instead, take the file with this exact name. The one without “Desktop” is the command line.</p>
+      ${see(`<pre>${named(app)}</pre><p>in your Downloads folder</p>`)}`];
   DESKTOP[2] = ['Unzip', 'Open the box', 'Anywhere will do. You can throw the box away once I’ve moved in.', 'curious', 'folder', `
       <h3>Unzip it</h3>
       <ol><li>Right-click the ZIP and choose <b>Properties</b>. If there’s an <b>Unblock</b> box, tick it. Choose <b>OK</b>.</li>

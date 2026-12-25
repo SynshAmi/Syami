@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Syami: find files by what you remember about them</title>
-<meta name="description" content="Syami finds, sorts and moves the files on your Windows PC, by what you remember about them. It runs on your PC, works without a language model, and changes nothing until you say yes. Free and open source.">
+<meta name="description" content="Syami finds, sorts and moves the files on your Windows PC, by what you remember about them. It is a local-first conversational file-management assistant: you use natural language, and file operations stay deterministic, transparent and user-approved. Free and open source.">
 <meta name="theme-color" content="#0B0814">
 <meta property="og:title" content="Syami: find files by what you remember about them">
 <meta property="og:description" content="A small dragon that looks after your files. Free, open source, and it stays on your Windows PC.">
@@ -61,7 +61,7 @@
         <a class="btn" href="#download">Download for Windows</a>
         <a class="btn ghost" href="https://github.com/SynshAmi/Syami" target="_blank" rel="noopener noreferrer">View on GitHub</a>
       </div>
-      <p class="fine"><span>Free and open source. Version 1.0.0, 84 MB.</span> <span>Needs Python 3.12. Get it yourself, or let setup install it.</span> <a href="#setup">See the setup guide</a></p>
+      <p class="fine"><span>Free and open source. Version 1.1.0, 84 MB.</span> <span>Needs Python 3.12. Get it yourself, or let setup install it.</span> <a href="#setup">See the setup guide</a></p>
     </div>
   </div>
   <button class="nap" id="nap" type="button">Let Syami nap</button>
@@ -73,7 +73,7 @@
     <div class="vow">
       <svg viewBox="0 0 20 16" aria-hidden="true"><path fill="#0B0814" d="M1 1h18v11H1zM7 13h6v1H7zM5 14h10v1H5z"/><path fill="#EEE8FB" d="M3 3h14v7H3z"/><path fill="#C97F1B" d="M7 4h3v1h4v4H7z"/><path fill="#FFB143" d="M7 6h7v3H7z"/></svg>
       <h2>It stays on your computer</h2>
-      <p>Your files are read and searched right here on your PC. Nothing gets uploaded, there’s nothing to sign up for, and Syami doesn’t report back to anyone.</p>
+      <p>Your files are read and searched right here on your PC. Nothing gets uploaded, there’s nothing to sign up for, and Syami tells no one about you or your files.</p>
     </div>
     <div class="vow">
       <svg viewBox="0 0 20 16" aria-hidden="true"><path fill="#0B0814" d="M3 3h14v1h2v8h-2v1H3v-1H1V4h2z"/><path fill="#3B2870" d="M3 5h14v6H3z"/><path fill="#FFB143" d="M3 5h6v6H3z"/><path fill="#FFE9BF" d="M3 5h6v1H3z"/></svg>
@@ -93,6 +93,7 @@
     <div class="head">
       <div>
         <h2>What Syami does</h2>
+        <p>Syami is a local-first conversational file-management assistant that lets users find and organize files using natural language, while keeping file operations deterministic, transparent and user-approved.</p>
         <p>One Syami, two ways to use it: type to it in a terminal, or open it in its own window. Both look after the same workspaces, with the same search, history and undo.</p>
         <p data-for="cli">These are real screenshots of it in Windows Terminal, let loose on a folder of sample files.</p>
         <p data-for="desktop">These are real screenshots of its window, let loose on a folder of sample files.</p>
@@ -166,7 +167,7 @@
         <h3>Know where things stand</h3><p>Settings show whether your files are read, what search can do and how much space Syami takes.</p></li>
     </ul>
     </div>
-    <p class="also" data-for="cli">The last two need optional models, which you can add whenever you like. Everything else works from the start. The <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/QUERY_CAPABILITIES.md" target="_blank" rel="noopener noreferrer">capability guide</a> has the full list.</p>
+    <p class="also" data-for="cli">The last two need optional models, which you can add whenever you like. Everything else works from the start. The <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/QUERY_CAPABILITIES.md" target="_blank" rel="noopener noreferrer">capability guide</a> has the full list.</p>
   </div>
 </section>
 
@@ -192,8 +193,8 @@
     <h2>Ask the dragon</h2>
     <div class="qa" id="qa">
       <article><h3>Does anything leave my PC?</h3><div>
-        <p>No. I read and search everything on your machine, and the optional language model runs there too. There’s nothing to sign up for, and I don’t report back to anyone.</p>
-        <p>I only go online to get set up, or to fetch an optional model when you ask for one.</p></div></article>
+        <p>No. I read and search everything on your machine, and the optional language model runs there too. There’s nothing to sign up for.</p>
+        <p>I go online to get set up, to fetch an optional model or an update when you ask for it, and to see whether there’s a newer version of me. For that I read one small file on GitHub and say nothing about you or your files. You can turn it off: <code>syami update --off</code>, or in the Desktop app’s settings.</p></div></article>
       <article data-mood="annoyed"><h3>Can it move or delete something by itself?</h3><div>
         <p>No. I show the exact plan, and only your <b>yes</b> runs it. If a file changes in the meantime, that yes no longer counts and you get a fresh plan.</p>
         <p>I never overwrite a file, and I never delete for good: deletes go to the Recycle Bin.</p></div></article>
@@ -209,7 +210,7 @@
         <p>Keep about 12 GB of disk free. I take up 1.4 GB, and I stop reading new files when less than 10 GB is left.</p></div></article>
       <article data-mood="sleep"><h3>How long before I can search?</h3><div>
         <p>You can search straight away, and results grow as I read. A few hundred documents take minutes. Tens of thousands of files take hours, and your processor will be busy.</p>
-        <p>In the terminal I only work while I’m open. If you leave before I’m done, I ask: wait until your files are ready, or stop now and carry on next time. The Desktop app offers to finish in the background instead. <code>/pause</code> gives your PC a rest.</p></div></article>
+        <p>If you leave before I’m done, I ask whether to finish in the background, without a window. Then I stop by myself. <code>/pause</code> gives your PC a rest.</p></div></article>
       <article data-prop="page"><h3>Which files can it read?</h3><div>
         <p>144 kinds: PDF, Word, PowerPoint, Excel, OpenDocument, text, code, e-mail files, EPUB, notebooks and more, plus text in screenshots and scans.</p>
         <p>Anything else I find by name. Scanned PDFs are read up to page 50, and files that live only in OneDrive’s cloud are never downloaded.</p></div></article>
@@ -218,13 +219,13 @@
         <p>Before I start, you can leave out files or folders inside them, and change that later with <code>/exclusions</code>, or in the Desktop app’s settings. They stay on your disk; I just don’t read them.</p>
         <p>I always leave out Windows, programs, app data, keys, credentials and <code>.env</code> files, and by default clutter such as <code>node_modules</code>. I never decide that a dataset isn’t worth reading: that’s up to you.</p></div></article>
       <article><h3>Is there a normal app window?</h3><div>
-        <p>Yes, very nearly. The Desktop app is built and comes with the next release. Version 1.0.0 is the command line: you start me with <code>syami lockin</code> and write what you’re looking for.</p>
-        <p>They’re both me. Your workspaces, index, settings for searching, history and undo are shared, so you can switch or use the two side by side.</p></div></article>
+        <p>Yes, the Desktop app. It has its own download and installer, and lives in your Start menu. If you’d rather type, there’s the command line: start me with <code>syami lockin</code> and write what you’re looking for.</p>
+        <p>They’re both me. Your workspaces, index, settings for searching, history and undo are shared, so you can switch or use the two side by side. Keep both up to date if you have both.</p></div></article>
       <article data-mood="look"><h3>What can’t it do?</h3><div>
         <p>I organise files, I don’t change what’s inside them. So no editing, converting, zipping, e-mailing or uploading. Windows only, too.</p>
         <p>I’m still learning, and I get better as I go. If I miss something or puzzle you, <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">tell me about it</a>. That’s how I grow.</p></div></article>
       <article><h3>How do I get rid of it?</h3><div>
-        <p>Close me, then double-click <code>uninstall.cmd</code> in my folder. It shows what will go and waits for your <b>yes</b>.</p>
+        <p>Close me, then double-click <code>uninstall.cmd</code> in my folder, or find the Desktop app in Windows <b>Settings</b>, under <b>Apps</b>. It shows what will go and waits for your <b>yes</b>.</p>
         <p>It asks separately about my index, settings and models, in case you want them for later. Your own files stay as they are.</p></div></article>
     </div>
   </div>
@@ -236,7 +237,6 @@
       <div>
         <h2>Set up Syami on your computer</h2>
         <p>It’s mostly waiting for downloads. You don’t need to know your way around a terminal.</p>
-        <p class="soon" data-for="desktop"><b>The Desktop app isn’t out yet.</b> It’s built and comes with the next release. Version 1.0.0 is the command line only.</p>
       </div>
       <div class="switches">
       <div class="switch ui" role="group" aria-label="Command line or Desktop app" hidden><button type="button" data-ui-pick="cli">Command line</button><button type="button" data-ui-pick="desktop">Desktop app</button></div>
@@ -280,22 +280,22 @@
             <div><dt>Free disk space</dt><dd>About 12 GB. Syami takes 1.4 GB, and stops reading files when less than 10 GB is left.</dd></div>
             <div><dt>Python 3.12</dt><dd>Nothing to do. If it’s missing, setup offers to install it. Prefer to do it yourself? Get <a href="https://www.python.org/downloads/release/python-31210/" target="_blank" rel="noopener noreferrer">Python 3.12.10</a>, the 64-bit installer.</dd></div>
             <div data-for="desktop"><dt>Microsoft Edge</dt><dd>Part of Windows. Syami uses it to draw its window, and blocks it from the network.</dd></div>
-            <div><dt>Internet</dt><dd>Only to set up. After that, Syami works offline.</dd></div>
+            <div><dt>Internet</dt><dd>Only to set up and update. Everything else works offline.</dd></div>
           </dl>
         </section>
 
         <section id="s-download">
           <h3>Download and unzip</h3>
           <div data-for="cli">
-          <p><a class="btn" data-download href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a> <span class="beside"><code>Syami-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami 1.1.0</a> <span class="beside"><code>Syami-v1.1.0-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick a place to keep it, such as <code>Documents</code>.</li>
           </ol>
-          <p>You get a folder called <code>syami-1.0.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
+          <p>You get a folder called <code>syami-1.1.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
           </div>
           <div data-for="desktop">
-          <p>The Desktop app will come in the same ZIP as the command line. Until then there is nothing to download for it here: <a href="https://github.com/SynshAmi/Syami/releases" target="_blank" rel="noopener noreferrer">the releases page</a> shows when it’s out.</p>
+          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-Desktop-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.1.0</a> <span class="beside"><code>Syami-Desktop-v1.1.0-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
@@ -364,6 +364,8 @@
           <div><dt>Setup can’t find or install Python 3.12</dt><dd>Install it yourself: open <a href="https://www.python.org/downloads/release/python-31210/" target="_blank" rel="noopener noreferrer">Python 3.12.10</a>, choose “Windows installer (64-bit)” and tick <b>Add python.exe to PATH</b>. Newer versions, like 3.13, won’t do. Then run <code>setup.cmd</code> again.</dd></div>
           <div><dt>Setup stopped halfway</dt><dd>It’s usually the network. Run <code>setup.cmd</code> again and it carries on. The details are in <code>setup.log</code>, in the same folder.</dd></div>
           <div><dt>“syami” is not recognised</dt><dd>Open a new terminal. Still nothing? Run <code>setup.cmd</code> again and type yes to “Add it?”. Double-clicking <code>syami.cmd</code> always works.</dd></div>
+          <div><dt>The Desktop installer stopped</dt><dd>It says why. Choose <b>Try again</b>, or double-click <code>install-desktop.cmd</code> again: it carries on where it stopped.</dd></div>
+          <div><dt>An update didn’t work</dt><dd>The version you had is still there. Close every Syami window and try again. “Update check unavailable” means GitHub couldn’t be reached; Syami works as usual.</dd></div>
           <div><dt>Not enough space</dt><dd>Setup needs about 3 GB free on the drive with the Syami folder.</dd></div>
           <div><dt>A search finds nothing</dt><dd>Syami may still be reading. Check <code>/status</code> and leave it open until all files are ready.</dd></div>
           <div><dt>“Limited search” or “not set up”</dt><dd>The search model is missing. Run <code>setup.cmd</code> again. Names, words and dates still work meanwhile.</dd></div>
@@ -373,7 +375,7 @@
         </dl>
         <p>To check the whole installation, open PowerShell in the Syami folder and run this. It changes nothing.</p>
         <pre class="cmd"><code>.\setup.cmd --check</code></pre>
-        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/docs/SETUP.md#8-troubleshooting" target="_blank" rel="noopener noreferrer">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
+        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/SETUP.md#8-troubleshooting" target="_blank" rel="noopener noreferrer">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
       </details>
       <details id="s-models">
         <summary>Add the optional extras</summary>
@@ -396,13 +398,20 @@
       <details id="s-verify">
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
-        <pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash">bd742a9bf7c979401a5fb14dd3e42676ea4591018dc643ff29d6e3120335256d</code></p>
+        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.1.0-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="cli">064df6dcdd4f500de5ef388ff11dce73d01f7af73cff38f612786890b81d2f38</code></p></div>
+        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.1.0-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="desktop">45856e021601f04582a133b7ed4b277a8d34b610ac77272d557be151f2d3c52f</code></p></div>
+        <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
         <summary>Update or remove Syami</summary>
-        <p><b>To update,</b> unzip the new version into a new folder, run its <code>setup.cmd</code> and type yes for the command. Start it once, then delete the old folder. Your folders and history carry over.</p>
-        <p><b>To remove Syami,</b> close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
+        <div data-for="cli"><p><b>To update,</b> type this in a terminal, after leaving Syami. It installs the newest version in place. Your workspaces, history, settings and models stay.</p>
+        <pre class="cmd"><code>syami update</code></pre></div>
+        <p data-for="desktop"><b>To update,</b> choose <b>Update now</b> when Syami tells you about a new version, or look for one in its settings. Syami closes, updates and opens again by itself. Your workspaces, history, settings and models stay.</p>
+        <p>If anything goes wrong, the version you had is put back.</p>
+        <p data-for="cli"><b>Coming from version 1.0.0?</b> It can’t update itself yet, so once more by hand: unzip the new version into a new folder, run its <code>setup.cmd</code> and type yes for the command. Start it once, then delete the old folder.</p>
+        <p><b>To remove Syami,</b> close it, open its folder and double-click <code>uninstall.cmd</code>. For the Desktop app, open Windows <b>Settings</b>, then <b>Apps</b>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
           <div><dt>Delete this data too?</dt><dd><b>yes</b> also removes its index, settings, downloaded models and task history, so <code>/undo</code> can no longer reverse earlier changes. Press <b>Enter</b> to keep them for next time.</dd></div>
@@ -557,7 +566,7 @@
             <summary><strong>Settings and status</strong><span>Look under the hood</span></summary>
             <figure><a href="assets/shots/d-status.webp"><img src="assets/shots/d-status.webp" width="1385" height="760" loading="lazy" alt="The status section of the settings: indexing up to date, what search can do, and the storage used."></a></figure>
             <dl>
-              <div><dt>What it is</dt><dd>Colours, folders, what to leave out, and a status page.</dd></div>
+              <div><dt>What it is</dt><dd>Colours, folders, what to leave out, updates, and a status page.</dd></div>
               <div><dt>What you can do</dt><dd>See whether your files are read, what search can do, and the space used. A technical report is there if something is wrong.</dd></div>
               <div><dt>Good to know</dt><dd>The optional language and picture models are shared with the terminal. Type <code>/models</code> in the chat to see them.</dd></div>
             </dl>
@@ -1004,8 +1013,8 @@ R1 · Hoard · 3 matches
         </section>
       </div>
     </div>
-    <p class="also" data-for="desktop">The screenshots are of the Desktop app on its way to the next release, with a folder of invented files.</p>
-    <p class="also" data-for="cli">The examples are real answers from Syami 1.0.0, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">user guide</a> goes deeper.</p>
+    <p class="also" data-for="desktop">The screenshots are of the Desktop app shortly before version 1.1.0, with a folder of invented files.</p>
+    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">user guide</a> goes deeper.</p>
   </div>
 </section>
 
@@ -1019,15 +1028,15 @@ R1 · Hoard · 3 matches
     <div class="picks">
       <div>
         <h3>Command line</h3>
-        <p>Version 1.0.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
-        <a class="btn dark" data-download href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
+        <p>Version 1.1.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
+        <a class="btn dark" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
         <a class="plain" href="#setup" data-ui-go="cli">How to set it up</a>
       </div>
       <div>
         <h3>Desktop app</h3>
-        <p>Coming with the next release, in the same download. It will use the workspaces you already have.</p>
-        <a class="btn line" href="https://github.com/SynshAmi/Syami/releases" target="_blank" rel="noopener noreferrer">Watch for the release</a>
-        <a class="plain" href="#learn" data-ui-go="desktop">Look around it now</a>
+        <p>Version 1.1.0, with its own installer. It uses the same workspaces as the command line, if you have both.</p>
+        <a class="btn dark" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-Desktop-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
+        <a class="plain" href="#setup" data-ui-go="desktop">How to set it up</a>
       </div>
     </div>
     <button class="pet" id="end-pet" type="button" aria-label="Syami the dragon"></button>
@@ -1037,10 +1046,10 @@ R1 · Hoard · 3 matches
 
 <footer class="foot">
   <div class="wrap">
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">User guide</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/RELEASE_NOTES.md" target="_blank" rel="noopener noreferrer">Release notes</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">User guide</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/RELEASE_NOTES.md" target="_blank" rel="noopener noreferrer">Release notes</a>
     <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">Report a problem</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.0.0/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
     <button type="button" id="replay">Watch the arrival again</button>
   </div>
 </footer>

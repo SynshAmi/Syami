@@ -27,19 +27,19 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; �
 | `js/learn.js` | Explore Syami: the guided lessons (`LESSONS`) and one topic at a time. The commands themselves are in `index.html`, once; a lesson names the entry it shows |
 | `js/site.js` | The arrival, naps, questions, copy buttons, navigation |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
-| `assets/shots/` | Unedited captures on a disposable folder of invented files: Syami 0.1.0 in Windows Terminal (window edge cropped), and `d-*.webp`, the Desktop app's own page at 1385 x 760, before its first release |
+| `assets/shots/` | Unedited captures on a disposable folder of invented files: Syami 0.1.0 in Windows Terminal (window edge cropped), and `d-*.webp`, the Desktop app's own page at 1385 x 760, shortly before 1.1.0 |
 
 ## When a new version is released
 
-The text, links, sizes and SHA-256 are for the **v1.0.0** ZIP published on 2026-12-24, which replaced the first one under the same version number. A push to `master` publishes the site at once: push new text only together with the ZIP that does what it says, and with that ZIP's checksum.
+The text, links, sizes and checksums are for **v1.1.0**, which is not published yet. A push to `master` publishes the site at once, so **publish the GitHub release first** (docs/DEVELOPMENT.md, "Publish"): until then the download links lead nowhere.
+
+The two checksums (`data-sha` in `index.html`) must be those of the files uploaded; they are in `dist\v1.1.0\syami-release.json`.
 
 Still to recapture: `find.webp`, `pictures-dates.webp` and `preview.webp` show the first v1.0.0's "+ N weaker" and "not shown" lines.
 
-The Desktop app is in no release yet, and the page says so. When a ZIP contains it, change in `index.html` every `data-for="desktop"` text that says it isn't out (search for “isn’t out” and “next release”), the Download section and the question about an app window; in `js/setup.js` the `DESKTOP` download card; and give the first step the real download link.
-
 For a later version, update in `index.html`:
 
-- the version number, ZIP size, SHA-256 and every link with a version in it;
+- the version number, ZIP sizes, both SHA-256 and every link with a version in it;
 - the version, file and folder names in `js/setup.js`, and the lines it quotes from setup and the first start;
 - sizes and requirements, against `docs/SETUP.md`, and the uninstall text, against `tools/uninstall.ps1`;
 - the commands and their output in “Explore Syami”: each example is real output from a disposable folder, shortened;
