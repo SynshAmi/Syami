@@ -1,7 +1,8 @@
 /* Syami the dragon, on one pixel grid.
    The artwork is the app's own start-up dragon (src/syami/interface/mascot/art.txt), cut into parts. Every part is
    transformed inside a low-resolution canvas and only the finished frame is enlarged, so pixels stay square and even
-   whatever the pose. Usage: const d = SyamiDragon(button, {state}); d.set('sleep'); d.react('happy'); d.prop('lens'). */
+   whatever the pose. Usage: const d = SyamiDragon(button, {state}); d.set('sleep'); d.react('happy'); d.prop('lens').
+   It can be picked up and carried; let go anywhere, it flies back to its place, as in the app. */
 (() => {
   const W = 268, H = 236, OX = 32, OY = 30;              // frame size and where the 203x200 artwork sits in it
   const PARTS = ['tail', 'lw', 'rw', 'body', 'head', 'flame', 'sparks', 'closed', 'happy', 'half'];
@@ -20,6 +21,7 @@
     happy: { hy: -2, wing: 18, eyes: 'happy', hop: 1, sparks: 1, flame: 1.25 },
     proud: { head: -3, hy: -4, wing: 24, wingScale: 1.12, flame: 1.5, eyes: 'happy' },
     annoyed: { eyes: 'half', shake: 1, flame: .7 },
+    held: { head: -6, hy: 2, wing: 14, flame: 1.1, flap: .3, shadow: 0 },
     fly: { wing: 0, wingScale: 1.42, flap: 1, shadow: 0, y: -8, flame: 1.15 },
   };
   const LABELS = { sleep: 'Syami the dragon, asleep. Wake it.', annoyed: 'Syami the dragon, mildly annoyed' };
@@ -36,12 +38,12 @@
   let pointer = null;
   addEventListener('pointermove', e => { if (e.pointerType !== 'touch') pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 
-  window.SyamiDragon = function (el, { state = 'idle', onclick, interactive = true } = {}) {
+  window.SyamiDragon = function (el, { state = 'idle', onclick, interactive = true, bubble, oncarry } = {}) {
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H; cv.setAttribute('aria-hidden', 'true');
     el.classList.add('dragon'); el.replaceChildren(cv);
     const ctx = cv.getContext('2d');
-    let base = state, now = state, timer = 0, pokes = [], since = 0, blinkAt = 2500, held = null, seen = true, tilt = 0;
+    let base = state, now = state, timer = 0, pokes = [], since = 0, blinkAt = 2500, held = null, seen = true, tilt = 0, air = null, lean = 0;
     const p = { ...REST, ...POSES[state] };              // the pose as currently drawn
     const seed = Math.random() * 9;
 
@@ -63,6 +65,7 @@
     }
     function frame(t) {
       if (!sheet.naturalWidth) return;
+      if (air) { tilt += (lean - tilt) * .25; lean *= .8; }
       const target = { ...REST, ...POSES[now] }, s = t / 1000 + seed, still = calm.matches, ease = still ? 1 : .2;
       for (const k of ['head', 'hx', 'hy', 'wing', 'wingScale', 'tail', 'y', 'squash', 'flame', 'flap', 'shadow']) p[k] += (target[k] - p[k]) * ease;
       const asleep = now === 'sleep', age = t - since;
@@ -120,13 +123,61 @@
     };
     const api = {
       el, frame, scale: 1,
-      get state() { return base; }, get visible() { return seen; },
-      set(name) { clearTimeout(timer); base = name; show(name); },
-      react(name, ms = 1100) { clearTimeout(timer); now = ''; show(name); timer = setTimeout(() => show(base), ms); },
+      get state() { return base; }, get visible() { return seen || !!air; },
+      set(name) { clearTimeout(timer); base = name; if (!air) show(name); },
+      react(name, ms = 1100) { if (air) return; clearTimeout(timer); now = ''; show(name); timer = setTimeout(() => show(base), ms); },
       prop(name) { held = name in PROPS ? name : null; if (calm.matches) ready.then(() => frame(performance.now())); },
       tilt(rad) { tilt = rad; },
     };
+
+    // Carried by the pointer. The drawing leaves the button for a layer above the page, so no section cuts it off and
+    // nothing around it moves; the words beside it wait until it has landed.
+    let grip = null, carried = false, at = null;
+    const place = (x, y) => { at = { x, y }; air.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`; };
+    const words = () => bubble || el.parentNode.querySelector('.bubble');
+    function lift() {
+      clearTimeout(timer); air = document.createElement('div'); air.className = 'dragon aloft'; air.append(cv); document.body.append(air);
+      el.classList.add('loose'); show('held'); const w = words(); if (w) w.classList.add('hush'); if (oncarry) oncarry(true);
+    }
+    function land() {
+      el.append(cv); air.remove(); air = null; tilt = lean = 0; el.classList.remove('loose'); show(base); if (base === 'idle') api.react('happy', 800);
+      const w = words(); if (w) { w.classList.remove('hush', 'pop'); void w.offsetWidth; w.classList.add('pop'); } if (oncarry) oncarry(false);
+    }
+    function release() {
+      const flew = grip && grip.moved; grip = null; if (!flew) return;
+      carried = true; setTimeout(() => { carried = false; });                // the click that ends a flight is not a poke
+      if (calm.matches) return land();
+      const { x, y } = at, seat = el.getBoundingClientRect(), far = Math.hypot(seat.left - x, seat.top - y), ms = Math.min(900, 320 + far * .7), start = performance.now();
+      show('fly');
+      (function step(t) {
+        const k = Math.min(1, Math.max(0, (t - start) / ms)), e = k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, r = el.getBoundingClientRect();
+        if (k === 1) return land();
+        const nx = x + (r.left - x) * e; lean = Math.max(-.3, Math.min(.3, (nx - at.x) * .015));
+        place(nx, y + (r.top - y) * e - Math.sin(k * Math.PI) * Math.min(60, far * .2)); requestAnimationFrame(step);
+      })(start);
+    }
+    if (interactive) {
+      el.addEventListener('pointerdown', e => {
+        if (e.button || !e.isPrimary || air || document.documentElement.classList.contains('intro')) return;
+        const r = el.getBoundingClientRect(); grip = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, t: e.timeStamp, last: e.clientX };
+        el.setPointerCapture(e.pointerId);                                   // heard outside the window too
+      });
+      el.addEventListener('pointermove', e => {
+        if (!grip || !e.isPrimary) return; const x = e.clientX - grip.x, y = e.clientY - grip.y;
+        if (!grip.moved) {
+          if (Math.hypot(x, y) < 5) return;
+          if (e.pointerType === 'touch' && e.timeStamp - grip.t < 150 && Math.abs(y) > Math.abs(x)) { grip = null; return; }   // a quick swipe up or down scrolls the page
+          grip.moved = true; lift();
+        }
+        lean = Math.max(-.35, Math.min(.35, lean + (e.clientX - grip.last) * .012)); grip.last = e.clientX;
+        place(Math.max(0, Math.min(innerWidth, e.clientX)) - grip.dx, Math.max(0, Math.min(innerHeight, e.clientY)) - grip.dy);
+      });
+      el.addEventListener('touchmove', e => { if (grip && grip.moved && e.cancelable) e.preventDefault(); }, { passive: false });   // the page stays put
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(end, release);
+      addEventListener('blur', release);
+    }
     if (interactive) el.addEventListener('click', () => {
+      if (carried || air) return;
       if (onclick && onclick(api) === false) return;
       if (base === 'sleep') { api.set('idle'); api.react('happy', 1000); return; }
       const n = Date.now(); pokes = pokes.filter(q => n - q < 2500).concat(n);

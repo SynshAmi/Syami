@@ -17,15 +17,15 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; â
 | File | Holds |
 |---|---|
 | `index.html` | All text: hero, promises, tour gallery, questions, setup guide, commands |
-| `js/choice.js` | Command line or Desktop app: one remembered choice for the page. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
+| `js/choice.js` | Desktop app or Command line: one remembered choice for the page; it starts on the Desktop app. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
 | `css/site.css` | Colours and type (`:root`), layout, breakpoints |
-| `js/dragon.js` | The dragon: poses, gaze, props. `SyamiDragon(button)` gives `set`, `react`, `prop` |
+| `js/dragon.js` | The dragon: poses, gaze, props. `SyamiDragon(button)` gives `set`, `react`, `prop`. It can be picked up, and flies back |
 | `js/den.js` | The cave and the hoard, relit by one number |
 | `js/tour.js` | The guided tour: what Syami says and which part of a screenshot it points at |
 | `js/try.js` | The simulation and its 12 made-up files |
 | `js/setup.js` | The guided setup: one card and one line from Syami per step. The written version is in `index.html` |
 | `js/learn.js` | Explore Syami: the guided lessons (`LESSONS`) and one topic at a time. The commands themselves are in `index.html`, once; a lesson names the entry it shows |
-| `js/site.js` | The arrival, naps, questions, copy buttons, navigation |
+| `js/site.js` | The arrival, naps, questions, copy buttons, arrow keys for Back and Next, navigation |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
 | `assets/shots/` | Unedited captures on a folder of invented files: Syami in Windows Terminal (window edge cropped; from the final 1.0.0, except `first-run` and `photos`, which are from 0.1.0 and look the same today), and `d-*.webp`, the Desktop app's own page at 1385 x 760 |
 

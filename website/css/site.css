@@ -28,7 +28,7 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .wrap{width:min(100% - 2*max(20px,4.5vw),1200px);margin-inline:auto}
 .sr,.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip:focus{position:fixed;z-index:99;left:16px;top:12px;background:var(--gold);color:var(--ink);padding:12px 18px;font-weight:700}
-.head{display:flex;justify-content:space-between;align-items:end;gap:28px 60px;flex-wrap:wrap}.head p{margin-top:16px;max-width:56ch;font-size:19px;line-height:1.55;color:var(--soft)}
+.head{display:flex;justify-content:space-between;align-items:end;gap:28px 60px;flex-wrap:wrap}.setup .head{align-items:start}.head p{margin-top:16px;max-width:56ch;font-size:19px;line-height:1.55;color:var(--soft)}
 
 /* Buttons are cut from the same pixels as the hoard: a lit top-left edge and a shaded bottom-right one. */
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;border:0;font:700 17px/1.2 var(--body);text-decoration:none;color:var(--ink);background:var(--gold);box-shadow:inset 4px 4px 0 var(--cream),inset -4px -4px 0 var(--ember);transition:background .15s,translate .12s var(--out)}
@@ -42,6 +42,9 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 
 .dragon{display:block;flex:none;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent}
 .dragon canvas{image-rendering:pixelated;pointer-events:none}.dragon:focus-visible{outline-offset:-8px}
+/* The dragon can be picked up (js/dragon.js): in the air it is drawn above the page, and its button keeps its place. */
+.pet{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.pet.loose{cursor:grabbing}
+.aloft{position:fixed;z-index:30;left:0;top:0;pointer-events:none}.bubble.hush{visibility:hidden}
 
 /* Speech bubble: stepped corners and a stepped tail, all one colour. --tail is where the tail leaves the bubble. */
 .bubble{--fill:var(--mist);position:relative;background:var(--fill);color:var(--ink);padding:18px 22px;box-shadow:0 -5px 0 var(--fill),0 5px 0 var(--fill),-5px 0 0 var(--fill),5px 0 0 var(--fill),inset 0 -6px 0 #CFC2EE}

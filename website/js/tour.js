@@ -102,7 +102,6 @@
   next.onclick = () => { if (at === BEATS.length - 1) { $('try').scrollIntoView(); const i = document.querySelector('.entry input'); if (i) i.focus({ preventScroll: true }); } else show(at + 1); };
   back.onclick = () => show(at - 1);
   $('stops').onclick = e => { const b = e.target.closest('button'); if (b) show(BEATS.findIndex(x => x.stop === +b.dataset.stop)); };
-  stage.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); show(at + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1); } });
   function mode(free) { stage.hidden = free; gallery.hidden = !free; for (const b of modes.children) b.setAttribute('aria-pressed', String((b.dataset.mode === 'free') === free)); if (!free) place(); }
   modes.onclick = e => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode === 'free'); };
   modes.hidden = false; load(SyamiChoice.now); mode(false); SyamiChoice.heard(load); new ResizeObserver(place).observe(screen);

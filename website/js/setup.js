@@ -101,8 +101,8 @@
     bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop'); pet.prop(prop); pet.react(mood, 1800);
     const top = walk.getBoundingClientRect().top; if (top < 80) scrollBy({ top: top - 90 });   // a new step starts at its top
   }
-  next.onclick = () => { show(at + 1); if (next.disabled) back.focus({ preventScroll: true }); };
-  back.onclick = () => { show(at - 1); if (back.disabled) next.focus({ preventScroll: true }); };
+  next.onclick = () => { const held = document.activeElement === next; show(at + 1); if (held && next.disabled) back.focus({ preventScroll: true }); };
+  back.onclick = () => { const held = document.activeElement === back; show(at - 1); if (held && back.disabled) next.focus({ preventScroll: true }); };
   $('step-stops').onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.step); };
   function mode(free) { walk.hidden = free; written.hidden = !free; for (const b of modes.children) b.setAttribute('aria-pressed', String((b.dataset.mode === 'free') === free)); }
   modes.onclick = e => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode === 'free'); };

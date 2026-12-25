@@ -50,7 +50,7 @@
     const top = lesson.getBoundingClientRect().top; if (top < 80) scrollBy({ top: top - 90 });
   }
   next.onclick = () => { if (at === LESSONS.length - 1) { mode(true); topics.find(a => a.offsetParent).focus({ preventScroll: true }); $('learn').scrollIntoView(); } else show(at + 1); };
-  back.onclick = () => { show(at - 1); if (back.disabled) next.focus({ preventScroll: true }); };
+  back.onclick = () => { const held = document.activeElement === back; show(at - 1); if (held && back.disabled) next.focus({ preventScroll: true }); };
   strip.onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.lesson); };
 
   // --- on your own: one topic at a time

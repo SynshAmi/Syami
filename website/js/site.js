@@ -5,7 +5,7 @@
 
   // --- hero ---------------------------------------------------------------------------------------------------
   const hero = $('top'), petEl = $('pet'), bubble = $('hero-bubble'), nap = $('nap');
-  const pet = SyamiDragon(petEl, { onclick: d => { poke(); if (d.state === 'sleep') { wake(); return false; } } });
+  const pet = SyamiDragon(petEl, { bubble, oncarry: up => { clearTimeout(hush); if (!up && !bubble.hidden && !arriving) hush = setTimeout(() => { bubble.hidden = true; }, 4200); }, onclick: d => { poke(); if (d.state === 'sleep') { wake(); return false; } } });
   const den = SyamiDen($('den'), $('den-front'), () => { const s = document.querySelector('.seat'); return { x: s.offsetLeft, y: s.offsetTop, scale: pet.scale }; });
   let hush = 0, doze = 0, arriving = false;
   function speak(text, ms = 4200) {
@@ -14,7 +14,7 @@
     bubble.style.left = left + 'px'; bubble.style.top = Math.max(76, top - bubble.offsetHeight - 24) + 'px'; bubble.style.setProperty('--tail', Math.max(16, Math.min(w - 46, head - left - 8)) + 'px');
     if (ms) hush = setTimeout(() => { bubble.hidden = true; }, ms);
   }
-  const LINES = ['Careful, that’s a filing system.', 'Yes, I remember where you put it.', 'I don’t touch a thing until you say yes.', 'Four thousand files and you named them all “final”.', 'I live in a terminal. A window is on its way. Same dragon.'];
+  const LINES = ['Careful, that’s a filing system.', 'Yes, I remember where you put it.', 'I don’t touch a thing until you say yes.', 'Four thousand files and you named them all “final”.', 'I live in a window, and in a terminal. Same dragon.'];
   let line = 0;
   function poke() { stir(); if (pet.state !== 'sleep' && !arriving) speak(LINES[line++ % LINES.length]); }
   function sleep(byHand) { bubble.hidden = true; pet.set('sleep'); den.light(0, 1500); nap.textContent = 'Wake Syami'; clearTimeout(doze); if (byHand) $('say').textContent = 'Syami is asleep.'; }
@@ -103,6 +103,18 @@
   all('.gallery a, .steps figure a, .card figure a').forEach(a => a.addEventListener('click', e => { if (!viewer.showModal || e.ctrlKey || e.metaKey) return; e.preventDefault(); const from = a.querySelector('img'), to = viewer.querySelector('img'); to.src = from.src; to.alt = from.alt; viewer.querySelector('p').textContent = from.alt; viewer.showModal(); }));
   viewer.addEventListener('click', e => { if (e.target === viewer) viewer.close(); });
   all('[data-download]').forEach(a => a.addEventListener('click', () => { $('say').textContent = 'The download is starting.'; }));
+
+  // --- arrow keys: Back and Next of the guided part in the middle of the screen ------------------------------------
+  const guided = [['stage', 'tour'], ['walk', 'step'], ['lesson', 'lesson']].map(([stage, name]) => ({ stage: $(stage), ArrowLeft: $(name + '-back'), ArrowRight: $(name + '-next') }));
+  for (const g of guided) { g.ArrowLeft.setAttribute('aria-keyshortcuts', 'ArrowLeft'); g.ArrowRight.setAttribute('aria-keyshortcuts', 'ArrowRight'); }
+  const ownArrows = el => el.closest('input,textarea,select,[contenteditable],dialog') || (el !== document.body && el !== html && el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX));
+  addEventListener('keydown', e => {
+    if (!/^Arrow(Left|Right)$/.test(e.key) || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || arriving || viewer.open || ownArrows(e.target)) return;
+    const seen = g => { const r = g.stage.getBoundingClientRect(); return Math.min(r.bottom, innerHeight * .75) - Math.max(r.top, innerHeight * .25); };
+    const here = guided.reduce((a, b) => seen(b) > seen(a) ? b : a), button = here[e.key];
+    if (here.stage.hidden || seen(here) <= 0 || button.disabled || !/^(Next|Back)$/.test(button.textContent)) return;   // the last step's button leads elsewhere
+    e.preventDefault(); button.click();
+  });
 
   // --- navigation -------------------------------------------------------------------------------------------------
   const nav = document.querySelector('.nav'), menu = nav.querySelector('.menu'), links = $('links');

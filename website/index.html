@@ -94,12 +94,12 @@
       <div>
         <h2>What Syami does</h2>
         <p>Syami is a local-first conversational file-management assistant that lets users find and organize files using natural language, while keeping file operations deterministic, transparent and user-approved.</p>
-        <p>One Syami, two ways to use it: type to it in a terminal, or open it in its own window. Both look after the same workspaces, with the same search, history and undo.</p>
-        <p data-for="cli">These are real screenshots of it in Windows Terminal, let loose on a folder of sample files.</p>
+        <p>One Syami, two ways to use it: open it in its own window, or type to it in a terminal. Both look after the same workspaces, with the same search, history and undo.</p>
         <p data-for="desktop">These are real screenshots of its window, let loose on a folder of sample files.</p>
+        <p data-for="cli">These are real screenshots of it in Windows Terminal, let loose on a folder of sample files.</p>
       </div>
       <div class="switches">
-        <div class="switch ui" role="group" aria-label="Command line or Desktop app" hidden><button type="button" data-ui-pick="cli">Command line</button><button type="button" data-ui-pick="desktop">Desktop app</button></div>
+        <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
         <div class="switch" id="tour-mode" role="group" aria-label="How to look around" hidden>
           <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
           <button type="button" data-mode="free" aria-pressed="false">I’ll look around</button>
@@ -122,6 +122,26 @@
     </div>
 
     <div id="gallery">
+    <ul class="gallery" data-for="desktop">
+      <li><a href="assets/shots/d-home.webp"><img src="assets/shots/d-home.webp" width="1385" height="760" loading="lazy" alt="Syami’s home in the Desktop app: the dragon on its hoard of folders in a moonlit cave, and a button for the workspace Hoard with 30 files."></a>
+        <h3>It opens at home</h3><p>Choose a workspace to enter it. Each one keeps its own folders, and you can switch whenever you like.</p></li>
+      <li><a href="assets/shots/d-overview.webp"><img src="assets/shots/d-overview.webp" width="1385" height="760" loading="lazy" alt="The overview of the workspace Hoard: a search box, 30 files, a chart of file types, and groups of files with similar text."></a>
+        <h3>See what you have</h3><p>The overview counts your files by type. Choose a type to list its files.</p></li>
+      <li><a href="assets/shots/d-search.webp"><img src="assets/shots/d-search.webp" width="1385" height="760" loading="lazy" alt="Searching for “how the drone works out where it is” finds a report and a Python file, with the best passage quoted above the list."></a>
+        <h3>Find by what it was about</h3><p>Describe the file. The best match shows the passage that fits, and every search opens in its own tab.</p></li>
+      <li><a href="assets/shots/d-folders.webp"><img src="assets/shots/d-folders.webp" width="1385" height="760" loading="lazy" alt="The folder Hoard shown as a tree: College, Downloads, Home and Notes, with Home and Recipes unfolded."></a>
+        <h3>Walk through your folders</h3><p>Folders inside folders, as they are on your disk. Filter by name, extension or path.</p></li>
+      <li><a href="assets/shots/d-attach.webp"><img src="assets/shots/d-attach.webp" width="1385" height="760" loading="lazy" alt="A search result attached to the chat box, with the request “move this to Archive” typed below it."></a>
+        <h3>Say which files you mean</h3><p>Attach a file, a selection or a whole list to the chat, then write what to do with it.</p></li>
+      <li><a href="assets/shots/d-preview.webp"><img src="assets/shots/d-preview.webp" width="1385" height="760" loading="lazy" alt="The preview “Move 1 item to Archive” lists two steps with full paths, and two buttons: Yes, move, and No, change nothing."></a>
+        <h3>See the plan first</h3><p>Every step with its full path. Nothing has moved yet, and only the Yes button starts it.</p></li>
+      <li><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History and undo lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a>
+        <h3>Go back on it</h3><p>History lists what Syami changed in the last 30 days. Undo shows a preview, too.</p></li>
+      <li><a href="assets/shots/d-themes.webp"><img src="assets/shots/d-themes.webp" width="1385" height="760" loading="lazy" alt="Four groups of files with similar text on the overview, each with its five files."></a>
+        <h3>Files that belong together</h3><p>Syami groups files whose text is alike. It’s a guess and moves nothing. Hide the ones you don’t need.</p></li>
+      <li><a href="assets/shots/d-status.webp"><img src="assets/shots/d-status.webp" width="1385" height="760" loading="lazy" alt="The status section of the settings: indexing up to date, what search can do, and the storage used."></a>
+        <h3>Know where things stand</h3><p>Settings show whether your files are read, what search can do and how much space Syami takes.</p></li>
+    </ul>
     <ul class="gallery" data-for="cli">
       <li><a href="assets/shots/start.webp"><img src="assets/shots/start.webp" width="1385" height="760" loading="lazy" alt="Syami’s start screen in Windows Terminal: the purple dragon, a greeting, and the workspace Hoard with 30 files ready to search."></a>
         <h3>One line to type on</h3><p>Start it with <code>syami lockin</code>. It greets you, names the folders it looks after and says whether they are ready.</p></li>
@@ -146,26 +166,6 @@
       <li><a href="assets/shots/language.webp"><img src="assets/shots/language.webp" width="1385" height="760" loading="lazy" alt="With the language model ready, Syami answers “what is a haiku?” and reads a Hinglish request as “sort C:\Hoard\Downloads by type”, then shows the preview and asks for yes or no."></a>
         <h3>Optional: ask in your own words</h3><p>Add the language model and you can be less exact. <code>Read as</code> shows what it understood, and nothing happens without your yes.</p></li>
     </ul>
-    <ul class="gallery" data-for="desktop">
-      <li><a href="assets/shots/d-home.webp"><img src="assets/shots/d-home.webp" width="1385" height="760" loading="lazy" alt="Syami’s home in the Desktop app: the dragon on its hoard of folders in a moonlit cave, and a button for the workspace Hoard with 30 files."></a>
-        <h3>It opens at home</h3><p>Choose a workspace to enter it. Each one keeps its own folders, and you can switch whenever you like.</p></li>
-      <li><a href="assets/shots/d-overview.webp"><img src="assets/shots/d-overview.webp" width="1385" height="760" loading="lazy" alt="The overview of the workspace Hoard: a search box, 30 files, a chart of file types, and groups of files with similar text."></a>
-        <h3>See what you have</h3><p>The overview counts your files by type. Choose a type to list its files.</p></li>
-      <li><a href="assets/shots/d-search.webp"><img src="assets/shots/d-search.webp" width="1385" height="760" loading="lazy" alt="Searching for “how the drone works out where it is” finds a report and a Python file, with the best passage quoted above the list."></a>
-        <h3>Find by what it was about</h3><p>Describe the file. The best match shows the passage that fits, and every search opens in its own tab.</p></li>
-      <li><a href="assets/shots/d-folders.webp"><img src="assets/shots/d-folders.webp" width="1385" height="760" loading="lazy" alt="The folder Hoard shown as a tree: College, Downloads, Home and Notes, with Home and Recipes unfolded."></a>
-        <h3>Walk through your folders</h3><p>Folders inside folders, as they are on your disk. Filter by name, extension or path.</p></li>
-      <li><a href="assets/shots/d-attach.webp"><img src="assets/shots/d-attach.webp" width="1385" height="760" loading="lazy" alt="A search result attached to the chat box, with the request “move this to Archive” typed below it."></a>
-        <h3>Say which files you mean</h3><p>Attach a file, a selection or a whole list to the chat, then write what to do with it.</p></li>
-      <li><a href="assets/shots/d-preview.webp"><img src="assets/shots/d-preview.webp" width="1385" height="760" loading="lazy" alt="The preview “Move 1 item to Archive” lists two steps with full paths, and two buttons: Yes, move, and No, change nothing."></a>
-        <h3>See the plan first</h3><p>Every step with its full path. Nothing has moved yet, and only the Yes button starts it.</p></li>
-      <li><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History and undo lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a>
-        <h3>Go back on it</h3><p>History lists what Syami changed in the last 30 days. Undo shows a preview, too.</p></li>
-      <li><a href="assets/shots/d-themes.webp"><img src="assets/shots/d-themes.webp" width="1385" height="760" loading="lazy" alt="Four groups of files with similar text on the overview, each with its five files."></a>
-        <h3>Files that belong together</h3><p>Syami groups files whose text is alike. It’s a guess and moves nothing. Hide the ones you don’t need.</p></li>
-      <li><a href="assets/shots/d-status.webp"><img src="assets/shots/d-status.webp" width="1385" height="760" loading="lazy" alt="The status section of the settings: indexing up to date, what search can do, and the storage used."></a>
-        <h3>Know where things stand</h3><p>Settings show whether your files are read, what search can do and how much space Syami takes.</p></li>
-    </ul>
     </div>
     <p class="also" data-for="cli">The last two need optional models, which you can add whenever you like. Everything else works from the start. The <a href="https://github.com/SynshAmi/Syami/blob/master/QUERY_CAPABILITIES.md" target="_blank" rel="noopener noreferrer">capability guide</a> has the full list.</p>
   </div>
@@ -177,7 +177,7 @@
       <div>
         <h2>Try asking it something</h2>
         <p>Look for a file, ask for a change, and see what happens when you say yes. The questions are the same either way; only the look differs.</p>
-        <div class="switch ui" role="group" aria-label="Command line or Desktop app" hidden><button type="button" data-ui-pick="cli">Command line</button><button type="button" data-ui-pick="desktop">Desktop app</button></div>
+        <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
       </div>
       <button class="pet" id="try-pet" type="button" aria-label="Syami the dragon"></button>
     </div>
@@ -239,7 +239,7 @@
         <p>It’s mostly waiting for downloads. You don’t need to know your way around a terminal.</p>
       </div>
       <div class="switches">
-      <div class="switch ui" role="group" aria-label="Command line or Desktop app" hidden><button type="button" data-ui-pick="cli">Command line</button><button type="button" data-ui-pick="desktop">Desktop app</button></div>
+      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
       <div class="switch" id="setup-mode" role="group" aria-label="How to set up" hidden>
         <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
         <button type="button" data-mode="free" aria-pressed="false">I’ll do it myself</button>
@@ -286,6 +286,13 @@
 
         <section id="s-download">
           <h3>Download and unzip</h3>
+          <div data-for="desktop">
+          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.0.0</a> <span class="beside"><code>Syami-Desktop-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <ol>
+            <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
+            <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
+          </ol>
+          </div>
           <div data-for="cli">
           <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a> <span class="beside"><code>Syami-v1.0.0-Windows.zip</code>, 84 MB</span></p>
           <ol>
@@ -294,17 +301,19 @@
           </ol>
           <p>You get a folder called <code>syami-1.0.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
           </div>
-          <div data-for="desktop">
-          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.0.0</a> <span class="beside"><code>Syami-Desktop-v1.0.0-Windows.zip</code>, 84 MB</span></p>
-          <ol>
-            <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
-            <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
-          </ol>
-          </div>
         </section>
 
         <section id="s-run">
           <h3>Run setup</h3>
+          <div data-for="desktop">
+          <p>Open the unzipped folder and double-click <code>install-desktop.cmd</code>. Windows may show it as just “install-desktop”. If it asks for permission, choose <b>Run</b>.</p>
+          <ol>
+            <li>A small window says what it will install and where. Tick the shortcuts you want.</li>
+            <li>Choose <b>Install</b>. It downloads about 150 MB, which takes a few minutes. If Python 3.12 is missing, it comes from python.org and leaves any other Python alone.</li>
+            <li>When it says <b>Syami Desktop is ready</b>, choose <b>Open Syami</b>.</li>
+          </ol>
+          <p>It’s installed for your Windows account only, without administrator rights. To remove it later, open Windows <b>Settings</b>, then <b>Apps</b>.</p>
+          </div>
           <div data-for="cli">
           <p>Open the Syami folder and double-click <code>setup.cmd</code>. Windows may show it as just “setup”. If it asks for permission, choose <b>Run</b>. It downloads about 150 MB, which takes a few minutes.</p>
           <p>Setup asks a few things along the way. Type your answer and press Enter:</p>
@@ -316,19 +325,20 @@
           </dl>
           <p>When you see <b>Setup complete</b>, you’re done here.</p>
           </div>
-          <div data-for="desktop">
-          <p>Open the unzipped folder and double-click <code>install-desktop.cmd</code>. Windows may show it as just “install-desktop”. If it asks for permission, choose <b>Run</b>.</p>
-          <ol>
-            <li>A small window says what it will install and where. Tick the shortcuts you want.</li>
-            <li>Choose <b>Install</b>. It downloads about 150 MB, which takes a few minutes. If Python 3.12 is missing, it comes from python.org and leaves any other Python alone.</li>
-            <li>When it says <b>Syami Desktop is ready</b>, choose <b>Open Syami</b>.</li>
-          </ol>
-          <p>It’s installed for your Windows account only, without administrator rights. To remove it later, open Windows <b>Settings</b>, then <b>Apps</b>.</p>
-          </div>
         </section>
 
         <section id="s-start">
           <h3>Start Syami</h3>
+          <div data-for="desktop">
+          <p>Open the Start menu, type <b>Syami</b> and press Enter.</p>
+          <figure><a href="assets/shots/d-create.webp"><img src="assets/shots/d-create.webp" width="1385" height="760" loading="lazy" alt="“Which files should I look after?” with the name Hoard, the folder C:\Hoard, and the buttons Add another folder and Create workspace."></a><figcaption>Setting up the first workspace</figcaption></figure>
+          <ol>
+            <li>Choose <b>Set up a workspace</b>, then <b>Choose a folder</b>. Pick one you know well.</li>
+            <li>Give it a name and choose <b>Create workspace</b>. Syami reads nothing before that.</li>
+            <li>Type what you remember about a file in the search box. That’s it, you’re searching.</li>
+          </ol>
+          <p>You can search while Syami is still reading. If you close the window before it’s done, it asks whether to finish in the background. Already use the command line? Your workspaces are there. Next, <a href="#learn">look around the app</a>.</p>
+          </div>
           <div data-for="cli">
           <p>Open a <b>new</b> PowerShell window and type:</p>
           <pre class="cmd"><code>syami lockin</code></pre>
@@ -341,16 +351,6 @@
             <li>Type something you remember about a file. That’s it, you’re searching.</li>
           </ol>
           <p>Syami keeps reading while it’s open. Type <code>/status</code> to see how far it is, <code>/help</code> for everything it can do and <code>/quit</code> to leave. Next, <a href="#learn">learn the commands</a>.</p>
-          </div>
-          <div data-for="desktop">
-          <p>Open the Start menu, type <b>Syami</b> and press Enter.</p>
-          <figure><a href="assets/shots/d-create.webp"><img src="assets/shots/d-create.webp" width="1385" height="760" loading="lazy" alt="“Which files should I look after?” with the name Hoard, the folder C:\Hoard, and the buttons Add another folder and Create workspace."></a><figcaption>Setting up the first workspace</figcaption></figure>
-          <ol>
-            <li>Choose <b>Set up a workspace</b>, then <b>Choose a folder</b>. Pick one you know well.</li>
-            <li>Give it a name and choose <b>Create workspace</b>. Syami reads nothing before that.</li>
-            <li>Type what you remember about a file in the search box. That’s it, you’re searching.</li>
-          </ol>
-          <p>You can search while Syami is still reading. If you close the window before it’s done, it asks whether to finish in the background. Already use the command line? Your workspaces are there. Next, <a href="#learn">look around the app</a>.</p>
           </div>
         </section>
       </div>
@@ -398,20 +398,20 @@
       <details id="s-verify">
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
-        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">5c91e20ecf3618b7e324b10787b75b565e421822911271160f18b1d4be891757</code></p></div>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
         <p>The result should be <code class="hash" data-sha="desktop">6051c810ff628bea5c2f5fbf125c9bef6db31b6f479df62ab6e2711fd0d4e65a</code></p></div>
+        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="cli">5c91e20ecf3618b7e324b10787b75b565e421822911271160f18b1d4be891757</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
         <summary>Update or remove Syami</summary>
+        <p data-for="desktop"><b>To update,</b> choose <b>Update now</b> when Syami tells you about a new version, or look for one in its settings. Syami closes, updates and opens again by itself. Your workspaces, history, settings and models stay.</p>
         <div data-for="cli"><p><b>To update,</b> type this in a terminal, after leaving Syami. It installs the newest version in place. Your workspaces, history, settings and models stay.</p>
         <pre class="cmd"><code>syami update</code></pre></div>
-        <p data-for="desktop"><b>To update,</b> choose <b>Update now</b> when Syami tells you about a new version, or look for one in its settings. Syami closes, updates and opens again by itself. Your workspaces, history, settings and models stay.</p>
         <p>If anything goes wrong, the version you had is put back.</p>
-        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up.</p>
-        <p><b>To remove Syami,</b> close it, open its folder and double-click <code>uninstall.cmd</code>. For the Desktop app, open Windows <b>Settings</b>, then <b>Apps</b>. It tells you what will go, then asks two things:</p>
+        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up" target="_blank" rel="noopener noreferrer">remove it like this</a>.</p>
+        <p><b>To remove Syami,</b> open Windows <b>Settings</b>, then <b>Apps</b>. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
           <div><dt>Delete this data too?</dt><dd><b>yes</b> also removes its index, settings, downloaded models and task history, so <code>/undo</code> can no longer reverse earlier changes. Press <b>Enter</b> to keep them for next time.</dd></div>
@@ -427,11 +427,11 @@
     <div class="head">
       <div>
         <h2>Explore Syami</h2>
-        <p data-for="cli">Learn what you can do, one command at a time.</p>
         <p data-for="desktop">Learn your way around the window, one part at a time.</p>
+        <p data-for="cli">Learn what you can do, one command at a time.</p>
       </div>
       <div class="switches">
-      <div class="switch ui" role="group" aria-label="Command line or Desktop app" hidden><button type="button" data-ui-pick="cli">Command line</button><button type="button" data-ui-pick="desktop">Desktop app</button></div>
+      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
       <div class="switch" id="learn-mode" role="group" aria-label="How to learn the commands" hidden>
         <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
         <button type="button" data-mode="free" aria-pressed="false">I’ll explore myself</button>
@@ -583,7 +583,7 @@ Restored workspace Hoard
             <dl>
               <div><dt>When to use it</dt><dd>Whenever you want to find or tidy something. Type it in PowerShell or any other terminal.</dd></div>
               <div><dt>What happens</dt><dd>It opens your workspace and waits for you to type. The very first time, it asks which folders to look after.</dd></div>
-              <div><dt>Good to know</dt><dd>Not recognised? Double-click <code>syami.cmd</code> in the Syami folder instead. Only one Syami window at a time can change files.</dd></div>
+              <div><dt>Good to know</dt><dd>Not recognised? Double-click <code>syami.cmd</code> in the Syami folder instead. You can have several Syami windows open. They change files one after another.</dd></div>
             </dl>
           </details>
           <details id="c-help">
@@ -602,7 +602,7 @@ type, folder or dates) and I'll find it.</pre>
             <pre class="term" tabindex="0"><b>/quit</b></pre>
             <dl>
               <div><dt>When to use it</dt><dd>When you’re done. Pressing Ctrl+C twice works too, and <code>/clear</code> just empties the screen.</dd></div>
-              <div><dt>What happens</dt><dd>It closes. If it’s still preparing your files, it asks first: press Enter to keep it open until they’re ready, or type <code>STOP</code> to close now and carry on next time.</dd></div>
+              <div><dt>What happens</dt><dd>It closes. If it’s still preparing your files, it asks whether to go on in the background: <code>yes</code> closes Syami, and the work ends by itself; <code>no</code> keeps Syami open.</dd></div>
               <div><dt>Good to know</dt><dd>It’s safe to leave while files are still being read. Syami carries on from there next time.</dd></div>
             </dl>
           </details>
@@ -1022,21 +1022,21 @@ R1 · Hoard · 3 matches
   <div class="wrap">
     <div>
       <h2>Give your files a dragon</h2>
-      <p>Free and open source, under the MIT License. Messy folders welcome.</p>
+      <p>Free and open source, under the MIT License.</p>
       <a class="plain" href="https://github.com/SynshAmi/Syami" target="_blank" rel="noopener noreferrer">View on GitHub</a>
     </div>
     <div class="picks">
-      <div>
-        <h3>Command line</h3>
-        <p>Version 1.0.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
-        <a class="btn dark" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
-        <a class="plain" href="#setup" data-ui-go="cli">How to set it up</a>
-      </div>
       <div>
         <h3>Desktop app</h3>
         <p>Version 1.0.0, with its own installer. It uses the same workspaces as the command line, if you have both.</p>
         <a class="btn dark" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
         <a class="plain" href="#setup" data-ui-go="desktop">How to set it up</a>
+      </div>
+      <div>
+        <h3>Command line</h3>
+        <p>Version 1.0.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
+        <a class="btn dark" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
+        <a class="plain" href="#setup" data-ui-go="cli">How to set it up</a>
       </div>
     </div>
     <button class="pet" id="end-pet" type="button" aria-label="Syami the dragon"></button>
