@@ -581,7 +581,7 @@ def test_pictures_later_in_a_batch_are_not_opened_once_a_rule_is_saved(tmp_path,
 
     class Model:
         @staticmethod
-        def encode(images, **_kwargs):
+        def encode_images(images):
             return [[1.0, 0.0]] * len(images)
     encoder._model = Model()
     encode_pending(db, encoder)
