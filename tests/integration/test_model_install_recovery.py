@@ -87,20 +87,19 @@ class World:
                 self.server.bodies["runtime"] = packed.getvalue()
                 model["source"]["archive_sha256"] = hashlib.sha256(packed.getvalue()).hexdigest()
                 model["source"]["archive_size"] = len(packed.getvalue())
+            if model["id"] == WEIGHTS:  # one file, published in two parts
+                body = self.contents[(WEIGHTS, model["files"][0]["path"])]
+                for part, piece in zip(model["source"]["parts"], (body[:30_000], body[30_000:]), strict=True):
+                    part["size"], part["sha256"] = len(piece), hashlib.sha256(piece).hexdigest()
+                    self.server.bodies[part["name"]] = piece
         self.catalog = parse_catalog(data)
         self.manager = ModelManager(ModelStore(self.home / "models"), self.catalog)
         self.runtime, self.weights = self.manager.entry(RUNTIME), self.manager.entry(WEIGHTS)
         self.model_bytes = self.contents[(WEIGHTS, self.weights.files[0].path)]
         self.server.bodies["weights"] = self.model_bytes
         real = installer.source_url
-        monkeypatch.setattr(installer, "source_url", lambda entry: (
-            self.server.url + ("runtime" if entry.id == RUNTIME else "weights"), *self._digest(entry, real)))
-
-    @staticmethod
-    def _digest(entry, real):
-        if entry.id == RUNTIME:
-            return real(entry)[1:]
-        return entry.files[0].sha256, entry.files[0].size
+        monkeypatch.setattr(installer, "source_url", lambda entry: (self.server.url + "runtime", *real(entry)[1:]))
+        monkeypatch.setattr(installer, "part_url", lambda entry, name: self.server.url + name)
 
     def blob(self, body=None) -> Path:
         path = self.ollama / "blobs" / f"sha256-{self.weights.files[0].sha256}"
@@ -117,7 +116,11 @@ class World:
                         fetch=lambda *a, **k: download(*a, **k, sleep=lambda _s: None))
         except InstallIncomplete as error:
             failure = error
-        return list(self.server.asked), failure
+        asked, parts = list(self.server.asked), [part["name"] for part in self.weights.source["parts"]]
+        if parts[0] in asked:  # both parts, in order, once each: the weights were downloaded
+            assert [name for name in asked if name in parts] == parts
+            asked = ["weights" if name == parts[0] else name for name in asked if name != parts[1]]
+        return asked, failure
 
     def ready(self) -> bool:
         return store_installation(self.manager.store, self.catalog) is not None

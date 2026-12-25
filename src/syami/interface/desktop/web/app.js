@@ -149,7 +149,12 @@ function go(id) {
   if (isList(t)) refresh(t);  // files left out or gone since are not shown
 }
 async function refresh(t) {
-  try { put(await call("show", { view_id: t.id })); if (S.on === t.id) draw(); } catch { /* closed meanwhile */ }
+  try {
+    const view = await call("show", { view_id: t.id });
+    if (!S.tabs.some(x => x.id === t.id)) return;  // closed while it was asked: put() would bring it back
+    put(view);
+    if (S.on === t.id) draw();
+  } catch { /* closed meanwhile */ }
 }
 function close(id) {
   const at = S.tabs.findIndex(t => t.id === id);

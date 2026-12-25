@@ -244,6 +244,22 @@ def test_the_keyboard_never_loses_its_place(app):
     assert app.js(FOCUS) == "tab-settings"
 
 
+def test_a_closed_list_stays_closed_when_its_late_answer_arrives(app, monkeypatch):
+    """Going to a list asks for it again. Closed before the answer came, the tab was put back by it."""
+    app.js("document.querySelector('.pile').click()")
+    app.until("tab().kind === 'list'")
+    app.js("window.list = S.on; local('settings', 'Settings')")
+    show, answered = app.session.show, []
+
+    def slowly(view_id):
+        time.sleep(0.5)
+        answered.append(view_id)
+        return show(view_id)
+    monkeypatch.setattr(app.session, "show", slowly)
+    app.js("go(window.list); window.asked = refresh(tab()); close(window.list); window.asked")  # until it was answered
+    assert answered and app.js("S.tabs.map(t => t.kind).join()") == "settings"
+
+
 def test_text_being_typed_survives_a_redraw_but_stays_in_its_tab(app):
     app.js("focusSearch(); document.getElementById('q').value = 'half a tho'; draw()")
     assert app.js("document.getElementById('q').value") == "half a tho" and app.js(FOCUS) == "q"
