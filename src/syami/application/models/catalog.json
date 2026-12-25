@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "catalog_version": "2026-12-04",
+  "catalog_version": "2026-12-25",
   "about": "Models Syami can install (ASSISTANT_TASKS_MODELS §13; D-065). Every file is pinned by size and SHA-256. Shipped with Syami; changed only by a new Syami version.",
   "models": [
     {
@@ -95,10 +95,23 @@
       "runtime": "llama-server",
       "decision": "D-073, D-078, D-089",
       "source": {
-        "kind": "ollama_registry_blob",
-        "repository": "library/qwen3.5:4b (model layer)",
+        "kind": "release_parts",
+        "repository": "SynshAmi/Syami",
+        "release": "v1.0.0",
         "revision": "sha256:a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50",
-        "provenance": "The exact bytes measured in M1 (E17). Content-addressed blob of Ollama's library model: the digest is the file's SHA-256. Licence Apache-2.0 (Qwen/Qwen3.5-4B model card; the manifest's licence layer). Qwen publishes no GGUF with these bytes. Not downloaded: local import only for now (D-092).",
+        "parts": [
+          {
+            "name": "Qwen3.5-4B-Q4_K_M.gguf.001",
+            "size": 2000000000,
+            "sha256": "a4336cb21ffeca25b765822461be451d1d3eefd2d9404c5da6f6dd5491e55b76"
+          },
+          {
+            "name": "Qwen3.5-4B-Q4_K_M.gguf.002",
+            "size": 648593216,
+            "sha256": "220b2c161d83ae690ed2aa05371bfe95bd7be411ca070ac80d16d772c3c180d2"
+          }
+        ],
+        "provenance": "Qwen/Qwen3.5-4B by Alibaba Cloud (Apache-2.0, https://huggingface.co/Qwen/Qwen3.5-4B), converted to GGUF and quantized to Q4_K_M. The bytes are the model layer of Ollama's library/qwen3.5:4b, whose licence layer is Apache-2.0, and the ones every Syami language test used (E17). Syami's own release carries them unchanged, in two parts because GitHub's limit is 2 GiB a file, with the licence and a notice (docs/licences).",
         "local_locations": [
           "ollama_store"
         ]
@@ -413,7 +426,7 @@
         "kind": "huggingface",
         "repository": "laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
         "revision": "1a25a446712ba5ee05982a381eed697ef9b435cf",
-        "provenance": "Owner-approved 2026-12-06 (M7). Licence: MIT, declared in the repository metadata; the repository holds only weights, configuration and tokenizer files, so it covers the weights. The model card's 'out-of-scope use' note (deployed use and unconstrained image search not recommended without in-domain testing) is guidance, not a licence term. Transformers-format files only (the OpenCLIP duplicates are not used); every file matched the upstream revision on 2026-12-06 (model.safetensors by its LFS SHA-256, the others by their git blob ids).",
+        "provenance": "Owner-approved 2026-12-06 (M7). Licence: MIT, declared in the repository metadata; the repository holds only weights, configuration and tokenizer files, so it covers the weights. The model card's 'out-of-scope use' note (deployed use, and image search without in-domain testing) is a recommendation, not a licence term: its author says so (https://github.com/mlfoundations/open_clip/issues/503), and MIT covers the weights (issue 177). Transformers-format files only (the OpenCLIP duplicates are not used); every file matched the upstream revision on 2026-12-06 (model.safetensors by its LFS SHA-256, the others by their git blob ids).",
         "local_locations": [
           "huggingface_cache"
         ]

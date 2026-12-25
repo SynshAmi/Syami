@@ -62,6 +62,7 @@ INCLUDE = (
     "uv.lock",
     "README.md",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "RELEASE_NOTES.md",
     "QUERY_CAPABILITIES.md",
     "models/",  # the search model's licence and notice; build() adds its files (D-134)

@@ -29,7 +29,7 @@ class Install:
                      "models/all-minilm-l6-v2/model.safetensors", "docs/SETUP.md", "docs/USER_GUIDE.md",
                      "bin/syami.cmd", "tools/setup_syami.py", "tools/install_python.ps1",
                      "tools/__pycache__/setup_syami.pyc", "setup.cmd", "syami.cmd", "setup.log", "pyproject.toml",
-                     "uv.lock", "README.md", "LICENSE", "RELEASE_NOTES.md", "QUERY_CAPABILITIES.md", "RELEASE.txt"):
+                     "uv.lock", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "RELEASE_NOTES.md", "QUERY_CAPABILITIES.md", "RELEASE.txt"):
             self.write(self.root / name)
         shutil.copyfile(ROOT / "tools" / "uninstall.ps1", self.root / "tools" / "uninstall.ps1")
         shutil.copyfile(ROOT / "uninstall.cmd", self.root / "uninstall.cmd")

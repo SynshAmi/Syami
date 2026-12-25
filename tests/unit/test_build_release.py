@@ -68,3 +68,17 @@ def test_the_builder_and_an_installed_copy_mean_the_same_by_the_same_search_mode
     assert build_release.fingerprint(files) == fingerprint(tmp_path / MODEL)
     files[f"{MODEL}/LICENSE.txt"] = b"L"
     assert build_release.fingerprint(files) != fingerprint(tmp_path / MODEL)
+
+
+def test_every_shipped_font_has_its_licence_and_copyright_beside_it():
+    """SIL OFL 1.1, condition 2; and the notices list what the packages hold."""
+    assert build_release.included("THIRD_PARTY_NOTICES.md")
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for folder in (ROOT / "src/syami/interface/desktop/web/assets", ROOT / "website/assets/fonts"):
+        licence = (folder / "OFL.txt").read_text(encoding="utf-8")
+        notice = (folder / "NOTICE.txt").read_text(encoding="utf-8")
+        assert "PERMISSION & CONDITIONS" in licence and "TERMINATION" in licence and "OTHER DEALINGS IN THE FONT SOFTWARE" in licence
+        families = {font.name.split("-")[0].lower() for font in folder.glob("*.woff2")}
+        assert families == {"figtree", "ibmplexmono", "pixelify"}
+        for holder in ("The Figtree Project Authors", 'IBM Corp. with Reserved Font Name "Plex"', "The Pixelify Sans Project Authors"):
+            assert holder in licence and holder in notice and holder in notices

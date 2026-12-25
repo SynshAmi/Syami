@@ -95,6 +95,9 @@ on github.com are not checked either. Nothing on the GitHub side enforces the ru
    files of `dist\v<version>\`, compare the checksums, then publish it as the latest release. Push `master` (which publishes the
    website) only after that, so its links work.
 
+The **v1.0.0 release also holds the language model** (`Qwen3.5-4B-Q4_K_M.gguf.001`, `.002`, and the licence and notice from
+`docs/licences/`). `catalog.json` pins their address, sizes and SHA-256, in every later version too: never delete them.
+
 ### How installed copies find an update
 
 `syami-release.json` (written by the build) is the only thing an installed copy reads: the version, up to six lines of notes (the

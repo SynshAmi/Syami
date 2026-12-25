@@ -3,7 +3,7 @@
 @font-face{font-family:Figtree;font-weight:400;src:url(assets/figtree-400.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:600;src:url(assets/figtree-600.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:700;src:url(assets/figtree-700.woff2) format("woff2")}
-@font-face{font-family:"IBM Plex Mono";font-weight:400;src:url(assets/ibm-plex-mono-400.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:400;src:url(assets/IBMPlexMono-Regular.woff2) format("woff2")}
 
 /* Charcoal and near-black carry the page, a step lighter for each layer that lies on top. Purple marks what is selected and
    what acts; gold is only the one main action and where the eye should go. */

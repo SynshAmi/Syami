@@ -1,0 +1,11 @@
+Fonts in this folder. All are under the SIL Open Font License, Version 1.1; its full text is in OFL.txt.
+
+Figtree (figtree-*.woff2)
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+  Reduced to the characters Syami uses.
+IBM Plex Mono (IBMPlexMono-*.woff2)
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+  IBM's original files, unchanged, from release @ibm/plex-mono@2.5.0 (https://github.com/IBM/plex)
+Pixelify Sans (pixelify-sans-*.woff2)
+  Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)
+  Reduced to the characters Syami uses.

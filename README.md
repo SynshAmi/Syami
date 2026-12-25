@@ -160,4 +160,4 @@ Open an issue on [GitHub Issues](https://github.com/SynshAmi/Syami/issues) with 
 
 ## License
 
-Syami is released under the [MIT License](LICENSE). Third-party components keep their own licences: the bundled search model (all-MiniLM-L6-v2) is Apache-2.0, with its `LICENSE.txt` and `NOTICE.txt` in `models\all-minilm-l6-v2\`; the optional downloads (the Qwen3.5 language model, llama.cpp, the CLIP image model) and the Python packages setup installs are under their own licences.
+Syami is released under the [MIT License](LICENSE). Third-party components keep their own licences: the bundled search model (all-MiniLM-L6-v2) is Apache-2.0, with its `LICENSE.txt` and `NOTICE.txt` in `models\all-minilm-l6-v2\`; the optional downloads (the Qwen3.5 language model, llama.cpp, the CLIP image model), the fonts and the Python packages setup installs are under their own licences. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them all.

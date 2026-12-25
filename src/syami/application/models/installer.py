@@ -6,8 +6,8 @@ A pack names catalog entries; for each one not installed yet:
    store, the Hugging Face cache), so nothing is downloaded twice. Ollama's file is shared by a hard link where the
    drive allows it, else copied; it is only ever read. A copy that fails its check is left alone and downloaded instead;
 2. otherwise it is downloaded from the source the catalog pins: the llama.cpp release archive from GitHub (its
-   SHA-256 pinned; only the catalog's files are taken out of it), the model weights from Ollama's registry by their
-   SHA-256 digest, or each pinned file of the Hugging Face repository at its pinned revision, over plain HTTPS with
+   SHA-256 pinned; only the catalog's files are taken out of it), the language model from Syami's own release in parts
+   that are joined again (GitHub's limit is 2 GiB a file), or each pinned file of the Hugging Face repository at its pinned revision, over plain HTTPS with
    the same resumable downloader (D-134);
 3. it is imported into Syami's model store through the same verified import as `/models import` (every file
    checked against its pinned size and SHA-256), and the downloaded copy is removed.
@@ -29,7 +29,7 @@ import zipfile
 
 from syami.application.models.manager import ModelInfo, ModelManager, ModelManagerError, known_local_copy, ollama_blob
 from syami.domain.model_catalog import CatalogEntry
-from syami.infrastructure.models.download import DownloadCancelled, DownloadError, Progress, download
+from syami.infrastructure.models.download import DownloadCancelled, DownloadError, Progress, download, sha256_of
 from syami.infrastructure.models.store import ImportCancelled, ModelStoreError
 
 logger = logging.getLogger(__name__)
@@ -169,13 +169,9 @@ def _is_ollamas(entry: CatalogEntry, path: Path) -> bool:
 
 
 def source_url(entry: CatalogEntry) -> tuple[str, str, int | None]:
-    """(URL, SHA-256, size or None) of what the catalog says to download for `entry` (not Hugging Face ones)."""
+    """(URL, SHA-256, size or None) of what the catalog says to download for `entry` (the engine's archive)."""
     source = entry.source
     kind = source.get("kind")
-    if kind == "ollama_registry_blob":
-        name = source["repository"].split()[0].split(":")[0]  # "library/qwen3.5:4b (model layer)" -> library/qwen3.5
-        digest = source["revision"]
-        return f"https://registry.ollama.ai/v2/{name}/blobs/{digest}", digest.split(":", 1)[1], entry.files[0].size
     if kind == "llama_cpp_release":
         return (f"https://github.com/ggml-org/llama.cpp/releases/download/{source['build']}/{source['archive']}",
                 source["archive_sha256"], source.get("archive_size"))
@@ -200,6 +196,42 @@ def _extract(archive: Path, entry: CatalogEntry, folder: Path) -> Path:
             with bundle.open(info) as data, open(target, "wb") as out:
                 shutil.copyfileobj(data, out)
     return folder
+
+
+def part_url(entry: CatalogEntry, name: str) -> str:
+    return f"https://github.com/{entry.source['repository']}/releases/download/{entry.source['release']}/{name}"
+
+
+def _joined_parts(entry: CatalogEntry, whole: Path, fetch: Callable, progress: Progress | None,
+                  cancel: threading.Event | None) -> Path:
+    """The entry's one file, from the release's parts: each is downloaded, checked, added to `whole` and deleted, so
+    no more than one part takes space twice. Run again, it goes on after the last part that was added completely."""
+    whole.parent.mkdir(parents=True, exist_ok=True)
+    total, start = entry.files[0].size, 0
+    for part in entry.source["parts"]:
+        end = start + part["size"]
+        if not whole.exists() or whole.stat().st_size < end:
+            def show(done: int, _: int, name: str, before: int = start) -> None:
+                if progress is not None:
+                    progress(before + done, total, name)
+            piece = fetch(part_url(entry, part["name"]), whole.with_name(part["name"]), sha256=part["sha256"],
+                          size=part["size"], progress=show, cancel=cancel)
+            try:
+                with open(whole, "r+b" if whole.exists() else "wb") as out, open(piece, "rb") as data:
+                    out.truncate(start)  # what an interrupted run left of this part
+                    out.seek(start)
+                    shutil.copyfileobj(data, out, 1 << 20)
+            except OSError as error:
+                raise ModelManagerError(f"{entry.name} couldn't be saved: Windows refused the write "
+                                        f"[{type(error).__name__} {error.errno}]. Run the install again to continue."
+                                        ) from error
+            Path(piece).unlink(missing_ok=True)
+        start = end
+    if whole.stat().st_size != total or sha256_of(whole) != entry.files[0].sha256:
+        whole.unlink()
+        raise ModelManagerError(f"{entry.name} did not match its published checksum, so it was deleted. Run the "
+                                "install again.")
+    return whole
 
 
 def hugging_face_url(entry: CatalogEntry, path: str) -> str:
@@ -285,15 +317,12 @@ def _from_the_network(manager: ModelManager, entry: CatalogEntry, staging: Path,
         raise ModelManagerError(f"Not enough free space to download {entry.name}.")
     if entry.source.get("kind") == "huggingface":
         staged = hugging_face(entry, staging / entry.id, fetch, progress, cancel)
+    elif entry.source.get("kind") == "release_parts":
+        staged = _joined_parts(entry, staging / f"{entry.id}.gguf", fetch, progress, cancel)
     else:
         url, sha256, size = source_url(entry)
-        if entry.source.get("kind") == "llama_cpp_release":
-            archive = fetch(url, staging / entry.source["archive"], sha256=sha256, size=size, progress=progress,
-                            cancel=cancel)
-            staged = _extract(archive, entry, staging / entry.id)
-        else:
-            staged = fetch(url, staging / f"{entry.id}.{entry.files[0].path.rsplit('.', 1)[-1]}", sha256=sha256,
-                           size=size, progress=progress, cancel=cancel)
+        archive = fetch(url, staging / entry.source["archive"], sha256=sha256, size=size, progress=progress, cancel=cancel)
+        staged = _extract(archive, entry, staging / entry.id)
     manager.store.import_model(entry, Path(staged), progress, cancel)
     shutil.rmtree(staged) if staged.is_dir() else staged.unlink(missing_ok=True)
     if archive is not None:

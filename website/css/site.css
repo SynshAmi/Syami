@@ -4,8 +4,8 @@
 @font-face{font-family:Figtree;font-weight:400;font-display:swap;src:url(../assets/fonts/figtree-400.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:600;font-display:swap;src:url(../assets/fonts/figtree-600.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:700;font-display:swap;src:url(../assets/fonts/figtree-700.woff2) format("woff2")}
-@font-face{font-family:Plex;font-weight:400;font-display:swap;src:url(../assets/fonts/ibm-plex-mono-400.woff2) format("woff2")}
-@font-face{font-family:Plex;font-weight:600;font-display:swap;src:url(../assets/fonts/ibm-plex-mono-600.woff2) format("woff2")}
+@font-face{font-family:Plex;font-weight:400;font-display:swap;src:url(../assets/fonts/IBMPlexMono-Regular.woff2) format("woff2")}
+@font-face{font-family:Plex;font-weight:600;font-display:swap;src:url(../assets/fonts/IBMPlexMono-SemiBold.woff2) format("woff2")}
 :root{
   color-scheme:dark;
   --ink:#0B0814;--night:#140D26;--plum:#20153D;--line:#3B2870;--purple:#6B46C1;--orchid:#A946E2;--lilac:#C9B5F5;--mist:#EEE8FB;--gold:#FFB143;--ember:#C97F1B;--cream:#FFE0A6;

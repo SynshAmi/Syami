@@ -12,7 +12,7 @@ import pytest
 
 from syami.application.models.catalog import CATALOG_PATH
 from syami.application.models.installer import (
-    InstallPlan, InstallStep, PACKS, pack_name, plan_install, run_install, source_url)
+    InstallPlan, InstallStep, PACKS, pack_name, part_url, plan_install, run_install, source_url)
 from syami.application.models.manager import ModelManager, ModelManagerError
 from syami.domain.model_catalog import parse_catalog
 from syami.infrastructure.models.download import DownloadCancelled, DownloadError, download
@@ -147,6 +147,11 @@ def tiny_catalog(tmp_path):
             contents[(model["id"], original["path"])] = body
             files.append({"path": original["path"], "size": len(body), "sha256": hashlib.sha256(body).hexdigest()})
         model["files"] = files
+        if parts := model["source"].get("parts"):  # the language model's file, cut in two like the real one
+            body = contents[(model["id"], files[0]["path"])]
+            for part, piece in zip(parts, (body[:9], body[9:]), strict=True):
+                part.update(size=len(piece), sha256=hashlib.sha256(piece).hexdigest())
+                contents[(model["id"], part["name"])] = piece
     return parse_catalog(data), contents
 
 
@@ -182,10 +187,13 @@ def test_the_download_sources_are_the_pinned_ones():
     catalog = load_catalog()
     qwen, runtime = catalog.get("qwen3.5-4b-q4km"), catalog.get("llama-cpp-b12774-cpu")
     assert qwen is not None and runtime is not None
-    url, digest, size = source_url(qwen)
-    assert url == ("https://registry.ollama.ai/v2/library/qwen3.5/blobs/"
-                   "sha256:a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50")
-    assert digest == "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50" and size == 2648593216
+    parts, model = qwen.source["parts"], qwen.files[0]
+    assert model.sha256 == "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50" and model.size == 2648593216
+    assert sum(part["size"] for part in parts) == model.size and all(part["size"] < 2**31 for part in parts)  # GitHub's limit
+    assert [part_url(qwen, part["name"]) for part in parts] == [
+        f"https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Qwen3.5-4B-Q4_K_M.gguf.00{n}" for n in (1, 2)]
+    notice = (Path(__file__).parents[2] / "docs/licences/Qwen3.5-4B-NOTICE.txt").read_text(encoding="utf-8")
+    assert all(digest in notice for digest in (model.sha256, *(part["sha256"] for part in parts)))
     url, digest, size = source_url(runtime)
     assert url == "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-cpu-x64.zip"
     assert digest == "44b70b20f3374eec3d16a002beceefef33cc3565678caeb3eea5f6cacba61836" and size == 25_288_075  # GitHub's length for it, 2026-12-24
@@ -215,16 +223,75 @@ def test_install_downloads_extracts_only_the_pinned_files_imports_and_cleans_up(
                 bundle.writestr("../outside.txt", "never written")
                 bundle.writestr("extra.dll", "not in the catalog")
         else:
-            destination.write_bytes(contents[(model.id, model.files[0].path)])
+            destination.write_bytes(contents[(model.id, url.rsplit("/", 1)[1])])
         return destination
     plan = plan_install(mgr, "language")
     installed = run_install(mgr, plan, fetch=fake_fetch)
-    assert [e.id for e in installed] == list(PACKS["language"]) and len(fetched) == 2
+    assert [e.id for e in installed] == list(PACKS["language"]) and len(fetched) == 3  # the engine, two parts
     assert all(mgr.store.installed(e) is not None for e in (runtime, model))
     assert not (tmp_path / "data" / "outside.txt").exists() and not (tmp_path / "outside.txt").exists()
     downloads = tmp_path / "data" / "downloads"
     assert not downloads.exists() or not any(downloads.iterdir())  # staged copies removed
     assert plan_install(mgr, "language").nothing_to_do
+
+
+def parts_of(manager):
+    """The language model alone, its plan, and a fetch that serves its parts and records what was asked for."""
+    mgr, contents = manager
+    model = mgr.entry("qwen3.5-4b-q4km")
+    plan = plan_install(mgr, "language")
+    fetched = []
+
+    def fetch(url, destination, sha256, size, progress, cancel):
+        name = url.rsplit("/", 1)[1]
+        fetched.append(name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(contents[(model.id, name)])
+        progress(size, size, name)
+        return destination
+    names = [part["name"] for part in model.source["parts"]]
+    return mgr, model, InstallPlan("language", tuple(s for s in plan.steps if s.entry is model), plan.free_bytes), fetch, fetched, names
+
+
+def test_the_language_models_parts_are_joined_with_one_progress_for_the_whole(manager, tmp_path):
+    mgr, model, plan, fetch, fetched, names = parts_of(manager)
+    seen = []
+    run_install(mgr, plan, fetch=fetch, progress=lambda done, total, name: seen.append((done, total, name)))
+    total = model.files[0].size
+    assert fetched == names and seen[:2] == [(9, total, names[0]), (total, total, names[1])]
+    assert mgr.store.quick_check(model) and not any((tmp_path / "data" / "downloads").iterdir())
+
+
+@pytest.mark.parametrize("left", [b"", b"half of an earlier copy, longer than the first part"[:12]])
+def test_an_interrupted_language_model_goes_on_after_the_last_complete_part(manager, tmp_path, left):
+    mgr, model, plan, fetch, fetched, names = parts_of(manager)
+
+    def cut_off(url, *args, **kwargs):
+        if url.endswith(names[1]):
+            raise DownloadError("interrupted")
+        return fetch(url, *args, **kwargs)
+    with pytest.raises(ModelManagerError, match="interrupted"):
+        run_install(mgr, plan, fetch=cut_off)
+    whole = tmp_path / "data" / "downloads" / f"{model.id}.gguf"
+    assert whole.stat().st_size == 9
+    if left:  # closed while the second part was being added
+        with open(whole, "ab") as handle:
+            handle.write(left[9:])
+    fetched.clear()
+    run_install(mgr, plan, fetch=fetch)
+    assert fetched == names[1:] and mgr.store.quick_check(model)
+
+
+def test_a_joined_language_model_that_is_wrong_is_deleted_and_the_next_run_starts_again(manager, tmp_path):
+    mgr, model, plan, fetch, fetched, names = parts_of(manager)
+    whole = tmp_path / "data" / "downloads" / f"{model.id}.gguf"
+    whole.parent.mkdir(parents=True)
+    whole.write_bytes(b"x" * model.files[0].size)  # the right size, the wrong bytes
+    with pytest.raises(ModelManagerError, match="checksum"):
+        run_install(mgr, plan, fetch=fetch)
+    assert not whole.exists() and mgr.store.installed(model) is None and fetched == []
+    run_install(mgr, plan, fetch=fetch)
+    assert fetched == names and mgr.store.quick_check(model)
 
 
 def test_the_search_model_is_fetched_file_by_file_from_its_pinned_revision_and_resumes(manager):

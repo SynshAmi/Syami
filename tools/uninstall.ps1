@@ -25,7 +25,7 @@ $AppsKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Syami Desktop'  
 # was interrupted can be run again.
 $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l6-v2', 'tools\__pycache__',
     'bin\syami.cmd', 'docs\SETUP.md', 'docs\USER_GUIDE.md', 'tools\setup_syami.py', 'tools\install_python.ps1',
-    'tools\install_desktop.ps1', 'tools\apply_update.ps1', 'tools\setup_desktop.py', 'install-desktop.cmd', 'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'RELEASE_NOTES.md',
+    'tools\install_desktop.ps1', 'tools\apply_update.ps1', 'tools\setup_desktop.py', 'install-desktop.cmd', 'setup.cmd', 'syami.cmd', 'syami-desktop.cmd', 'setup.log', 'pyproject.toml', 'uv.lock', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'RELEASE_NOTES.md',
     'QUERY_CAPABILITIES.md'
 $LastItems = '.update', 'RELEASE.txt', 'uninstall.cmd', 'tools\uninstall.ps1'
 $ProgramFolders = 'bin', 'docs', 'src', 'tools', 'models'  # removed only when empty

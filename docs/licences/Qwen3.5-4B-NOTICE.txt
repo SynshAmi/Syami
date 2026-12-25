@@ -1,0 +1,18 @@
+Qwen3.5 4B, Q4_K_M, for Syami (the optional language model)
+
+Original model: Qwen3.5-4B, Copyright 2026 Alibaba Cloud
+                https://huggingface.co/Qwen/Qwen3.5-4B (commit 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a)
+Licence:        Apache License, Version 2.0. The full text is in Qwen3.5-4B-LICENSE.txt. The original has no NOTICE file.
+Changes:        These are not the original weights. They were converted to the GGUF format and quantized to Q4_K_M.
+Where from:     The bytes are the model layer of qwen3.5:4b in Ollama's library, published there with the same licence.
+                Syami passes them on unchanged. Syami is not affiliated with Alibaba Cloud, Qwen or Ollama.
+
+Syami downloads the two parts, joins them and checks the result; you don't need to do anything with them yourself.
+They are parts only because a file in a GitHub release must be under 2 GiB. To join them by hand:
+
+    cmd /c copy /b Qwen3.5-4B-Q4_K_M.gguf.001+Qwen3.5-4B-Q4_K_M.gguf.002 Qwen3.5-4B-Q4_K_M.gguf
+
+SHA-256
+  a4336cb21ffeca25b765822461be451d1d3eefd2d9404c5da6f6dd5491e55b76  Qwen3.5-4B-Q4_K_M.gguf.001  (2,000,000,000 bytes)
+  220b2c161d83ae690ed2aa05371bfe95bd7be411ca070ac80d16d772c3c180d2  Qwen3.5-4B-Q4_K_M.gguf.002  (648,593,216 bytes)
+  a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50  Qwen3.5-4B-Q4_K_M.gguf      (joined, 2,648,593,216 bytes)

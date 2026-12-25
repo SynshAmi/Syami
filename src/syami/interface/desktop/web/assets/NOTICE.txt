@@ -1,4 +1,14 @@
-Fonts in this folder, each under the SIL Open Font License 1.1 (https://openfontlicense.org):
-Figtree (figtree-*.woff2), IBM Plex Mono (ibm-plex-mono-*.woff2), Pixelify Sans (pixelify-sans-*.woff2).
+Fonts in this folder. All are under the SIL Open Font License, Version 1.1; its full text is in OFL.txt.
+
+Figtree (figtree-*.woff2)
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+  Reduced to the characters Syami uses.
+IBM Plex Mono (IBMPlexMono-*.woff2)
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+  IBM's original files, unchanged, from release @ibm/plex-mono@2.5.0 (https://github.com/IBM/plex)
+Pixelify Sans (pixelify-sans-*.woff2)
+  Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)
+  Reduced to the characters Syami uses.
+
 The dragon (dragon-*.png, icon.png, icon.ico) is Syami's mascot, made for Syami with AI assistance. Its use in Syami is
 approved by the project owner (2026-12-24).

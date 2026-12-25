@@ -4,7 +4,8 @@ Source:    https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
 Revision:  1110a243fdf4706b3f48f1d95db1a4f5529b4d41
 Licence:   Apache License, Version 2.0, as declared in the model card (README.md, "license: apache-2.0").
            The full licence text is in LICENSE.txt in this folder.
-Base model: nreimers/MiniLM-L6-H384-uncased (named in the model card).
+Base model: nreimers/MiniLM-L6-H384-uncased (named in the model card), made from microsoft/MiniLM-L12-H384-uncased.
+           Both are under the MIT License, Copyright (c) Microsoft Corporation; its text is in THIRD_PARTY_NOTICES.md.
 
 The model's eleven files in this folder are redistributed unmodified, exactly as published at the revision above.
 Syami checks each one against the size and SHA-256 pinned in src/syami/application/models/catalog.json before it
