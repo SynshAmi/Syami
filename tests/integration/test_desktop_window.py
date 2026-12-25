@@ -237,9 +237,11 @@ def test_the_keyboard_never_loses_its_place(app):
     assert app.js(FOCUS) == "Light"
     app.js("document.getElementById('tab-settings').focus()")
     _press(app, "ArrowLeft")
-    assert app.js("tab().kind") == "list" and app.js(FOCUS) == app.js("'tab-' + S.on")
+    app.until("tab().kind === 'list'")
+    assert app.js(FOCUS) == app.js("'tab-' + S.on")
     _press(app, "Delete")
-    assert app.js("S.tabs.map(t => t.kind).join()") == "settings" and app.js(FOCUS) == "tab-settings"
+    app.until("S.tabs.map(t => t.kind).join() === 'settings'")
+    assert app.js(FOCUS) == "tab-settings"
 
 
 def test_text_being_typed_survives_a_redraw_but_stays_in_its_tab(app):
