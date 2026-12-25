@@ -27,15 +27,13 @@ Then open <http://localhost:8080>. The arrival plays once per browser session; â
 | `js/learn.js` | Explore Syami: the guided lessons (`LESSONS`) and one topic at a time. The commands themselves are in `index.html`, once; a lesson names the entry it shows |
 | `js/site.js` | The arrival, naps, questions, copy buttons, navigation |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
-| `assets/shots/` | Unedited captures on a disposable folder of invented files: Syami 0.1.0 in Windows Terminal (window edge cropped), and `d-*.webp`, the Desktop app's own page at 1385 x 760, shortly before 1.0.0 |
+| `assets/shots/` | Unedited captures on a folder of invented files: Syami in Windows Terminal (window edge cropped; `find`, `pictures-dates` and `preview` from the final 1.0.0, the others from 0.1.0), and `d-*.webp`, the Desktop app's own page at 1385 x 760 |
 
 ## When a new version is released
 
-The text, links, sizes and checksums are for **v1.0.0**, which is not published yet. A push to `master` publishes the site at once, so **publish the GitHub release first** (docs/DEVELOPMENT.md, "Publish"): until then the download links lead nowhere.
+The text, links, sizes and checksums are for the final build of **v1.0.0**, which is not on GitHub yet: the v1.0.0 there is an earlier build, with another checksum and without the Desktop package. A push to `master` publishes the site at once, so **the final files must be on GitHub first** (docs/DEVELOPMENT.md, "Publish"): until then the Desktop link leads nowhere and the command line's checksum doesn't match.
 
 The two checksums (`data-sha` in `index.html`) must be those of the files uploaded; they are in `dist\v1.0.0\syami-release.json`.
-
-Still to recapture: `find.webp`, `pictures-dates.webp` and `preview.webp` show the first v1.0.0's "+ N weaker" and "not shown" lines.
 
 For a later version, update in `index.html`:
 

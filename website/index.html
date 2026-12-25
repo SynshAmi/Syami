@@ -127,9 +127,9 @@
         <h3>One line to type on</h3><p>Start it with <code>syami lockin</code>. It greets you, names the folders it looks after and says whether they are ready.</p></li>
       <li><a href="assets/shots/find.webp"><img src="assets/shots/find.webp" width="1385" height="760" loading="lazy" alt="A search for “how the drone works out where it is” finds a report and a Python file. “What matches?” then shows the passage in each."></a>
         <h3>Find by what it was about</h3><p>It checks file names, the words inside and passages that mean something similar. Ask <code>what matches?</code> to see why a file is there.</p></li>
-      <li><a href="assets/shots/pictures-dates.webp"><img src="assets/shots/pictures-dates.webp" width="1385" height="760" loading="lazy" alt="“Invoice 4471” finds a screenshot by its OCR text. “Notes modified last year” lists two files with the dates Syami understood."></a>
-        <h3>Text in pictures, dates in words</h3><p>It reads screenshots and scanned PDFs with Windows’ own text recognition, and understands <code>last year</code> or <code>pdfs from last month</code>.</p></li>
-      <li><a href="assets/shots/preview.webp"><img src="assets/shots/preview.webp" width="1385" height="760" loading="lazy" alt="“Move 1 to C:\Hoard\Archive” produces a two-step preview: create the folder, move the file. It ends: Type yes to do exactly this, or no."></a>
+      <li><a href="assets/shots/pictures-dates.webp"><img src="assets/shots/pictures-dates.webp" width="1385" height="760" loading="lazy" alt="“Invoice 4471” finds a screenshot by its OCR text. “Word documents modified this month” lists two files with the type and dates Syami understood."></a>
+        <h3>Text in pictures, dates in words</h3><p>It reads screenshots and scanned PDFs with Windows’ own text recognition, and understands <code>this month</code> or <code>pdfs from last year</code>.</p></li>
+      <li><a href="assets/shots/preview.webp"><img src="assets/shots/preview.webp" width="1385" height="760" loading="lazy" alt="“Move 1 to C:\Hoard\Archive” produces a preview: one file, from its folder to the new one. It ends: Type yes to do exactly this, or no."></a>
         <h3>See the plan first</h3><p>Ask for a change and you get the plan: which files, from where, to where. Nothing has moved yet.</p></li>
       <li><a href="assets/shots/undo.webp"><img src="assets/shots/undo.webp" width="1385" height="760" loading="lazy" alt="After yes, the move is reported as done. “/undo” previews putting the file back, and a second yes restores it."></a>
         <h3>Say yes, and still go back</h3><p><code>/undo</code> reverses a task for 30 days, as long as nothing has taken the file’s old place. <code>/history</code> lists what was done.</p></li>
@@ -399,9 +399,9 @@
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
         <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">064df6dcdd4f500de5ef388ff11dce73d01f7af73cff38f612786890b81d2f38</code></p></div>
+        <p>The result should be <code class="hash" data-sha="cli">6f3bc4bafecd3c9d5b4c044b2bda989553b398ea24fc69cbbd6bdf3022b23bd7</code></p></div>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">45856e021601f04582a133b7ed4b277a8d34b610ac77272d557be151f2d3c52f</code></p></div>
+        <p>The result should be <code class="hash" data-sha="desktop">1ec051c75c4b20b0c0f4f3eef13163c8656a24276cdbf0656dcb1ebc38c4aae9</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">

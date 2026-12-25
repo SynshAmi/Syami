@@ -7,13 +7,13 @@
       ['Hello from in here', 'This is me at work: a terminal window and a line to type on. No menus to learn. Type syami lockin and I turn up.', null, 'happy', null, [0, 70, 620, 330]],
       ['Only the folders you pick', 'I look after folders you choose, and nothing else. This one is called Hoard. It has 20 files, all read and ready.', [6, 336, 1024, 94], 'look', 'folder', [6, 312, 640, 150]]]],
     ['Find', 'find', [
-      ['Say what it was about', 'You don’t need the file’s name. Describe it, and I list what fits, best first, with how sure I am.', line(0, 9, 1100), 'curious', 'lens', line(0, 9, 640)],
-      ['Ask me why', 'Type “what matches?” to see the passage. The report never says “where it is”, but “its own position” was hint enough.', line(9, 10), 'idle', 'lens', line(9, 10, 640)]]],
+      ['Say what it was about', 'You don’t need the file’s name. Describe it, and I list what fits, best first, with how sure I am.', line(0, 10, 1130), 'curious', 'lens', line(0, 10, 640)],
+      ['Ask me why', 'Type “what matches?” to see the passage. The report never says “where it is”, but “its own position” was hint enough.', line(10, 10), 'idle', 'lens', line(10, 10, 640)]]],
     ['Pictures and dates', 'pictures-dates', [
-      ['Words inside a picture', 'The invoice number was only in a screenshot. Windows’ own text recognition reads it, and I search it. See “OCR text” on the right.', line(0, 8, 1215), 'curious', 'lens', line(0, 8, 640, 580)],
-      ['Dates the way you say them', '“Last year” is enough. The Understood line shows how I read you, so you can tell if I got it wrong.', line(8, 9, 1085), 'idle', 'page', line(8, 9, 640)]]],
+      ['Words inside a picture', 'The invoice number was only in a screenshot. Windows’ own text recognition reads it, and I search it. See “OCR text” on the right.', line(0, 8, 1150), 'curious', 'lens', line(0, 8, 640, 500)],
+      ['Dates the way you say them', '“This month” is enough. The Understood line shows how I read you, so you can tell if I got it wrong.', line(8, 9, 1190), 'idle', 'page', line(8, 9, 640)]]],
     ['Preview', 'preview', [
-      ['First, the plan', 'Ask for a change and I show each step: make this folder, move that file, from here to there. So far nothing has moved.', line(11, 6, 990), 'look', 'folder', line(11, 6, 640)],
+      ['First, the plan', 'Ask for a change and I show what I would do: which file, from here to there. So far nothing has moved.', line(12, 6, 990), 'look', 'folder', line(12, 6, 640)],
       ['Then your word', 'Only yes runs it. Anything else, and I drop the plan.', line(18, 1, 745), 'curious', null, line(16, 4, 640)]]],
     ['Undo', 'undo', [
       ['Done, and written down', 'You said yes, so I moved it. I record every step before I take it, in case the power goes out.', line(8, 6, 1020), 'happy', null, line(8, 6, 640)],
