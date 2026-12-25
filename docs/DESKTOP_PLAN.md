@@ -1,7 +1,7 @@
 # Syami Desktop: plan
 
 A window over the engine the command line already uses. It adds no second search, planner, task engine or index.
-State of the work, test results and open decisions: [DESKTOP_PROGRESS.md](DESKTOP_PROGRESS.md).
+The record of the work (states, checks, decisions) is in the maintainer's local archive.
 
 ## 1. Architecture and framework
 
@@ -214,8 +214,6 @@ a signing certificate.
 
 Still to do before it is published: a version number after 1.0.0, a run on a clean Windows without the Visual C++ runtime, Python
 and uv, and the release itself.
-
-It is tested on the owner's own account, beside the installed command line: [DESKTOP_ACCOUNT_TEST.md](DESKTOP_ACCOUNT_TEST.md).
 
 ## 11. Tests
 

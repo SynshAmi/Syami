@@ -124,12 +124,6 @@ class IndexOwnership:
         with self._lock:
             return self._holder is not None and self._holder is holder
 
-    @property
-    def owned_here(self) -> bool:
-        """True if some holder in this process owns the index."""
-        with self._lock:
-            return self._holder is not None
-
     def release(self, holder: object) -> None:
         with self._lock:
             if self._holder is None or self._holder is not holder:

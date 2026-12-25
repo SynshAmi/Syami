@@ -113,7 +113,3 @@ def finalize_due(connection, now: float | None = None, min_seconds: float = HOLD
         logger.info("%d file(s) missing since an earlier scan were not found elsewhere; their search data is "
                     "removed.", finalised)
     return finalised
-
-
-def held_ids(connection) -> set[int]:
-    return {row[0] for row in connection.execute("SELECT document_id FROM absence_holds")}

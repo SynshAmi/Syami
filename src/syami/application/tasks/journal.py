@@ -19,7 +19,6 @@ import time
 from pathlib import Path
 
 from syami.domain.tasks import (
-    FINAL,
     IN_FLIGHT,
     NEEDS_USER,
     RETENTION_DAYS,
@@ -290,6 +289,3 @@ class Journal:
             return len(ids)
         finally:
             connection.close()
-
-    def final_state(self, op: JournalOperation) -> bool:
-        return op.state in FINAL

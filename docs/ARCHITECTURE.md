@@ -14,7 +14,7 @@
 | [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installation and operation; using Syami (shipped in the release ZIP with the README) |
 | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How and why it works |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Development environment, checks, releases |
-| [DESKTOP_PLAN.md](DESKTOP_PLAN.md), [DESKTOP_PROGRESS.md](DESKTOP_PROGRESS.md) | The desktop window: design and milestones; state, checks and open decisions |
+| [DESKTOP_PLAN.md](DESKTOP_PLAN.md) | The desktop window: design and milestones |
 
 ---
 

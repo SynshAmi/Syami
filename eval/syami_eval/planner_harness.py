@@ -155,5 +155,5 @@ def write_results(out_dir: Path, calls: list[PlannerCall], summary: dict[str, An
 def load_h001_queries(dataset_path: Path) -> list[dict[str, Any]]:
     """The 60 H-001 queries (dev / failure bank only), with that run's reference time."""
     data = json.loads(dataset_path.read_text(encoding="utf-8"))
-    reference = datetime(2026, 9, 12, 12, 0).astimezone().isoformat()  # as in scratch/run_held_out_benchmark.py
+    reference = datetime(2026, 9, 12, 12, 0).astimezone().isoformat()  # as in experiments/held_out_benchmark/run_held_out_benchmark.py
     return [{"query_id": d["qid"], "query": d["query"], "reference_time": reference} for d in data]

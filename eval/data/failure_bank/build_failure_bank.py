@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 H002_TIME = "2026-11-30T12:00:00+05:30"  # H-002 verification run (a Monday)
-H001_TIME = "2026-09-12T12:00:00+05:30"  # scratch/run_held_out_benchmark.py (a Saturday)
+H001_TIME = "2026-09-12T12:00:00+05:30"  # experiments/held_out_benchmark/run_held_out_benchmark.py (a Saturday)
 
 PDF, WORD, SLIDES, TEXT, SHEET, PY = [".pdf"], [".docx", ".doc"], [".pptx", ".ppt"], [".txt"], \
     [".xlsx", ".xls", ".csv"], [".py"]

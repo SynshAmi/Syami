@@ -48,8 +48,8 @@ $env:SYAMI_HOME = "$env:TEMP\syami-dev"; .\syami.cmd     # a throwaway data fold
 
 ```powershell
 .venv\Scripts\python -m pytest -q     # the full suite, 10–15 minutes (includes real-process crash tests)
-.venv\Scripts\pyrefly check           # type check: src/ has 2 known errors (worker.py stats typing); the rest
-                                      # are in tests/, eval/ and experiments/ and are known
+.venv\Scripts\pyrefly check src       # type check: 0 errors expected in src/; tests/, eval/ and experiments/ have known
+                                      # ones
 ```
 
 Evaluation and benchmark scripts write only to `eval\local\` (git-ignored). Indexing benchmarks (`eval/indexing/`)
@@ -103,7 +103,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 | `tools/` | `setup_syami.py` (run by `setup.cmd`), `install_desktop.ps1` and `setup_desktop.py` (run by `install-desktop.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
-| `experiments/`, `spikes/`, `scratch/` | earlier experiments and measurements; not part of the program |
+| `experiments/`, `spikes/` | earlier experiments and measurements; not part of the program |
 | `docs/` | the documents below; `docs/archive/` holds internal design and review records and exists only on the maintainer's computer (git-ignored) |
 
 ## Documents

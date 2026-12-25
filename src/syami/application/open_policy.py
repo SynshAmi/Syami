@@ -143,12 +143,6 @@ def mark_of_the_web(path: str) -> MarkOfTheWeb:
     return MarkOfTheWeb("zone", int(zones[0]))
 
 
-def zone_of(path: str) -> int | None:
-    """The valid zone, or None (absent or unreadable). Prefer `mark_of_the_web`, which tells them apart."""
-    mark = mark_of_the_web(path)
-    return mark.zone if mark.state == "zone" else None
-
-
 def disguising_suffix(name: str) -> str | None:
     """The document-like suffix right before a risky extension ("invoice.pdf.exe" -> ".pdf"), ignoring spaces
     and dots padded between them ("invoice.pdf   .exe"). None when there is none."""

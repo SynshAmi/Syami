@@ -498,16 +498,6 @@ class DocumentProcessingScheduler:
                 flush("stop")
                 return total
 
-    def trigger_now(self) -> dict[str, Any]:
-        try:
-            return self.run_cycle()
-        except Exception as error:
-            logger.exception(
-                "Unexpected error during manual scheduler trigger: %s",
-                type(error).__name__,
-            )
-            return {"scans": 0, "scan_failures": 0, "processing": None}
-
     def _run_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
