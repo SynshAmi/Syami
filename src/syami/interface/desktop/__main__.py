@@ -21,14 +21,18 @@ def _say(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, "Syami", 0x10)
 
 
-def _pick(title: str) -> str | None:
+def _pick(title: str, start: str | None = None, kind: str = "folder") -> str | None:
     from syami.interface.desktop.service import DesktopError
-    from syami.interface.folder_picker import PickerUnavailable, pick_folder
+    from syami.interface.folder_picker import PickerUnavailable, pick_file, pick_folder
 
     try:
-        return pick_folder(title)
+        return (pick_folder if kind == "folder" else pick_file)(title, start)
     except PickerUnavailable as error:
         raise DesktopError("The folder window could not be opened.") from error
+
+
+def _pick_left_out(kind: str, start: str) -> str | None:
+    return _pick(f"Choose a {kind} to leave out", start, kind)
 
 
 def main() -> int:
@@ -70,6 +74,13 @@ def _remember(shape: tuple[int, int, bool] | None, known: tuple[int, int, bool] 
     return shape
 
 
+_QUESTION = """Indexing is still in progress. Closing Syami stops it, unless you let it continue in the background.
+
+Yes: continue indexing in the background and exit.
+No: stop indexing and exit. It resumes from where it left off when you open Syami again.
+Cancel: keep Syami open. Indexing continues normally."""
+
+
 def _may_leave(session: Any) -> bool:
     """The page asks before its window closes while files are being indexed. When it could not (Edge ended, or indexing
     began in the last seconds), the question is asked here; False opens the window again."""
@@ -79,12 +90,11 @@ def _may_leave(session: Any) -> bool:
     shutting_down = user32.GetSystemMetrics(0x2000)  # SM_SHUTTINGDOWN: nobody can answer, and nothing would go on
     if session.left or shutting_down or session.coordinator.closing_state() != "indexing":
         return True
-    question = "Indexing is still in progress. Would you like to continue indexing in the background?"
-    yes = user32.MessageBoxW(None, f"{question}\n\nNo keeps Syami open.", "Syami", 0x4 | 0x20 | 0x10000) == 6
-    if yes and not continue_in_background():
+    answer = user32.MessageBoxW(None, _QUESTION, "Syami", 0x3 | 0x20 | 0x10000)  # Yes, No and Cancel
+    if answer == 6 and not continue_in_background():
         _say("Indexing could not be started in the background, so Syami stays open. Details are in Syami's log.")
         return False
-    return yes
+    return answer in (6, 7)
 
 
 def _run() -> int:
@@ -105,7 +115,7 @@ def _run() -> int:
         return 0
     configure_logging()
     try:
-        session = DesktopSession(SessionCoordinator(), pick_folder=_pick)
+        session = DesktopSession(SessionCoordinator(), pick_folder=_pick, pick_left_out=_pick_left_out)
         session.start()  # before the window: an index another version is using is said here, not in an empty window
     except SchemaUpgradeBlocked as error:
         _say(str(error))

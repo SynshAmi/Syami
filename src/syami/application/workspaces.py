@@ -249,6 +249,15 @@ def validate_left_out(path: str, roots: Sequence[str]) -> tuple[str, str]:
     return ("directory" if os.path.isdir(absolute) else "file"), absolute
 
 
+def with_left_out(chosen: Sequence[str], path: str) -> list[str]:
+    """What is left out once `path` is too: a folder stands for everything in it, so nothing inside it is kept beside it.
+    The same list when `path` was covered already."""
+    key = folder_key(path)
+    if any(inside(key, folder_key(kept)) for kept in chosen):
+        return list(chosen)
+    return [kept for kept in chosen if not inside(folder_key(kept), key)] + [path]
+
+
 def create_workspace(db_path, name: str, paths: Sequence[str] = (), left_out: Sequence[str] = ()) -> Workspace:
     """Record a new workspace with its roots. Scanning them is the caller's next step
     (`sync_scan_scopes`, then the background lane).

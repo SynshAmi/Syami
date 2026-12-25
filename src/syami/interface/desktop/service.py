@@ -39,6 +39,7 @@ from syami.application.session.coordinator import (
     RemoveWorkspacePreview, ResultSet, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
     TaskReportOutcome, match_count)
 from syami.application.session.router import refers_back, route
+from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
 from syami.interface import copy
 from syami.interface.console import safe_text
@@ -123,9 +124,11 @@ class _Which:
 
 
 class DesktopSession:
-    def __init__(self, coordinator: SessionCoordinator, *, pick_folder: Callable[[str], str | None] | None = None):
+    def __init__(self, coordinator: SessionCoordinator, *, pick_folder: Callable[[str], str | None] | None = None,
+                 pick_left_out: Callable[[str, str], str | None] | None = None):
         self.coordinator = coordinator
         self._pick = pick_folder
+        self._pick_left_out = pick_left_out  # "folder" or "file", and the folder its window opens in
         self._views: dict[str, View] = {}
         self._sets: dict[str, FileSet] = {}
         self._count = 0
@@ -916,10 +919,23 @@ class DesktopSession:
             raise DesktopError(reason or "Syami can't use that folder.")
         return {"path": path, "name": os.path.basename(path.rstrip("\\/")) or path}
 
-    def create_workspace(self, name: str, paths: Sequence[str]) -> dict[str, Any]:
+    def pick_left_out(self, kind: str, paths: Sequence[str], left_out: Sequence[str] = ()) -> list[str] | None:
+        """The Windows window for a folder or file inside `paths` that the new workspace leaves out; everything left out
+        with it. Only checked: it is saved together with the workspace."""
+        if self._pick_left_out is None or kind not in ("folder", "file") or not paths:
+            raise DesktopError("That window isn't available here.")
+        chosen = self._pick_left_out(kind, paths[0])
+        if chosen is None:
+            return None
+        path, reason = self.coordinator.check_left_out(chosen, list(paths))
+        if path is None:
+            raise DesktopError(reason or "Syami can't leave that out.")
+        return with_left_out(left_out, path)
+
+    def create_workspace(self, name: str, paths: Sequence[str], left_out: Sequence[str] = ()) -> dict[str, Any]:
         if not paths:
             raise DesktopError("Choose at least one folder.")
-        return self._moved(self.coordinator.create_workspace(name.strip(), list(paths)))
+        return self._moved(self.coordinator.create_workspace(name.strip(), list(paths), list(left_out)))
 
     def use_workspace(self, workspace_id: int) -> dict[str, Any]:
         number, found = self._numbered(workspace_id)
@@ -973,6 +989,7 @@ class DesktopSession:
         active = self._active_id()
         return {"rules": [{"id": r["id"], "text": safe_text(", ".join(r["patterns"])),
                            "own": r["source"] == "user", "on": r["enabled"], "note": safe_text(r["description"]),
+                           "everywhere": r.get("workspace_id") is None,
                            "here": r.get("workspace_id") is not None and r.get("workspace_id") == active}
                           for r in outcome.rules]}
 

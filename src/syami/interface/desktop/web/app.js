@@ -276,17 +276,29 @@ function answer(reply) {
   if (reply.open && reply.open.kind === "report") mood(reply.open.ok ? "happy" : "away");
 }
 /* The window's own close button. While files are being indexed the browser is told to stay (beforeunload), Syami's side
-   answers its box, and the question is asked here. */
-addEventListener("beforeunload", e => { if (S.status.indexing && !S.leaving) { e.preventDefault(); e.returnValue = "indexing"; } });
+   answers its box, and the question is asked here. It still stays while Syami prepares to leave: a second press must not
+   close the window before the indexing is safe in the background. */
+addEventListener("beforeunload", e => { if (S.status.indexing && S.leaving !== "agreed") { e.preventDefault(); e.returnValue = "indexing"; } });
 async function leave(keep) {
   S.leaving = true;
-  try { await call("leave", { keep_indexing: keep }); } catch (error) { S.leaving = false; throw error; }
+  try { await call("leave", { keep_indexing: keep }); S.leaving = "agreed"; } catch (error) { S.leaving = false; throw error; }
 }
+/* Asked at once, from what the page knows: an answer from Syami may wait behind other work, and until then the close
+   button would seem to do nothing. One question at a time, however often the button is pressed. */
+let exit = null;
+const waits = box => !!box && box.isConnected && box.open;
 async function closing() {
+  if (S.leaving || waits(exit)) return;
+  const way = (label, note, props) => h("button", { class: "bt way", type: "button", ...props }, h("b", null, label), h("span", null, note));
+  const box = exit = askBox("Indexing is still in progress", "Closing Syami stops the indexing, unless you let it continue in the background. What would you like to do?",
+    then => h("div", { class: "ways" },
+      way("Keep Syami open", "Indexing continues normally.", { autofocus: true, onclick: then() }),
+      way("Continue indexing in the background and exit", "The window closes. Indexing goes on without it and ends by itself when it is done.",
+        { onclick: then(() => { toast("Moving the indexing to the background…"); return leave(true); }) }),
+      way("Stop indexing and exit", "Indexing resumes from where it left off when you open Syami again.",
+        { onclick: then(() => { toast("Stopping the indexing…"); return leave(false); }) })));
   const now = await call("status").catch(() => S.status);
-  if (!now.indexing) return guard(leave(false));  // finished since the page last looked
-  confirmBox("Indexing is still in progress", "Would you like to continue indexing in the background? Syami then closes, and indexing goes on without a window until it is done.",
-    "No, keep Syami open", "Yes, continue in the background", () => { toast("Moving the indexing to the background…"); return leave(true); });
+  if (!now.indexing && waits(box)) { box.close(); return guard(leave(false)); }  // finished since the page last looked
 }
 /* A newer version: said once in a corner and never in the way. "Later" is until Syami is opened again. */
 function drawUpdate() {
@@ -314,16 +326,19 @@ async function openFile(t, row, explorer) {
     if (done.warning) warn(done.warning); else toast((explorer ? "Showing in File Explorer: " : "Opened ") + done.opened);
   }));
 }
-function confirmBox(title, text, no, yes, job) {
+/* A question over the page. `buttons` gets `then`: what a button does is close the question, and then its job. */
+function askBox(title, text, buttons) {
   const old = $("ask"); if (old) old.remove();
   const box = h("dialog", { id: "ask", class: "dlg", "aria-labelledby": "asktitle", "aria-describedby": "asktext" },
     h("h1", { class: "q", id: "asktitle" }, title), h("p", { id: "asktext" }, text),
-    h("div", { class: "row" }, h("button", { class: "bt", type: "button", autofocus: true, onclick: () => box.close() }, no),
-      h("button", { class: "bt", type: "button", onclick: () => { box.close(); guard(job()); } }, yes)));
+    buttons(job => () => { box.close(); if (job) guard(job()); }));
   box.addEventListener("close", () => box.remove());
   document.body.append(box);
   box.showModal();
+  return box;
 }
+const confirmBox = (title, text, no, yes, job) => askBox(title, text, then => h("div", { class: "row" },
+  h("button", { class: "bt", type: "button", autofocus: true, onclick: then() }, no), h("button", { class: "bt", type: "button", onclick: then(job) }, yes)));
 const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
 const removeWorkspace = () => guard(call("remove_workspace").then(w => confirmBox("Remove the workspace " + w.name + "?",
@@ -455,16 +470,24 @@ function progress() {
 }
 function startView() {
   const some = S.overview.workspaces.length > 0;
-  const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [] });
+  const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [], out: [] });
+  if (!d.everywhere) { d.everywhere = []; guard(call("exclusions").then(r => { d.everywhere = r.rules.filter(x => x.own && x.everywhere); if (d.everywhere.length && S.draft === d && d.folders.length) draw(); })); }
   const name = h("input", { type: "text", value: d.name, maxlength: 60, oninput: e => { d.name = e.target.value; } });
   const pick = () => guard(call("pick_folder").then(f => { if (f && !d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } draw(); }));
-  const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path) }).then(o => { S.draft = null; switched(o); })); };
+  const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path), left_out: d.out }).then(o => { S.draft = null; switched(o); })); };
+  const drop = f => { d.folders = d.folders.filter(x => x !== f); d.out = d.out.filter(p => d.folders.some(x => p.toLowerCase().startsWith(x.path.toLowerCase().replace(/\\?$/, "\\")))); draw(); };
+  const leaveOut = kind => () => guard(call("pick_left_out", { kind, paths: d.folders.map(f => f.path), left_out: d.out }).then(out => { if (out) d.out = out; draw(); }));
   return h("div", null, h("h1", null, some ? "New workspace" : "Which files should I look after?"),
     h("p", { class: "hint" }, "Pick the folders to include. Your files stay exactly where they are, everything stays on this computer, and nothing is read until you create the workspace."),
     h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
-      d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Leave out " + f.name, onclick: () => { d.folders = d.folders.filter(x => x !== f); draw(); } }, icon("x"))))) : null,
-      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add another folder" : "Choose a folder"),
-        d.folders.length ? h("button", { class: "go" }, "Create workspace") : null)));
+      d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
+      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add another folder" : "Choose a folder")),
+      d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out? ", h("span", { class: "soft" }, "Optional")),
+          h("p", { class: "hint" }, "Syami won’t read or search it in this workspace. It stays on your disk, and other workspaces are not affected."),
+          d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
+          h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: leaveOut("folder") }, "Leave out a folder…"), h("button", { class: "bt", type: "button", onclick: leaveOut("file") }, "Leave out a file…")),
+          d.everywhere.length ? h("p", { class: "hint" }, "Also left out here, as in every workspace: ", h("span", { class: "mono" }, d.everywhere.map(r => r.text).join(", ")), ". Change that in Settings.") : null),
+        h("div", { class: "row" }, h("button", { class: "go" }, "Create workspace"))] : null));
 }
 function switched(overview) {
   for (const t of S.tabs) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
@@ -680,10 +703,15 @@ const segment = (options, now, pick) => h("div", { class: "seg" }, options.map((
 function settingsView() {
   const a = active();
   if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
-  const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; reload(); draw(); };
-  const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out", placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
+  const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; if (S.draft) S.draft.everywhere = null; reload(); draw(); };
   const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 60, spellcheck: "false" });
-  const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here: true }).then(r => { pattern.value = ""; rules(r); })); };
+  const leftOut = (title, hint, here, where) => {
+    const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out of " + where, placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
+    const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here }).then(r => { pattern.value = ""; rules(r); })); };
+    return h("div", { class: "sec" }, h("h2", null, title), h("p", { class: "hint", vars: { "margin-top": "6px" } }, hint),
+      h("div", { class: "set" }, own.filter(r => here ? r.here : r.everywhere).map(r => h("div", null, h("span", { class: "mono" }, r.text), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
+        h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out")))));
+  };
   return [h("h1", null, "Settings"),
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
@@ -694,9 +722,8 @@ function settingsView() {
       h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: removeWorkspace }, "Remove workspace…")))) : null,
     a ? h("div", { class: "sec" }, h("h2", null, "Folders in " + a.name), h("div", { class: "set" }, a.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "bt", type: "button", onclick: () => guard(call("remove_folder", { path: f.path }).then(o => { S.overview = o; toast("Syami no longer looks after that folder. Its files were not touched."); draw(); })) }, "Stop looking after"))),
       h("div", null, h("span", { class: "soft" }, "Files are read where they are. Nothing leaves this computer."), h("button", { class: "bt", type: "button", onclick: addFolder }, icon("plus", 14), "Add a folder")))) : null,
-    a ? h("div", { class: "sec" }, h("h2", null, "Left out"), h("p", { class: "hint", vars: { "margin-top": "6px" } }, "Files left out disappear from search and open lists at once. They stay on your disk."),
-      h("div", { class: "set" }, own.map(r => h("div", null, h("span", null, h("span", { class: "mono" }, r.text), h("p", { class: "soft" }, r.note)), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
-        h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out"))))) : null,
+    a ? leftOut("Left out of " + a.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", true, "this workspace") : null,
+    leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", false, "every workspace"),
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
     S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
       h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),

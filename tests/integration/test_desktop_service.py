@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 
 import pytest
 
@@ -334,6 +335,76 @@ def test_a_first_start_without_a_workspace(tmp_path, syami_home, env):
             d.create_workspace("Study", [folder["path"]])
     finally:
         c.shutdown()
+
+
+def _settles_on(session, query, names, seconds=40):
+    """What a search finds once nothing is being looked through or read any more."""
+    deadline, quiet, found = time.monotonic() + seconds, 0, None
+    while quiet < 5 or found != names:
+        assert time.monotonic() < deadline, found
+        view = session.search(query)
+        found = {row["name"] for row in view["rows"]}
+        session.close_view(view["id"])  # the same words again would show the open tab
+        quiet = quiet + 1 if not session.coordinator.indexing and session.status()["stage"] == "ready" else 0
+        time.sleep(0.1)
+
+
+def test_a_new_workspace_leaves_out_what_was_chosen_and_only_there(tmp_path, syami_home, env):
+    files = tmp_path / "library"
+    for name in ("keep/lighthouse.txt", "private/diary.txt", "private/deep/older.txt", "drafts/outline.txt", "drafts/notes.log"):
+        (files / name).parent.mkdir(parents=True, exist_ok=True)
+        (files / name).write_text(f"the lighthouse keeper writes {name}", "utf-8")
+    db, answers = syami_home / "fresh.db", []
+
+    def start():
+        session = DesktopSession(SessionCoordinator(db, embedder=env.embedder), pick_left_out=lambda kind, start: answers.pop())
+        session.start()
+        return session
+
+    def found(session, *names):
+        _settles_on(session, "lighthouse keeper", set(names))
+
+    d = start()
+    try:
+        d.exclude("*.log", here=False)  # everywhere, before any workspace
+        root = str(files)
+        answers[:] = [str(files / "drafts" / "outline.txt"), None, str(files / "private"), str(files / "private" / "deep")]
+        out = d.pick_left_out("folder", [root])
+        out = d.pick_left_out("folder", [root], out)  # the folder around it stands for both
+        assert out == [str(files / "private")] and d.pick_left_out("folder", [root], out) is None
+        out = d.pick_left_out("file", [root], out)
+        for wrong in (str(tmp_path), root):  # not inside the folders; all of a folder
+            answers[:] = [wrong]
+            with pytest.raises(DesktopError):
+                d.pick_left_out("folder", [root], out)
+        d.create_workspace("Study", [root], out)
+        found(d, "lighthouse.txt")
+        rules = [r for r in d.exclusions()["rules"] if r["own"]]
+        assert sorted((r["text"], r["here"], r["everywhere"]) for r in rules) == sorted(
+            [("*.log", False, True), (str(files / "private"), True, False), (str(files / "drafts" / "outline.txt"), True, False)])
+        connection = sqlite3.connect(db)
+        read = {row[0].casefold() for row in connection.execute("SELECT path FROM documents")}
+        connection.close()
+        assert len(read) == 1  # what was left out never reached the index, not even for a moment
+    finally:
+        d.close()
+
+    d = start()  # Syami is opened again
+    try:
+        found(d, "lighthouse.txt")
+        d.create_workspace("Everything", [str(files)])
+        found(d, "lighthouse.txt", "diary.txt", "older.txt", "outline.txt")  # only the rule for all applies
+        rules = [r for r in d.exclusions()["rules"] if r["own"]]
+        assert [r["text"] for r in rules if r["everywhere"]] == ["*.log"] and not any(r["here"] for r in rules)
+        study = next(w for w in d.overview()["workspaces"] if w["name"] == "Study")
+        d.use_workspace(study["id"])
+        found(d, "lighthouse.txt")
+        d.include_again(next(r["id"] for r in d.exclusions()["rules"] if r["text"] == str(files / "private")))
+        found(d, "lighthouse.txt", "diary.txt", "older.txt")
+        d.include_again(next(r["id"] for r in d.exclusions()["rules"] if r["everywhere"] and r["own"]))
+        found(d, "lighthouse.txt", "diary.txt", "older.txt", "notes.log")  # the outline is still left out here
+    finally:
+        d.close()
 
 
 def test_everything_the_page_receives_is_plain_data(desktop, env):

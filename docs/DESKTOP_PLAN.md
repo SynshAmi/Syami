@@ -184,7 +184,7 @@ only a new answer is read out, not the whole conversation.
 | Anything else goes wrong before the window shows (a damaged index, an incomplete installation) | A message box says what kind of problem it is and where the log is; nothing is changed |
 | The page is replaced or reloaded | It is brought back; other pages are not listened to |
 | The window closes | Nothing new starts, a running change finishes, indexing stops at a safe point (30 seconds at most) |
-| The window closes while it is indexing | The page asks. "Yes" starts `interface/background.py` and closes; "No" keeps the window and the indexing. A changed file, a crash or sleep is handled by the same queue and `index.lock` as always |
+| The window closes while it is indexing | The page asks at once, without waiting for the session, and asks one question however often the button is pressed: keep Syami open; go on in the background (starts `interface/background.py`, and closes once that is ready); or stop and exit (the queue goes on at the next start). When the page could not ask, a message box offers the same three. A changed file, a crash or sleep is handled by the same queue and `index.lock` as always |
 | A crash | The engine's start-up recovery reports it; left-over window profiles are removed at the next start |
 
 ## 10. Packaging

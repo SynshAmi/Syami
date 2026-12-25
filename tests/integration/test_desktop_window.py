@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import subprocess
+import threading
 import time
 
 import pytest
@@ -340,9 +341,13 @@ def test_closing_while_files_are_indexed_asks_and_no_keeps_the_window(app, monke
     app.until("S.status.indexing")
     _press_close(app)
     app.until("document.querySelector('#ask[open]')")
-    assert "Would you like to continue indexing in the background?" in app.js("document.querySelector('#ask').textContent")
+    words = app.js("document.querySelector('#ask').textContent")
+    assert "Closing Syami stops the indexing" in words and "resumes from where it left off" in words
+    assert app.js("[...document.querySelectorAll('#ask button b')].map(b => b.textContent)") == [
+        "Keep Syami open", "Continue indexing in the background and exit", "Stop indexing and exit"]
+    assert app.js("document.activeElement.textContent").startswith("Keep Syami open")  # Enter alone never exits
     app.js("document.querySelectorAll('#ask button')[0].click()")
-    app.until("!document.querySelector('#ask')")
+    app.until("!document.querySelector('#ask[open]')")
     assert not app.window.closed.wait(1) and not app.session.left
     started = []
     monkeypatch.setattr(service, "continue_in_background", lambda: started.append(1) or True)
@@ -350,6 +355,116 @@ def test_closing_while_files_are_indexed_asks_and_no_keeps_the_window(app, monke
     app.until("document.querySelector('#ask[open]')")
     app.js("document.querySelectorAll('#ask button')[1].click()")
     assert app.window.closed.wait(10) and started == [1] and app.session.left
+
+
+def _indexing(app, monkeypatch):
+    monkeypatch.setattr(app.session.coordinator, "closing_state", lambda: "indexing")
+    app.session.on_leave = app.window.end
+    app.js("poll()")
+    app.until("S.status.indexing")
+
+
+def test_stopping_the_indexing_closes_the_window_and_starts_nothing(app, monkeypatch):
+    from syami.interface.desktop import service
+
+    def never():
+        raise AssertionError("started")
+    monkeypatch.setattr(service, "continue_in_background", never)
+    _indexing(app, monkeypatch)
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    app.js("document.querySelectorAll('#ask button')[2].click()")
+    assert app.window.closed.wait(10) and app.session.left
+
+
+def test_the_close_button_asks_at_once_every_time_while_syami_is_busy(app, monkeypatch):
+    """The question waits for no answer from the session, which may be behind other work, and a late one never brings an
+    answered question back."""
+    _indexing(app, monkeypatch)
+    real = app.session.status
+    monkeypatch.setattr(app.session, "status", lambda: time.sleep(1.5) or real())
+    app.js("clearTimeout(polling)")
+    for _ in range(4):
+        _press_close(app)
+        pressed = time.monotonic()
+        app.until("document.querySelector('#ask[open]')")
+        assert time.monotonic() - pressed < 1.0
+        _press_close(app)  # again while it is asked: still the one question
+        app.js("window.first = document.querySelector('#ask')")
+        app.js("document.querySelectorAll('#ask button')[0].click()")
+        assert app.js("document.querySelectorAll('#ask[open]').length") == 0
+    time.sleep(3.5)
+    assert app.js("document.querySelectorAll('#ask[open]').length") == 0
+    assert not app.window.closed.is_set() and not app.session.left and app.js("S.leaving") is not True
+
+
+def test_pressing_close_again_while_the_background_starts_waits_for_it(app, monkeypatch):
+    from syami.interface.desktop import service
+
+    ready, started = threading.Event(), []
+    monkeypatch.setattr(service, "continue_in_background", lambda: started.append(1) or ready.wait(20))
+    _indexing(app, monkeypatch)
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    app.js("document.querySelectorAll('#ask button')[1].click()")
+    _press_close(app)
+    _press_close(app)
+    assert not app.window.closed.wait(1.5) and app.js("document.querySelectorAll('#ask[open]').length") == 0
+    ready.set()
+    assert app.window.closed.wait(10) and started == [1] and app.session.left
+
+
+def test_after_a_failed_move_to_the_background_the_window_can_be_closed_again(app, monkeypatch):
+    from syami.interface.desktop import service
+
+    monkeypatch.setattr(service, "continue_in_background", lambda: False)
+    _indexing(app, monkeypatch)
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    app.js("document.querySelectorAll('#ask button')[1].click()")
+    app.until("document.querySelector('#toast').textContent.includes('stays open')")
+    _press_close(app)
+    app.until("document.querySelector('#ask[open]')")
+    assert not app.window.closed.is_set()
+
+
+def test_a_new_workspace_shows_what_it_leaves_out_and_the_settings_keep_the_two_kinds_apart(app, tmp_path):
+    folder = tmp_path / "shelf"
+    for name in ("in/a.txt", "out/b.txt"):
+        (folder / name).parent.mkdir(parents=True)
+        (folder / name).write_text("shelf", "utf-8")
+    app.session.exclude("*.bak", here=False)
+    app.session._pick, app.session._pick_left_out = lambda _: str(folder), lambda kind, start: str(folder / "out")
+    press = "[...document.querySelectorAll('#view button')].find(b => b.textContent.startsWith('%s')).click()"
+    app.js("local('create', 'New workspace')")
+    app.until("document.querySelector('#view form')")
+    assert "Leave anything out" not in app.js("$('view').textContent")
+    app.js(press % "Choose a folder")
+    app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('*.bak')")
+    app.js(press % "Leave out a folder")
+    app.until("S.draft.out.length === 1")
+    app.js("document.querySelector('[aria-label^=\"Don’t include\"]').click()")  # the folder goes, and what was left out of it
+    assert app.js("S.draft.out.length + S.draft.folders.length") == 0
+    app.js(press % "Choose a folder")
+    app.until("S.draft.folders.length === 1")
+    app.js(press % "Leave out a folder")
+    app.until("S.draft.out.length === 1")
+    app.js("S.draft.name = 'Shelf'; draw()")
+    app.js("local('settings', 'Settings')")  # what is left out everywhere is changed there, and the form shows it
+    app.until("S.rules && $('view').textContent.includes('*.bak')")
+    app.js("document.querySelector('[aria-label$=\"every workspace\"]').value = '*.old'")
+    app.js("document.querySelector('[aria-label$=\"every workspace\"]').form.requestSubmit()")
+    app.until("S.rules.some(r => r.text === '*.old' && r.everywhere && !r.here)")
+    app.js("local('create', 'New workspace')")
+    app.until("$('view').textContent.includes('*.old')")
+    app.js(press % "Create workspace")
+    app.until("active() && active().name === 'Shelf'")
+    app.js("S.rules = null; S.rulesAsked = false; local('settings', 'Settings')")
+    app.until("$('view').textContent.includes('Left out of Shelf') && $('view').textContent.includes('*.bak') && S.about")
+    section = "[...document.querySelectorAll('#view .sec')].find(s => s.querySelector('h2').textContent.startsWith('%s')).textContent"
+    here, everywhere = app.js(section % "Left out of Shelf"), app.js(section % "Left out of every workspace")
+    assert str(folder / "out") in here and "*.bak" not in here
+    assert "*.bak" in everywhere and str(folder / "out") not in everywhere
 
 
 def test_closing_with_nothing_to_index_asks_nothing(app):

@@ -138,8 +138,7 @@ def _choose_left_out(console: Console, coordinator, prompts: Prompts, roots: lis
                       [("no", "No, include everything in " + ("it" if len(roots) == 1 else "them")),
                        ("yes", "Yes, choose files or folders to leave out")], "no") != "yes":
         return []
-    from syami.application.folders import folder_key
-    from syami.application.workspaces import inside
+    from syami.application.workspaces import with_left_out
 
     chosen: list[str] = []
     window = prompts.pick_left_out
@@ -165,10 +164,10 @@ def _choose_left_out(console: Console, coordinator, prompts: Prompts, roots: lis
         shown, problem = coordinator.check_left_out(path, roots)
         if problem:
             _say(console, problem, "error")
-        elif any(inside(folder_key(shown), folder_key(kept)) for kept in chosen):
+        elif (now := with_left_out(chosen, shown)) == chosen:
             _say(console, "That is already left out.", "muted")
         else:
-            chosen = [kept for kept in chosen if not inside(folder_key(kept), folder_key(shown))] + [shown]
+            chosen = now
             _say(console, f"  - {shown}")
 
 

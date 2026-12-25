@@ -191,6 +191,8 @@ textarea{display:block;width:100%;height:64px;background:none;border:0;outline:0
 .doors button{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;background:#140D26E6;border:1px solid #3B2870}.doors button:is(:hover,:focus-visible){background:#20153D;border-color:#FFB143}.doors b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.doors small{margin-left:auto;color:#CFC3EC;font-size:13px;white-space:nowrap}.doors svg:first-child{color:#FFB143}.doors svg:last-child{color:#CFC3EC}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .dlg{background:var(--card);color:var(--text);border:1px solid var(--line);padding:22px 24px;max-width:520px}.dlg::backdrop{background:#0009}.dlg p{margin:10px 0 18px;color:var(--t2);overflow-wrap:anywhere}
+.ways{display:grid;gap:10px}.way{display:grid;gap:2px;justify-items:start;padding:10px 14px;text-align:left;white-space:normal}.way span{font-weight:400;font-size:13.5px;color:var(--t2)}
+.out-of{display:grid;gap:12px;margin-top:8px}.out-of .hint,.out-of .set{margin-top:0}
 h1,.brand{font-variant-ligatures:none} /* the font shorthand resets it */
 body{user-select:none}:is(input,textarea,pre,blockquote,.msg p,.op .mono,.note,.set .mono){user-select:text}
 /* narrow centres; last, so they win over the rules above */
