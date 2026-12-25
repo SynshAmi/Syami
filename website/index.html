@@ -61,7 +61,7 @@
         <a class="btn" href="#download">Download for Windows</a>
         <a class="btn ghost" href="https://github.com/SynshAmi/Syami" target="_blank" rel="noopener noreferrer">View on GitHub</a>
       </div>
-      <p class="fine"><span>Free and open source. Version 1.1.0, 84 MB.</span> <span>Needs Python 3.12. Get it yourself, or let setup install it.</span> <a href="#setup">See the setup guide</a></p>
+      <p class="fine"><span>Free and open source. Version 1.0.0, 84 MB.</span> <span>Needs Python 3.12. Get it yourself, or let setup install it.</span> <a href="#setup">See the setup guide</a></p>
     </div>
   </div>
   <button class="nap" id="nap" type="button">Let Syami nap</button>
@@ -167,7 +167,7 @@
         <h3>Know where things stand</h3><p>Settings show whether your files are read, what search can do and how much space Syami takes.</p></li>
     </ul>
     </div>
-    <p class="also" data-for="cli">The last two need optional models, which you can add whenever you like. Everything else works from the start. The <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/QUERY_CAPABILITIES.md" target="_blank" rel="noopener noreferrer">capability guide</a> has the full list.</p>
+    <p class="also" data-for="cli">The last two need optional models, which you can add whenever you like. Everything else works from the start. The <a href="https://github.com/SynshAmi/Syami/blob/master/QUERY_CAPABILITIES.md" target="_blank" rel="noopener noreferrer">capability guide</a> has the full list.</p>
   </div>
 </section>
 
@@ -287,15 +287,15 @@
         <section id="s-download">
           <h3>Download and unzip</h3>
           <div data-for="cli">
-          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami 1.1.0</a> <span class="beside"><code>Syami-v1.1.0-Windows.zip</code>, 84 MB</span></p>
+          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a> <span class="beside"><code>Syami-v1.0.0-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick a place to keep it, such as <code>Documents</code>.</li>
           </ol>
-          <p>You get a folder called <code>syami-1.1.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
+          <p>You get a folder called <code>syami-1.0.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
           </div>
           <div data-for="desktop">
-          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-Desktop-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.1.0</a> <span class="beside"><code>Syami-Desktop-v1.1.0-Windows.zip</code>, 84 MB</span></p>
+          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.0.0</a> <span class="beside"><code>Syami-Desktop-v1.0.0-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
@@ -375,7 +375,7 @@
         </dl>
         <p>To check the whole installation, open PowerShell in the Syami folder and run this. It changes nothing.</p>
         <pre class="cmd"><code>.\setup.cmd --check</code></pre>
-        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/SETUP.md#8-troubleshooting" target="_blank" rel="noopener noreferrer">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
+        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#8-troubleshooting" target="_blank" rel="noopener noreferrer">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
       </details>
       <details id="s-models">
         <summary>Add the optional extras</summary>
@@ -398,9 +398,9 @@
       <details id="s-verify">
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
-        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.1.0-Windows.zip -Algorithm SHA256</code></pre>
+        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
         <p>The result should be <code class="hash" data-sha="cli">064df6dcdd4f500de5ef388ff11dce73d01f7af73cff38f612786890b81d2f38</code></p></div>
-        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.1.0-Windows.zip -Algorithm SHA256</code></pre>
+        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
         <p>The result should be <code class="hash" data-sha="desktop">45856e021601f04582a133b7ed4b277a8d34b610ac77272d557be151f2d3c52f</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
@@ -410,7 +410,7 @@
         <pre class="cmd"><code>syami update</code></pre></div>
         <p data-for="desktop"><b>To update,</b> choose <b>Update now</b> when Syami tells you about a new version, or look for one in its settings. Syami closes, updates and opens again by itself. Your workspaces, history, settings and models stay.</p>
         <p>If anything goes wrong, the version you had is put back.</p>
-        <p data-for="cli"><b>Coming from version 1.0.0?</b> It can’t update itself yet, so once more by hand: unzip the new version into a new folder, run its <code>setup.cmd</code> and type yes for the command. Start it once, then delete the old folder.</p>
+        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up.</p>
         <p><b>To remove Syami,</b> close it, open its folder and double-click <code>uninstall.cmd</code>. For the Desktop app, open Windows <b>Settings</b>, then <b>Apps</b>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
@@ -1013,8 +1013,8 @@ R1 · Hoard · 3 matches
         </section>
       </div>
     </div>
-    <p class="also" data-for="desktop">The screenshots are of the Desktop app shortly before version 1.1.0, with a folder of invented files.</p>
-    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">user guide</a> goes deeper.</p>
+    <p class="also" data-for="desktop">The screenshots are of the Desktop app shortly before version 1.0.0, with a folder of invented files.</p>
+    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">user guide</a> goes deeper.</p>
   </div>
 </section>
 
@@ -1028,14 +1028,14 @@ R1 · Hoard · 3 matches
     <div class="picks">
       <div>
         <h3>Command line</h3>
-        <p>Version 1.1.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
-        <a class="btn dark" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
+        <p>Version 1.0.0 for 64-bit Windows 10 and 11. Needs Python 3.12; setup can install it.</p>
+        <a class="btn dark" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
         <a class="plain" href="#setup" data-ui-go="cli">How to set it up</a>
       </div>
       <div>
         <h3>Desktop app</h3>
-        <p>Version 1.1.0, with its own installer. It uses the same workspaces as the command line, if you have both.</p>
-        <a class="btn dark" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.1.0/Syami-Desktop-v1.1.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
+        <p>Version 1.0.0, with its own installer. It uses the same workspaces as the command line, if you have both.</p>
+        <a class="btn dark" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip" target="_blank" rel="noopener noreferrer">Download the ZIP, 84 MB</a>
         <a class="plain" href="#setup" data-ui-go="desktop">How to set it up</a>
       </div>
     </div>
@@ -1046,10 +1046,10 @@ R1 · Hoard · 3 matches
 
 <footer class="foot">
   <div class="wrap">
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">User guide</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/RELEASE_NOTES.md" target="_blank" rel="noopener noreferrer">Release notes</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">User guide</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/RELEASE_NOTES.md" target="_blank" rel="noopener noreferrer">Release notes</a>
     <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">Report a problem</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/v1.1.0/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
     <button type="button" id="replay">Watch the arrival again</button>
   </div>
 </footer>

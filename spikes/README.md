@@ -17,7 +17,7 @@ Time-boxed technical experiments (ROADMAP M1 and later spikes). **Not part of th
 - Round-1 scripts work on disposable files under `%TEMP%\syami_m1_*` and remove them.
 - The Recycle Bin scripts put items in the current user's bin briefly and take them out again. Two scenarios permanently delete a disposable 1 KB file on purpose, to demonstrate a hazard.
 - Round-2 cross-volume scripts run **only** on a VHDX created by `m1/xdrive/vhd_setup.ps1`. Every destructive step first re-identifies the volume (volume GUID + disk number) through `volguard.py`.
-- **Nothing outside the spike folders is downloaded or installed by these scripts.** Round-2 downloads were approved separately and live in `%LOCALAPPDATA%\Syami-M1-spike` (llama.cpp binaries, the prompt_toolkit wheels, server logs) and in Ollama's own store (`qwen3.5:0.8b`; round 3: `qwen3.5:2b`).
+- **Nothing outside the spike folders is downloaded or installed by these scripts.** Round-2 downloads were approved separately and lived in `%LOCALAPPDATA%\Syami-M1-spike` until it was removed on 2026-12-25 (llama.cpp binaries, the prompt_toolkit wheels, server logs) and in Ollama's own store (`qwen3.5:0.8b`; round 3: `qwen3.5:2b`).
 - Round-3 `wt_glyph_check.py` opens one new Windows Terminal window, captures only that window, and lets it close itself; it changes no settings and types nothing.
 
 Run commands are in each script's docstring and in M1_TECHNICAL_FINDINGS.md §7 and §14.

@@ -1,4 +1,4 @@
-# Syami v1.1.0 Release Notes
+# Syami v1.0.0 Release Notes
 
 **Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs entirely on your computer, in a terminal or in a window of its own: no cloud service, no account, no telemetry.
 
@@ -8,7 +8,7 @@
 - Syami tells you about new versions and installs them when you say so
 - Indexing can go on in the background after you close Syami
 
-## New in v1.1.0
+## New in v1.0.0
 
 - **Syami Desktop.** A window with your workspaces, search, file lists and the assistant side by side, in dark or light. It has its own download and installer, and uses the same workspaces, index, history and settings as the command line; both can be open at once.
 - **Updates.** Syami looks for a newer version when it starts and says so in one line; `syami update` (or **Update now** in the window) installs it in place. Nothing has to be deleted, unzipped or set up again, and your workspaces, index, settings and models stay. If anything fails, the version you had is put back. `syami update --off` stops the looking. The check asks GitHub for one small file and sends nothing about you or your files.
@@ -17,11 +17,6 @@
 - **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.
 - **`/status` and searches no longer wait for the language model to load.**
 - **"This" and "it" mean the attached or selected file** in requests such as `move this to Archive`.
-
-**Upgrading from v1.0.0 or v0.1.0**, which can't update themselves yet: extract this version into its own folder, run its `setup.cmd` and type `yes` for the `syami` command, start it once, then delete the old folder. Your workspaces, index and history carry over; the database layout is the same as in v1.0.0. From this version on, `syami update` does it all.
-
-## New in v1.0.0
-
 - **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Only files already being read at that moment (a few at most) are read to their end, and the result is thrown away. Left-out folders still show in `list folders`, marked. Your files are never touched.
 - **Leave files or folders out before the first indexing.** The first start asks; Enter means no. Syami never leaves out a dataset on its own.
 - **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
@@ -44,11 +39,15 @@
 
 ## Install
 
-**Command line:** download `Syami-v1.1.0-Windows.zip`, unblock it (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.1.0` folder. Then open a new terminal and type `syami lockin`.
+**Command line:** download `Syami-v1.0.0-Windows.zip`, unblock it (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.0.0` folder. Then open a new terminal and type `syami lockin`.
 
-**Desktop:** download `Syami-Desktop-v1.1.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`. Syami is then in your Start menu.
+**Desktop:** download `Syami-Desktop-v1.0.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`. Syami is then in your Start menu.
 
 Each download's SHA-256 is published with it. Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit; setup offers to install it), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Desktop also needs Microsoft Edge, which is part of Windows. Details: `docs/SETUP.md`.
+
+## If you already have Syami
+
+Remove the old copy first with its `uninstall.cmd`, and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (An earlier copy cannot update itself; from this one on, `syami update` does it.)
 
 ## Known Limitations
 

@@ -70,7 +70,7 @@ ONLY = {"cli": ("setup.cmd", "syami.cmd", "syami-desktop.cmd", "bin/syami.cmd"),
         "desktop": ("install-desktop.cmd", "tools/install_desktop.ps1", "tools/setup_desktop.py")}
 NAMES = {"cli": "Syami-v{}-Windows", "desktop": "Syami-Desktop-v{}-Windows"}
 RELEASES = "https://github.com/SynshAmi/Syami/releases/download"
-MINIMUM = "1.1.0"  # the oldest version that can update itself to this one: the first with an updater
+MINIMUM = "1.0.0"  # the oldest version that can update itself to this one: the first with an updater
 NEVER = ("__pycache__/", ".pyc")
 BUNDLED = "all-minilm-l6-v2"  # the search model: shipped so setup needs no model download (D-134)
 CATALOG = "src/syami/application/models/catalog.json"

@@ -304,7 +304,7 @@ REAL_LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", ""))
 def test_the_real_model_interprets_development_phrases(tmp_path):
     from syami.application.llm.runtime import Installation, LLMRuntime
 
-    binary = REAL_LOCAL_APP_DATA / "Syami-M1-spike" / "llama.cpp" / "b12774" / "cpu" / "llama-server.exe"
+    binary = REAL_LOCAL_APP_DATA / "Syami" / "models" / "llama-cpp-b12774-cpu" / "b12774" / "llama-server.exe"
     blob = Path.home() / ".ollama" / "models" / "blobs" / (
         "sha256-a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50")
     installation = Installation(blob, "Qwen3.5 4B", 3000, 2800, (str(binary),), None)

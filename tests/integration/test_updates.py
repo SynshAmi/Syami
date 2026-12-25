@@ -64,11 +64,11 @@ def empty_venv(tmp_path_factory) -> Path:
 
 class World:
     def __init__(self, base: Path, venv: Path, url: str, served: Path):
-        self.root, self.url, self.served = base / "My Apps (x86) & co" / "syami-1.1.0", url, served
-        write(self.root, {**release_files("1.1.0"), "my notes.txt": "mine", "docs/mine.txt": "mine"})
+        self.root, self.url, self.served = base / "My Apps (x86) & co" / "syami-1.0.0", url, served
+        write(self.root, {**release_files("1.0.0"), "my notes.txt": "mine", "docs/mine.txt": "mine"})
         shutil.copytree(venv, self.root / ".venv")
         (self.root / ".venv/Lib/site-packages/syami.pth").write_text(str(self.root / "src"), encoding="utf-8")
-        self.here = Installation(self.root, "1.1.0", "cli")
+        self.here = Installation(self.root, "1.0.0", "cli")
         self.keys = [rf"Software\SyamiTest-{uuid.uuid4()}" for _ in range(2)]
 
     def publish(self, version: str = "1.2.0", change: Callable[[dict], None] | None = None, files: dict[str, str] | None = None) -> None:
@@ -76,7 +76,7 @@ class World:
             for name, text in (files or release_files(version)).items():
                 archive.writestr(f"syami-{version}/{name}", text)
         data = (self.served / "p.zip").read_bytes()
-        manifest = {"schema": 1, "version": version, "minimum": "1.1.0", "notes": ["Better"], "packages": {
+        manifest = {"schema": 1, "version": version, "minimum": "1.0.0", "notes": ["Better"], "packages": {
             "cli": {"url": f"{self.url}/p.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}}}
         if change:
             change(manifest)
@@ -125,7 +125,7 @@ def test_a_development_checkout_never_checks(monkeypatch):
     assert updates.watch(lambda _: None, threading.Event()) is None
 
 
-@pytest.mark.parametrize("version, newer", [("1.2.0", True), ("1.10.0", True), ("1.1.0", False), ("1.0.9", False)])
+@pytest.mark.parametrize("version, newer", [("1.2.0", True), ("1.10.0", True), ("1.0.0", False), ("0.9.9", False)])
 def test_only_a_higher_stable_version_is_an_update(world, version, newer):
     world.publish(version)
     assert (updates.check(world.here) is not None) is newer
@@ -218,7 +218,7 @@ def test_an_update_replaces_the_program_and_keeps_what_the_user_added(world):
     world.publish()
     world.prepare()
     code, out = world.apply()
-    assert code == 0 and "updated from 1.1.0 to 1.2.0" in out, out
+    assert code == 0 and "updated from 1.0.0 to 1.2.0" in out, out
     now = state(world.root)
     assert now.pop("my notes.txt") == now.pop(r"docs\mine.txt") == "mine"
     assert now == {name.replace("/", "\\"): text for name, text in release_files("1.2.0").items()}  # no file of the old version
@@ -338,12 +338,12 @@ def test_the_window_says_it_installs_it_and_leaves_for_it(tmp_path, syami_home, 
     try:
         assert app.js("document.getElementById('update').childElementCount") == 0
         session = app.session
-        session._here = Installation(tmp_path, "1.1.0", "desktop")
-        session._found(updates.Release("1.2.0", "https://x/p.zip", 1, "0" * 64, ("<b>Better</b>",), "1.1.0"))
+        session._here = Installation(tmp_path, "1.0.0", "desktop")
+        session._found(updates.Release("1.2.0", "https://x/p.zip", 1, "0" * 64, ("<b>Better</b>",), "1.0.0"))
         app.js("poll()")
         app.until("document.querySelector('#update .bt')")
         card = app.js("document.getElementById('update').innerText")
-        assert "Syami 1.2.0 is available" in card and "You have 1.1.0" in card and "<b>Better</b>" in card
+        assert "Syami 1.2.0 is available" in card and "You have 1.0.0" in card and "<b>Better</b>" in card
         app.js("[...document.querySelectorAll('#update button')].find(b => b.textContent === 'Later').click()")
         assert app.js("document.getElementById('update').childElementCount") == 0
         app.js("find('kalman')")  # and everything goes on

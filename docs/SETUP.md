@@ -198,7 +198,7 @@ subfolder (`.update`) of the Syami folder, and starts the new version's code onc
 swapped, after Syami has closed. The new version must then start in place, or the old files are put back. If the computer stops in
 between, the old version is put back at the next sign-in or the next start of `syami`. When a version needs other components, they
 are downloaded before the swap, and about 3 GB must be free. Files you added to the Syami folder stay. The folder keeps its name
-(`syami-1.1.0`, for example), whatever version is in it; `syami --version` says which.
+(`syami-1.0.0`, for example), whatever version is in it; `syami --version` says which.
 
 Your data is not part of it: workspaces, index, settings, history and models are never opened by an update. The new version may
 upgrade the database's layout when it first starts, with a full copy kept (below). If you use the command line and Desktop, update
@@ -207,7 +207,7 @@ both: each is a program of its own, and an older one may refuse a database that 
 The checksum finds a damaged or incomplete download. The packages are not digitally signed, so their safety rests on the HTTPS
 connection and on Syami's GitHub account.
 
-### From a version before 1.1.0, or by hand
+### From an earlier copy, which can't update itself, or by hand
 
 1. Unzip the new version to a **new** folder, double-click its `setup.cmd`, and type `yes` at step 5: the `syami`
    command now points to the new folder.

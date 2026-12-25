@@ -384,7 +384,7 @@ REAL_LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", ""))
 
 @pytest.mark.skipif(not LIVE, reason="set SYAMI_LLM_LIVE=1 to load the real model (2.6 GB)")
 def test_the_real_server_answers_a_structured_request():
-    binary = REAL_LOCAL_APP_DATA / "Syami-M1-spike" / "llama.cpp" / "b12774" / "cpu" / "llama-server.exe"
+    binary = REAL_LOCAL_APP_DATA / "Syami" / "models" / "llama-cpp-b12774-cpu" / "b12774" / "llama-server.exe"
     blob = Path.home() / ".ollama" / "models" / "blobs" / (
         "sha256-a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50")
     server = LlamaServer(ServerSpec((str(binary),), blob))

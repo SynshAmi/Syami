@@ -20,8 +20,8 @@ This guide is written for first-time Windows users. Every command and example be
 - **Memory:** 8 GB RAM (or >8 GB RAM to run the optional language model smoothly).
 
 ### Installing from the Windows ZIP
-1. Download `Syami-v1.1.0-Windows.zip` (and optionally verify its `.sha256` checksum).
-2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-1.1.0`).
+1. Download `Syami-v1.0.0-Windows.zip` (and optionally verify its `.sha256` checksum).
+2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-1.0.0`).
 3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
 4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
 
