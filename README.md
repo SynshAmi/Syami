@@ -113,7 +113,7 @@ That is all: there is nothing to test or verify. Windows may show the files with
 
 To update it later, type `syami update`: it installs the newest version in place and keeps your workspaces, index and settings.
 
-To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first.
+To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first. Syami Desktop installed from its own download is removed in Windows Settings > Apps instead.
 
 The first start asks which folders to index, and whether to leave out any files or folders inside them (you can change that later with `/exclusions`; what you leave out stays on your disk). Syami never leaves out a dataset on its own. It then indexes in the background while it is open. Type what you remember about a file; `/help` lists everything; `/status` shows progress; `/quit` leaves, and asks first if files are still being prepared.
 

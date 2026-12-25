@@ -307,7 +307,7 @@ Preferences and personality change only how Syami talks, and the default sort. P
 
 - Nothing leaves your computer: there is no cloud service, no telemetry, no account. The models run locally and are downloaded only by the setup commands. At the start Syami asks GitHub whether there is a newer version, without saying anything about you or your files; `syami update --off` stops that.
 - What is stored, all in `%LOCALAPPDATA%\Syami`: the index of your files, the task history, settings and preferences. Conversations and searches are not stored; the log holds no file contents or searches.
-- To remove everything Syami knows but keep the program, close it and delete `%LOCALAPPDATA%\Syami`. To remove Syami itself, double-click `uninstall.cmd` in its folder ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
+- To remove everything Syami knows but keep the program, close it and delete `%LOCALAPPDATA%\Syami`. To remove Syami itself, use Windows Settings > Apps for Syami Desktop, or double-click `uninstall.cmd` in the folder of the command line version ([SETUP.md §9](SETUP.md#9-uninstall-and-clean-up)).
 
 ## 13. Troubleshooting
 

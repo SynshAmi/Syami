@@ -28,7 +28,7 @@
 - **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. In our test on a mixed folder of 1,011 files, about half of the files were searchable after about 45 seconds; before this change, reaching that same halfway point took about 15 minutes. Indexing the whole folder still took about 18 minutes, the same as before: large generated data files take as long as ever, but now come last. Measured on one laptop; your times will differ.
 - **More generated clutter is left out by default:** folders marked as caches (`CACHEDIR.TAG`), and `cache`, `dist` and `build` folders inside a hidden tool folder. `/exclusions` shows both rules and can switch them off.
 - **Setup can install Python 3.12 for you.** If it is missing, `setup.cmd` offers the official installer, checks its published SHA-256 and signature, and installs it for your user only.
-- **A simple uninstall.** Double-click `uninstall.cmd`. It shows what it removes, asks first, and asks separately about your index, settings and models. Your own files are never touched.
+- **A simple uninstall.** For the Desktop app, use Windows Settings > Apps; for the command line, double-click `uninstall.cmd` in its folder. It shows what it removes, asks first, and asks separately about your index, settings and models. Your own files are never touched.
 
 ## Highlights
 

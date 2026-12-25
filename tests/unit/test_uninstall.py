@@ -280,6 +280,121 @@ def test_the_desktop_icon_and_the_entry_in_settings_go_only_with_their_own_copy(
             pass
 
 
+@pytest.fixture
+def apps():
+    """A throwaway Settings > Apps entry: call it with the folder it says Syami Desktop is installed in."""
+    import winreg
+
+    key = rf"Software\SyamiTest-{uuid.uuid4().hex}"
+
+    def entry(folder: Path) -> str:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as made:
+            winreg.SetValueEx(made, "InstallLocation", 0, winreg.REG_SZ, str(folder))
+        return key
+
+    def exists() -> bool:
+        try:
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, key).Close()
+            return True
+        except FileNotFoundError:
+            return False
+    entry.exists = exists  # type: ignore[attr-defined]
+    yield entry
+    if exists():
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+def _package(root: Path, name: str) -> None:
+    (root / "RELEASE.txt").write_text(f"Syami 9.9.9\nPackage: {name}\nCommit: x\n", encoding="utf-8")
+
+
+def _unzipped(installed: Install) -> Path:
+    """The Desktop download beside the installed program, as unzipping leaves it: the same files without components."""
+    _package(installed.root, "desktop")
+    download = installed.root.parent / "Downloads" / "syami-9.9.9"
+    shutil.copytree(installed.root, download, ignore=shutil.ignore_patterns(".venv", "setup.log", "*.egg-info"))
+    return download
+
+
+def _from(installed: Install, folder: Path, *answers: str, **kw: str) -> tuple[int, str]:
+    home, installed.root = installed.root, folder
+    try:
+        return installed.run(*answers, **kw)
+    finally:
+        installed.root = home
+
+
+def test_the_unzipped_desktop_download_changes_nothing_and_points_to_the_installed_program(installed, apps):
+    download = _unzipped(installed)
+    key = apps(installed.root)
+    installed.write(installed.menu / "Syami.lnk")
+    before, unzipped = installed.files(), {p for p in download.rglob("*")}
+    code, out = _from(installed, download, "yes", "yes", apps=key)  # whatever is typed
+    assert code == 1, out
+    assert installed.files() == before and {p for p in download.rglob("*")} == unzipped
+    assert apps.exists() and (installed.menu / "Syami.lnk").exists()
+    assert "Nothing was changed" in out and "still installed" in out and str(installed.root) in out
+    assert "Settings > Apps" in out and "choose Uninstall" in out
+    assert "is uninstalled" not in out and "Type yes" not in out
+
+
+@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize("data", [False, True])
+def test_the_unzipped_desktop_download_says_when_nothing_is_installed(installed, apps, stale, data):
+    download = _unzipped(installed)
+    more = {"apps": apps(installed.mine / "deleted by hand")} if stale else {}
+    if not data:
+        shutil.rmtree(installed.data)
+    before = installed.files()
+    code, out = _from(installed, download, "yes", "yes", **more)
+    assert code == 1 and installed.files() == before and download.exists()
+    assert "is not installed for your Windows account" in out and "is uninstalled" not in out
+    assert (str(installed.data) in out) is data
+
+
+@pytest.mark.parametrize("answer", ["", "yes"])
+def test_the_installed_desktop_program_is_removed_as_before_beside_its_download(installed, apps, answer):
+    download = _unzipped(installed)
+    key = apps(installed.root)
+    data, unzipped = {p for p in installed.data.rglob("*")}, {p for p in download.rglob("*")}
+    code, out = installed.run("yes", answer, apps=key)
+    assert code == 0, out
+    assert not installed.root.exists() and not apps.exists()
+    assert {p for p in installed.data.rglob("*")} == (set() if answer else data) and installed.data.exists() is not bool(answer)
+    assert {p for p in download.rglob("*")} == unzipped
+    assert "Delete Syami application data?" in out and "Syami is uninstalled." in out
+    code, out = _from(installed, download, "yes", "yes", apps=key)  # and the download then says nothing is installed
+    assert code == 1 and "is not installed" in out
+
+
+def test_an_interrupted_uninstall_of_the_installed_program_can_still_be_finished(installed, apps):
+    _package(installed.root, "desktop")
+    shutil.rmtree(installed.root / ".venv")  # as far as the first run got; its entry goes last
+    code, out = installed.run("yes", "", apps=apps(installed.root))
+    assert code == 0 and not installed.root.exists() and not apps.exists(), out
+
+
+def test_removing_the_command_line_says_that_desktop_is_still_installed(installed, apps):
+    _package(installed.root, "cli")
+    desktop = installed.root.parent / "Syami Desktop"
+    installed.write(desktop / "uninstall.cmd")
+    code, out = installed.run("yes", "", apps=apps(desktop))
+    assert code == 0 and not installed.root.exists() and (desktop / "uninstall.cmd").exists() and apps.exists()
+    assert "This copy of Syami is uninstalled." in out and "still installed" in out and str(desktop) in out
+    assert "Syami is uninstalled." not in out.replace("This copy of Syami is uninstalled.", "")
+
+
+def test_uninstall_cmd_in_the_unzipped_desktop_download_removes_nothing(installed):
+    """The real entry point, as it is double-clicked in the Downloads folder."""
+    download = _unzipped(installed)
+    before = {p for p in download.rglob("*")} | {p for p in installed.data.rglob("*")}
+    done = subprocess.run(["cmd", "/d", "/c", ".\\uninstall.cmd"], cwd=download, env=installed.env(),
+                          input="yes\nyes\n\n", capture_output=True, text=True, timeout=120)
+    assert done.returncode == 1 and done.stderr == "", done.stdout + done.stderr
+    assert "unzipped download" in done.stdout and "is uninstalled" not in done.stdout
+    assert {p for p in download.rglob("*")} | {p for p in installed.data.rglob("*")} == before
+
+
 def test_uninstall_cmd_removes_itself_cleanly(installed):
     """The real entry point, started from inside the Syami folder: declined first, then confirmed."""
     declined = subprocess.run(["cmd", "/d", "/c", ".\\uninstall.cmd"], cwd=installed.root, env=installed.env(),

@@ -9,7 +9,8 @@ What it can remove, and nothing else:
 - after a second yes, Syami's data in %LOCALAPPDATA%\Syami: the names in $DataItems.
 It deletes by these lists, never "the whole folder": a file it doesn't know stays where it is and is named at
 the end, and a folder is removed only once it is empty. Links and junctions are never followed.
-It refuses to run in a git checkout, and changes nothing while Syami is running.
+It refuses to run in a git checkout, and changes nothing while Syami is running. In an unzipped Syami Desktop download,
+which is not the installed program, it changes nothing either and says how to remove the installed one.
 
 Exit codes: 0 removed; 2 not confirmed, nothing changed; 1 refused, or something could not be removed (it says what).
 #>
@@ -90,6 +91,28 @@ function Test-AppsEntry {
     try { return Test-SameFolder ([string]$key.GetValue('InstallLocation')) $Root } finally { $key.Close() }
 }
 
+function Get-OtherDesktop {
+    # Where Syami Desktop is installed, when that is another folder than this one. Nothing if it isn't, or if its
+    # entry is left over from a folder that was deleted by hand.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($AppsKey)
+    if (-not $key) { return }
+    try { $folder = [string]$key.GetValue('InstallLocation') } finally { $key.Close() }
+    if ($folder -and -not (Test-SameFolder $folder $Root) -and (Test-Path -LiteralPath (Join-Path $folder 'uninstall.cmd'))) { $folder }
+}
+
+function Test-Download {
+    # The Desktop package as it was unzipped. Its installer copies the program to another folder and sets it up there, so
+    # only that copy has components (.venv) and the entry in Settings > Apps, which an interrupted uninstall still has.
+    return ((Get-Content -LiteralPath (Join-Path $Root 'RELEASE.txt')) -contains 'Package: desktop') -and
+        -not (Test-Path -LiteralPath (Join-Path $Root '.venv')) -and -not (Test-AppsEntry)
+}
+
+function Show-HowToRemoveDesktop {
+    Say '  1. Close Syami.'
+    Say '  2. Open Windows Settings > Apps > Installed apps (on Windows 10: Apps & features).'
+    Say '  3. Find Syami Desktop and choose Uninstall.'
+}
+
 # --- finding and deleting ------------------------------------------------------------------------------------
 function Get-Present([string]$Folder, [string[]]$Names) {
     foreach ($name in $Names) {
@@ -167,6 +190,28 @@ function Invoke-Main {
     if ((Test-Path -LiteralPath (Join-Path $Root '.git')) -or -not (Test-Path -LiteralPath (Join-Path $Root 'RELEASE.txt'))) {
         Say "$Root is not a Syami folder unzipped from a release (it may be a development copy)."
         Say 'Nothing was changed. To remove it by hand, see section 9 of docs\SETUP.md.'
+        return 1
+    }
+    $otherDesktop = Get-OtherDesktop
+    if (Test-Download) {
+        Say 'This folder is the unzipped download, not the installed Syami Desktop. Nothing was changed.'
+        Say
+        if ($otherDesktop) {
+            Say 'Syami Desktop is still installed, in'
+            Say "  $otherDesktop"
+            Say
+            Say 'To uninstall it:'
+            Show-HowToRemoveDesktop
+            Say 'It then asks whether to keep or delete the data Syami saved.'
+        } else {
+            Say 'Syami Desktop is not installed for your Windows account, so there is nothing to uninstall.'
+            if (Test-Path -LiteralPath $DataFolder) {
+                Say "The data Syami saved is still in $DataFolder"
+                Say 'The Command Line version uses it too, if you have it.'
+            }
+        }
+        Say
+        Say 'You can delete this unzipped folder and the ZIP yourself, like any other files.'
         return 1
     }
     if (Get-RunningSyami) {
@@ -257,7 +302,12 @@ function Invoke-Main {
     foreach ($folder in $links) { $left += "$folder is a link to another place, so what it holds was left there." }
     if ($env:SYAMI_HOME -and -not (Test-SameFolder $env:SYAMI_HOME $DataFolder)) { $left += "SYAMI_HOME points to $env:SYAMI_HOME. Syami's data there was left alone." }
     Say
-    Say 'Syami is uninstalled.'
+    if ($otherDesktop) {
+        Say 'This copy of Syami is uninstalled. Syami Desktop is a separate program and is still installed, in'
+        Say "  $otherDesktop"
+        Say 'To uninstall that too:'
+        Show-HowToRemoveDesktop
+    } else { Say 'Syami is uninstalled.' }
     if ($left.Count) { Say; Say 'Left for you to check:'; $left | ForEach-Object { Say "  - $_" } }
     Say
     Say 'Also left, because other programs may use them:'

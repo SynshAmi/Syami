@@ -280,8 +280,10 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 The only things registered with Windows are the optional `syami` command (one entry in your user PATH), the optional
 shortcuts and, for Syami Desktop installed on its own, its entry in Settings > Apps; there is no service or scheduled task.
 **Syami Desktop on its own** is removed from Settings > Apps, which runs the same `uninstall.cmd`: other copies of Syami stay, and
-so does the shared data unless you say yes to the second question. To remove Syami, close every session, open the Syami folder and
-**double-click `uninstall.cmd`** (or run `.\uninstall.cmd` in PowerShell). It lists what it will remove, then asks:
+so does the shared data unless you say yes to the second question. The unzipped download is not the installed program: `uninstall.cmd`
+there removes nothing and tells you where to go. You can simply delete that folder and the ZIP.
+
+To remove the command line version, close every session, open the Syami folder and **double-click `uninstall.cmd`** (or run `.\uninstall.cmd` in PowerShell). It lists what it will remove, then asks:
 
 1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`), the folder's `syami`
    command from your user PATH and its Start menu shortcut. Anything else changes nothing.
