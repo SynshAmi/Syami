@@ -209,7 +209,7 @@ keeps `.venv` and never touches the data. `uninstall.ps1` removes what it added.
 | The user's files | where they are | never touched | never touched |
 
 Trade-offs: no signed installer, so Windows may warn about a downloaded `.cmd`; the first installation needs the network; a
-second copy beside the command line takes its own 1.2 GB of components. A frozen `.exe` or MSI would need a new build tool and
+second copy beside the command line takes its own 0.5 GB of components. A frozen `.exe` or MSI would need a new build tool and
 a signing certificate.
 
 Still to do before it is published: a version number after 1.0.0, a run on a clean Windows without the Visual C++ runtime, Python

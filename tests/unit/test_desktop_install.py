@@ -106,13 +106,14 @@ def desktop(monkeypatch, tmp_path):
     return module
 
 
-def test_a_missing_visual_c_runtime_is_said_before_anything_is_downloaded(desktop):
+def test_a_missing_visual_c_runtime_is_said_and_does_not_stop_the_installation(desktop, capsys):
     def missing(name):
         raise OSError
 
-    with pytest.raises(desktop.setup.SetupError, match="Visual C"):
-        desktop.check_runtime(missing)
+    desktop.check_runtime(missing)
+    assert "Visual C++ runtime, which is missing" in capsys.readouterr().out
     desktop.check_runtime(lambda name: None)
+    assert not capsys.readouterr().out
 
 
 def test_the_entry_in_settings_names_the_version_and_the_uninstaller(desktop, tmp_path):

@@ -16,7 +16,7 @@ This guide is written for first-time Windows users. Every command and example be
 
 ### Before you start
 - **Operating system:** Windows 10 or 11 (64-bit). Syami needs Python 3.12 (64-bit); if it is missing, setup offers to install it for you.
-- **Disk space:** About 1.4 GB for the environment and bundled search model (setup checks for about 3 GB of free space during installation); +0.6 GB if you add visual photo search; +2.7 GB (about 6 GB free temporarily during download) if you add the optional local language model.
+- **Disk space:** About 0.6 GB for the environment and bundled search model (setup checks for about 3 GB of free space during installation); +0.6 GB if you add visual photo search; +2.7 GB (about 6 GB free temporarily during download) if you add the optional local language model.
 - **Memory:** 8 GB RAM (or >8 GB RAM to run the optional language model smoothly).
 
 ### Installing from the Windows ZIP

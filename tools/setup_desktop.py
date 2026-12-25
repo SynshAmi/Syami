@@ -18,13 +18,13 @@ VC_RUNTIME = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 
 
 def check_runtime(load=ctypes.CDLL) -> None:
-    """The search model's library (PyTorch) needs Microsoft's Visual C++ runtime, which a new Windows may not have."""
+    """The optional language model's engine needs Microsoft's Visual C++ runtime, which a new Windows may not have."""
     try:
         for name in ("msvcp140.dll", "vcruntime140_1.dll"):
             load(name)
     except OSError:
-        raise setup.SetupError(f"Microsoft's Visual C++ runtime is missing. Install it from {VC_RUNTIME} "
-                               "(Microsoft's own download), then try again.") from None
+        setup.say(f"Note: the optional language model needs Microsoft's Visual C++ runtime, which is missing here. If you "
+                  f"add that model later, install the runtime first from {VC_RUNTIME} (Microsoft's own download).")
 
 
 def edge_missing() -> bool:

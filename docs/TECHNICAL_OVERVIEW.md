@@ -86,7 +86,7 @@ The orchestration is `DocumentProcessingService` (`documents/processing.py`), sc
 
 ## 6. Embedding generation and LanceDB
 
-- **Model:** `all-MiniLM-L6-v2` (384 dimensions, Apache-2.0) through sentence-transformers (`infrastructure/embedding/embedder.py`, `SentenceTransformerEmbedder`). It is small enough to embed thousands of chunks on a laptop CPU, and was validated in E16 (P-006). It loads **offline only**: the hub is never contacted. The only downloading code is the explicit `--download` command.
+- **Model:** `all-MiniLM-L6-v2` (384 dimensions, Apache-2.0) computed with numpy from the published model files (`infrastructure/embedding/transformer.py`, used by `SentenceTransformerEmbedder` in `embedder.py`; CLIP uses the same code). Until 2026-12-25 this went through sentence-transformers and PyTorch; the vectors are the same to about one part in a million (`tests/unit/test_transformer.py`), so existing indexes stay valid, while the installation is 0.7 GB smaller, an open Syami takes 0.2 instead of 0.5 GB of memory and the first search after starting is answered in about 2 seconds instead of 14. It is small enough to embed thousands of chunks on a laptop CPU, and was validated in E16 (P-006). It loads **offline only**: the hub is never contacted. The only downloading code is the explicit `--download` command.
 - **Reuse** (D-053): when a file is re-processed, chunks whose text is unchanged reuse their stored vectors, so editing one paragraph re-embeds one chunk.
 - **LanceDB** (`infrastructure/vector/lancedb_store.py`, `LanceDBVectorStore`) is an embedded, file-based vector database, so there is no server to run. It has two tables with explicit schemas:
   - `chunks`: chunk text and vector, with a **full-text index** on the text;

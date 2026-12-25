@@ -99,7 +99,7 @@ $rows = New-Object Windows.Forms.FlowLayoutPanel -Property @{ FlowDirection = 'T
 $wide = [int]($form.Font.Height * 27)
 $say = New-Object Windows.Forms.Label -Property @{ AutoSize = $true; MaximumSize = New-Object Drawing.Size $wide, 0; MinimumSize = New-Object Drawing.Size $wide, 0 }
 $say.Text = $(if ($update) { "Update Syami Desktop in`n$Target" } else { "Install Syami Desktop for your Windows account in`n$Target" }) +
-    "`n`nIt needs about 3 GB of free space and the internet once, to download its components (about 1.3 GB on disk). " +
+    "`n`nIt needs about 3 GB of free space and the internet once, to download its components (about 0.5 GB on disk). " +
     'If Python 3.12 or uv is missing, it is installed for your account too.' +
     "`n`nYour files, and the workspaces, index and settings of a Syami you already use, stay as they are."
 $menu = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Add Syami to the Start menu'; Checked = $true; AutoSize = $true; Margin = '3,16,3,3' }

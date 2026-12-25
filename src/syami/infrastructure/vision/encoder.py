@@ -65,17 +65,13 @@ class ClipEncoder:
                 if folder is None:
                     raise VisionModelUnavailable("The visual search model is not installed. Install it with: "
                                                  f"/models import {CATALOG_ID}")
-                import warnings
+                from syami.infrastructure.embedding.transformer import ImageTextModel
 
-                from sentence_transformers import SentenceTransformer, models  # pyrefly: ignore[missing-module-attribute]
-
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # CLIPModel's deprecation notice; the module works
-                    self._model = SentenceTransformer(modules=[models.CLIPModel(str(folder))], device="cpu")
+                self._model = ImageTextModel(folder)
             return self._model
 
     def encode_text(self, texts: list[str]):
-        return self._load().encode(texts, normalize_embeddings=True, convert_to_numpy=True)
+        return self._load().encode_text(texts)
 
     def encode_images(self, paths: list[str], wanted: Callable[[str], bool] = lambda path: True
                       ) -> list[tuple[str, Any | None, str | None]]:
@@ -101,7 +97,7 @@ class ClipEncoder:
             except Exception as error:  # Pillow raises many types for broken or unsupported files
                 out.append((path, None, f"could not be decoded ({type(error).__name__})"))
         if images:
-            vectors = self._load().encode(images, normalize_embeddings=True, convert_to_numpy=True, batch_size=16)
+            vectors = self._load().encode_images(images)
             for slot, vector in zip(slots, vectors):
                 out[slot] = (out[slot][0], vector, None)
         return out

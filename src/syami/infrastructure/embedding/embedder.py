@@ -1,7 +1,7 @@
 r"""The local embedding model (P-006; D-057).
 
-Loading is offline by default: the model is read from the local model cache and the model hub is
-never contacted, so indexing and search make no network connection (invariant 11). Setup installs the
+Loading is offline: the model is read from the local model cache and nothing here contacts a model hub, so
+indexing and search make no network connection (invariant 11). Setup installs the
 copy shipped in the release ZIP (D-134); the only code here that downloads is `download_model()`, an explicit
 action (`/models install search`, or `python -m syami.infrastructure.embedding --download`).
 """
@@ -65,8 +65,6 @@ class SentenceTransformerEmbedder:
         self,
         model_name: str = DEFAULT_MODEL,
         model: Any | None = None,
-        local_files_only: bool = True,
-        cache_folder: str | Path | None = None,
         model_path: str | Path | None = None,
     ):
         """`model_path` loads from that folder; by default the verified copy in Syami's model store
@@ -76,17 +74,11 @@ class SentenceTransformerEmbedder:
         self._model_path = str(model_path) if model_path is not None else None
         self._source: str | None = None
         self._model = model
-        # True (the default): load only the locally cached model and never contact the model hub
-        # (invariant 11); a missing model raises EmbeddingModelUnavailable. False is for the
-        # explicit download path only.
-        self._local_files_only = local_files_only
-        self._cache_folder = str(cache_folder) if cache_folder is not None else None
         # One embedder is shared by the session's search and its background lane (M2), so the
         # first load is serialised: the model is never loaded twice.
         self._load_lock = threading.Lock()
-        # Hugging Face's fast tokenizer is not safe for concurrent use ("RuntimeError: Already borrowed"
-        # when search and background processing embed at once, seen in the D-095 live check): every use
-        # of the loaded model and its tokenizer is serialised. A search waits for at most one batch.
+        # Every use of the loaded model and its tokenizer is serialised (D-095): search and background
+        # processing never embed at once. A search waits for at most one batch.
         self._use_lock = threading.Lock()
 
     @property
@@ -113,34 +105,25 @@ class SentenceTransformerEmbedder:
 
     def _load(self) -> Any:
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
+            from syami.infrastructure.embedding.transformer import TextModel
 
-            options: dict[str, Any] = {"local_files_only": self._local_files_only}
-            if self._cache_folder is not None:
-                options["cache_folder"] = self._cache_folder
-            location, source = self._model_name, "cache"
             if self._model_path is not None:
-                location, source = self._model_path, "path"
-            elif self._local_files_only and self._cache_folder is None:
-                stored = _store_location(self._model_name)
-                if stored is not None:
-                    location, source = str(stored), "store"
-                else:
-                    location = str(_cached_copy(self._model_name))
+                location, source = Path(self._model_path), "path"
+            elif (stored := _store_location(self._model_name)) is not None:
+                location, source = stored, "store"
+            else:
+                location, source = _cached_copy(self._model_name), "cache"
             try:
-                self._model = SentenceTransformer(location, **options)
+                self._model = TextModel(location)
                 self._source = source
             except OSError as error:
-                if self._local_files_only:
-                    raise _missing(self._model_name) from error
-                raise
+                raise _missing(self._model_name) from error
 
         return self._model
 
     def embed_chunks(
         self,
         texts: list[str],
-        batch_size: int = 32,
     ) -> list[list[float]]:
         if not texts:
             return []
@@ -148,13 +131,7 @@ class SentenceTransformerEmbedder:
         model = self._get_model()
 
         with self._use_lock:
-            embeddings = model.encode(
-                texts,
-                batch_size=batch_size,
-                show_progress_bar=False,
-                convert_to_numpy=True,
-                normalize_embeddings=True,
-            )
+            embeddings = model.encode(texts)
 
         return [vector.tolist() for vector in embeddings]
 
@@ -183,6 +160,6 @@ class SentenceTransformerEmbedder:
 
         The chunker uses this to keep every chunk within what the model reads (S4 task 7).
         """
-        tokenizer = self._get_model().tokenizer
+        model = self._get_model()
         with self._use_lock:
-            return len(tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
+            return model.count_tokens(text)

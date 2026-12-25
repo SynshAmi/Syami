@@ -41,7 +41,7 @@ BUNDLED_MODEL = ROOT / "models" / "all-minilm-l6-v2"  # the search model's files
 SEARCH_MODEL = "all-minilm-l6-v2"
 BIN = ROOT / "bin"  # holds only syami.cmd: the folder put on the user PATH
 ENVIRONMENT_KEY = "Environment"  # under HKEY_CURRENT_USER: the user's own environment variables
-MIN_FREE_GB = 3.0  # environment about 1.3 GB, search model 90 MB, room for uv's unpacking
+MIN_FREE_GB = 3.0  # environment about 0.5 GB, search model 90 MB, room for uv's unpacking
 REQUIRED = (3, 12)
 
 
@@ -344,7 +344,7 @@ def setup(check_only: bool) -> None:
     else:
         existing = VENV_PYTHON.exists()
         say("  checking and completing them" if existing else
-            "  installing them (about 1.3 GB; this takes a few minutes the first time)")
+            "  installing them (about 0.5 GB; this takes a few minutes the first time)")
         # An existing environment keeps its own interpreter; a new one is made from this Python 3.12.
         run(uv + ["sync", "--frozen", "--no-dev", "--inexact"] + ([] if existing else ["--python", sys.executable]),
             "Installing Syami's components")
