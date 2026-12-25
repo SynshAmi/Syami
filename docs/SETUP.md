@@ -11,7 +11,7 @@ For using Syami once it runs, see [USER_GUIDE.md](USER_GUIDE.md).
 | Windows 10 or 11, 64-bit | Syami is Windows-only (Windows APIs for the Recycle Bin, file identity, OCR, opening files). |
 | Python 3.12, 64-bit | Check with `py -3.12 --version`. If it is missing, `setup.cmd` offers to install **Python 3.12.10** for your user and does so only after you type `yes`: it downloads the official installer from python.org, runs it only if both its published SHA-256 and the Python Software Foundation's digital signature check out, installs it in `%LOCALAPPDATA%\Programs\Python\Python312` without administrator rights, and leaves PATH, the `py` launcher, file associations and any other Python unchanged (remove it in Settings > Apps). If a Python 3.12 is already registered but does not start, setup does not touch it. To install it yourself instead: [python.org](https://www.python.org/downloads/release/python-31210/), "Windows installer (64-bit)", tick "Add python.exe to PATH". Later 3.12 releases are source-only, with no Windows installer. |
 | [uv](https://docs.astral.sh/uv/) | The package manager that installs the pinned environment. If it is missing, `setup.cmd` offers to install it for your user (`pip install --user uv`) and does so only after you type `yes`. |
-| Disk | About 0.5 GB for the environment (150 MB to download) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.6 GB for the language model. |
+| Disk | About 0.5 GB for the environment (150 MB to download) and 90 MB for the search model. Optional: 0.6 GB for visual search, 2.7 GB for the language model. |
 | Memory | 8 GB of RAM is enough without the language model. With it, about 3 GB more must be free. |
 | Network | Once, for installation and model downloads. Afterwards everything works offline; only updates need it. |
 | Terminal | Windows Terminal is recommended. The classic console works, with simpler graphics. |
@@ -74,6 +74,17 @@ workspaces, index, settings, history and models (section 6). Afterwards the unzi
 
 **To update it,** close its window, unzip the new version and run its `install-desktop.cmd`: the program is replaced, your data
 stays. If it stops part-way (no network, for example), it says why; **Try again** continues.
+
+### Both versions on one computer
+
+You can install both, in either order.
+
+- **Separate:** the download (84 MB each), the program folder, updating and uninstalling.
+- **Shared, stored once** in `%LOCALAPPDATA%\Syami`: workspaces, index, search settings, history and the models Syami uses. Install
+  an optional model from either version and both have it.
+- **Not downloaded again:** the components (150 MB), as long as uv's download cache is still there.
+- **Disk space:** the second version adds about 0.1 GB on the same drive, or about 0.5 GB on another one. Most of the 0.1 GB is the
+  copy of the search model in its folder, which can repair the shared one without a network.
 
 ## 3. Start
 
@@ -199,7 +210,8 @@ connection nothing happens: Syami works as always.
 an older one), checks it against its published SHA-256, unpacks it in a
 subfolder (`.update`) of the Syami folder, and starts the new version's code once. Only if all of that works are the files
 swapped, after Syami has closed. The new version must then start in place, or the old files are put back. If the computer stops in
-between, the old version is put back at the next sign-in or the next start of `syami`. When a version needs other components, they
+between, the old version is put back at the next sign-in to Windows or the next start of `syami`. If Syami Desktop doesn't open after
+an interrupted update, sign out of Windows and in again, or run its `install-desktop.cmd` again. When a version needs other components, they
 are downloaded before the swap, and about 3 GB must be free. Files you added to the Syami folder stay. The folder keeps its name
 (`syami-1.0.0`, for example), whatever version is in it; `syami --version` says which.
 
