@@ -21,7 +21,7 @@ The principles that shaped every decision:
 Four layers, with dependencies pointing inward:
 
 ```text
-interface/        terminal REPL, rendering, --json output, onboarding        (no logic)
+interface/        terminal REPL, desktop window, --json output, onboarding    (no logic)
 application/      session, search, indexing, documents, tasks, interpreter,  (orchestration)
                   preferences, personality, models, llm
 domain/           pure types and functions: QueryPlan, Request, task specs   (no I/O)
@@ -208,13 +208,13 @@ Key mechanisms:
 | Qwen3.5 4B Q4_K_M + llama.cpp | Best measured quality for 8–16 GB laptops (E17); Apache-2.0 and MIT; CPU or Vulkan GPU |
 | Child processes (extraction, llama-server) | Isolation: a hostile file or a model crash cannot take the session down |
 | Rich + prompt_toolkit | A capable terminal UI with Unicode-safe rendering (`SafeConsole` strips control and bidi characters) |
-| pytest, pyrefly | Over 1,500 tests including crash-point and real-Recycle-Bin suites; static types |
+| pytest, pyrefly | Over 2,800 tests including crash-point and real-Recycle-Bin suites; static types |
 
 ## 14. Current limitations and future possibilities
 
 Limitations (see also README):
 
-- Windows only; terminal interface only; no installer or standalone executable.
+- Windows only. The two interfaces, terminal and desktop window, install from ZIP packages that are not digitally signed; there is no standalone executable.
 - Search quality is measured on a synthetic development set, not a held-out test split or real users' files (E16 test split, E12 pending).
 - Files that cannot be read (unsupported or damaged) are found by their name only: words of the name, `name:` or the exact name (D-122); their contents are not searched.
 - The first indexing of a large folder needs the session left open (a scan of about 10,000 files took about 90 s before reading starts).
@@ -222,4 +222,4 @@ Limitations (see also README):
 - Recycle Bin safety is validated on one NTFS volume with the default bin size.
 - The GPU (Vulkan) engine has not been verified on real hardware.
 
-Possible next steps (not in scope now): a GUI, a packaged installer, filename rows for unreadable files, an evaluation on real files, GPU verification, and more languages for OCR and conversation.
+Possible next steps (not in scope now): signed packages, an evaluation on real files, GPU verification, and more languages for OCR and conversation.

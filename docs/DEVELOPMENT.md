@@ -122,7 +122,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 |---|---|
 | `src/syami/` | The program: `domain`, `application` (search, indexing, tasks, session), `infrastructure` (SQLite, LanceDB, models, files), `interface` (CLI, REPL) |
 | `tests/` | unit and integration tests; `process_harness.py` and `process_child.py` run real processes for kill tests |
-| `tools/` | `setup_syami.py` (run by `setup.cmd`), `install_desktop.ps1` and `setup_desktop.py` (run by `install-desktop.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal) `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
+| `tools/` | `setup_syami.py` (run by `setup.cmd`), `install_desktop.ps1` and `setup_desktop.py` (run by `install-desktop.cmd`), `build_release.py`, `demo.py` (the demo folder and its rehearsal), `clean_install_check.ps1` (the clean-install test, automated where it can be) and `uninstall.ps1` (run by `uninstall.cmd`; when setup or the app starts writing a new file, add it to the lists there); `git-hooks/` (see Commit attribution) |
 | `bin/` | `syami.cmd`, the command put on the user PATH |
 | `eval/` | evaluation sets and harnesses (search quality, planner, assistant, indexing benchmarks) |
 | `experiments/`, `spikes/` | earlier experiments and measurements; not part of the program |
@@ -135,6 +135,7 @@ upgrading (`syami.db.pre<NN>.bak`), and SETUP explains how to go back.
 | [SETUP.md](SETUP.md), [USER_GUIDE.md](USER_GUIDE.md) | Installing and using Syami (shipped) |
 | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | How it works and why, for demos and discussions |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, data flows, persistence and safety-critical paths |
+| [DESKTOP_PLAN.md](DESKTOP_PLAN.md) | The desktop window: design, rules and tests |
 | [indexing benchmark](../eval/indexing/benchmark/README.md) | How indexing speed was measured, with the data |
 
 References in code and documents such as D-138, E16, `results.md` or `QUERY_ARCHITECTURE` point to the internal decision log

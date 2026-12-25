@@ -8,7 +8,11 @@ A local-first assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
-**Download:** [command line](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) · [Desktop](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0)) · **Status:** v1.0.0 · Windows 10/11, 64-bit
+**[Website and setup guide](https://syami.pages.dev)** · **Download:** [command line](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) · [Desktop](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0)) · **Status:** v1.0.0 · Windows 10/11, 64-bit
+
+| In its own window | In the terminal |
+|---|---|
+| [![Syami Desktop: a search described in plain words, with the best match and the passage that fits](https://raw.githubusercontent.com/SynshAmi/Syami/master/website/assets/shots/d-search.webp)](https://raw.githubusercontent.com/SynshAmi/Syami/master/website/assets/shots/d-search.webp) | [![Syami in the terminal: a search, then a preview of moving a file that waits for a yes](https://raw.githubusercontent.com/SynshAmi/Syami/master/website/assets/shots/preview.webp)](https://raw.githubusercontent.com/SynshAmi/Syami/master/website/assets/shots/preview.webp) |
 
 ## The problem
 
@@ -16,25 +20,25 @@ People remember files by fragments ("the Kalman filter notes", "that invoice scr
 
 ## What a session looks like
 
-From a real run on a disposable folder (output shortened):
+From a real run on a folder of invented files (output shortened):
 
 ```text
+› how the drone works out where it is
+R1 · Hoard · 2 matches
+#   Name                        Folder            Type   Modified     Match
+1   drone_project_report.docx   Hoard › College   docx   2026-12-25   high · name, content
+2   pose_estimate.py            Hoard › College   py     2026-12-25   medium · name, content
+
+› word documents modified this month
+Understood: type .docx, .doc (“word documents”), modified 2026-12-01 to 2026-12-25 (“this month”)
+
 › notes about kalman filters
-R1 · Validation · 34 results
- #   Name                          Folder                             Type   Modified     Match
- 1   kalman_filter_notes (1).txt   Syami_ReadinessCheck › Downloads   txt    2026-12-07   name, content
- 2   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   name, content
-
-› files modified today
-Understood: modified 2026-12-07 to 2026-12-07 ("today")
-
-› move C:\…\Notes\grocery_list.txt to C:\…\Archive
-Preview · Move 1 item to C:\…\Archive
-1  create folder  Archive
-2  move           grocery_list.txt  …\Notes\grocery_list.txt → …\Archive\grocery_list.txt
+› move 1 to C:\Hoard\Archive
+Preview · Move 1 item to C:\Hoard\Archive
+1  move  kalman_filter_notes.md  C:\Hoard\Notes\Signals → C:\Hoard\Archive
 Type yes to do exactly this, or no. Anything else cancels it.
 › yes
-Task 1 · done
+Task 1 · move kalman_filter_notes.md → C:\Hoard\Archive\kalman_filter_notes.md
 › /undo
 (a preview of putting the file back; yes restores it)
 ```

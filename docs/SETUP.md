@@ -146,7 +146,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `SYAMI_HOME` | Use another data folder instead of `%LOCALAPPDATA%\Syami` (for tests, a second profile, or portable use). |
-| `HF_HOME` | Standard Hugging Face variable: where the downloaded search and visual models are cached. |
+| `HF_HOME` | Standard Hugging Face variable: where Syami looks for a search or visual model that is already on the computer. Syami keeps its own models in its data folder. |
 
 Syami never overwrites a `settings.json` it cannot read: it reports the problem and keeps the file.
 
@@ -165,7 +165,7 @@ Everything Syami creates is in one data folder, `%LOCALAPPDATA%\Syami` (or `SYAM
 | `desktop.json`, `desktop-themes.json` | How the window looks, and the themes hidden in it |
 | `index.lock`, `tasks.lock`, `settings.lock` | Keep open Syami windows from indexing, changing files or saving settings at the same moment. Harmless when left behind |
 
-Outside it (read only, when a model you already have is used): the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for the downloaded search and visual models, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
+Outside it (read only, when a model you already have is used): the Hugging Face cache (`%USERPROFILE%\.cache\huggingface`, or `HF_HOME`) for a search or visual model, and Ollama's store if you used Ollama. Your own files are only read, and changed only by tasks you approve.
 
 Syami always excludes system and program folders, application data (including `%LOCALAPPDATA%` and `%TEMP%`), its own data folder, credentials and secret files. So folders you want to test with must live elsewhere (for example in your user folder).
 
@@ -253,10 +253,10 @@ never stay next to the restored copy. Once you no longer need the backup, you ca
 | `photos of …` says visual search is unavailable | `/models install visual` (4.1); pictures are prepared in the background, so give it a minute. |
 | A model install stopped or says "Not ready" | It names each piece, whether it is installed, and why one failed. Run the same install again (`/models install language` or `visual`): it keeps what is installed and continues the download. A download that doesn't match its published checksum is deleted, never installed. |
 | A model download failed: what the reason means | "Name couldn't be looked up": no internet connection or a DNS problem. "Refused", "blocked", "didn't answer": a firewall, proxy or security software, or the site is down. "Security certificate couldn't be verified": check this computer's date and time; security software or a work or school network that inspects secure connections can also cause it, because Syami trusts only the public certificate authorities. Then import a copy you downloaded yourself (4.2, *Advanced*). Each attempt and its reason are in `logs\syami.log`. |
-| No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. Copies set up before 2026-12-16 also lacked the OCR packages (D-131): run `setup.cmd` again. In both cases, remove the folder from Syami and add it back (`/folders remove`, `/folders add`; your files are not touched) to have its pictures and scans read. |
+| No "OCR text" matches | Install a Windows language with OCR support. Images indexed while none was installed are not re-read automatically. Then remove the folder from Syami and add it back (`/folders remove`, `/folders add`; your files are not touched) to have its pictures and scans read. |
 | A delete or move to another drive is refused | The preview says why: not an NTFS fixed drive, the Recycle Bin is off, too small for the item, or too full. Syami never makes room; empty the bin yourself if you want to. |
 | A task stopped part-way | `/history` shows what was done; `/undo <#>` reverses the completed steps; an interrupted move to another drive is finished with `/finish <#>`. Syami also recovers interrupted tasks at start-up. |
-| "Another Syami window is changing files at this moment" | Nothing was done here. Say yes again when the other window has finished. Windows releases the lock when that window ends, also after a crash. A window of an older copy (v1.0.0) blocks file changes elsewhere for as long as it is open: close it. |
+| "Another Syami window is changing files at this moment" | Nothing was done here. Say yes again when the other window has finished. Windows releases the lock when that window ends, also after a crash. A window of an earlier copy can block file changes elsewhere for as long as it is open: close it. |
 | `/llm on` says the model or engine is missing or failed | `/llm status` gives the reason; `/models install language` installs both pieces (4.2). Search keeps working on your words. |
 | The first answer from the language model is slow | It loads on first use (20–40 s on a laptop CPU); later answers take a few seconds. |
 | "Update check unavailable" | Syami couldn't reach GitHub, or nothing is published there. Everything else works; try `syami update` later. |
@@ -300,4 +300,5 @@ Syami is shared as a ZIP of its source with a pinned environment: `setup.cmd` in
 server and the models make a frozen build large and fragile. The ZIP includes one model, the 90 MB search model
 (MiniLM, Apache-2.0, unmodified, with its licence and notice), so setup needs no model download; it is checked
 against its pinned hash when installed. The optional models are never included: each is fetched by its own
-command from its publisher and checked against a pinned hash (CLIP MIT, Qwen3.5 Apache-2.0, llama.cpp MIT). `RELEASE.txt` in the folder names the exact version and commit; quote it when reporting a problem.
+command and checked against a pinned hash: CLIP (MIT) and llama.cpp (MIT) from their publishers, Qwen3.5 (Apache-2.0) from
+Syami's own release page. `RELEASE.txt` in the folder names the exact version and commit; quote it when reporting a problem.

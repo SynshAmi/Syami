@@ -22,7 +22,7 @@ Classifications:
 
 | Capability | LLM Off | LLM On (`Qwen3.5 4B`) | Notes & Examples |
 |---|---|---|---|
-| **Natural-language & project-context search** | **Supported** (Reliable) | **Supported** (Reliable) | `"Find documents about database indexing"`, `"I need the documents where I discussed how messages are delivered reliably"`, `"Find the notes about handling offline users and message queues"`. Accurately separates project docs from decoy files. |
+| **Natural-language & project-context search** | **Supported** (Reliable) | **Supported** (Reliable) | `"Find documents about database indexing"`, `"I need the documents where I discussed how messages are delivered reliably"`, `"Find the notes about handling offline users and message queues"`. |
 | **Exact file-detail enumeration** | **Supported** (Reliable) | **Supported** (Reliable) | `"Find all my Markdown files"`, `"all markdown files in temp"`, `"every single one of my TXT files"`, `"PDF files located in University"`. Returns an uncapped `complete` list (~0.31 s on a warm 320-file workspace). |
 | **File count queries** | **Supported with limitations** | **Supported** (Reliable) | `"How many markdown files do I have?"`, `"what's the number of pics?"`. |
 

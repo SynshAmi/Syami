@@ -1,7 +1,7 @@
-# Syami Desktop: plan
+# Syami Desktop: design
 
 A window over the engine the command line already uses. It adds no second search, planner, task engine or index.
-The record of the work (states, checks, decisions) is in the maintainer's local archive.
+It is built and part of version 1.0.0. This page explains how it works and why.
 
 ## 1. Architecture and framework
 
@@ -21,7 +21,7 @@ another, in the same process. So the page only needs messages, not an API server
 | Option | Python integration | Look and layout | Packaging, licence | Verdict |
 |---|---|---|---|---|
 | **Web page in a Windows web view, engine in process** | Direct calls; JSON between page and Python | The approved design is already HTML and CSS | Uses the Chromium that Windows ships | **Chosen** |
-| PySide6 / Qt Quick | Direct | The design would be rebuilt in QML or widgets | About 100 MB or more; LGPL, which the project's rule (permissive runtime dependencies only) excludes | Rejected unless the owner makes an exception |
+| PySide6 / Qt Quick | Direct | The design would be rebuilt in QML or widgets | About 100 MB or more; LGPL, which the project's rule (permissive runtime dependencies only) excludes | Rejected |
 | Tauri + React | Python becomes a separate process with its own protocol and lifecycle | Same as the chosen option | Adds Rust, Node and a bundled Python; a second supervisor beside `llama-server` | Rejected: cost without a benefit here |
 | Electron | As Tauri | Same | Ships a second Chromium | Rejected |
 | tkinter | Direct | Cannot carry this design | None | Rejected |
@@ -30,8 +30,7 @@ another, in the same process. So the page only needs messages, not an API server
 pipes. There is no server and no open port, and it needs no new package. The page knows only `syamiSend` and
 `syamiReceive`, so another host could replace Edge without touching the rest.
 
-**Decided 2026-12-24 (owner): Edge stays the host for now.** No `pywebview`, Tauri or other host, and no new package. What
-that leaves:
+**Edge stays the host for now:** no `pywebview`, Tauri or other host, and no new package. What that leaves:
 
 - It needs Microsoft Edge; without it Syami says so and points to the terminal.
 - The window belongs to Edge in the taskbar: pinning it there pins Edge's window, not Syami. Use the Start menu shortcut.
@@ -99,10 +98,10 @@ its user put it. If the open workspace is removed elsewhere, the session moves t
 **The cost of both at once:** each process loads its own search model, and its own language model if it is used. A
 shared model process would avoid that; it is not part of this version.
 
-### Conversations stay in the session (decided 2026-12-24)
+### Conversations stay in the session
 
-Neither interface saves conversations, and there is no conversation database. The owner rejected saved conversations
-after a feasibility study:
+Neither interface saves conversations, and there is no conversation database. Saved conversations were studied and
+rejected:
 
 - Syami is for finding and organising files, not for long discussions.
 - What is useful later lives in the tabs, the history and the preferences, not in the chat text. In 194 test messages the
@@ -190,14 +189,13 @@ only a new answer is read out, not the whole conversation.
 
 ## 10. Packaging
 
-`syami-desktop.cmd` is in the release ZIP. `setup.cmd` (step 6) offers a shortcut, Syami, in the user's own Start menu
+`syami-desktop.cmd` is in the command line's ZIP. `setup.cmd` (step 6) offers a shortcut, Syami, in the user's own Start menu
 after a typed yes. It starts `pythonw.exe` directly, so no terminal window appears. Another copy's shortcut is replaced
 only after that yes; one that is not Syami's is left alone. `setup.cmd --remove-shortcut` and `uninstall.cmd` take it out
 only when it opens their own copy.
 
-**On its own (prepared 2026-12-25, waiting for the owner's approval).** `install-desktop.cmd`, in the same ZIP, opens a small
-window (`tools/install_desktop.ps1`, Windows' own Forms) and needs no terminal. One package keeps one build, one checksum and one version. It
-copies the program to `%LOCALAPPDATA%\Programs\Syami Desktop`, runs `tools/setup_desktop.py` (the steps of
+**On its own.** `install-desktop.cmd`, in the Desktop ZIP, opens a small window (`tools/install_desktop.ps1`, Windows' own
+Forms) and needs no terminal. Both ZIPs come from one build of the same program. It copies the program to `%LOCALAPPDATA%\Programs\Syami Desktop`, runs `tools/setup_desktop.py` (the steps of
 `setup_syami.py`, without the `syami` command), adds the chosen shortcuts and an entry in Settings > Apps. An update replaces `src\syami`,
 keeps `.venv` and never touches the data. `uninstall.ps1` removes what it added.
 
@@ -212,8 +210,7 @@ Trade-offs: no signed installer, so Windows may warn about a downloaded `.cmd`; 
 second copy beside the command line takes its own 0.5 GB of components. A frozen `.exe` or MSI would need a new build tool and
 a signing certificate.
 
-Still to do before it is published: a run on a clean Windows without the Visual C++ runtime, Python
-and uv, and the release itself.
+Not tested yet: a PC without the Visual C++ runtime. Only the optional language model needs it (SETUP, section 8).
 
 ## 11. Tests
 
@@ -227,19 +224,7 @@ and uv, and the release itself.
   keyboard focus; names and roles for screen readers; window size; no network connection.
 - The Recycle Bin and file opening are always doubles in tests.
 
-## 12. Milestones
-
-| | Milestone | Accepted when |
-|---|---|---|
-| 1 | Engine boundary | The rules above pass without a window |
-| 2 | Window, layout, tabs, overview | Real counts; complete lists; usable at 960×600 and at 125% and 150% |
-| 3 | Search, assistant, attachments | A change never touches files nobody pointed at |
-| 4 | Previews, approval, undo | A yes runs only the preview on screen; undo restores |
-| 5 | Settings, shortcuts, polish | Dark and light; keyboard use; no network connection |
-| 6 | File themes | Useful on two or three different workspaces |
-| 7 | Start menu, packaging | Installs and runs beside the command line on the owner's account, on the same data |
-
-## 13. Risks
+## 12. Risks
 
 | Risk | Handling |
 |---|---|

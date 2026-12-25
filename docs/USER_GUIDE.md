@@ -2,7 +2,7 @@
 
 **Syami** is a local-first assistant that helps you find and organise files on your Windows computer using everyday language. Everything runs on your own machine—no cloud service, no account, and no file uploads.
 
-This guide is written for first-time Windows users. Every command and example below matches the current application (`/help` inside a session lists them all).
+This guide is written for first-time users. It follows the command line; for Syami in a window, see "In a window" in section 2 and [SETUP.md](SETUP.md#syami-desktop-on-its-own). Every command and example below matches the current application (`/help` inside a session lists them all).
 
 **The three rules to know:**
 
@@ -21,7 +21,7 @@ This guide is written for first-time Windows users. Every command and example be
 
 ### Installing from the Windows ZIP
 1. Download `Syami-v1.0.0-Windows.zip` (and optionally verify its `.sha256` checksum).
-2. Extract the ZIP to a permanent folder (for example, `Documents\Apps\syami-1.0.0`).
+2. Right-click the ZIP, choose **Properties**, tick **Unblock** if it is there, and choose **OK**. Then extract it to a permanent folder (for example `Documents\Apps`); you get a folder called `syami-1.0.0`.
 3. Double-click **`setup.cmd`**. It sets up `.venv`, installs dependencies, installs the bundled search model (`all-MiniLM-L6-v2`) offline, and offers to add the `syami` command to your terminal (`yes`) plus optional extras.
 4. When `setup.cmd` prints `Setup complete`, open a **new** terminal (PowerShell or Windows Terminal) and type `syami lockin` (or double-click `syami.cmd` in the extracted folder).
 
@@ -69,7 +69,7 @@ To stop preparing instead, type `/pause` first, or press Ctrl+C at the question:
 
 It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window, or the background, is doing it.
 
-The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 7 s on a laptop).
+The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 2 s on a laptop).
 
 You can have several Syami windows open, in terminals or on the desktop. They share your workspaces, index, exclusions, preferences and history, and one can undo what another did. Each stays in the workspace you opened in it. File changes run one after another: if another window is changing files at that moment, Syami says so; say yes again when it has finished.
 
@@ -154,11 +154,11 @@ If a request is genuinely ambiguous, Syami asks a numbered question; answer with
 ## 6. Understanding results
 
 ```text
-R1 · Validation · 2 matches
-Best match: kalman_filter_notes.txt (all your words, including its name, a passage close in meaning)
- #   Name                          Folder                             Type   Modified     Match
- 1   kalman_filter_notes.txt       Syami_ReadinessCheck › Notes       txt    2026-12-07   high · all your words, …
- 2   sensor_fusion.md              Syami_ReadinessCheck › Notes       md     2026-12-07   medium · a passage close in meaning
+R1 · Hoard · 2 matches
+Best match: drone_project_report.docx (most of your words, a passage close in meaning)
+#   Name                        Folder            Type   Modified     Match
+1   drone_project_report.docx   Hoard › College   docx   2026-12-25   high · name, content
+2   pose_estimate.py            Hoard › College   py     2026-12-25   medium · name, content
 more also shows files that match less closely.
 ```
 
@@ -236,11 +236,10 @@ When something is missing, Syami asks instead of guessing: "How should I sort �
 Every task shows a preview first:
 
 ```text
-Preview · Move 1 item to C:\…\Syami_ReadinessCheck\Archive
-1  create folder  Archive           C:\…\Syami_ReadinessCheck\Archive
-2  move           grocery_list.txt  C:\…\Notes\grocery_list.txt → C:\…\Archive\grocery_list.txt
-1 item, 52 bytes.
-Undo moves the items back, if nothing has taken their old places.
+Preview · Move 1 item to C:\Hoard\Archive  (R4 1)
+1  move  kalman_filter_notes.md  R4.1  C:\Hoard\Notes\Signals → C:\Hoard\Archive
+1 item, 191 bytes.
+Only the results you picked, not every matching file.
 Type yes to do exactly this, or no. Anything else cancels it.
 ```
 

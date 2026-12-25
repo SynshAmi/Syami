@@ -13,7 +13,7 @@
 - **Syami Desktop.** A window with your workspaces, search, file lists and the assistant side by side, in dark or light. It has its own download and installer, and uses the same workspaces, index, history and settings as the command line; both can be open at once.
 - **Updates.** Syami looks for a newer version when it starts and says so in one line; `syami update` (or **Update now** in the window) installs it in place. Nothing has to be deleted, unzipped or set up again, and your workspaces, index, settings and models stay. If anything fails, the version you had is put back. `syami update --off` stops the looking. The check asks GitHub for one small file and sends nothing about you or your files.
 - **Smaller, and quicker to answer.** The search and photo models now run without PyTorch: Syami's components take 0.4 GB of disk instead of 1.1 GB and about 150 MB to download, the first search after a start takes about 2 seconds instead of 14 (measured on one laptop), and an open Syami uses less than half the memory. The models, the results and existing indexes are the same.
-- **Indexing in the background.** If you leave while files are being read, Syami asks whether to go on in the background without a window.
+- **Indexing in the background.** If you leave while files are being read, Syami asks whether to go on in the background without a window. It ends by itself when the files are ready. `/pause` before leaving stops it, and the rest is read next time.
 - **Themes** (Desktop): files with similar text, suggested as groups you can hide.
 - **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.
 - **`/status` and searches no longer wait for the language model to load.**
@@ -23,7 +23,6 @@
 - **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
 - **The language model comes from Syami's own release page,** in two parts that Syami joins and checks. You need no Ollama and no account.
 - **Licences in one place:** `THIRD_PARTY_NOTICES.md` lists the models, fonts and components with their authors.
-- **Leaving while files are being prepared asks first:** Enter waits until they are ready, `STOP` closes now (after 30 seconds at most). Nothing is prepared after Syami closes, and the rest continues next time.
 - **Searches count only matches.** `more` still shows files that match less closely. The order of results is unchanged.
 - **Model downloads trust only the public certificate authorities in Python's `certifi` list.** A network or security program that inspects secure connections with its own certificate will make a model download fail, with that reason.
 - **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. In our test on a mixed folder of 1,011 files, about half of the files were searchable after about 45 seconds; before this change, reaching that same halfway point took about 15 minutes. Indexing the whole folder still took about 18 minutes, the same as before: large generated data files take as long as ever, but now come last. Measured on one laptop; your times will differ.
@@ -50,7 +49,7 @@ Each download's SHA-256 is published with it. Requirements: Windows 10/11 64-bit
 
 ## If you already have Syami
 
-Remove the old copy first with its `uninstall.cmd`, and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (An earlier copy cannot update itself; from this one on, `syami update` does it.)
+Remove the old copy first with its `uninstall.cmd`, and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (v0.1.0 has no `uninstall.cmd`: run `.\setup.cmd --remove-command` in its folder, then delete that folder.) (An earlier copy cannot update itself; from this one on, `syami update` does it.)
 
 ## Known Limitations
 
