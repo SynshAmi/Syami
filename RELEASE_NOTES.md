@@ -12,6 +12,7 @@
 
 - **Syami Desktop.** A window with your workspaces, search, file lists and the assistant side by side, in dark or light. It has its own download and installer, and uses the same workspaces, index, history and settings as the command line; both can be open at once.
 - **Updates.** Syami looks for a newer version when it starts and says so in one line; `syami update` (or **Update now** in the window) installs it in place. Nothing has to be deleted, unzipped or set up again, and your workspaces, index, settings and models stay. If anything fails, the version you had is put back. `syami update --off` stops the looking. The check asks GitHub for one small file and sends nothing about you or your files.
+- **Smaller, and quicker to answer.** The search and photo models now run without PyTorch: Syami's components take 0.4 GB of disk instead of 1.1 GB and about 150 MB to download, the first search after a start takes about 2 seconds instead of 14 (measured on one laptop), and an open Syami uses less than half the memory. The models, the results and existing indexes are the same.
 - **Indexing in the background.** If you leave while files are being read, Syami asks whether to go on in the background without a window.
 - **Themes** (Desktop): files with similar text, suggested as groups you can hide.
 - **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.

@@ -212,7 +212,7 @@ Trade-offs: no signed installer, so Windows may warn about a downloaded `.cmd`; 
 second copy beside the command line takes its own 0.5 GB of components. A frozen `.exe` or MSI would need a new build tool and
 a signing certificate.
 
-Still to do before it is published: a version number after 1.0.0, a run on a clean Windows without the Visual C++ runtime, Python
+Still to do before it is published: a run on a clean Windows without the Visual C++ runtime, Python
 and uv, and the release itself.
 
 ## 11. Tests

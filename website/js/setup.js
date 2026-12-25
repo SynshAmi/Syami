@@ -10,7 +10,7 @@
     ['Your PC', 'First, a quick look', 'Nothing fancy needed. If this sounds like your PC, we’re good to go.', 'look', 'lens', `
       <h3>Check your PC</h3>
       <dl class="needs"><div><dt>Windows</dt><dd>10 or 11, 64-bit</dd></div><div><dt>Memory</dt><dd>8 GB. No graphics card needed.</dd></div>
-      <div><dt>Free disk space</dt><dd>About 12 GB. I take 1.4 GB, and I stop reading files when less than 10 GB is left.</dd></div>
+      <div><dt>Free disk space</dt><dd>About 11 GB. I take 0.6 GB, and I stop reading files when less than 10 GB is left.</dd></div>
       <div><dt>Python 3.12</dt><dd>If you don’t have it, setup offers to install it.</dd></div><div><dt>Internet</dt><dd>Only to set up and update</dd></div></dl>
       <p>Not sure? Open Windows <b>Settings</b>, then <b>System</b> and <b>About</b>.</p>`],
     ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
@@ -27,8 +27,8 @@
     ['Run setup', 'Now wake me up', 'I check your PC, then fetch what I need. The second step is the slow one, so go and get a drink.', 'proud', null, `
       <h3>Run setup.cmd</h3>
       <ol><li>Open the <code>syami-1.0.0</code> folder.</li><li>Double-click <code>setup.cmd</code>.</li>
-      <li>If Windows asks whether to run it, choose <b>Run</b>.</li><li>Leave the window open. It downloads about 1.3 GB.</li></ol>
-      ${lines('1. Checking this computer\n2. Syami\'s components\n  installing them (about 1.3 GB; this takes a few minutes the first time)')}`],
+      <li>If Windows asks whether to run it, choose <b>Run</b>.</li><li>Leave the window open. It downloads about 150 MB.</li></ol>
+      ${lines('1. Checking this computer\n2. Syami\'s components\n  installing them (about 0.5 GB; this takes a few minutes the first time)')}`],
     ['Answer', 'I’ll ask a few things', 'Type the answer and press Enter. You might not get all of these. I skip what you already have.', 'look', 'page', `
       <h3>Answer its questions</h3>
       <dl class="asks"><div><dt>Install Python 3.12.10 now?</dt><dd>Type <b>yes</b>. It comes from python.org and leaves any other Python alone.</dd></div>
@@ -69,7 +69,7 @@
       ${see('<p>Install Syami Desktop for your Windows account</p>')}`];
   DESKTOP[4] = ['Wait', 'Give me a few minutes', 'I check your PC, then fetch what I need. Go and get a drink.', 'look', 'page', `
       <h3>Let it finish</h3>
-      <p>It downloads about 1.3 GB. If Python 3.12 is missing, that comes from python.org and leaves any other Python alone.</p>
+      <p>It downloads about 150 MB. If Python 3.12 is missing, that comes from python.org and leaves any other Python alone.</p>
       <p>If something goes wrong, it says why. <b>Try again</b> carries on where it stopped.</p>
       ${see('<p>Syami Desktop is ready.</p>')}`];
   DESKTOP[5] = ['Start', 'Come on in', 'No commands. I’m in the Start menu like everyone else.', 'happy', null, `
