@@ -197,11 +197,27 @@ function Invoke-Main {
     $removeData = $false
     if ($data.Count) {
         Say
-        Say "Syami also keeps data in $DataFolder :"
-        Say '  its search index, settings, downloaded models, logs and task history. Without the history, /undo can no'
-        Say '  longer reverse changes Syami made. Any other copy of Syami on this account uses the same data.'
-        Say '  Keep it if you plan to install Syami again.'
-        $removeData = (Read-Answer 'Delete this data too? Type yes to delete it, anything else to keep it: ') -eq 'yes'
+        $isDesktop = (Get-Content -LiteralPath (Join-Path $Root 'RELEASE.txt')) -contains 'Package: desktop'
+        $other = if ($isDesktop) { 'Command Line' } else { 'Desktop' }
+        Say 'Delete Syami application data?'
+        Say
+        Say 'This is what Syami saved while you used it, not your own files. The Desktop and Command Line versions'
+        Say "share it. It is in $DataFolder"
+        Say
+        Say "  Keep it:   only this version is removed. The $other version, if you have it, goes on working as before,"
+        Say '             and so does Syami if you install it again.'
+        Say
+        Say "  Delete it: all of this is permanently deleted, for the $other version too:"
+        Say '             - your workspaces: which folders you added (the folders themselves stay)'
+        Say '             - the search index: Syami has to read your files again before it can search them'
+        Say '             - the models Syami downloaded: they have to be downloaded again'
+        Say '             - the history: /undo can no longer reverse changes Syami made'
+        Say '             - your settings, and the logs'
+        Say
+        Say 'Your own files and folders are not touched, whichever you choose.'
+        Say
+        Say 'What would you like to do?'
+        $removeData = (Read-Answer 'Type yes to delete the data, or press Enter to keep it: ') -eq 'yes'
     }
     Say
     Say 'Removing Syami (this can take a minute)...'

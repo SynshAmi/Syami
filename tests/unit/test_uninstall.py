@@ -98,6 +98,27 @@ def test_the_data_is_kept_without_its_own_yes(installed):
     assert "kept in" in out
 
 
+@pytest.mark.parametrize("answer", ["", "yes"])
+@pytest.mark.parametrize("package, other", [("cli", "desktop"), ("desktop", "cli")])
+def test_one_version_goes_and_the_other_stays_with_the_shared_data_as_answered(installed, package, other, answer):
+    installed.write(installed.root / "RELEASE.txt").write_text(f"Syami 9.9.9\nPackage: {package}\n", encoding="utf-8")
+    second = installed.root.parent / f"syami {other}"
+    shutil.copytree(installed.root, second)
+    kept = {p.relative_to(second) for p in second.rglob("*")}
+    data = {p for p in installed.files() if p.startswith(str(installed.data))}
+    code, out = installed.run("yes", answer)
+    assert code == 0 and not installed.root.exists(), out
+    assert {p.relative_to(second) for p in second.rglob("*")} == kept
+    assert {p for p in installed.files() if p.startswith(str(installed.data))} == (set() if answer else data)
+    told = " ".join(out[:out.index("Type yes to delete the data")].split())  # what is said before the answer
+    name = {"cli": "Command Line", "desktop": "Desktop"}[other]
+    assert "The Desktop and Command Line versions share it." in told
+    assert f"The {name} version, if you have it, goes on working as before" in told
+    assert f"permanently deleted, for the {name} version too" in told
+    assert all(part in told for part in ("your workspaces", "the search index", "the models", "the history", "your settings"))
+    assert "Your own files and folders are not touched, whichever you choose." in told
+
+
 def test_files_that_are_not_syamis_stay_and_are_named(installed):
     kept = [installed.write(installed.root / name) for name in ("my notes.txt", "docs/mine.md", "src/project/a.py")]
     kept.append(installed.write(installed.data / "holiday.jpg"))

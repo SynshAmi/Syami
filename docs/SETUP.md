@@ -285,9 +285,9 @@ so does the shared data unless you say yes to the second question. To remove Sya
 
 1. **`Uninstall Syami?`** `yes` removes the program from that folder (including `.venv`), the folder's `syami`
    command from your user PATH and its Start menu shortcut. Anything else changes nothing.
-2. **`Delete this data too?`** `yes` also removes Syami's data in `%LOCALAPPDATA%\Syami`: the index, settings, task
-   history and downloaded models. `/undo` can then no longer reverse earlier changes. Press Enter to keep it: a later
-   install carries on with it.
+2. **`Delete Syami application data?`** `yes` also removes Syami's data in `%LOCALAPPDATA%\Syami`: workspaces, index,
+   settings, task history and downloaded models. The Desktop and command line versions share it, so this affects both, and
+   `/undo` can then no longer reverse earlier changes. Press Enter to keep it for the other version or a later install.
 
 It removes only the files and folders Syami itself creates, by name. Files you added to the Syami folder stay,
 and are named, except inside folders Syami made itself (`.venv`, `src\syami`, and `models`, `downloads` and `logs` in its data). The folders you indexed are never touched. It stops without removing anything if Syami is still running,
