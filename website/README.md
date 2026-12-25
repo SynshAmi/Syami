@@ -47,6 +47,6 @@ For a later version, update in `index.html`:
 
 ## Before publishing
 
-`og:image` is a full address (`https://syami.pages.dev/assets/og.png`), which link previews need. Change it if the site moves.
+`og:image` is a full address (`https://syami.pages.dev/assets/og.png?v=2`), which link previews need. Change it if the site moves, and raise the number when the picture changes: apps keep the old one otherwise.
 
 Fonts: Pixelify Sans, Figtree and IBM Plex Mono (IBM's own files), each under the SIL Open Font License 1.1. `assets/fonts/` holds the licence and the copyright notices; keep them beside the fonts.
