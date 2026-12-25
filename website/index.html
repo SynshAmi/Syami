@@ -225,7 +225,7 @@
         <p>I organise files, I don’t change what’s inside them. So no editing, converting, zipping, e-mailing or uploading. Windows only, too.</p>
         <p>I’m still learning, and I get better as I go. If I miss something or puzzle you, <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener noreferrer">tell me about it</a>. That’s how I grow.</p></div></article>
       <article><h3>How do I get rid of it?</h3><div>
-        <p>Close me, then double-click <code>uninstall.cmd</code> in my folder, or find the Desktop app in Windows <b>Settings</b>, under <b>Apps</b>. It shows what will go and waits for your <b>yes</b>.</p>
+        <p>Close me first. Remove the Desktop app in Windows <b>Settings</b>, under <b>Apps</b>, not from the folder you unzipped. For the command line, double-click <code>uninstall.cmd</code> in my folder. It shows what will go and waits for your <b>yes</b>.</p>
         <p>It asks separately about my index, settings and models, in case you want them for later. Your own files stay as they are.</p></div></article>
     </div>
   </div>
@@ -400,9 +400,9 @@
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">80b6b191e80ec776198191bf16af8533bca842af23808311b25b9d810a3c109a</code></p></div>
+        <p>The result should be <code class="hash" data-sha="desktop">ada5d4ec1877c5a0966ec6bffaf7e1939a824eff953f44edfe301c166e2238ea</code></p></div>
         <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">1053333eac0c244f5570bc1e123b637f537bed5f1c65e2c097c8ca77edf3a4ba</code></p></div>
+        <p>The result should be <code class="hash" data-sha="cli">5d02aacbc4c84d6b24b85ce4b952f83e2ff12486d087e1b3142e97c1c1df0855</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
@@ -412,7 +412,7 @@
         <pre class="cmd"><code>syami update</code></pre></div>
         <p>If anything goes wrong, the version you had is put back.</p>
         <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up" target="_blank" rel="noopener noreferrer">remove it like this</a>.</p>
-        <p><b>To remove Syami,</b> open Windows <b>Settings</b>, then <b>Apps</b>. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
+        <p><b>To remove the Desktop app,</b> open Windows <b>Settings</b>, then <b>Apps</b>, and uninstall <b>Syami Desktop</b> there; the folder you unzipped is only the download, and you can delete it. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
           <div><dt>Delete Syami application data?</dt><dd><b>yes</b> also removes its workspaces, index, settings, downloaded models and task history for both versions, since they share it, and <code>/undo</code> can no longer reverse earlier changes. Press <b>Enter</b> to keep them for the other version, or for next time.</dd></div>
