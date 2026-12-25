@@ -206,7 +206,7 @@ connection nothing happens: Syami works as always.
 | Only look | `syami update --check` | Settings > Updates > Check for updates |
 | Never look by itself, or do so again | `syami update --off`, `--on` | Settings > Updates |
 
-**What an update does.** It downloads the package (about 1 MB, or 85 MB when the search model in the folder is missing, damaged or
+**What an update does.** It downloads the package (about 1 MB, or 84 MB when the search model in the folder is missing, damaged or
 an older one), checks it against its published SHA-256, unpacks it in a
 subfolder (`.update`) of the Syami folder, and starts the new version's code once. Only if all of that works are the files
 swapped, after Syami has closed. The new version must then start in place, or the old files are put back. If the computer stops in
