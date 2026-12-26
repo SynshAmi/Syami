@@ -135,7 +135,7 @@
         <h3>Say which files you mean</h3><p>Attach a file, a selection or a whole list to the chat, then write what to do with it.</p></li>
       <li><a href="assets/shots/d-preview.webp"><img src="assets/shots/d-preview.webp" width="1385" height="760" loading="lazy" alt="The preview “Move 1 item to Archive” lists two steps with full paths, and two buttons: Yes, move, and No, change nothing."></a>
         <h3>See the plan first</h3><p>Every step with its full path. Nothing has moved yet, and only the Yes button starts it.</p></li>
-      <li><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History and undo lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a>
+      <li><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a>
         <h3>Go back on it</h3><p>History lists what Syami changed in the last 30 days. Undo shows a preview, too.</p></li>
       <li><a href="assets/shots/d-themes.webp"><img src="assets/shots/d-themes.webp" width="1385" height="760" loading="lazy" alt="Four groups of files with similar text on the overview, each with its five files."></a>
         <h3>Files that belong together</h3><p>Syami groups files whose text is alike. It’s a guess and moves nothing. Hide the ones you don’t need.</p></li>
@@ -380,7 +380,7 @@
       </details>
       <details id="s-models">
         <summary>Add the optional extras</summary>
-        <p>Syami works fine without these. Add them any time by typing the command inside Syami; the command line’s setup also offers them. If you have both versions, install each extra once: they share it.</p>
+        <p>Syami works fine without these. In the Desktop app, press <b>Install model</b> in Settings (it also asks about the language model once, at the first start). Or type the command inside Syami; the command line’s setup also offers them. If you have both versions, install each extra once: they share it.</p>
         <div class="extras">
           <div>
             <h4>Language model</h4>
@@ -400,9 +400,9 @@
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
         <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">ada5d4ec1877c5a0966ec6bffaf7e1939a824eff953f44edfe301c166e2238ea</code></p></div>
+        <p>The result should be <code class="hash" data-sha="desktop">1cfd2be654e426185994aef738c22bee6107ca084ee7304115dacd89baa56715</code></p></div>
         <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">5d02aacbc4c84d6b24b85ce4b952f83e2ff12486d087e1b3142e97c1c1df0855</code></p></div>
+        <p>The result should be <code class="hash" data-sha="cli">108fb1a1f19e1a7c24b2c9fef73c2237b036f0d5b0c3bc1a2821734f37213ab9</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
@@ -527,7 +527,7 @@
             <dl>
               <div><dt>What it is</dt><dd>The column on the right. It answers questions about your files and takes tasks.</dd></div>
               <div><dt>What you can do</dt><dd>Attach a selection, a list or a tab, by button or by dragging it there. Then write, for example, <code>move these to Archive</code>.</dd></div>
-              <div><dt>Good to know</dt><dd>What you attach is exactly what a task uses. Conversations aren’t saved.</dd></div>
+              <div><dt>Good to know</dt><dd>What you attach is exactly what a task uses, unless you name other files. Conversations aren’t saved.</dd></div>
             </dl>
           </details>
         </section>
@@ -543,8 +543,8 @@
             </dl>
           </details>
           <details id="d-history">
-            <summary><strong>History and undo</strong><span>Take something back</span></summary>
-            <figure><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History and undo lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a></figure>
+            <summary><strong>History</strong><span>Take something back</span></summary>
+            <figure><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1385" height="760" loading="lazy" alt="History lists “Move 1 item to C:\Hoard\Archive” with an Undo button."></a></figure>
             <dl>
               <div><dt>What it is</dt><dd>Everything Syami changed in the last 30 days, from the window or the terminal.</dd></div>
               <div><dt>What you can do</dt><dd>Choose <b>Undo</b>. You see what goes back where before you say yes.</dd></div>
@@ -569,7 +569,7 @@
             <dl>
               <div><dt>What it is</dt><dd>Colours, folders, what to leave out, updates, and a status page.</dd></div>
               <div><dt>What you can do</dt><dd>See whether your files are read, what search can do, and the space used. A technical report is there if something is wrong.</dd></div>
-              <div><dt>Good to know</dt><dd>The optional language and picture models are shared with the terminal. Type <code>/models</code> in the chat to see them.</dd></div>
+              <div><dt>Good to know</dt><dd>Add the optional language and picture models here with <b>Install model</b>. They’re shared with the terminal.</dd></div>
             </dl>
           </details>
         </section>
