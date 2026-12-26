@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from typing import Any
 import winreg
 
@@ -273,4 +274,8 @@ class Window:
                     os.close(pipe)
                 except OSError:
                     pass
-        shutil.rmtree(self._profile, ignore_errors=True)
+        for _ in range(20):  # Edge's helper processes can hold a file for a moment longer; the next start removes the rest
+            shutil.rmtree(self._profile, ignore_errors=True)
+            if not self._profile.exists():
+                break
+            time.sleep(0.1)

@@ -128,6 +128,16 @@ def test_the_window_leaves_no_profile_behind(tmp_path, syami_home):
     assert app.window.closed.wait(5) and not list((syami_home / "desktop-window").iterdir())
 
 
+def test_a_profile_file_still_in_use_for_a_moment_is_removed_too(tmp_path, syami_home):
+    """Edge's helper processes end a little after the window's own, and Windows keeps their files until then."""
+    app = App(tmp_path, syami_home)
+    held = open(app.window._profile / "held", "w")
+    process = app.window._process
+    threading.Thread(target=lambda: (process.wait(20), time.sleep(1), held.close()), daemon=True).start()
+    app.close()
+    assert not list((syami_home / "desktop-window").iterdir())
+
+
 CONNECTIONS = r"""$p=@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object {$_.CommandLine -like '*PROFILE*'} |
 ForEach-Object {[int]$_.ProcessId}); "processes $($p.Count)"; Get-NetTCPConnection -ErrorAction SilentlyContinue |
 Where-Object {$p -contains [int]$_.OwningProcess -and $_.RemotePort -ne 0} | ForEach-Object {"$($_.RemoteAddress):$($_.RemotePort)"}"""
