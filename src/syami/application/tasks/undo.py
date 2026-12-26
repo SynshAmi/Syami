@@ -59,7 +59,7 @@ def build_undo_preview(task_id: int | None, journal: Journal, env: TaskEnvironme
     if task_id is None:
         task_id = journal.latest_task_id()
         if task_id is None:
-            raise UndoUnavailable(UndoAvailability.UNAVAILABLE, "There is nothing to undo: no file task in the history.")
+            raise UndoUnavailable(UndoAvailability.UNAVAILABLE, "There is nothing left to undo.")
     task = journal.task(task_id)
     if task is None:
         if journal.ever_issued(task_id):

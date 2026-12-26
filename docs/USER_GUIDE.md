@@ -208,6 +208,8 @@ The optional language model warms up in the background once indexing finishes (o
 | Move | `move 1-3 to D:\Archive`, `move R2.4 to Documents` |
 | Copy | `copy them to Pictures` (on a complete list) |
 | Every matching file, not only results | `move all PDFs in Inbox to temp`, `copy all images to the archive`, `delete empty files in the workspace` |
+| Find and act in one go | `find all Java files and move them into Projects`, `put all PDFs together in a folder called Papers` |
+| Folder first, then its files | `create a folder called Java Files and move these into it` |
 | Rename | `rename 2 to notes-2024` (the file keeps its extension; type one to change it) |
 | Create a folder | `create folder D:\Projects\Thesis` (or `/mkdir <path>`) |
 | Delete (to the Recycle Bin) | `delete 2`, `delete all of R5` |
@@ -218,13 +220,13 @@ The optional language model warms up in the background once indexing finishes (o
 | Duplicates | `find duplicates`, `find duplicates in D:\Photos` (the oldest copy is kept) |
 | Clean up | `clean up`, `clean up D:\Downloads` (large, old and duplicate files to act on) |
 
-Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. `it` or `this file` means the one file you last looked at (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
+Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. A file or folder can also be named: `delete "old plan.txt"` finds it anywhere in your workspace, and only there. `it` or `this file` means the one file you last looked at or changed (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
 
-**All matching files or the results?** `all PDFs`, `all empty files` and the like mean every such file in the workspace, or in the folder you name, from a fresh complete list; the preview shows all of them. Words that point at results (`these`, `them`, `R3`, `the first two`) mean those results. Right after a complete list, `all the PDFs` without a place means that list.
+**All matching files or the results?** `all PDFs`, `all empty files` and the like mean every such file in the workspace, or in the folder you name, from a fresh complete list; the preview shows all of them. Words that point at results (`these`, `them`, `R3`, `the first two`) mean those results. Right after a complete list, `all the PDFs` without a place means that list. Files described by topic (`find the notes about raft and move them to Archive`) are only searched: which of the matches you mean is yours to say, so Syami waits for `move 1-3 to Archive`.
 
 Folders can be named the easy way inside your workspace: `here` or `my workspace` (its folder), `a folder called Reports` (a new folder in your workspace; it is created by the task), or the name of a folder that is already in your workspace (`move 2 to the archive`). If that could mean more than one folder, Syami asks which. `Downloads`, `Documents`, `Pictures` and the like mean **your real folders** of that name, not folders in the workspace; the preview always shows the full path before you type `yes`.
 
-When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`.
+When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`. One instruction is one change: for `delete these and move them to Archive`, Syami asks for one at a time, and for `move these to Archive or Projects` it asks which folder.
 
 **Safety rules Syami always applies:**
 

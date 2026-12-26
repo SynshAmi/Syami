@@ -41,6 +41,11 @@ def _name(path: str | None) -> str:
     return os.path.basename((path or "").rstrip("\\/")) or (path or "")
 
 
+def _subject(op) -> str:
+    """What an operation is about: a restored file by its own name, not the Recycle Bin's ("$RAMQ84X.txt")."""
+    return _name(op.destination if op.kind is OperationKind.RESTORE and op.destination else op.source or op.destination)
+
+
 def _operation_row(op) -> tuple[Text, Text, Text]:
     verb = _VERBS.get(op.kind, op.kind.value)
     if op.kind is OperationKind.MOVE and op.cross_volume:
@@ -48,13 +53,15 @@ def _operation_row(op) -> tuple[Text, Text, Text]:
     if op.kind is OperationKind.MOVE and op.source and op.destination \
             and os.path.dirname(op.source).lower() == os.path.dirname(op.destination).lower():
         verb = "rename"
-    what = Text(_name(op.source) if op.source else _name(op.destination))
+    what = Text(_subject(op))
     if op.is_dir and op.kind is not OperationKind.CREATE_FOLDER:
         what.append("\\", "muted")
     if op.reference:
         what.append(f"  {op.reference}", "muted")
     if op.kind is OperationKind.CREATE_FOLDER:
         where = Text(op.destination or "")
+    elif op.kind is OperationKind.RESTORE:
+        where = Text.assemble(("Recycle Bin", "muted"), (" → ", "brand.soft"), (os.path.dirname(op.destination or ""), ""))
     elif op.kind in (OperationKind.RECYCLE, OperationKind.REMOVE_EMPTY_FOLDER):
         where = Text(op.source or "", "muted")
     else:
@@ -96,7 +103,7 @@ def render_task_preview(console: Console, outcome) -> None:
     if plan.selection is not None and plan.selection.handle_kind == "ranked":
         console.print(Text("Only the results you picked, not every matching file.", "muted"))
     elif plan.selection is not None and plan.selection.handle_kind == "complete":
-        console.print(Text("Every matching file, from a complete list.", "muted"))
+        console.print(Text("From a complete list of files, not a ranked search.", "muted"))
     for check in preview.recycle_checks:
         if check.ok and check.capacity and (check.current or 0) + check.batch >= 0.8 * check.capacity:
             console.print(Text(f"Recycle Bin on {check.drive}: {_size(check.current or 0)} used of {_size(check.capacity)}; "
@@ -137,7 +144,7 @@ def render_task_report(console: Console, outcome) -> None:
                 and os.path.dirname(r.source).lower() == os.path.dirname(r.destination).lower():
             verb = "rename"
         line = Text.assemble((f"{kind} {report.task_id}", "bold"), (" · ", "muted"),
-                             (verb + " ", "ok"), (_name(r.source or r.destination), ""))
+                             (verb + " ", "ok"), (_subject(r), ""))
         if r.destination and r.kind not in (OperationKind.CREATE_FOLDER,):
             line.append(f" → {r.destination}", "muted")
         if r.detail:
@@ -154,7 +161,7 @@ def render_task_report(console: Console, outcome) -> None:
             prefix = ("  " if (routine_ok and result.state is OpState.DONE) else f"  {word:<12}")
             prefix_style = "" if (routine_ok and result.state is OpState.DONE) else word_style
             line = Text.assemble((prefix, prefix_style), (verb + " ", "muted"),
-                                 (_name(result.source or result.destination), ""))
+                                 (_subject(result), ""))
             if result.destination and result.kind not in (OperationKind.CREATE_FOLDER,):
                 line.append(f" → {result.destination}", "muted")
             if result.detail:

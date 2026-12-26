@@ -77,7 +77,7 @@ _CUES = re.compile(
 _NEEDS_TARGET = {"move", "copy", "delete", "remove", "erase", "recycle", "trash", "gather"}
 _TARGET = re.compile(r"\b(?:in|from|across|throughout)\s+(?:the\s+|my\s+|this\s+)?(?:whole\s+|entire\s+)?workspace\b"
                      r"|\beverywhere\b|\bempty\b|"  # D-131: "delete empty files in the workspace"
-                     r"\b(?:\d+|r\d+(?:\.\d+)?|these|those|them|this|that|it|all|both|everything|each|first|second|"
+                     r"\b(?:\d+|r\d+(?:\.\d+)?|these|those|them|this|that|it|all|every|both|everything|each|first|second|"
                      r"third|fourth|fifth|last|top)\b|[\"']|\b[A-Za-z]:[\\/]|\\\\|\b(?:to|into|inside|under|onto)\s+\S"
                      r"|\b(?:in|from)\s+(?:the\s+|my\s+)?(?:desktop|documents|downloads|pictures|music|videos)\b"
                      r"|\b(?:files|items|contents|stuff)\s+(?:in|from|inside)\s+\S", re.I)  # "delete the files in temp"
@@ -410,6 +410,10 @@ def route(text: str, *, pending_questions: int = 0, pending_confirmation: bool =
         return Request(RequestKind.COMMAND, Source.FAST_PATH, stripped, command="personality")
     if (task := task_word(stripped)) is not None:
         return Request(RequestKind.TASK, Source.FAST_PATH, stripped, task=task)
+    from syami.application.tasks.syntax import find_then
+
+    if (steps := find_then(stripped)) is not None:  # "find the notes on raft and move them to X": found first, and then
+        return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped, search_text=steps[0], task=steps[1])  # picked
     if (match := _HOW_MANY.match(stripped)) and (not match.group("count") or _FILE_WORDS.search(match.group("what"))):
         what = re.sub(r"^(?:of\s+)?(?:my|the)\s+", "", match.group("what"), flags=re.I)
         return Request(RequestKind.SEARCH, Source.FAST_PATH, stripped,
@@ -532,6 +536,9 @@ def task_word(text: str) -> str | None:
         return None  # "copy of my resume", "sort of find the hostel form" are searches
     if word in _NEEDS_TARGET and not _TARGET.search(body[len(word):]):
         tail = body[len(word):].strip()
+        if ACTION_WORDS[word] == "delete" and re.search(r"[^\s.]\.[a-z]\w{0,4}(?:\s+in\s+\S.*)?$", tail, re.I) \
+                and not re.search(r"\sfrom\s", tail, re.I):
+            return "delete"  # "delete old plan.txt", "… in Archive": it names a file
         if not (_IMPERATIVE_NOUN.match(tail)
                 and not re.search(r"\b(?:kahan|where|what|which|when|who|how|wali|checklist|filter)\b|\?\s*$",
                                   tail, re.I)):
@@ -553,8 +560,11 @@ def task_word(text: str) -> str | None:
         if re.match(r"\w+\s+(?:them|these|those|it|this|that|all|everything|r?\d)", body, re.I):
             return "move"
         # "put the pdfs from Inbox into Archive": named files and a destination (D-136); "put the kettle on" is not
-        place = re.match(r"\w+\s+the\s+(?P<items>.+?)\s+(?:in|into|inside|to)\s+\S", body, re.I)
-        return "move" if place and _FILE_WORDS.search(place.group("items")) else None
+        place = re.match(r"\w+\s+(?P<the>the\s+)?(?P<items>.+?)\s+(?:in|into|inside|to)\s+\S", body, re.I)
+        from syami.application.tasks.syntax import names_a_kind
+
+        return "move" if place and (names_a_kind(place.group("items")) or place.group("the")
+                                    and _FILE_WORDS.search(place.group("items"))) else None
     if word == "make" and not re.search(r"\bfolders?\b", body, re.I):
         return None  # "make" is an action here only for folders
     if word == "create" and not re.search(r"\bfolders?\b", body, re.I):

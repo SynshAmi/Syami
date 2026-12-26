@@ -38,11 +38,12 @@ from syami.application.overview import FileRef
 from syami.application.session.coordinator import (
     CleanupOutcome, DuplicatesOutcome, ExclusionsOutcome, HistoryOutcome, InstallPreview, Message, ModelsInstalled, OpenOutcome, Quit,
     RemoveWorkspacePreview, ResultSet, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
-    TaskReportOutcome, match_count)
+    TaskReportOutcome, match_count, moved_file)
 from syami.application.session.router import refers_back, route
 from syami.application.tasks.syntax import OtherCount, about_files
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
+from syami.domain.tasks import TaskType
 from syami.interface import copy, render
 from syami.interface.console import safe_text
 from syami.interface.background import continue_in_background
@@ -53,6 +54,8 @@ from syami.interface.progress import describe
 logger = logging.getLogger(__name__)
 
 _HANDLE = re.compile(r"\br\d+\b", re.I)
+# What the command line adds under duplicates and a clean-up: typed forms, which the window has buttons for.
+_COMMANDS_SAID = re.compile(r"\bR\d+ is a complete list of the extra copies\.|\bNothing changes unless you ask: e\.g\.")
 _NUMBERED = re.compile(r"\b(?:\d+|first|second|third|fourth|fifth|last|top)\b", re.I)
 _DESTINATION = re.compile(r"\"[^\"]*\"|\s(?:to|into|in|as|with)\s.*$", re.I)  # digits there number no files
 HELP = """Search for files in the box in the centre. Ask me here about what is in them, or tell me what to do with them:
@@ -91,6 +94,7 @@ class View:
     result_set: ResultSet | None = None
     data: dict[str, Any] = field(default_factory=dict)
     pending: Any = None  # tasks.service.PendingTask
+    about: str | None = None  # where the one file a finished change moved is: "now rename it" is that file
 
     @property
     def is_list(self) -> bool:
@@ -458,15 +462,14 @@ class DesktopSession:
             return self._handle(Request(RequestKind.COMMAND, Source.COMMAND, " ".join((name, *args)), command=name,
                                         args=args))
 
-    def search(self, text: str, everywhere: bool = False, again: bool = False) -> dict[str, Any]:
-        """The search field: always a search, never an instruction. The same words return to their open tab."""
+    def search(self, text: str, everywhere: bool = False) -> dict[str, Any]:
+        """The search field: always a search, never an instruction. The same words return to their open tab, searched
+        again: files may have been read, added or moved since."""
         text = " ".join(text.split())
         if not text:
             raise DesktopError("Type what you remember about the file.")
         key = f"{'all:' if everywhere else ''}{text.casefold()}"
         open_already = self._open_as("search", key) or self._open_as("list", key)
-        if open_already is not None and not again and not self._apart(open_already):
-            return self.show(open_already.id)
         with self.coordinator.beside():  # the search field is not a reply to what the assistant asked
             outcome = self._handle(Request(RequestKind.SEARCH, Source.COMMAND, text, search_text=text,
                                            everywhere=everywhere))
@@ -689,6 +692,11 @@ class DesktopSession:
         if request is None:
             raise DesktopError("Type a question or an instruction.")
         named = _HANDLE.search(text) is not None
+        if tab is not None and tab.pending is not None and tab.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
+                and self.coordinator.corrects_preview(text):
+            return self._send(text, None, tab, lists)
+        if tab is not None and tab.about and self.coordinator.about_one_file(text) and os.path.lexists(tab.about):
+            return self._send(self.coordinator.about_path(text, tab.about), None, tab, lists)
         if request.kind is RequestKind.TASK and not named and self.coordinator.needs_files(text):
             return self._unattached_change(text, tab, lists)
         if tab is not None and self._apart(tab):
@@ -764,8 +772,8 @@ class DesktopSession:
             try:
                 text = about_files(text, bound.result_set.handle, names)
             except OtherCount as other:
-                raise DesktopError(f"You {bound.how} {len(names)} file{'' if len(names) == 1 else 's'}, not {other}. Say which "
-                                   "ones by name, or point only at those. Nothing has changed.") from other
+                return {**_reply(f"You {bound.how} {len(names)} file{'' if len(names) == 1 else 's'}, not {other}. Say which "
+                                 "ones by name, or point only at those. Nothing has changed.", True), "keep": True}
         request = self.coordinator.route(text)
         if request is None:
             raise DesktopError("Type a question or an instruction.")
@@ -777,9 +785,9 @@ class DesktopSession:
         if not self._checked(outcome, text, bound, tab, before):
             self._drop_confirmation()
             if bound is not None and bound.sets:
-                return _reply("Those words describe other files than the ones you "
-                              f"{'attached' if bound.how == 'attached' else 'selected'}. Say \"these\" to use them, or "
-                              "remove them and ask again. Nothing has changed.", True)
+                return {**_reply("Those words describe other files than the ones you "
+                                 f"{'attached' if bound.how == 'attached' else 'selected'}. Say \"these\" to use them, or "
+                                 "remove them and ask again. Nothing has changed.", True), "keep": True}
             return self._ask_which(text, tab, self._lists(lists))
         used = bound if bound is None or self._about(outcome, bound) else None
         reply = self._reply_to(outcome, used)
@@ -871,7 +879,10 @@ class DesktopSession:
 
     def _with_lists(self, outcome: Any, lists: Sequence[tuple[str, ResultSet | None]]) -> dict[str, Any]:
         opened = [self._list_view(SearchOutcome(s), title) for title, s in lists if s is not None and s.items]
-        return {**_reply(present.words(outcome)),
+        words = _COMMANDS_SAID.split(present.words(outcome))[0].strip()
+        if opened:
+            words += "\n\nThey are in their own tabs. Attach the ones you want to move or delete, then tell me. Nothing changes without a preview and your yes."
+        return {**_reply(words),
                 "tabs": [{"id": v.id, "title": safe_text(v.title), "count": v.data["total"]} for v in opened]}
 
     # --- changes: preview, approval, undo -------------------------------------------------------------------------------
@@ -958,6 +969,7 @@ class DesktopSession:
         if isinstance(outcome, TaskPreviewOutcome):
             return self._preview_reply(outcome, view=view)
         if isinstance(outcome, TaskReportOutcome):
+            view.about = moved_file(outcome.report)
             return self._report_reply(outcome, view)
         if isinstance(outcome, Message) and outcome.code == "tasks_locked":
             view.pending = pending  # nothing ran: another Syami window is changing files

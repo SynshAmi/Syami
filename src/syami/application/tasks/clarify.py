@@ -65,21 +65,15 @@ _RULE_WORDS = {"numbering": "number", "number": "number", "numbers": "number", "
                "prefix": "prefix", "prefixes": "prefix", "suffix": "suffix", "suffixes": "suffix", "replace": "replace",
                "replacing": "replace"}
 _RENAME = re.compile(r"^rename\s+(?P<items>.+)$", re.I)
-_PLACE = re.compile(r"^(?P<verb>move|copy|gather|collect)\s+(?P<items>.+)$", re.I)
+_PLACE = re.compile(r"^(?P<verb>move|copy|gather|collect|put|place)\s+(?P<items>.+)$", re.I)
 # "create a folder containing all Markdown files", "make a folder including all named MD_TEST" (D-135): a new
 # folder with files in it is a move into a new folder; its name is asked when it is not given.
 _FOLDER_WITH = re.compile(
     r"^(?:create|make|build|set\s+up)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)"
     r"(?:\s+(?:called|named)\s+(?P<name>\"[^\"]+\"|'[^']+'|\S+))?"
-    r"\s+(?:containing|with|including|holding|that\s+(?:has|contains|holds)|to\s+(?:hold|keep|store))\s+(?P<items>.+?)"
+    r"\s+(?:containing|with|including|holding|that\s+(?:has|contains|holds)|to\s+(?:hold|keep|store)|"
+    r"for(?=\s+(?:all\s+of\s+)?(?:these|those|them)\b))\s+(?P<items>.+?)"
     r"(?:\s*,?\s+(?:and\s+)?(?:called|named|call\s+it|name\s+it)\s+(?P<name2>.+))?$", re.I)
-# "make a folder Batch_Z and move them there", "create a folder Basket and put all the pdfs from Archive in it" (D-136)
-_FOLDER_THEN = re.compile(
-    r"^(?:create|make|build|set\s+up)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:folder|directory)\s+(?:called\s+|named\s+)?"
-    r"(?P<name>\"[^\"]+\"|'[^']+'|[^\s,]+)"
-    r"(?:\s+(?:in|inside|under)\s+(?P<parent>\"[^\"]+\"|'[^']+'|(?!and\b|then\b)[^\s,]+(?:\s+(?!and\b|then\b)[^\s,]+)?))?"
-    r"\s*,?\s+(?:and\s+)?(?:then\s+)?(?P<verb>move|copy|put|place)\s+(?P<items>.+?)"
-    r"\s+(?:there|in(?:to)?\s+(?:it|there))$", re.I)
 # Words around a name given as an answer ("I want you to name the folder MD TEST", "call it All_PDFs").
 _NAME_LEAD = re.compile(r"^(?:(?:i\s+(?:want|would\s+like|'d\s+like)\s+(?:you\s+)?to\s+|please\s+|let'?s\s+|just\s+)?"
                         r"(?:name|call)\s+(?:it|the\s+(?:new\s+)?folder|that|this|them)\s+(?:as\s+)?"
@@ -141,6 +135,8 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
             (Slot("op", "You asked to move, but also to keep the originals. Should I copy them (keep originals) or move them?", OP_CHOICE),),
             (("items", items),) if items else (),
         )
+    if syntax.two_steps(text) is not None:
+        return None  # which of the two is the user's to say, not a missing part
     body = _body(text)
     if match := (_RENAME_BY.match(body) or _ADD_AFFIX.match(body)):
         items, rule = match.group("items").strip(), _RULE_WORDS[match.group("rule").lower()]
@@ -166,7 +162,7 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
         vague = _VAGUE_PLACE.search(match.group("items"))
         items = _VAGUE_PLACE.sub("", match.group("items")).strip()
         if items and _items_ok(items, places=places):
-            verb = "move" if match.group("verb").lower() in ("gather", "collect") else match.group("verb").lower()
+            verb = "copy" if match.group("verb").lower() == "copy" else "move"
             if vague and re.search(r"\b(?:new|fresh)\b", vague.group(0), re.I):
                 return TaskQuestion(text, f"{verb} {{items}} to a new folder called {{name}}",
                                     (Slot("name", "What should the new folder be called?"),), (("items", items),))
@@ -195,6 +191,12 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
     escaped = [part.replace("{", "{{").replace("}", "}}") for part in (text[:at], text[at + len(error.phrase):])]
     template = escaped[0] + "{place}" + escaped[1]
     name = syntax._unquote(error.phrase)
+    if error.unnamed:
+        return TaskQuestion(text, escaped[0] + "a new folder called {name}" + escaped[1],
+                            (Slot("name", "What should the new folder be called?"),))
+    if error.either:
+        return TaskQuestion(text, template, (Slot("place", "Which folder?", tuple(
+            (choice, choice, (choice.lower(), syntax.folder_name(choice).lower())) for choice in error.either)),))
     if error.described and not error.candidates:
         return None  # files described but none found: the parser's explanation stands
     if not error.candidates:
@@ -219,19 +221,6 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
 def folder_with(text: str, places: syntax.Places | None = None) -> TaskQuestion | str | None:
     """A new folder holding files: the completed move command when the name is given, the name question when it
     is not, or None (not this form, or the files can't be read: the usual rules apply)."""
-    if then := _FOLDER_THEN.match(_body(text)):  # the folder named first, then the files put in it
-        value = _text_value(then.group("name"))
-        if not value:
-            return None
-        verb = then.group("verb").lower()
-        parent = then.group("parent")
-        if parent and places is not None:
-            resolved = syntax._place(parent, places) or syntax.resolve_known(parent)
-            if isinstance(resolved, str):
-                dest = os.path.join(resolved, syntax._unquote(value))
-                return f'{verb} {then.group("items")} to "{dest}"'
-            return None
-        return f'{verb} {then.group("items")} to a new folder called {value}'
     match = _FOLDER_WITH.match(_body(text))
     if match is None:
         return None
@@ -269,6 +258,18 @@ def choose(slot: Slot, reply: str) -> str | None:
     return named.pop() if len(named) == 1 else None
 
 
+def _just_the_answer(slot: Slot, reply: str) -> bool:
+    """A reply about the place asked for ("Archive", "the one in Inbox", "put them in Archive"), not a new instruction or
+    search that happens to name it ("delete old.txt in Archive", "find raft in Archive")."""
+    from syami.application.session.router import task_word
+
+    if _normal(reply) in {word for _, label, words in slot.options for word in (*words, _normal(label))}:
+        return True
+    reply = re.sub(r"^(?:please\s+|just\s+)*(?:put|move)\s+(?:them|it|these|those)\s+(?=(?:to|into|in)\s)", "", reply, flags=re.I)
+    return task_word(reply) is None and not re.match(
+        r"^(?:no\b|not\b|find|search|look|show|list|open|what|where|who|why|how|tell|undo|help)\b", reply, re.I)
+
+
 def accepts(question: TaskQuestion, reply: str) -> bool:
     """Whether `reply` is meant as the answer (else it is routed as a new request and the question dropped).
     A choice needs a matching option or a number; free text takes anything that is not a command, a yes or
@@ -282,6 +283,8 @@ def accepts(question: TaskQuestion, reply: str) -> bool:
         if question.slot.name == "op" and task_word(stripped) is not None and not re.match(
             r"^(?:just\s+|please\s+)?(?:copy|move)(?:\s+(?:it|them|these|those))?[\s.!]*$", stripped, re.I
         ):
+            return False
+        if question.slot.name == "place" and not _just_the_answer(question.slot, stripped):
             return False
         return (choose(question.slot, stripped) is not None or stripped.isdigit()
                 or re.match(r"^(?:just\s+|sort\s+(?:them\s+|it\s+)?)?by\s+\w", stripped, re.I) is not None)
@@ -312,7 +315,8 @@ def answer(question: TaskQuestion, reply: str) -> TaskQuestion | str:
             labels = ", ".join(f"{n} {label.split(' (')[0]}" for n, (_, label, _) in enumerate(slot.options, 1))
             return replace(question, problem=f"Pick one by number or name: {labels}.")
     elif slot.name == "dest":  # always quoted: the parser then checks it as one folder name or path
-        value = syntax._unquote(reply.strip())
+        value = syntax._unquote(re.sub(r"^(?:(?:put|move|copy)\s+(?:them|it|these|those)\s+)?(?:to|into|in|inside)\s+(?=\S)", "",
+                                       reply.strip(), flags=re.I))  # "into a folder called AP"
         if not value or '"' in value:
             return replace(question, problem="Name a folder (a full path or a known folder), or say cancel.")
         value = f'"{value}"'

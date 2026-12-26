@@ -7,7 +7,7 @@ import pytest
 from syami.application.session.coordinator import SessionCoordinator
 from syami.application.tasks.service import TaskService
 from syami.application.tasks.syntax import OtherCount, about_files
-from syami.interface.desktop.service import DesktopError, DesktopSession
+from syami.interface.desktop.service import DesktopSession
 from tests.integration.test_desktop_service import FakeLauncher, ids
 from tests.integration.test_interpreter import ScriptedLLM, out
 from tests.search_env import SearchEnv
@@ -129,8 +129,13 @@ def test_one_of_them_can_be_picked_out(chat, env, words):
 
 
 def test_a_number_of_files_that_is_not_the_attached_number_is_not_guessed(chat):
-    with pytest.raises(DesktopError, match="You attached 2 files, not 3"):
-        chat("move these 3 files to Archive", RAFT, PAXOS)
+    refused = chat("move these 3 files to Archive", RAFT, PAXOS)
+    assert refused["text"].startswith("You attached 2 files, not 3") and refused["error"] and refused["keep"]
+
+
+def test_one_file_of_a_kind_is_not_guessed_when_two_are_attached(chat, env):
+    refused = chat("delete the text file", RAFT, "other.txt")
+    assert refused["text"].startswith("You attached 2 files, not 1") and "open" not in refused
 
 
 # --- the user's own words win ------------------------------------------------------------------------------------------
@@ -223,3 +228,35 @@ def test_an_existing_folder_is_found_and_one_really_called_folder_wins(chat, env
     env.write("folder AP/kept.txt", "kept")
     env.index()
     assert steps(chat("copy to folder AP", RAFT), env) == {RAFT: r"folder AP\raft.txt"}
+
+
+@pytest.mark.parametrize("words", ["delete these and move them to Archive", "move and copy these to Archive"])
+def test_two_operations_at_once_are_asked_about_in_both_modes(chat, env, words):
+    reply = chat(words, RAFT, PAXOS)
+    assert "open" not in reply and "one at a time" in reply["text"]
+
+
+def test_a_pick_syami_cannot_read_is_never_searched_for(chat, env):
+    env.write("Notes/lecture.txt", "take one of these first ones, maybe the first one or so, for the exam")
+    env.index()
+    chat.may_ask = True
+    reply = chat("copy maybe the first one or so to Archive", RAFT, PAXOS)
+    assert "open" not in reply, reply
+    assert steps(chat("copy only the first one to Archive", RAFT, PAXOS), env)
+
+
+def test_two_folders_are_asked_about_in_both_modes(chat, env):
+    reply = chat("move these to Archive or Notes", RAFT, PAXOS)
+    assert reply["choices"] == ["Archive", "Notes"] and "open" not in reply
+
+
+def test_a_folder_named_first_takes_the_attached_files(chat, env):
+    assert steps(chat("Create a folder called Java Files and move these files into it.", RAFT, PAXOS), env) == {
+        RAFT: os.path.join("Java Files", RAFT), PAXOS: os.path.join("Java Files", PAXOS)}
+    assert chat("create a folder and move these into it", RAFT)["text"] == "What should the new folder be called?"
+
+
+def test_a_new_folder_as_the_answer_needs_no_model(chat, env):
+    assert "Which folder" in chat("move these", RAFT)["text"]
+    asked = chat.desktop.ask("into a new folder called AP Notes")
+    assert steps(asked, env) == {RAFT: os.path.join("AP Notes", RAFT)}

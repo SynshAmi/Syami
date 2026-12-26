@@ -379,3 +379,45 @@ def test_build_restriction_through_the_session(env, tmp_path):
         assert turn(s, "yes").report.state is TaskState.DONE
     finally:
         s.shutdown()
+
+
+# --- found by the pre-release campaign (2026-12-26) ------------------------------------------------------------------
+
+def test_after_a_file_moves_into_a_new_folder_it_is_still_the_file(session, env):
+    turn(session, "raft")
+    turn(session, "move 1 to a new folder called Papers")
+    assert isinstance(turn(session, "yes"), TaskReportOutcome)
+    again = turn(session, "rename it to consensus")  # at once: the index has not seen the move yet
+    assert isinstance(again, TaskPreviewOutcome), again
+    assert [Path(o.source).name for o in again.preview.plan.operations] == ["raft.txt"]
+    turn(session, "no")
+    turn(session, "create a folder called Empty")
+    turn(session, "yes")
+    folder = turn(session, "rename that folder to Later")
+    assert isinstance(folder, TaskPreviewOutcome) and Path(folder.preview.plan.operations[0].source).name == "Empty"
+
+
+def test_duplicates_and_clean_up_know_the_workspaces_own_folders(session):
+    for words in ("find duplicates in Notes", "clean up the Archive folder", "clean up Notes please"):
+        outcome = turn(session, words)
+        assert type(outcome).__name__ in ("DuplicatesOutcome", "CleanupOutcome"), (words, outcome)
+        assert Path(outcome.where).name in ("Notes", "Archive")
+
+
+def test_files_found_by_topic_wait_for_the_users_pick(session):
+    found = turn(session, "find the notes about raft consensus and move them to Archive")
+    assert isinstance(found, SearchOutcome) and session.pending_confirmation() is None
+    said = [n for n in session.notices() if n.code == "find_then"]
+    assert said and said[0].data["example"] == "move 1-3 to Archive"
+
+
+def test_a_restored_file_is_shown_by_its_own_name(session, env):
+    turn(session, "raft")
+    turn(session, "delete 1")
+    turn(session, "yes")
+    for outcome in (turn(session, "undo"), turn(session, "yes")):
+        out = io.StringIO()
+        render(make_console(file=out, width=200, force_terminal=False, color_system=None), outcome)
+        assert "raft.txt" in out.getvalue() and "$R" not in out.getvalue()
+    nothing = turn(session, "undo")
+    assert "nothing left to undo" in nothing.data["reason"]

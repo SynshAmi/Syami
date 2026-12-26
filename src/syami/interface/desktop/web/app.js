@@ -204,13 +204,13 @@ function local(id, title) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id
 
 // ---------- doing things
 let loads = 0;
-async function find(text, everywhere, again) {
+async function find(text, everywhere) {
   text = text.trim();
   if (!text) return focusSearch();
   const id = "load" + (++loads);
   S.tabs.push({ id, kind: "load", title: text });
   go(id);
-  await showInto(id, call("search", { text, everywhere: !!everywhere, again: !!again }));
+  await showInto(id, call("search", { text, everywhere: !!everywhere }));
 }
 async function showInto(placeholder, job) {
   try {
@@ -265,6 +265,7 @@ async function turn(job, mine) {
   drawRight();
   try {
     const reply = await job;
+    if (mine && reply.keep && !S.attached.length) S.attached = mine.sets;  // refused, and still what "these" are
     if (mine && reply.used) mine.sets = reply.used.sets;
     answer(reply);
   } catch (error) {
@@ -300,8 +301,12 @@ function cleared(done) {
 function answer(reply) {
   if (reply.cleared) return cleared(reply.cleared);
   for (const m of S.log) { delete m.choices; delete m.which; }  // an old question can't be answered twice
-  if (reply.closed) S.tabs = S.tabs.filter(t => t.id !== reply.closed), S.on = S.tabs.some(t => t.id === S.on) ? S.on : base();
-  if (reply.open) { put(reply.open); S.on = reply.open.id; }
+  if (reply.closed) {  // after a "no", back to where the change was asked for
+    const { from } = S.tabs.find(t => t.id === reply.closed) || {};
+    S.tabs = S.tabs.filter(t => t.id !== reply.closed);
+    if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = S.tabs.some(t => t.id === from) ? from : base();
+  }
+  if (reply.open) { const from = S.on, made = put(reply.open); if (from !== made.id) made.from = from; S.on = made.id; }
   if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
   if (reply.warning) warn(reply.warning);
   if (reply.text || reply.which || reply.choices) S.log.push({ text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
@@ -458,7 +463,7 @@ function look() {
 // ---------- the centre
 function searchBar(text, big) {
   const input = h("input", { id: "q", "aria-label": "Describe the file you are looking for", placeholder: "Describe what you’re looking for", value: text || "", autocomplete: "off", spellcheck: "false", maxlength: 1000 });
-  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); find(input.value, false, input.value.trim() === (text || "")); } },
+  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); find(input.value, false); } },
     icon("find", 18), input, big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
 }
 function focusSearch() { if (!$("q")) go(active() ? "home" : "den"); const q = $("q"); if (q) { q.focus(); q.select(); } }
@@ -560,7 +565,7 @@ function startView() {
   const some = S.overview.workspaces.length > 0;
   const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [], out: [] });
   if (!d.everywhere) { d.everywhere = []; guard(call("exclusions").then(r => { d.everywhere = r.rules.filter(x => x.own && x.everywhere); if (d.everywhere.length && S.draft === d && d.folders.length) draw(); })); }
-  const name = h("input", { type: "text", value: d.name, maxlength: 60, oninput: e => { d.name = e.target.value; } });
+  const name = h("input", { type: "text", value: d.name, maxlength: 40, oninput: e => { d.name = e.target.value; } });
   const pick = () => guard(call("pick_folder").then(f => { if (f && !d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } draw(); }));
   const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path), left_out: d.out }).then(o => { S.draft = null; switched(o); })); };
   const drop = f => { d.folders = d.folders.filter(x => x !== f); d.out = d.out.filter(p => d.folders.some(x => p.toLowerCase().startsWith(x.path.toLowerCase().replace(/\\?$/, "\\")))); draw(); };
@@ -647,6 +652,8 @@ function fold(t, x, open) {
   if (open === undefined ? t.open.has(x.key) : !open) t.open.delete(x.key); else t.open.add(x.key);
   $("table").replaceChildren(table(t));
   t.paint(true);
+  const row = $("view").querySelector(`[data-at="${t.at || 0}"]`);  // drawn anew: the arrow keys go on from it
+  if (row) row.focus({ preventScroll: true });
 }
 const offset = (el, view) => el.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop;
 const indent = depth => 10 + Math.min(depth, 14) * 18 + "px";
@@ -792,7 +799,7 @@ function settingsView() {
   const a = active();
   if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
   const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; if (S.draft) S.draft.everywhere = null; reload(); draw(); };
-  const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 60, spellcheck: "false" });
+  const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 40, spellcheck: "false" });
   const leftOut = (title, hint, here, where) => {
     const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out of " + where, placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
     const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here }).then(r => { pattern.value = ""; rules(r); })); };

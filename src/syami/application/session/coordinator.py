@@ -559,6 +559,9 @@ class SessionCoordinator:
         self._paused_question: Any = None  # a task question paused by a side query
         self._turn_log: list[str] = []  # compact recent turn summaries (no file contents)
         self._last_item: tuple[str, int] | None = None  # the one result last looked at ("it", "this file"; D-129)
+        # the one file a change just moved or renamed, by its new path (the index learns it a little later), and the
+        # latest handle then: "move 1 to X", then "rename it"
+        self._last_moved: tuple[str, str] | None = None
         self._last_folder: tuple[str, str] | None = None  # (folder, its listing's handle) last shown by contents (D-136)
         self._models: Any = None  # ModelManager, built on first use
         self._llm: Any = llm  # LLMRuntime, built on first use; nothing loads until a request needs it
@@ -1078,6 +1081,8 @@ class SessionCoordinator:
                 self._pending = None
             text = request.search_text or request.text
             refined_from = request.args[0] if request.args else None
+            if request.task is not None:  # "find X and move them to Y": which of the matches is the user's to say
+                self.notice(Message("find_then", {"example": request.task}))
             from syami.application.images import visual_query
 
             if not request.everywhere and (description := visual_query(text)) and self.vision() is not None:
@@ -1491,18 +1496,21 @@ class SessionCoordinator:
     def _organise_scope(self, text: str) -> tuple[Any, str | None, str] | Message:
         """(workspace, folder or None, label) for "find duplicates in Downloads" / "clean up D:\\Stuff". The
         folder must be inside the active workspace: only indexed files are candidates."""
-        from syami.application.tasks.syntax import resolve_known
+        from syami.application.tasks.syntax import _TAIL, TaskParseError, _place, resolve_known
 
         scope = self._scope(False)
         if scope is None:
             return Message("no_folders")
         tail = re.sub(r"^\s*(?:(?:please\s+|can you\s+|could you\s+)*(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*"
                       r"duplicates?(?:\s+files)?|duplicate\s+files|(?:please\s+)?(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
-                      "", text, flags=re.I).strip()
+                      "", _TAIL.sub("", text), flags=re.I).strip()
         tail = re.sub(r"^(?:in|from|inside|under|of)\s+", "", tail, flags=re.I).strip().rstrip(".?!")
         if not tail or re.fullmatch(r"(?:my\s+)?(?:files|everything|all|workspace|this workspace)", tail, re.I):
             return scope, None, scope.name
-        folder = resolve_known(tail)
+        placed = _place(tail, self._places())
+        if isinstance(placed, TaskParseError) and placed.candidates:
+            return Message("task_help", {"message": placed.message})
+        folder = placed if isinstance(placed, str) else resolve_known(tail)
         if folder is None:
             return Message("task_help", {"message": f"I couldn't find the folder \"{tail}\". Use a full path or a known "
                                                     "folder (Downloads, Documents, ...)."})
@@ -1825,7 +1833,7 @@ class SessionCoordinator:
         if isinstance(single, Message):
             return single
         target, number, result = single
-        self._last_item, self._last_folder = (target.handle, number), None
+        self._last_item, self._last_folder, self._last_moved = (target.handle, number), None, None
         connection = get_connection(self.db_path)
         try:
             row = connection.execute("SELECT indexed_chunk_version FROM documents WHERE id = ? AND deleted_at IS NULL",
@@ -2073,6 +2081,9 @@ class SessionCoordinator:
             return f'{match.group("verb")} "{shown[0]}"' + text.strip()[match.end():]
         if match.group("folder"):
             return None
+        moved = self._last_moved
+        if moved is not None and moved[1] == (latest.handle if latest is not None else "") and os.path.lexists(moved[0]):
+            return self.about_path(body, moved[0])
         last = self._last_item
         if last is None and latest is not None and len(latest.items) == 1:
             last = (latest.handle, 1)
@@ -2136,7 +2147,7 @@ class SessionCoordinator:
         if isinstance(single, Message):
             return single
         target, number, result = single
-        self._last_item, self._last_folder = (target.handle, number), None  # "it", "this file" next (D-129)
+        self._last_item, self._last_folder, self._last_moved = (target.handle, number), None, None  # "it", "this file" next (D-129)
         reference = f"{target.handle}.{number}"
         current = self._current_document(result.document_id)
         indexed_path = result.document.path if result.document is not None else None
@@ -2180,6 +2191,14 @@ class SessionCoordinator:
 
     # --- file tasks: request → task → selection → preview (§7.1) --------------------------------------------
 
+    _SWAP = re.compile(r"(?P<verb>move|copy)\s+(?:it|them|these|those|this|that)\s*", re.I)  # "copy them instead"
+
+    def corrects_preview(self, text: str) -> bool:
+        """"actually copy them instead": the plan on screen as the other operation."""
+        from syami.application.tasks.syntax import task_body
+
+        return self._SWAP.fullmatch(task_body(text)) is not None
+
     def _task_from_text(self, text: str, word: str | None = None, canonical: str | None = None,
                         prev_confirm: Any = None) -> Outcome:
         """The user's words through the deterministic parser; if they cannot be read and the interpreter gave a
@@ -2194,7 +2213,7 @@ class SessionCoordinator:
 
         pending_task = prev_confirm[1] if (prev_confirm and prev_confirm[0] == "task") else None
         if pending_task is not None and pending_task.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
-                and (swap := re.fullmatch(r"(?P<verb>move|copy)\s+(?:it|them|these|those|this|that)\s*", task_body(text), re.I)):
+                and (swap := self._SWAP.fullmatch(task_body(text))):
             new_type = TaskType.MOVE if swap.group("verb").lower() == "move" else TaskType.COPY
             preview = self.tasks.preview(replace(pending_task.spec, task_type=new_type))
             with self._lock:
@@ -2313,6 +2332,10 @@ class SessionCoordinator:
 
         if self.latest() is None and self._last_item is None and refers_back(text):
             return None  # "move these to Nowhere" with nothing shown: the files are the problem, not the place
+        from syami.application.tasks.syntax import points_at_shown
+
+        if error.described and points_at_shown(error.phrase):
+            return None  # a search for "the first one or so" would act on whatever file says that
         if error.described:  # "copy the budget spreadsheet to temp": search for it, never guess (D-136)
             try:
                 found = confident_first(self._searcher(self._scope(False)).search(error.phrase))
@@ -2589,13 +2612,16 @@ class SessionCoordinator:
                     self._confirm = ("task", fresh)
             return TaskPreviewOutcome(fresh, reason)
         self._rescan()  # targeted rescan of what changed (§10.5): the lane's next cycle
-        from syami.domain.tasks import OperationKind, OpState
+        from syami.domain.tasks import OperationKind, OpState, TaskType
         created = next((r.destination for r in outcome.results
                         if r.kind is OperationKind.CREATE_FOLDER and r.state is OpState.DONE and r.destination), None)
-        if created is not None:
-            latest = self.latest()
-            with self._lock:
-                self._last_folder = (created, latest.handle if latest else "")
+        latest = self.latest()
+        with self._lock:
+            if created is not None:  # "it" is the folder only when making it was the task; "that folder" is it always
+                made = pending.spec.task_type is TaskType.CREATE_FOLDER
+                self._last_folder = (created, latest.handle if latest and made else "")
+            moved = moved_file(outcome)
+            self._last_moved = (moved, latest.handle if latest else "") if moved else None
         report = TaskReportOutcome(outcome)
         self._notice_sort_habit(pending, outcome)  # after the task, never part of it (M5)
         return report
@@ -2970,7 +2996,7 @@ class SessionCoordinator:
             self._result_sets, self._pending, self._shown = [], None, {}
             self._task_question = self._paused_question = None
             self._confirm = self._paused_confirm = None
-            self._last_item = self._last_folder = None
+            self._last_item = self._last_folder = self._last_moved = None
             self._turn_log, self._off_topic = [], 0
 
     @property
@@ -2996,16 +3022,31 @@ class SessionCoordinator:
         """Whether an instruction names its files only by pointing ("these", "it", "1-3"), so what it acts on depends
         on the lists on screen. False when it gives paths or describes the files itself."""
         from syami.application.session.router import refers_back
-        from syami.application.tasks.syntax import ParsedTask, ScopedTask, parse_scoped, parse_task, task_body
+        from syami.application.tasks.syntax import ParsedTask, parse_scoped, parse_task, task_body
 
         if self._PRONOUN.match(task_body(text)):
             return True
-        if isinstance(parse_scoped(text, self._places()), ScopedTask):
-            return False
+        if parse_scoped(text, self._places()) is not None:
+            return False  # it says which files, or what is wrong with it does not depend on them
         parsed = parse_task(text, self._places())
         if isinstance(parsed, ParsedTask):
             return parsed.reference is not None and not parsed.paths
-        return refers_back(text)  # incomplete ("move these"): what is missing is asked after the files are known
+        return refers_back(task_body(text))  # incomplete ("move these"): what is missing is asked after the files are known
+
+    def about_one_file(self, text: str) -> bool:
+        """"rename it to ...", "move this file to ...": the file just looked at or changed, not a list."""
+        from syami.application.tasks.syntax import task_body
+
+        match = self._PRONOUN.match(task_body(text))
+        return match is not None and match.group("folder") is None
+
+    def about_path(self, text: str, path: str) -> str:
+        """`text` with its "it" or "this file" written as `path`."""
+        from syami.application.tasks.syntax import task_body
+
+        body = task_body(text)
+        match = self._PRONOUN.match(body)
+        return text if match is None else f'{match.group("verb")} "{path}"{body[match.end():]}'
 
     def says_where(self, text: str) -> bool:
         """Whether an instruction describes its files and the place they are in ("move all PDFs in Inbox to ...")."""
@@ -3091,7 +3132,7 @@ class SessionCoordinator:
         if name in ("mkdir", "copy", "move", "rename", "recycle", "delete", "undo", "finish", "sort", "gather"):
             from syami.application.tasks.syntax import TaskParseError, from_slash
 
-            parsed = from_slash(name, args, raw)
+            parsed = from_slash(name, args, raw, self._places())
             if parsed is None or isinstance(parsed, TaskParseError):
                 message = parsed.message if isinstance(parsed, TaskParseError) else "Not a task."
                 return Message("task_help", {"message": message})
@@ -3826,6 +3867,15 @@ class SessionCoordinator:
             self._notices.append(message)
 
 
+def moved_file(report) -> str | None:
+    """Where the one file a finished move or rename was about is now; None for any other change."""
+    from syami.domain.tasks import OperationKind, OpState, TaskType
+
+    moves = [r for r in report.results if r.kind is OperationKind.MOVE]
+    one = len(moves) == 1 and moves[0].state is OpState.DONE and report.task_type in (TaskType.MOVE, TaskType.RENAME)
+    return moves[0].destination if one else None
+
+
 def _key(path: str) -> str:
     from syami.application.folders import folder_key
 
@@ -3847,6 +3897,8 @@ def _plain_answer(question, reply: str, result) -> bool:
 
     if question.slot.options:
         return not (isinstance(result, TaskQuestion) and result.problem)
+    if question.slot.name == "dest" and re.search(r"\bfolder\s+(?:called|named)\s+\S", reply, re.I):
+        return True  # "a new folder called AP" says it all
     return len(reply.split()) <= 3 and _FILLER_WORDS.search(reply) is None
 
 

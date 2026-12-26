@@ -777,3 +777,48 @@ def test_a_change_that_failed_ends_and_can_not_be_run_again(desktop, env, monkey
         desktop.approve(plan["id"], plan["token"])
     shown = desktop.show(plan["id"])
     assert shown["failed"] and not shown["approvable"]
+
+
+# --- found by the pre-release campaign (2026-12-26) ------------------------------------------------------------------
+
+def test_the_same_words_are_searched_again_in_the_same_tab(desktop, env):
+    first = desktop.search("quorum lease")
+    assert "leases.md" not in names(first)
+    env.write("Archive/leases.md", "a quorum lease lets a leader read without a round trip")
+    env.index()
+    again = desktop.search("quorum lease")
+    assert again["id"] == first["id"] and "leases.md" in names(again)
+
+
+def test_a_finished_change_to_one_file_is_what_it_means_next(desktop, env):
+    text = desktop.group("text")
+    preview = ask(desktop, f'move this to "{env.root / "New"}"', text, selected=ids(text, "raft.txt"))["open"]
+    done = desktop.approve(preview["id"], preview["token"])["open"]
+    renamed = desktop.ask("now rename it to consensus", active=done["id"], lists=[text["id"]])  # the index is not there yet
+    assert sources(renamed) == ["raft.txt"]
+    assert "which" in desktop.ask("move these to Archive", active=done["id"], lists=[text["id"]])  # several: asked
+
+
+def test_the_other_operation_instead_is_about_the_preview_on_screen(desktop, env):
+    text = desktop.group("text")
+    preview = ask(desktop, f'move these to "{env.root / "New"}"', text, selected=ids(text, "raft.txt"))["open"]
+    copied = desktop.ask("actually copy them instead", active=preview["id"], lists=[text["id"]])
+    assert sources(copied) == ["raft.txt"] and {o["verb"] for o in copied["open"]["operations"] if o["from"]} == {"Copy"}
+    deleting = ask(desktop, "delete this", text, selected=ids(text, "raft.txt"))["open"]
+    assert "Which files" in desktop.ask("copy them instead", active=deleting["id"], lists=[text["id"]])["text"]
+
+
+def test_a_new_instruction_is_read_as_itself_while_a_folder_is_asked_for(desktop, env):
+    text = desktop.group("text")
+    asked = ask(desktop, "move this to Archive or Notes", text, selected=ids(text, "raft.txt"))
+    assert asked["choices"] == ["Archive", "Notes"]
+    instead = desktop.ask("delete raft.txt", active=text["id"], lists=[text["id"]])
+    assert instead["open"]["task"] == "recycle" and sources(instead) == ["raft.txt"]
+
+
+def test_duplicates_speak_of_the_window_not_of_typed_commands(desktop, env):
+    env.write("Archive/raft copy.txt", "raft consensus elects a leader")
+    env.index()
+    reply = desktop.ask("find duplicates")
+    assert reply["tabs"] and "Attach the ones you want" in reply["text"]
+    assert "<folder>" not in reply["text"] and "exclude <n>" not in reply["text"]

@@ -802,3 +802,38 @@ def test_the_sidebar_and_its_page_are_called_history(app):
     app.js("document.querySelector('.lf .end .it').click()")
     app.until("S.on === 'history' && S.history")
     assert app.js("document.querySelector('.vw h1').textContent") == "History"
+
+
+def test_no_goes_back_to_the_list_the_change_was_asked_for_in(app):
+    app.js("openList('group', {key: 'text'})")
+    app.until("isList(tab())")
+    here = app.js("S.on")
+    app.js("t = tab(); t.sel = new Set([t.rows[0].id]); draw(); send('move this to a folder called New')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    app.js("send('no')")
+    app.until("!S.busy && !S.tabs.some(t => t.kind === 'preview')")
+    assert app.js("S.on") == here
+
+
+def test_a_folder_clicked_open_keeps_the_keyboard(app):
+    app.js("document.querySelector('.it.sub').click()")
+    app.until("tab().tree && document.querySelector('.dir')")
+    where = app.js("(r => [r.left + 60, r.top + r.height / 2])(document.querySelectorAll('.dir')[1].getBoundingClientRect())")
+    for kind in ("mousePressed", "mouseReleased"):
+        app.window.call("Input.dispatchMouseEvent", {"type": kind, "x": where[0], "y": where[1], "button": "left", "clickCount": 1})
+    app.until("document.querySelectorAll('.body .tr').length === 4")
+    _press(app, "ArrowDown")
+    assert app.js("document.activeElement.textContent.includes('raft.txt')")
+
+
+def test_attached_files_stay_attached_when_the_instruction_is_refused(app):
+    app.js("openList('group', {key: 'text'})")
+    app.until("isList(tab())")
+    app.js("t = tab(); attach(t, t.rows.slice(0, 2), false)")
+    app.until("S.attached.length")
+    app.js("send('move these three files to Archive')")
+    app.until("!S.busy && S.log.length > 1")
+    assert app.js("S.log.at(-1).error && S.attached[0].ids.length") == 2
+    app.js("send('move these to Archive')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("S.attached.length") == 0

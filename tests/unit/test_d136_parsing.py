@@ -6,7 +6,7 @@ import pytest
 
 from syami.application.session.router import refinement, route, task_word
 from syami.application.tasks import syntax
-from syami.application.tasks.clarify import answer, folder_with, unsettled
+from syami.application.tasks.clarify import answer, unsettled
 from syami.domain.request import RequestKind
 
 
@@ -67,11 +67,12 @@ def test_no_phrase_no_question():
 @pytest.mark.parametrize("text, expected", [
     ("make a folder Batch_Z and move them there", "move them to a new folder called Batch_Z"),
     ("create a folder Basket and put the txt files from Semester_2 in it",
-     "put the txt files from Semester_2 to a new folder called Basket"),
+     "move the txt files from Semester_2 to a new folder called Basket"),
     ("make a folder X, then copy 1-3 into it", "copy 1-3 to a new folder called X"),
+    ("make a folder X move them there", "move them to a new folder called X"),
 ])
 def test_make_a_folder_then_act_on_files_there(text, expected):
-    assert folder_with(text) == expected
+    assert syntax.task_body(text) == expected
 
 
 @pytest.mark.parametrize("text, body", [

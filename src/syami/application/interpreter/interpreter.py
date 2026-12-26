@@ -312,10 +312,13 @@ def consults_model(request: Request, places: Any = None) -> bool:
         return True
     if request.kind is RequestKind.TASK and request.source is Source.FAST_PATH and request.task in INTERPRETED_TASKS:
         from syami.application.tasks.clarify import clarify
-        from syami.application.tasks.syntax import ParsedTask, parse_scoped, parse_task
+        from syami.application.tasks.syntax import ParsedTask, TaskParseError, parse_scoped, parse_task
 
-        if isinstance(parse_task(request.text, places), ParsedTask) or parse_scoped(request.text, places) is not None:
+        parsed = parse_task(request.text, places)
+        if isinstance(parsed, ParsedTask) or parse_scoped(request.text, places) is not None:
             return False
+        if isinstance(parsed, TaskParseError) and parsed.settled:
+            return False  # two operations, or two folders: the model would pick one, and that is the user's choice
         return clarify(request.text, places) is None
     return False
 
