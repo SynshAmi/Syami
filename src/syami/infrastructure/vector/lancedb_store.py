@@ -461,8 +461,14 @@ class LanceDBVectorStore:
             ) from error
 
     def delete_document(self, document_id: int) -> None:
-        self._delete(self._documents_table_name, document_id)
-        self._delete(self._chunks_table_name, document_id)
+        self.delete_documents([document_id])
+
+    def delete_documents(self, document_ids) -> None:
+        """Every row of these documents, in one commit per table: a delete costs the same for one or for hundreds."""
+        ids = ", ".join(map(str, sorted({int(i) for i in document_ids})))
+        if ids:
+            for table in ("filenames", "chunks"):
+                self._delete_where(table, f"document_id IN ({ids})", "delete_documents")
 
     def delete_document_chunks(self, document_id: int) -> None:
         self._delete(self._chunks_table_name, document_id)

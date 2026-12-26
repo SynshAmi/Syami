@@ -28,8 +28,8 @@ class RecordingStore:
     def __init__(self):
         self.deleted = []
 
-    def delete_document(self, document_id):
-        self.deleted.append(document_id)
+    def delete_documents(self, document_ids):
+        self.deleted.extend(document_ids)
 
 
 @pytest.fixture

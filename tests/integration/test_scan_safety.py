@@ -12,8 +12,8 @@ class RecordingStore:
         self.deleted = []
         self.updated = []
 
-    def delete_document(self, document_id):
-        self.deleted.append(document_id)
+    def delete_documents(self, document_ids):
+        self.deleted.extend(document_ids)
 
     def update_document_metadata(self, document_id, updates):
         self.updated.append(document_id)

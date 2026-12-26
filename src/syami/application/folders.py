@@ -20,8 +20,8 @@ import os
 import time
 from typing import Any
 
+from syami.application.absence import finish_tombstones
 from syami.infrastructure.database.db import get_connection, init_db
-from syami.infrastructure.vector.errors import VectorStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -222,19 +222,7 @@ def remove_folder(db_path, reference: str, vector_store: Any | None) -> FolderRe
         connection.commit()
         ids = [r["id"] for r in connection.execute(
             "SELECT id FROM documents WHERE scope_id = ? AND deleted_at IS NOT NULL ORDER BY id", (folder.id,))]
-        removed = pending = 0
-        for document_id in ids:
-            if vector_store is not None:
-                try:
-                    vector_store.delete_document(document_id)
-                except VectorStoreError as error:
-                    pending += 1
-                    logger.warning("Vectors of document %s not deleted (%s); tombstone kept.",
-                                   document_id, type(error).__name__)
-                    continue
-            connection.execute("DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL", (document_id,))
-            removed += 1
-        connection.commit()
+        removed, pending = finish_tombstones(connection, vector_store, ids)
     finally:
         connection.close()
     purge_removed_folders(db_path)

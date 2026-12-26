@@ -292,7 +292,7 @@ def test_rename_reembedding_failure_keeps_one_live_filename(env, monkeypatch, cr
 
 def test_failed_vector_delete_never_returns_a_deleted_file(env, monkeypatch):
     os.remove(env.root / "other.txt")
-    fail(monkeypatch, env.store, "delete_document", times=10)
+    fail(monkeypatch, env.store, "delete_documents", times=10)
     env.scan()
     env.reconcile()
     assert env.store.search_chunks_lexical("betaword")  # rows still in LanceDB

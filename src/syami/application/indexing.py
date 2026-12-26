@@ -814,22 +814,7 @@ def _sync_vector_store(
                     type(error).__name__,
                 )
 
-        for document_id in tombstoned:
-            try:
-                vector_store.delete_document(document_id)
-            except VectorStoreError as error:
-                report.vector_sync_failures += 1
-                logger.warning(
-                    "Could not delete vectors for document %s (%s); tombstone kept for reconciliation.",
-                    document_id,
-                    type(error).__name__,
-                )
-                continue
-            connection.execute(
-                "DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL",
-                (document_id,),
-            )
-
+        report.vector_sync_failures += absence.finish_tombstones(connection, vector_store, tombstoned)[1]
         connection.commit()
     finally:
         connection.close()

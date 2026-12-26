@@ -76,7 +76,7 @@ class _UnavailableStore:
     def list_document_ids(self):
         raise VectorStoreUnavailable("simulated")
 
-    def delete_document(self, document_id):
+    def delete_documents(self, document_ids):
         raise VectorStoreUnavailable("simulated")
 
     def update_document_metadata(self, document_id, updates):
@@ -197,3 +197,31 @@ def test_consistency_checker_finds_each_kind_and_reconcile_clears_them(tmp_path)
     assert find_inconsistencies(db, store) == []
     requeued = _row(db, 3)
     assert requeued is not None and requeued["processing_status"] == "pending"  # its rows get rebuilt
+
+
+def test_many_removed_files_leave_the_index_together(tmp_path):
+    """Left out or removed by the hundred, they are deleted in a few commits: lists and scans wait for this."""
+    from syami.application.absence import finish_tombstones
+
+    class Counting:
+        calls = 0
+
+        def delete_documents(self, document_ids):
+            Counting.calls += 1
+            if 700 in document_ids:
+                raise VectorStoreUnavailable("simulated")
+
+    db_path = tmp_path / "syami.db"
+    init_db(db_path=db_path)
+    connection = get_connection(db_path)
+    try:
+        connection.executemany("INSERT INTO documents (id, path, filename, extension, size, created_at, modified_at, processing_status, "
+                               "deleted_at) VALUES (?, ?, 'x.txt', '.txt', 1, 1, 1, 'completed', ?)",
+                               [(i, f"c:/{i}.txt", None if i == 5 else 1.0) for i in range(1, 1201)])
+        connection.commit()
+        assert finish_tombstones(connection, Counting(), range(1, 1201)) == (700, 500)
+        left = [row["id"] for row in connection.execute("SELECT id FROM documents ORDER BY id")]
+    finally:
+        connection.close()
+    assert Counting.calls == 3
+    assert left == [5, *range(501, 1001)]  # a live file is never touched; a batch that failed waits for the next run

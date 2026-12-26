@@ -25,10 +25,10 @@ class RecordingStore:
         self.fail_deletes = fail_deletes
         self.fail_updates = fail_updates
 
-    def delete_document(self, document_id):
+    def delete_documents(self, document_ids):
         if self.fail_deletes:
             raise VectorStoreUnavailable("simulated")
-        self.deleted.append(document_id)
+        self.deleted.extend(document_ids)
 
     def update_document_metadata(self, document_id, updates):
         if self.fail_updates:

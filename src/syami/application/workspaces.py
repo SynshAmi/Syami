@@ -25,9 +25,9 @@ import sqlite3
 import time
 from typing import Any
 
+from syami.application.absence import finish_tombstones
 from syami.application.folders import FolderError, check_indexable_root, folder_key, true_case
 from syami.infrastructure.database.db import Predicate, document_ids_where, get_connection, init_db
-from syami.infrastructure.vector.errors import VectorStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -533,18 +533,8 @@ def _delete_tombstoned(connection, scope_ids: Sequence[int], vector_store: Any |
         if defer_vectors:
             pending += len(ids)
             continue
-        for document_id in ids:
-            if vector_store is not None:
-                try:
-                    vector_store.delete_document(document_id)
-                except VectorStoreError as error:
-                    pending += 1
-                    logger.warning("Vectors of document %s not deleted (%s); tombstone kept.",
-                                   document_id, type(error).__name__)
-                    continue
-            connection.execute("DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL", (document_id,))
-            removed += 1
-        connection.commit()
+        finished, kept = finish_tombstones(connection, vector_store, ids)
+        removed, pending = removed + finished, pending + kept
     return removed, pending
 
 

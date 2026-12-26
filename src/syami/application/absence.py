@@ -28,9 +28,33 @@ import os
 import time
 from typing import Any
 
+from syami.infrastructure.vector.errors import VectorStoreError
+
 logger = logging.getLogger(__name__)
 
 HOLD_MIN_SECONDS = 24 * 3600.0
+_AT_ONCE = 500  # tombstones finished together
+
+
+def finish_tombstones(connection, vector_store: Any | None, document_ids) -> tuple[int, int]:
+    """Delete the search data of these removed documents, then their rows. Returns (finished, kept): rows whose search
+    data could not be deleted stay tombstones for a later run. Commits as it goes. Hundreds at once: one by one, the
+    lists and scans that wait for the index stood still for half a minute after 600 files were left out."""
+    ids, finished, kept = list(document_ids), 0, 0
+    for at in range(0, len(ids), _AT_ONCE):
+        batch = ids[at:at + _AT_ONCE]
+        if vector_store is not None:
+            try:
+                vector_store.delete_documents(batch)
+            except VectorStoreError as error:
+                kept += len(batch)
+                logger.warning("Search data of %d removed documents not deleted (%s); tombstones kept.", len(batch),
+                               type(error).__name__)
+                continue
+        connection.executemany("DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL", [(i,) for i in batch])
+        connection.commit()
+        finished += len(batch)
+    return finished, kept
 
 
 def volume_of(path: str) -> str:

@@ -111,16 +111,9 @@ def _finish_tombstones(connection, vector_store: Any, report: ReconcileReport) -
     connection.commit()
     rows = connection.execute("SELECT id FROM documents WHERE deleted_at IS NOT NULL "
                               "AND id NOT IN (SELECT document_id FROM absence_holds)").fetchall()
-    for row in rows:
-        try:
-            vector_store.delete_document(row["id"])
-        except VectorStoreError as error:
-            report.errors += 1
-            logger.warning("Tombstone %s kept (%s).", row["id"], type(error).__name__)
-            continue
-        connection.execute("DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL", (row["id"],))
-        connection.commit()
-        report.tombstones_finished += 1
+    finished, kept = absence.finish_tombstones(connection, vector_store, [row["id"] for row in rows])
+    report.tombstones_finished += finished
+    report.errors += kept
 
 
 def _repair_projections(connection, db_path, vector_store: Any, embedder: Any, summary: dict,
