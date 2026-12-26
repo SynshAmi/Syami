@@ -12,7 +12,19 @@ function call(method, args) {
     window.syamiSend(JSON.stringify({ id, method, args: args || {} }));
   });
 }
-window.syamiReceive = text => {
+/* What arrives redraws parts of the page. While a mouse button is down it waits (a second at most): a row or button
+   drawn anew between press and release would lose the click, as it did while files were being read. */
+let pressed = 0;
+const held = [];
+function release() {
+  clearTimeout(pressed);
+  pressed = 0;
+  for (const text of held.splice(0)) receive(text);
+}
+addEventListener("pointerdown", () => { clearTimeout(pressed); pressed = setTimeout(release, 1000); }, true);
+for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { if (pressed) { clearTimeout(pressed); pressed = setTimeout(release); } }, true);  // after its click
+window.syamiReceive = text => { if (pressed) held.push(text); else receive(text); };
+function receive(text) {
   const message = JSON.parse(text);
   if (message.activity) return activity(message.activity);
   if (message.closing) return closing();
@@ -20,7 +32,7 @@ window.syamiReceive = text => {
   if (!one) return;
   waiting.delete(message.id);
   if (message.error !== undefined) one.reject(new Error(message.error)); else one.resolve(message.result);
-};
+}
 
 // ---------- small helpers
 const $ = id => document.getElementById(id);

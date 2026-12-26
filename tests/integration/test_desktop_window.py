@@ -826,6 +826,26 @@ def test_a_folder_clicked_open_keeps_the_keyboard(app):
     assert app.js("document.activeElement.textContent.includes('raft.txt')")
 
 
+def test_a_redraw_between_press_and_release_loses_no_click(app):
+    app.js("openList('group', {key: 'text'})")
+    app.until("isList(tab()) && document.querySelector('.body .tr')")
+    x, y = app.js("(r => [r.left + 60, r.top + r.height / 2])(document.querySelector('.body .tr').getBoundingClientRect())")
+
+    def mouse(kind):
+        app.window.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+    app.js("window.row = document.querySelector('.body .tr'); 0")
+    mouse("mousePressed")
+    app.js("refresh(tab()); 0")  # as the progress does every few seconds while files are read
+    time.sleep(0.3)
+    assert app.js("window.row.isConnected && tab().sel.size === 0")
+    mouse("mouseReleased")
+    app.until("tab().sel.size === 1 && !window.row.isConnected")  # chosen, and then drawn anew
+    mouse("mousePressed")  # held for long: the page goes on
+    app.js("refresh(tab()); 0")
+    app.until("!held.length && !pressed", 3)
+    mouse("mouseReleased")
+
+
 def test_attached_files_stay_attached_when_the_instruction_is_refused(app):
     app.js("openList('group', {key: 'text'})")
     app.until("isList(tab())")
