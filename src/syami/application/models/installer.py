@@ -165,8 +165,10 @@ def _download_bytes(entry: CatalogEntry) -> int:
 
 
 def missing_bytes(models: Iterable[ModelInfo], pack: str) -> int:
-    """About how much installing `pack` downloads now: its pieces that are not installed."""
-    return sum(_download_bytes(info.entry) for info in models if info.entry.id in PACKS[pack] and not info.usable)
+    """About how much installing `pack` downloads now: its pieces that are neither installed nor found on this computer
+    (in Ollama, say)."""
+    return sum(_download_bytes(info.entry) for info in models
+               if info.entry.id in PACKS[pack] and not info.usable and info.legacy_copy is None)
 
 
 def _is_ollamas(entry: CatalogEntry, path: Path) -> bool:

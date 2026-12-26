@@ -51,7 +51,7 @@ def world(tmp_path, syami_home, monkeypatch):
     w = World()
     w.go.set()
     w.asked = []
-    w.llm = LLM()
+    w.contents, w.llm = contents, LLM()
     w.manager = ModelManager(ModelStore(syami_home / "models"), catalog)
     runtime, model = (w.manager.entry(e) for e in PACKS["language"])
 
@@ -104,6 +104,19 @@ def test_the_first_start_offers_the_missing_model_until_it_was_answered(world):
 def test_the_offer_says_when_the_computer_has_little_memory(world):
     world.llm.low = True
     assert world.desktop.start()["offer"]["low"]
+
+
+def test_a_model_that_ollama_already_has_is_not_counted_as_a_download(world, tmp_path):
+    runtime, model = (world.manager.entry(e) for e in PACKS["language"])
+    whole = installer.missing_bytes(world.manager.models(), "language")
+    blob = tmp_path / "ollama" / "blobs" / f"sha256-{model.files[0].sha256}"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(world.contents[(model.id, model.files[0].path)])
+    left = installer.missing_bytes(world.manager.models(), "language")
+    assert left == installer.plan_install(world.manager, "language").download_bytes < whole
+    world.desktop.start()
+    world.desktop.install_model()
+    assert world.ended()["state"] == "done" and len(world.asked) == 1  # only the program that runs it
 
 
 def test_settings_offers_a_button_first_and_the_command_as_another_way(world):
