@@ -12,6 +12,7 @@ import pytest
 
 from syami.application.session.coordinator import SessionCoordinator
 from syami.application.tasks.service import TaskService
+from syami.interface.desktop import settings
 from syami.interface.desktop.bridge import Bridge
 from syami.interface.desktop.service import DesktopSession
 from syami.interface.desktop.window import Window, WindowUnavailable, edge_path
@@ -32,7 +33,8 @@ class NoLauncher:
 
 
 class App:
-    def __init__(self, tmp_path, home, flags=("--headless=new",)):
+    def __init__(self, tmp_path, home, flags=("--headless=new",), asked=True):
+        settings.save({"model_asked": asked})  # the first start's question covers the page until it is answered
         self.env = env = SearchEnv(tmp_path / "files", home / "syami.db")
         for i in range(3):
             env.write(f"Notes/kalman_{i}.md", f"the kalman filter predicts then corrects, part {i}")
@@ -307,10 +309,11 @@ def test_the_next_window_opens_at_the_last_size_and_fits_the_screen(tmp_path, sy
     from syami.interface.desktop.window import _fitting
 
     app = App(tmp_path, syami_home, flags=("--window-position=-32000,-32000",))
+    before = settings.settings_path().read_text(encoding="utf-8")
     try:
         first = app.window.shape()
         assert first is not None and abs(first[0] - _fitting((1280, 820))[0]) <= 2 and not first[2]
-        assert _remember(first, first) == first and not settings.settings_path().exists()  # nothing changed
+        assert _remember(first, first) == first and settings.settings_path().read_text(encoding="utf-8") == before
         shown = app.window.call("Browser.getWindowForTarget", {"targetId": app.window._target}, page=False)["windowId"]
         app.window.call("Browser.setWindowBounds", {"windowId": shown, "bounds": {"width": 900, "height": 640}}, page=False)
         end = time.monotonic() + 10
@@ -440,7 +443,7 @@ def test_a_new_workspace_shows_what_it_leaves_out_and_the_settings_keep_the_two_
     app.until("document.querySelector('#view form')")
     assert "Leave anything out" not in app.js("$('view').textContent")
     app.js(press % "Choose a folder")
-    app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('*.bak')")
+    app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('This is optional') && $('view').textContent.includes('*.bak')")
     app.js(press % "Leave out a folder")
     app.until("S.draft.out.length === 1")
     app.js("document.querySelector('[aria-label^=\"Don’t include\"]').click()")  # the folder goes, and what was left out of it
@@ -460,7 +463,7 @@ def test_a_new_workspace_shows_what_it_leaves_out_and_the_settings_keep_the_two_
     app.js(press % "Create workspace")
     app.until("active() && active().name === 'Shelf'")
     app.js("S.rules = null; S.rulesAsked = false; local('settings', 'Settings')")
-    app.until("$('view').textContent.includes('Left out of Shelf') && $('view').textContent.includes('*.bak') && S.about")
+    app.until("$('view').textContent.includes('Left out of Shelf') && $('view').textContent.includes('*.bak') && S.about && S.rules.some(r => r.here)")
     section = "[...document.querySelectorAll('#view .sec')].find(s => s.querySelector('h2').textContent.startsWith('%s')).textContent"
     here, everywhere = app.js(section % "Left out of Shelf"), app.js(section % "Left out of every workspace")
     assert str(folder / "out") in here and "*.bak" not in here
@@ -598,3 +601,198 @@ def test_the_page_is_known_however_the_drive_letter_is_written():
 
     assert _same("file:///C:/A%20b/index.html#x", "file:///c:/A%20b/index.html")
     assert not _same("file:///C:/other.html", "file:///c:/A%20b/index.html")
+
+
+# --- the menu of a tab ---------------------------------------------------------------------------------------------------
+
+OPEN_MENU = ("document.querySelector('#tab-%s').parentElement.dispatchEvent(new MouseEvent('contextmenu', "
+             "{bubbles: true, cancelable: true, clientX: 300, clientY: 20}))")
+CHOOSE = "[...document.querySelectorAll('#tabmenu button')].find(b => b.textContent === '%s').click()"
+
+
+@pytest.fixture
+def tabs(app):
+    """Four tabs behind the overview; `menu(tab, choice)` as a right click and a click do, giving the tabs left."""
+    for wait, job in (("tab().kind === 'list'", "openList('group', {key: 'text'})"), ("S.on === 'history'", "local('history', 'History')"),
+                      ("S.on === 'settings'", "local('settings', 'Settings')"), ("tab().kind === 'search'", "find('kalman filter')")):
+        app.js(job)
+        app.until(wait)
+    names = app.js("S.tabs.map(t => t.id)")
+    assert len(names) == 4 and names[1:3] == ["history", "settings"]
+
+    def menu(tab, choice):
+        app.js(OPEN_MENU % tab)
+        app.js(CHOOSE % choice)
+        assert not app.js("!!$('tabmenu')")
+        return app.js("S.tabs.map(t => t.id)"), app.js("S.on")
+    app.names, app.menu = names, menu
+    return app
+
+
+@pytest.mark.parametrize("on,choice,left,then", [
+    (1, "Close tab", (0, 2, 3), 3), (3, "Close tab", (0, 1, 2), 2), (1, "Close other tabs", (1,), 1),
+    (2, "Close tabs to the left", (2, 3), 3), (1, "Close tabs to the right", (0, 1), 1), (2, "Close all tabs", (), "home")])
+def test_the_menu_of_a_tab_closes_what_it_says(tabs, on, choice, left, then):
+    names = tabs.names
+    now, shown = tabs.menu(names[on], choice)
+    assert now == [names[i] for i in left] and shown == (then if then == "home" else names[then])
+    assert tabs.js("document.querySelectorAll('.tab.home').length") == 1  # the overview is always there
+    assert tabs.js("document.activeElement.id") == "tab-" + shown
+    assert sorted(v for v in tabs.session._views) == sorted(n for n in now if n.startswith("v"))  # none is left behind
+
+
+def test_the_overview_has_the_menu_but_can_not_be_closed(tabs):
+    tabs.js(OPEN_MENU % "home")
+    assert tabs.js("[...document.querySelectorAll('#tabmenu button:disabled')].map(b => b.textContent)") == ["Close tab", "Close tabs to the left"]
+    tabs.js("$('tabmenu').remove()")
+    assert tabs.menu("home", "Close other tabs") == ([], "home")
+    tabs.js(OPEN_MENU % "home")
+    assert tabs.js("document.querySelectorAll('#tabmenu button:enabled').length") == 0  # nothing left to close
+
+
+def test_the_tab_menu_works_with_the_keyboard_and_goes_away(tabs):
+    key = "$('tabmenu').dispatchEvent(new KeyboardEvent('keydown', {key: '%s', bubbles: true, cancelable: true}))"
+    tabs.js(OPEN_MENU % "history")
+    assert tabs.js("document.activeElement.textContent") == "Close tab"
+    tabs.js(key % "ArrowUp")
+    assert tabs.js("document.activeElement.textContent") == "Close all tabs"
+    tabs.js(key % "Escape")
+    assert not tabs.js("!!$('tabmenu')") and tabs.js("document.activeElement.id") == "tab-" + tabs.names[3]
+    tabs.js(OPEN_MENU % "history")
+    tabs.js("$('view').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    assert not tabs.js("!!$('tabmenu')") and tabs.js("S.tabs.length") == 4
+
+
+def test_a_waiting_preview_may_be_closed_but_not_a_change_that_is_running(tabs, monkeypatch):
+    tabs.js("attachTab(tab())")
+    tabs.until("S.attached.length")
+    tabs.js("send('add prefix old_')")
+    tabs.until("tab().kind === 'preview' && !S.busy")
+    preview = tabs.js("S.on")
+    going, real = threading.Event(), tabs.session.approve
+    monkeypatch.setattr(tabs.session, "approve", lambda **k: going.wait(10) and real(**k))
+    tabs.js("document.querySelector('.acts .go').click()")
+    tabs.until("tab().working")
+    assert tabs.menu(preview, "Close all tabs") == ([preview], preview)
+    assert "still making this change" in tabs.js("$('toast').textContent")
+    going.set()
+    tabs.until("tab().kind === 'report' && !S.busy && !tab().working")
+    assert (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
+    tabs.js("undo(tab().task)")
+    tabs.until("tab().kind === 'preview' && !S.busy")
+    assert tabs.menu(preview, "Close all tabs") == ([], "home")  # the undo was only a preview
+    assert "Nothing was changed" in tabs.js("$('toast').textContent") and (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
+
+
+# --- a change, from its yes to its undo --------------------------------------------------------------------------------------
+
+def test_nothing_says_working_once_a_change_its_undo_or_a_failure_is_over(app, monkeypatch):
+    quiet = "!S.busy && $('doing').textContent === '' && ![...document.querySelectorAll('button')].some(b => b.textContent === 'Working…')"
+    app.js("find('kalman filter')")
+    app.until("tab().kind === 'search'")
+    app.js("attachTab(tab())")
+    app.until("S.attached.length")
+    app.js("send('add prefix old_')")
+    app.until("tab().kind === 'preview' && " + quiet)
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && " + quiet)
+    done = app.js("S.on")
+    assert app.js("tab().title").startswith("Done: ")
+    app.js("[...document.querySelectorAll('.vw button')].find(b => b.textContent === 'Undo…').click()")
+    app.until("tab().kind === 'preview' && S.on !== '%s' && %s" % (done, quiet))
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && " + quiet)
+    app.js(f"go('{done}')")  # the first change's own tab knows it was undone
+    assert app.js("tab().title").startswith("Undone: ") and "Undo…" not in app.js("$('view').textContent")
+    app.js("local('history', 'History')")
+    app.until("S.history && S.history.length === 2")
+    assert "Undone" in app.js("$('view').textContent")
+
+    app.js("send('delete kalman_0.md')")
+    app.until(quiet)
+    app.js("openList('group', {key: 'text'})")
+    app.until("tab().kind === 'list'")
+    app.js("attachTab(tab())")
+    app.until("S.attached.length")
+    app.js("send('delete')")
+    app.until("tab().kind === 'preview' && !S.busy")
+
+    def broken(**k):
+        raise RuntimeError("the disk went away")
+    monkeypatch.setattr(app.session, "approve", broken)
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("S.log[S.log.length - 1].error && " + quiet)
+
+
+# --- the language model -------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("button,installs", [("Install model", 1), ("Skip for now", 0)])
+def test_the_first_start_asks_once_about_the_language_model(tmp_path, syami_home, monkeypatch, button, installs):
+    started = []
+
+    def install(self, pack="language", do="install"):
+        started.append((pack, do))
+        self._model = {"state": "working", "pack": pack, "name": "language model", "text": "Getting the files: 5 of 10 MB", "share": .5}
+        return self._model
+    monkeypatch.setattr(DesktopSession, "install_model", install)
+    app = App(tmp_path, syami_home, asked=False)
+    try:
+        app.until("!!document.querySelector('#ask[open]')")
+        said = app.js("$('ask').textContent")
+        assert "Install the language model?" in said and "later in Settings" in said and "GB" in said
+        app.js("[...document.querySelectorAll('#ask button')].find(b => b.textContent === '%s').click()" % button)
+        app.until("!$('ask') && S.settings.model_asked")
+        end = time.monotonic() + 5
+        while not settings.load()["model_asked"] and time.monotonic() < end:
+            time.sleep(0.02)
+        assert settings.load()["model_asked"] and started == [("language", "install")] * installs
+        app.js("local('settings', 'Settings')")  # nothing is blocked, and Settings has the same way
+        app.until("S.about && !!document.querySelector('[data-pack=language]')")
+        line = app.js("document.querySelector('[data-pack=language]').textContent")
+        if installs:
+            assert app.js("document.querySelector('[data-pack=language]').closest('li').lastElementChild.textContent") == "Installing"
+            assert "5 of 10 MB" in line and "Installing the language model" in app.js("$('model').textContent")
+            app.js("window.stops = [...document.querySelectorAll('#model button, [data-pack=language] button')]; window.stops[2].focus()")
+            app.session._model = {**app.session._model, "text": "Getting the files: 7 of 10 MB", "share": .7}
+            app.until("[$('model'), document.querySelector('[data-pack=language]')].every(e => e.textContent.includes('7 of 10 MB') && e.querySelector('.far i').style.width === '70%')")
+            assert app.js("window.stops.length === 3 && window.stops.every(b => b.isConnected) && document.activeElement === window.stops[2]")
+            app.session._model = {"state": "failed", "pack": "language", "name": "language model", "text": "No connection.", "share": None}
+            app.until("$('model').textContent.includes('Try again')")
+            assert "No connection." in app.js("document.querySelector('[data-pack=language]').textContent")
+            app.session._model = {"state": "done", "pack": "language", "name": "language model", "text": "It is ready to use.", "share": None}
+            app.js("poll()")
+            app.until("$('model').textContent.includes('is installed')")
+        else:
+            assert line.startswith("Install model") and "/models install language" in line and app.js("$('model').textContent") == ""
+            app.js("document.querySelector('[data-pack=language] button').click()")
+            app.until("$('model').textContent.includes('5 of 10 MB')")
+            assert started == [("language", "install")]
+        app.js("window.before = true")
+        app.window.call("Page.reload", {})
+        app.until("!window.before && S.overview && S.settings.model_asked")
+        assert not app.js("!!$('ask')")
+    finally:
+        app.close()
+
+
+# --- scrolling ----------------------------------------------------------------------------------------------------------------------
+
+def test_the_page_only_moves_up_and_down(app):
+    """Nothing is wider than its place in any view, and the edges don't give way to a touchpad's sideways pull."""
+    wide = """[document.documentElement, document.body, $('app'), $('view'), $('log')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.id || e.tagName)"""
+    for width in (1536, 1100, 700):
+        app.window.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 700, "deviceScaleFactor": 1.25, "mobile": False})
+        for job, there in (("go('home')", "S.on === 'home'"), ("local('settings', 'Settings')", "S.on === 'settings' && S.about"),
+                           ("local('history', 'History')", "S.on === 'history' && S.history"), ("local('create', 'New workspace')", "S.on === 'create'"),
+                           ("find('kalman filter')", "tab().kind === 'search'")):
+            app.js(job)
+            app.until(there)
+            assert app.js(wide) == [], (width, job)
+    assert set(app.js("[document.documentElement, document.body, $('view'), $('log'), $('left')].map(e => getComputedStyle(e).overscrollBehaviorX)")) == {"none"}
+
+
+def test_the_sidebar_and_its_page_are_called_history(app):
+    assert app.js("[...document.querySelectorAll('.lf .end .it')].map(b => b.textContent)") == ["History", "Settings"]
+    app.js("document.querySelector('.lf .end .it').click()")
+    app.until("S.on === 'history' && S.history")
+    assert app.js("document.querySelector('.vw h1').textContent") == "History"

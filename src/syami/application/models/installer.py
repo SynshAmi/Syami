@@ -164,6 +164,11 @@ def _download_bytes(entry: CatalogEntry) -> int:
     return entry.source.get("archive_size") or _files_bytes(entry)
 
 
+def missing_bytes(models: Iterable[ModelInfo], pack: str) -> int:
+    """About how much installing `pack` downloads now: its pieces that are not installed."""
+    return sum(_download_bytes(info.entry) for info in models if info.entry.id in PACKS[pack] and not info.usable)
+
+
 def _is_ollamas(entry: CatalogEntry, path: Path) -> bool:
     return entry.single_file and path == ollama_blob(entry)
 

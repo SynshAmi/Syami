@@ -136,7 +136,8 @@ command line's `/clear` still only clears the screen.
 
 | Situation | Files used |
 |---|---|
-| Files attached | Only those: each once, however many attachments |
+| Files attached | Only those: each once, however many attachments. A change that names no files ("rename to Notes", "move to Archive") is about them |
+| Files attached, and the message names other files | The files it names; the reply says so |
 | Nothing attached, files selected in the open tab | The selection |
 | A question | The list in the open tab, else the workspace |
 | A change to "these", exactly one list open and it is complete | That list |

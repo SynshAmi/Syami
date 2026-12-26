@@ -17,7 +17,9 @@
 - **Themes** (Desktop): files with similar text, suggested as groups you can hide.
 - **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.
 - **`/status` and searches no longer wait for the language model to load.**
-- **"This" and "it" mean the attached or selected file** in requests such as `move this to Archive`.
+- **Attached files are what a request is about.** With a file attached, `rename to Graphs-DMS`, `move this to Archive` or `delete` needs no file name; Syami asks only for what is missing. Files you name yourself always come first.
+- **The language model with one button** (Desktop): offered once at the first start and always in Settings, with its progress, while you go on working. Skipping it changes nothing else.
+- **Close several tabs at once** (Desktop): right-click a tab.
 - **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Only files already being read at that moment (a few at most) are read to their end, and the result is thrown away. Left-out folders still show in `list folders`, marked. Your files are never touched.
 - **Leave files or folders out before the first indexing.** The first start asks; Enter means no. Syami never leaves out a dataset on its own.
 - **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
@@ -49,7 +51,7 @@ Each download's SHA-256 is published with it. Requirements: Windows 10/11 64-bit
 
 ## If you already have Syami
 
-Remove the old copy first with its `uninstall.cmd`, and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (v0.1.0 has no `uninstall.cmd`: run `.\setup.cmd --remove-command` in its folder, then delete that folder.) (An earlier copy cannot update itself; from this one on, `syami update` does it.)
+Remove the old copy first (Desktop: Windows Settings > Apps; command line: its `uninstall.cmd`), and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (v0.1.0 has no `uninstall.cmd`: run `.\setup.cmd --remove-command` in its folder, then delete that folder.) (An earlier copy cannot update itself; from this one on, `syami update` does it.)
 
 ## Known Limitations
 

@@ -12,9 +12,10 @@ checkpoint, which:
   or batch touches the same rows at the same time;
 - ends the cycle when the lane is **stopping**.
 
-A single step is not interrupted for these, with one exception: when Syami closes, a file being read or embedded is
-put down and stays due (processing.stop_when). Shutdown waits for the current step up to a timeout; the thread is a
-daemon, so the process can still exit, and the next start recovers as after a crash.
+A single step is not interrupted for these, with one exception: when Syami closes, or a caller waits for the exclusive
+section (a file change the user approved), a file being read or embedded is put down and stays due
+(processing.stop_when); one file can take minutes, and the change would wait that long. Shutdown waits for the current
+step up to a timeout; the thread is a daemon, so the process can still exit, and the next start recovers as after a crash.
 """
 from __future__ import annotations
 
@@ -142,8 +143,8 @@ class BackgroundLane:
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
-        """Run with no lane step in progress. Blocks until the current step (a scan or a batch)
-        finishes; the lane then waits until the section ends."""
+        """Run with no lane step in progress. Blocks until the current step (a scan or a batch; the file it is reading
+        is put down, see `wanted`) finishes; the lane then waits until the section ends."""
         with self._cond:
             self._exclusive += 1
         self._work.acquire()
@@ -154,6 +155,10 @@ class BackgroundLane:
             with self._cond:
                 self._exclusive -= 1
                 self._cond.notify_all()
+
+    def wanted(self) -> bool:
+        """True while a caller waits for, or holds, the exclusive section."""
+        return self._exclusive > 0
 
     def will_yield(self) -> bool:
         """True when the cycle's next checkpoint would wait or stop: an interactive turn, a pause, an exclusive

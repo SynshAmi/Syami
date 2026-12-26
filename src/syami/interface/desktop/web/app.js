@@ -156,15 +156,50 @@ async function refresh(t) {
     if (S.on === t.id) draw();
   } catch { /* closed meanwhile */ }
 }
-function close(id) {
-  const at = S.tabs.findIndex(t => t.id === id);
-  if (at < 0) return;
-  const [gone] = S.tabs.splice(at, 1);
-  if (/^v\d/.test(id)) call("close_view", { view_id: id });
-  if (S.on === id) { S.on = (S.tabs[at] || S.tabs[at - 1] || { id: base() }).id; }
-  if (gone.kind === "preview" && gone.approvable) toast("Preview closed. Nothing was changed.");
+const close = id => closeTabs([id]);
+/* Closes these tabs; the overview is no tab of its own and stays. A tab whose change is running stays until it is done.
+   Of the tabs left, `then` is shown when the one on screen is gone, or else its neighbour. */
+function closeTabs(ids, then) {
+  const old = S.tabs, gone = old.filter(t => ids.includes(t.id) && !t.working), at = old.findIndex(t => t.id === S.on);
+  if (old.some(t => ids.includes(t.id) && t.working)) toast("Syami is still making this change. Its tab can be closed when it is done.");
+  if (!gone.length) return;
+  S.tabs = old.filter(t => !gone.includes(t));
+  for (const t of gone) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
+  if (gone.some(t => t.id === S.on)) {
+    const left = t => S.tabs.includes(t);
+    S.on = then && S.tabs.some(t => t.id === then) ? then : (old.slice(at).find(left) || old.slice(0, at).reverse().find(left) || { id: base() }).id;
+  }
+  const waiting = gone.filter(t => t.kind === "preview" && t.approvable).length;
+  if (waiting) toast((waiting > 1 ? waiting + " previews" : "Preview") + " closed. Nothing was changed.");
   draw();
 }
+/* The menu of a tab: right click, or the menu key on it. What would close nothing is shown, but can't be chosen. */
+function tabMenu(e, t) {
+  e.preventDefault();
+  e.stopPropagation();
+  shut();
+  const at = S.tabs.indexOf(t), ids = list => list.map(x => x.id);
+  const ways = [["Close tab", t === HOME ? [] : [t.id]], ["Close other tabs", ids(S.tabs.filter(x => x !== t))],
+    ["Close tabs to the left", ids(S.tabs.slice(0, Math.max(0, at)))], ["Close tabs to the right", ids(S.tabs.slice(at + 1))], ["Close all tabs", ids(S.tabs)]];
+  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": "Tab: " + t.title }, ways.map(([label, list]) =>
+    h("button", { class: "it", type: "button", role: "menuitem", tabindex: "-1", disabled: !list.length, onclick: () => { shut(); closeTabs(list, t.id); focusTab(); } }, label)));
+  box.addEventListener("keydown", key => {
+    const all = [...box.querySelectorAll("button:enabled")], here = all.indexOf(document.activeElement);
+    const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: all.length - 1 }[key.key];
+    if (to !== undefined) { key.preventDefault(); all[(to + all.length) % all.length].focus(); }
+    else if (key.key === "Escape" || key.key === "Tab") { key.preventDefault(); key.stopPropagation(); shut(); focusTab(); }
+  });
+  document.body.append(box);
+  const from = e.currentTarget.getBoundingClientRect(), pointed = e.clientX || e.clientY;  // the menu key points nowhere
+  box.style.left = Math.max(4, Math.min(pointed ? e.clientX : from.left, innerWidth - box.offsetWidth - 4)) + "px";
+  box.style.top = Math.min(pointed ? e.clientY : from.bottom, innerHeight - box.offsetHeight - 4) + "px";
+  const first = box.querySelector("button:enabled");
+  if (first) first.focus();
+}
+const shut = () => { const box = $("tabmenu"); if (box) box.remove(); };
+const focusTab = () => ($("tabs").querySelector("[aria-selected=true]") || $("view")).focus();
+addEventListener("blur", shut);
+addEventListener("resize", shut);
 function local(id, title) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id, kind: id, title }); go(id); }
 
 // ---------- doing things
@@ -272,7 +307,8 @@ function answer(reply) {
   if (reply.text || reply.which || reply.choices) S.log.push({ text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
     tabs: reply.tabs, choices: reply.choices, which: reply.which });
   if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
-  if (reply.changed) reload();
+  for (const view of reply.updated || []) if (S.tabs.some(t => t.id === view.id)) put(view);  // changes this one undid
+  if (reply.changed) { S.history = null; reload(); }
   if (reply.open && reply.open.kind === "report") mood(reply.open.ok ? "happy" : "away");
 }
 /* The window's own close button. While files are being indexed the browser is told to stay (beforeunload), Syami's side
@@ -299,6 +335,57 @@ async function closing() {
         { onclick: then(() => { toast("Stopping the indexing…"); return leave(false); }) })));
   const now = await call("status").catch(() => S.status);
   if (!now.indexing && waits(box)) { box.close(); return guard(leave(false)); }  // finished since the page last looked
+}
+/* A model that is being installed, or how that ended: in the corner, and beside its line in Settings. */
+const install = pack => { S.status.model = { state: "working", pack, name: "", text: "Getting ready…", share: null }; S.seen = null; drawModel(); return guard(call("install_model", { pack }).then(m => { S.status.model = m; drawModel(); poll(); })); };
+const stopInstall = () => guard(call("install_model", { do: "stop" }).then(poll));
+const far = m => [h("p", { class: "said", "aria-live": "off" }, m.text), h("div", { class: "far", role: "progressbar", "aria-label": "Installing the " + m.name, "aria-valuemin": "0", "aria-valuemax": "100" }, h("i"))];
+/* The next step of a running installation, in place: its buttons stay the same ones, for a click or the keyboard. */
+function further(el, m) {
+  const said = m.state === "working" && el.querySelector(".said");
+  if (!said || said.nextSibling.getAttribute("aria-label") !== "Installing the " + m.name) return false;
+  said.textContent = m.text;
+  said.nextSibling.setAttribute("aria-valuenow", String(Math.round((m.share || 0) * 100)));
+  said.nextSibling.firstChild.style.width = (m.share || 0) * 100 + "%";
+  return true;
+}
+function drawModel() {
+  const m = S.status.model || {}, box = $("model"), key = JSON.stringify([m, S.seen]), was = S.installing;
+  if (box.dataset.now === key) return;
+  box.dataset.now = key;
+  S.installing = m.state === "working";
+  const button = (label, job) => h("button", { class: "bt", type: "button", onclick: job }, label);
+  const later = label => button(label || "Close", () => { S.seen = m.state; drawModel(); }), again = label => button(label, () => install(m.pack));
+  const card = {
+    working: () => [h("b", null, "Installing the " + (m.name || "model")), ...far(m), h("p", null, "You can go on using Syami."), h("div", { class: "row" }, later("Hide"), button("Stop", stopInstall))],
+    done: () => [h("b", null, "The " + m.name + " is installed"), h("p", null, m.text), h("div", { class: "row" }, later())],
+    stopped: () => [h("b", null, "Installing the " + m.name + " was stopped"), h("p", null, m.text), h("div", { class: "row" }, again("Go on"), later())],
+    failed: () => [h("b", null, "The " + m.name + " is not ready"), h("p", null, m.text), h("div", { class: "row" }, again("Try again"), later())],
+  }[m.state];
+  if (S.seen === m.state || !further(box, m)) { box.replaceChildren(...(card && S.seen !== m.state ? card() : [])); further(box, m); }
+  for (const el of document.querySelectorAll("[data-pack]")) getModel(el);
+  if (was && !S.installing && S.about) lookAgain();  // the status says it is there now
+}
+/* Beside a model's line in Settings: the button that installs it, or how far that is. */
+function getModel(el) {
+  const m = S.status.model || {}, way = el.way, mine = m.pack === way.pack ? m : {};
+  const state = el.closest("li");
+  if (state) state.lastElementChild.textContent = mine.state === "working" ? "Installing" : way.state;
+  if (further(el, mine)) return;
+  el.replaceChildren(...(mine.state === "working" ? [...far(m), h("div", { class: "row", vars: { "margin-top": "8px" } }, h("button", { class: "bt", type: "button", onclick: stopInstall }, "Stop"))]
+    : [mine.state === "failed" || mine.state === "stopped" ? h("p", { class: mine.state === "failed" ? "hint no" : "", vars: { "margin-bottom": "8px" } }, m.text) : "",
+      h("div", { class: "row" }, h("button", { class: "bt", type: "button", disabled: m.state === "working", onclick: () => install(way.pack) }, mine.state === "failed" ? "Try again" : mine.state === "stopped" ? "Go on" : way.label), h("p", null, way.size + " to download")),
+      h("small", null, "Or type ", h("code", null, way.command), " in the chat.")]));
+  further(el, mine);
+}
+const modelWay = way => { const el = h("div", { class: "get", "data-pack": way.pack }); el.way = way; getModel(el); return el; };
+/* The first start, while the language model is missing. Answered once, either way; Settings has the same button. */
+function offerModel(o) {
+  const box = askBox("Install the language model?", "It lets you ask in your own words, and it runs only on this computer. It is optional: Syami works without it. About " + o.size + " to download."
+      + (o.low ? " With 8 GB of memory or less it is slow, so it stays off until you turn it on." : ""),
+    then => [h("p", null, "You can also install it later in Settings."), h("div", { class: "row" }, h("button", { class: "go", type: "button", autofocus: true, onclick: then(() => install(o.pack)) }, "Install model"),
+      h("button", { class: "bt", type: "button", onclick: then() }, "Skip for now"))]);
+  box.addEventListener("close", () => setting({ model_asked: true }));  // Escape is "not now" too
 }
 /* A newer version: said once in a corner and never in the way. "Later" is until Syami is opened again. */
 function drawUpdate() {
@@ -400,7 +487,7 @@ function denView() {
       h("h1", { class: "q" }, "Every file you forgot, remembered."),
       h("p", null, o ? some ? "Choose a workspace. Everything stays on this computer." : "Choose a folder and Syami reads it where it is. Everything stays on this computer." : "Getting ready…"),
       some ? h("div", { class: "doors", role: "group", "aria-label": "Workspaces" }, o.workspaces.map(w => h("button", { type: "button", title: w.name, onclick: () => enter(w) }, icon("folder", 18), h("b", null, w.name), h("small", null, files(w.files)), icon("arr")))) : null,
-      o ? h("button", { class: some ? "lk" : "go", type: "button", onclick: () => { S.draft = null; local("create", "New workspace"); } }, some ? "New workspace" : "Set up a workspace") : null));
+      o ? h("button", { class: some ? "lk" : "go", type: "button", onclick: () => local("create", "New workspace") }, some ? "New workspace" : "Set up a workspace") : null));
 }
 const enter = w => w.active ? go("home") : guard(call("use_workspace", { workspace_id: w.id }).then(switched));
 
@@ -482,8 +569,8 @@ function startView() {
     h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
       d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
       h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add another folder" : "Choose a folder")),
-      d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out? ", h("span", { class: "soft" }, "Optional")),
-          h("p", { class: "hint" }, "Syami won’t read or search it in this workspace. It stays on your disk, and other workspaces are not affected."),
+      d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out?"),
+          h("p", { class: "hint" }, "This is optional: skip it to include everything. What you leave out is not read or searched in this workspace. It stays on your disk, and other workspaces are not affected."),
           d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
           h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: leaveOut("folder") }, "Leave out a folder…"), h("button", { class: "bt", type: "button", onclick: leaveOut("file") }, "Leave out a file…")),
           d.everywhere.length ? h("p", { class: "hint" }, "Also left out here, as in every workspace: ", h("span", { class: "mono" }, d.everywhere.map(r => r.text).join(", ")), ". Change that in Settings.") : null),
@@ -695,7 +782,7 @@ function reportView(t) {
 }
 function historyView() {
   if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return h("p", { class: "soft" }, "Loading…"); }
-  return [h("h1", null, "History and undo"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows a preview first."),
+  return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows a preview first."),
     S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, "#" + e.task + "  " + new Date(e.at * 1000).toLocaleString() + "  " + e.state + " (" + e.done + " of " + e.total + ")")),
       e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
 }
@@ -740,7 +827,7 @@ function parts(list) {
     h("ul", { class: "key" }, list.map(p => h("li", null, h("i", { class: p.cls, "aria-hidden": "true" }), h("span", null, p.name), h("b", null, p.text))))];
 }
 function statusView(x) {
-  const rows = list => h("ul", { class: "lines" }, list.map(l => h("li", null, mark(l.tone), h("div", null, h("span", null, l.name), l.note ? h("small", null, l.note) : null), h("b", null, l.state))));
+  const rows = list => h("ul", { class: "lines" }, list.map(l => h("li", null, mark(l.tone), h("div", null, h("span", null, l.name), l.note ? h("small", null, l.note) : null, l.install ? modelWay({ ...l.install, state: l.state }) : null), h("b", null, l.install && (S.status.model || {}).state === "working" && S.status.model.pack === l.install.pack ? "Installing" : l.state))));
   const i = x.index, s = x.storage;
   return [h("div", { class: "cards" },
     h("section", { class: "card wide" }, h("h3", null, "Workspace and indexing"), h("div", { class: "lead" }, mark(i.summary.tone), h("div", null, h("b", null, i.summary.state), i.summary.note ? h("p", { class: "soft" }, i.summary.note) : null)),
@@ -768,9 +855,9 @@ function drawTabs() {
     if (to !== undefined) { e.preventDefault(); go(all[Math.min(all.length - 1, Math.max(0, here + to))].id); }
     else if (e.key === "Delete" && here >= 0 && S.on !== "home") { e.preventDefault(); close(S.on); }
     else return;
-    ($("tabs").querySelector("[aria-selected=true]") || $("view")).focus();
+    focusTab();
   };
-  strip.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); } },
+  strip.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); }, oncontextmenu: e => tabMenu(e, t) },
     h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
     t === HOME ? null : h("button", { class: "x", type: "button", tabindex: "-1", title: "Close", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
   const view = $("view");
@@ -784,10 +871,10 @@ function drawLeft() {
   const top = $("left").scrollTop;
   $("left").replaceChildren(h("div", { class: "grip", "data-grip": "left" }),
     h("div", { class: "brand" }, h("button", { class: "logo", type: "button", title: "Syami’s home", "aria-label": "Syami’s home", "aria-current": S.on === "den" ? "true" : null, onclick: () => go("den") }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami")), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
-    h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => { S.draft = null; local("create", "New workspace"); } }, icon("plus"))),
+    h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => local("create", "New workspace") }, icon("plus"))),
     ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active && S.on !== "den"), onclick: () => enter(w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
       ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
-    h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History and undo", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History and undo")),
+    h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History")),
       h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
   $("left").scrollTop = top;
 }
@@ -849,6 +936,7 @@ function drawStatus() {
   $("doing").textContent = S.working || (S.busy ? "Working on it…" : "");
   const o = S.overview, a = active(), n = o ? o.workspaces.length : 0, ready = count => files(count) + " ready to search";
   drawUpdate();
+  drawModel();
   $("bar").replaceChildren(h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace · " : num(n) + " workspaces · ") + ready(o.ready) : a.name + " · " + ready(a.files - a.waiting - a.unread)), h("span", null, S.status.text || ""));
   const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
 }
@@ -914,6 +1002,7 @@ document.addEventListener("keydown", e => {
 });
 document.addEventListener("contextmenu", e => { if (!(e.target instanceof Element && e.target.closest("input,textarea"))) e.preventDefault(); });
 document.addEventListener("pointerdown", e => {
+  if (!e.target.closest("#tabmenu")) shut();
   if (S.menu && !e.target.closest("#composer")) { S.menu = false; drawContext(); }
   const grip = e.target.closest("[data-grip]");
   if (!grip) return;
@@ -962,7 +1051,7 @@ async function poll() {
     if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
     else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { S.overview = await call("overview"); findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
   } catch { /* tried again below */ }
-  polling = setTimeout(poll, (S.status.update || {}).state === "working" ? 700 : S.status.stage === "ready" ? 5000 : 2500);
+  polling = setTimeout(poll, [S.status.update, S.status.model].some(x => (x || {}).state === "working") ? 700 : S.status.stage === "ready" ? 5000 : 2500);
 }
 async function boot() {
   try {
@@ -973,6 +1062,7 @@ async function boot() {
     for (const text of first.status.notices || []) S.log.push({ text });
     draw();
     findThemes();
+    if (first.offer) offerModel(first.offer);
     polling = setTimeout(poll, 2500);
   } catch (error) { toast(error.message); }
 }

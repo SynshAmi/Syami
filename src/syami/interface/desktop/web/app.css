@@ -15,6 +15,8 @@
 --bad:#B0203E;--good:#1F7A46;--pg:#7A58CC;--gl:#FFFFFF;--p1:#8160D1;--p2:#6B46C1;--p3:#9A7EDF;--field:#FFFFFF;color-scheme:light}
 
 *{box-sizing:border-box;min-width:0;font-variant-ligatures:none}
+/* No elastic pull at the edges: with a touchpad it moves the page sideways while scrolling down. */
+html,body,.vw,.out,.lf{overscroll-behavior:none}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}
 p,h1,h2,h3,ul,dl,dd{margin:0;padding:0}ul{list-style:none}
 body{color:var(--text);font:400 14px/1.45 Figtree,"Segoe UI",sans-serif}
@@ -173,8 +175,11 @@ textarea{display:block;width:100%;height:64px;background:none;border:0;outline:0
 .sum{width:100%;font-size:13px;color:var(--soft)}
 .pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:300px;overflow:auto;background:var(--card);border:1px solid var(--line);padding:8px;z-index:6;box-shadow:0 8px 24px #0005}.pop p{padding:4px 8px 6px;font-size:13px;color:var(--soft)}
 .sb{grid-column:1/-1;background:var(--side);border-top:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 12px;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden}.sb span:last-child{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
-#update{position:fixed;left:12px;bottom:38px;width:min(330px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-left:3px solid var(--purple);padding:12px 14px;z-index:12;box-shadow:0 8px 24px #0005}#update:empty{display:none}
-#update p{margin:4px 0 0;font-size:13.5px;color:var(--t2);overflow-wrap:anywhere}#update ul{margin:6px 0 0;padding-left:17px;font-size:13px;color:var(--soft)}#update .row{margin-top:10px}
+.corner{position:fixed;left:12px;bottom:38px;width:min(330px,calc(100vw - 24px));display:grid;gap:8px;z-index:12}.corner>div{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--purple);padding:12px 14px;box-shadow:0 8px 24px #0005}.corner>div:empty{display:none}
+.corner p{margin:4px 0 0;font-size:13.5px;color:var(--t2);overflow-wrap:anywhere}.corner ul{margin:6px 0 0;padding-left:17px;font-size:13px;color:var(--soft)}.corner .row{margin-top:10px}
+.far{height:4px;margin-top:8px;background:var(--line)}.far i{display:block;height:100%;background:var(--purple)}
+.get{margin-top:8px}.get:empty{display:none}.get .row{align-items:center;gap:8px 12px}.get p{margin:0;font-size:13px;color:var(--t2)}.get small{margin-top:7px}
+.ctx{position:fixed;z-index:15;min-width:210px;background:var(--card);border:1px solid var(--line);padding:5px;box-shadow:0 8px 24px #0005}.ctx .it{width:100%}.ctx .it:disabled{opacity:.45}
 #toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);max-width:min(620px,80vw);background:var(--plum);border:1px solid var(--line);padding:10px 16px;z-index:20;overflow-wrap:anywhere}#toast:empty{display:none}
 
 /* the dragon (dragon.js): one seat, and only ever repeating what the words beside it say */
@@ -192,7 +197,7 @@ textarea{display:block;width:100%;height:64px;background:none;border:0;outline:0
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .dlg{background:var(--card);color:var(--text);border:1px solid var(--line);padding:22px 24px;max-width:520px}.dlg::backdrop{background:#0009}.dlg p{margin:10px 0 18px;color:var(--t2);overflow-wrap:anywhere}
 .ways{display:grid;gap:10px}.way{display:grid;gap:2px;justify-items:start;padding:10px 14px;text-align:left;white-space:normal}.way span{font-weight:400;font-size:13.5px;color:var(--t2)}
-.out-of{display:grid;gap:12px;margin-top:8px}.out-of .hint,.out-of .set{margin-top:0}
+.out-of{display:grid;gap:12px;margin:16px 0 8px}.out-of .hint,.out-of .set{margin-top:0}
 h1,.brand{font-variant-ligatures:none} /* the font shorthand resets it */
 body{user-select:none}:is(input,textarea,pre,blockquote,.msg p,.op .mono,.note,.set .mono){user-select:text}
 /* narrow centres; last, so they win over the rules above */

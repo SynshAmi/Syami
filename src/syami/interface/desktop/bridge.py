@@ -21,7 +21,7 @@ TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "fo
                    "reject", "undo", "history", "open_file", "open_anyway", "pick_folder", "pick_left_out", "create_workspace", "use_workspace", "add_folder",
                    "remove_folder", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
 READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "hide_theme",
-                   "restore_theme", "leave"})
+                   "restore_theme", "leave", "install_model"})
 SLOW = frozenset({"themes", "update"})
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."
@@ -36,7 +36,7 @@ class Bridge:
         self._threads = {name: threading.Thread(target=self._work, args=(name,), name=f"desktop-{name}", daemon=True)
                          for name in self._queues}
         self._unsubscribe = session.coordinator.events.subscribe(
-            lambda activity: self._post({"activity": getattr(activity, "value", str(activity))}))
+            lambda event: None if event.background else self._post({"activity": event.activity.value}))
         for thread in self._threads.values():
             thread.start()
 

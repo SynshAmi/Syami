@@ -226,3 +226,24 @@ def test_ctrl_c_ends_the_wait_for_a_long_step_at_once():
     finally:
         release.set()
     assert lane.stop(5)
+
+
+def test_a_caller_waiting_for_the_exclusive_section_can_have_the_running_step_put_down():
+    """A change the user approved waited for a file that took two minutes to read (2026-12-26)."""
+    began, put_down = threading.Event(), []
+
+    def cycle(checkpoint):
+        assert checkpoint("process")
+        began.set()
+        put_down.append(wait_for(lane.wanted, 10))  # the step looks, as reading a file does
+        return {}
+    lane = make(cycle)
+    assert not lane.wanted()
+    lane.start()
+    try:
+        assert began.wait(5)
+        with lane.exclusive():
+            assert put_down == [True] and lane.wanted()
+        assert not lane.wanted()
+    finally:
+        lane.stop(5)

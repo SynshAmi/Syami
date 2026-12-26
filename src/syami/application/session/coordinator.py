@@ -574,6 +574,7 @@ class SessionCoordinator:
         self._stopping = threading.Event()
         self._owner_watch: threading.Thread | None = None
         self._llm_warmed_started = False
+        self._installing = threading.Lock()  # one model install at a time: two would write the same files
         self.recovery_report: Any = None  # application.recovery.RecoveryReport of the last owner start (G1.4)
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -3006,6 +3007,13 @@ class SessionCoordinator:
             return parsed.reference is not None and not parsed.paths
         return refers_back(text)  # incomplete ("move these"): what is missing is asked after the files are known
 
+    def says_where(self, text: str) -> bool:
+        """Whether an instruction describes its files and the place they are in ("move all PDFs in Inbox to ...")."""
+        from syami.application.tasks.syntax import ScopedTask, parse_scoped
+
+        scoped = parse_scoped(text, self._places())
+        return isinstance(scoped, ScopedTask) and scoped.stated
+
     def approve_task(self, pending) -> Outcome:
         """The user's yes to this one preview, wherever the conversation went since. It is revalidated like any
         approval: a plan that no longer matches the disk runs nothing and comes back as a new preview."""
@@ -3506,7 +3514,27 @@ class SessionCoordinator:
             return Message("model_error", {"reason": str(error)}, error=True)
         return Message("usage", {"command": "models"}, error=True)
 
-    def _install(self, plan) -> Outcome:
+    def install_pack(self, pack: str, progress: Any) -> Outcome:
+        """Install a pack beside the conversation (the Desktop's button): the plan, download and checks of
+        `/models install`. `progress` is also called with (0, 0, "") when the check that it works begins."""
+        from syami.application.models.installer import plan_install
+        from syami.application.models.manager import ModelManagerError
+
+        try:
+            plan = plan_install(self._manager(), pack)
+        except ModelManagerError as error:
+            return Message("model_error", {"reason": str(error)}, error=True)
+        return self._install(plan, progress)
+
+    def _install(self, plan, progress: Any = None) -> Outcome:
+        if not self._installing.acquire(blocking=False):
+            return Message("model_error", {"reason": "A model is already being installed. Wait until it is done."}, error=True)
+        try:
+            return self._install_now(plan, progress)
+        finally:
+            self._installing.release()
+
+    def _install_now(self, plan, progress: Any) -> Outcome:
         """Download, verify and import a pack (D-129), then check that it works."""
         from syami.application.models.installer import InstallIncomplete, run_install
         from syami.application.models.manager import ModelManagerError
@@ -3516,13 +3544,15 @@ class SessionCoordinator:
         try:
             if plan.pack == "language" and self.llm is not None:
                 self.llm.unload()  # a damaged engine can't be replaced while it runs
-            installed = run_install(manager, plan, self.progress, manager._cancel)
+            installed = run_install(manager, plan, progress or self.progress, manager._cancel)
         except InstallIncomplete as error:
             return ModelsInstalled(plan.pack, tuple(error.installed), None, "",
                                    tuple(s.entry for s in plan.steps if s.how == "installed"),
                                    tuple(error.failed), error.cancelled)
         except ModelManagerError as error:
             return Message("model_error", {"reason": str(error)}, error=True)
+        if progress is not None:
+            progress(0, 0, "")
         healthy, note = self._health(plan.pack)
         return ModelsInstalled(plan.pack, tuple(installed), healthy, note)
 
@@ -3731,7 +3761,7 @@ class SessionCoordinator:
         # still makes progress on both.
         kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder,
                                   # visual search grows while documents are read, not after all of them
-                                  "interim_work": self._encode_images, "stopping": self._stopping.is_set}
+                                  "interim_work": self._encode_images, "stopping": self._put_file_down}
         if self._store_option is not _REGISTRY:
             kwargs["vector_store"] = self._store_option
         scheduler = DocumentProcessingScheduler(**kwargs)
@@ -3747,11 +3777,19 @@ class SessionCoordinator:
             exclusions.apply_recorded_rules(self.db_path)  # rules an earlier version saved, before any reading
             lane = self._lane
             result = scheduler.run_cycle(checkpoint, will_yield=getattr(lane, "will_yield", None))
+            if result.get("stopped") == "maintain" and lane is not None and not self._stopping.is_set():
+                lane.trigger()  # an index build put a file down for a change: it goes on right after
             if not result.get("stopped"):
                 self._encode_images(lambda: checkpoint("images"))
             return result
 
         return cycle
+
+    def _put_file_down(self) -> bool:
+        """Whether the file being read in the background is put down (it stays due): Syami is closing, or a change
+        the user approved is waiting for it."""
+        wanted = getattr(self._lane, "wanted", None)
+        return self._stopping.is_set() or (wanted is not None and wanted())
 
     def _after_cycle(self) -> None:
         from syami.application.folders import purge_removed_folders

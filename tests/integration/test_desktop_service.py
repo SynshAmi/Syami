@@ -747,3 +747,33 @@ def test_this_folder_is_not_the_attached_file(desktop, env):
     made = desktop.attach(text["id"], ids(text, "raft.txt"))
     reply = ask(desktop, f'move this folder to "{env.root / "New"}"', text, attached=[made["id"]])
     assert "open" not in reply or sources(reply) != ["raft.txt"]
+
+
+def test_a_change_that_was_undone_says_so_in_its_own_tab_too(desktop, env):
+    text = desktop.group("text")
+    made = desktop.attach(text["id"], ids(text, "raft.txt", "kalman_0.txt"))
+    plan = ask(desktop, f'copy these to "{env.root / "New"}"', text, attached=[made["id"]])["open"]
+    done = desktop.approve(plan["id"], plan["token"])
+    assert done["updated"] == [] and done["open"]["undoable"] and done["open"]["title"].startswith("Done: Copy")
+    back = desktop.undo(done["open"]["task"])["open"]
+    assert desktop.show(done["open"]["id"])["undoable"]  # only shown so far
+    undone = desktop.approve(back["id"], back["token"])
+    [now] = undone["updated"]
+    assert now == desktop.show(done["open"]["id"])
+    assert now["heading"] == "Undone" and now["title"].startswith("Undone: Copy") and not now["undoable"]
+    assert now["done"] == len(now["operations"]) and {o["state"] for o in now["operations"]} == {"Undone"}
+    assert desktop.history()[1]["state"] == "Undone" and not desktop.history()[1]["undo"]
+
+
+def test_a_change_that_failed_ends_and_can_not_be_run_again(desktop, env, monkeypatch):
+    text = desktop.group("text")
+    made = desktop.attach(text["id"], ids(text, "raft.txt"))
+    plan = ask(desktop, "delete", text, attached=[made["id"]])["open"]
+
+    def broken(pending):
+        raise OSError("the disk went away")
+    monkeypatch.setattr(desktop.coordinator, "approve_task", broken)
+    with pytest.raises(OSError):
+        desktop.approve(plan["id"], plan["token"])
+    shown = desktop.show(plan["id"])
+    assert shown["failed"] and not shown["approvable"]

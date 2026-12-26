@@ -129,9 +129,10 @@ def preview(outcome: Any) -> dict[str, Any]:
 def report(done: TaskReport) -> dict[str, Any]:
     """What actually happened, operation by operation."""
     undone = done.task_type.value in ("undo", "finish")
+    count = done.count(OpState.UNDONE if done.state is TaskState.UNDONE else OpState.DONE)
     return {"task": done.task_id, "state": done.state.value, "heading": _TASK_STATE.get(done.state, done.state.value),
             "ok": done.state in (TaskState.DONE, TaskState.UNDONE), "undoable": not undone and done.count(OpState.DONE) > 0,
-            "done": done.count(OpState.DONE), "undo_note": safe_text(done.undo_note),
+            "done": count, "undo_note": safe_text(done.undo_note),
             "both_exist": any(r.state is OpState.INTERRUPTED_BOTH_EXIST for r in done.results),
             "operations": [{**_operation(r.kind, r.source, r.destination),
                             "state": _STATE.get(r.state, r.state.value.replace("_", " ")),

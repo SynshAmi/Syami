@@ -105,3 +105,15 @@ def test_closing_finishes_a_running_change_and_starts_nothing_new(linked):
     session.hold.set()
     closing.join(5)
     assert session.ran == ["approved"]
+
+
+def test_the_page_hears_what_the_users_own_turn_is_doing_and_nothing_of_the_background():
+    from syami.application.session.events import Activity
+
+    session, sent = FakeSession(), []
+    bridge = Bridge(session, sent.append)  # type: ignore[arg-type]
+    session.coordinator.events.publish(Activity.FILE_OPERATION)
+    session.coordinator.events.publish(Activity.INDEXING, background=True)
+    session.coordinator.events.publish(Activity.IDLE)
+    bridge.close()
+    assert sent == [{"activity": "file_operation"}, {"activity": "idle"}]

@@ -266,7 +266,7 @@ class DocumentProcessingWorker:
                 # Superseded (G1.3): the newer state stands; nothing to count as a failure.
                 stats["rejected"] = stats.get("rejected", 0) + 1
 
-            except ProcessingStopped:  # Syami is closing: this document is back to pending, and so is the rest
+            except ProcessingStopped:  # closing, or a change is waiting: this document is due again, and so is the rest
                 stats["released"] = self.release_claimed(document_ids[position + 1:])
                 return stats
 
@@ -336,7 +336,7 @@ class DocumentProcessingWorker:
                     stats["completed"] += 1
             except AttemptRejected:
                 stats["rejected"] = stats.get("rejected", 0) + 1
-            except ProcessingStopped:  # Syami is closing: what is prepared is published, the rest goes back
+            except ProcessingStopped:  # closing, or a change is waiting: what is prepared is published, the rest goes back
                 give_back(document_ids[position + 1:])
                 _merge_flush(stats, publisher.flush("stop"))
                 return stats

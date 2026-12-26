@@ -7,7 +7,7 @@ import os
 import platform
 from typing import Any
 
-from syami.application.models.installer import components
+from syami.application.models.installer import components, missing_bytes
 from syami.application.session.coordinator import ModelsOutcome, ModelState, StatusOutcome, WorkspaceStart
 from syami.infrastructure.runtime.paths import resolve_home
 from syami.interface import render
@@ -68,15 +68,23 @@ _LANGUAGE = {"off": (OFF, "Turned off", "Type /llm on in the chat to turn it on.
 _TONES = {"ok": OK, "warn": ATTENTION, "error": PROBLEM, "muted": OFF}
 
 
-def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, str]]:
+_WITHOUT = {"language": "Optional. It lets you ask in your own words, and runs only on this computer.",
+            "visual": "Optional. It finds photos by what they show.",
+            "search": "Syami needs it to find files by what they mean."}
+_INSTALL = {"missing": ("Install model", ""), "incomplete": ("Finish installing", "Some of its files are missing."),
+            "damaged": ("Repair model", "Its files are damaged.")}
+
+
+def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, Any]]:
     """What search can do and the models it needs, one line each. How the language model is run (which build, on which
     processor) is in the report only."""
-    lines = [_line("Names, words and dates", OK, "Ready")]
+    lines: list[dict[str, Any]] = [_line("Names, words and dates", OK, "Ready")]
     for part in components(models.models):
-        state, note, style = render.component_words(part)
+        state, _, style = render.component_words(part)
         tone = _TONES[style]
-        state = "Ready" if part.state in ("installed", "shared") else state.capitalize()
-        note = note[:1].upper() + note[1:] + "." if note and part.state != "shared" else ""  # whose copy: in the report
+        state = "Ready" if part.state in ("installed", "shared") else state.capitalize()  # whose copy: in the report
+        label, note = _INSTALL.get("missing" if part.state == "found" else part.state, ("", ""))
+        note = note or (_WITHOUT[part.pack] if label else "")
         if part.pack == "search":
             if status.embedding is ModelState.LOADING:
                 tone, state = WORKING, "Getting ready"
@@ -88,7 +96,11 @@ def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, s
                 and status.llm.state.value in _LANGUAGE:
             tone, state, note = _LANGUAGE[status.llm.state.value]
             note = note or f"{status.llm.reason}. Search and commands work as usual."
-        lines.append(_line(render.COMPONENT_WORDS[part.pack], tone, state, note))
+        line = _line(render.COMPONENT_WORDS[part.pack], tone, state, note)
+        if label:  # the page shows a button; the command does the same
+            line["install"] = {"pack": part.pack, "label": label, "command": f"/models install {part.pack}",
+                               "size": render._size(missing_bytes(models.models, part.pack))}
+        lines.append(line)
     return lines
 
 

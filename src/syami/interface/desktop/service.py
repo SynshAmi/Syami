@@ -33,15 +33,17 @@ from typing import Any
 from syami.application import overview as files
 from syami.application import themes as grouping
 from syami.application import updates
+from syami.application.models.installer import components, missing_bytes
 from syami.application.overview import FileRef
 from syami.application.session.coordinator import (
-    CleanupOutcome, DuplicatesOutcome, ExclusionsOutcome, HistoryOutcome, Message, OpenOutcome, Quit,
+    CleanupOutcome, DuplicatesOutcome, ExclusionsOutcome, HistoryOutcome, InstallPreview, Message, ModelsInstalled, OpenOutcome, Quit,
     RemoveWorkspacePreview, ResultSet, SearchOutcome, SessionCoordinator, TaskPreviewOutcome, TaskQuestionOutcome,
     TaskReportOutcome, match_count)
 from syami.application.session.router import refers_back, route
+from syami.application.tasks.syntax import OtherCount, about_files
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
-from syami.interface import copy
+from syami.interface import copy, render
 from syami.interface.console import safe_text
 from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
@@ -70,10 +72,8 @@ _EXAMPLES = (("files modified this week", "files modified this month", "files mo
              ("PDFs in {folder}", "Word documents in {folder}", "presentations in {folder}"),
              ("images in {folder}", "spreadsheets in {folder}", "markdown files in {folder}"),
              ("files larger than 10 MB",))
-# "move this to ...": with files attached or selected, only those can be meant, one or many
-_THIS = re.compile(r"^((?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash)\s+)(?:it|(?:this|that)(?:\s+(?:file|one))?)"
-                   r"(?=[\s.!?]*$|\s+(?:to|as|into|in|inside|from|out|back|with)\b)", re.I)
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
+_MODELS = {"language": "language model", "visual": "picture model", "search": "search model"}
 
 
 class DesktopError(Exception):
@@ -147,6 +147,10 @@ class DesktopSession:
         self._release: updates.Release | None = None
         self._here = updates.installation()  # None in a development checkout: no updates there
         self._stop = threading.Event()
+        self._pack = ""  # the model "/models install" just asked about in the chat
+        self._model: dict[str, Any] = {}  # the model being installed and how far it is, or how that ended
+        self._model_stop = threading.Event()
+        self._model_thread: threading.Thread | None = None
         self.updating = False  # prepared: the update is finished once this process has ended
         self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
 
@@ -162,10 +166,15 @@ class DesktopSession:
         self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
             self._views.clear()
-        return {"settings": settings.load(), "overview": self.overview(), "status": self.status()}
+        saved = settings.load()
+        return {"settings": saved, "overview": self.overview(), "status": self.status(),
+                "offer": None if saved["model_asked"] else self._offer()}
 
     def close(self, timeout: float = 30.0) -> bool:
         self._stop.set()
+        if self._model_thread is not None and self._model_thread.is_alive():
+            self.install_model(do="stop")  # what is downloaded is kept
+            self._model_thread.join(5)
         return self.coordinator.shutdown(timeout)
 
     def leave(self, keep_indexing: bool = False) -> None:
@@ -230,6 +239,74 @@ class DesktopSession:
             return
         self.updating = True
         self._update = {"state": "ready", "version": release.version}  # the page closes its window now
+
+    # --- models -----------------------------------------------------------------------------------------------------
+
+    def _offer(self) -> dict[str, Any] | None:
+        """What the first start asks: the language model, when it is not installed."""
+        runtime = self.coordinator.llm
+        models = self._command("models").models
+        part = next((c for c in components(models) if c.pack == "language"), None)
+        if runtime is None or part is None or part.state not in ("missing", "found", "incomplete"):
+            return None
+        return {"pack": "language", "size": render._size(missing_bytes(models, "language")), "low": runtime.low_memory_machine()}
+
+    def install_model(self, pack: str = "language", do: str = "install") -> dict[str, Any]:
+        """`install` a model, or `stop` installing it. Returns at once: the work has its own thread, and `status` says
+        how far it is. The first start's question and Settings both come here."""
+        with self._lock:
+            working = self._model.get("state") == "working"
+            if do == "stop":
+                if working:
+                    self._model_stop.set()
+                    self.coordinator.cancel_current()
+            elif pack not in _MODELS:
+                raise DesktopError("Syami doesn't know that model.")
+            elif not working:
+                self._model_stop.clear()
+                self._model = {"state": "working", "pack": pack, "name": _MODELS[pack], "text": "Getting ready…", "share": None}
+                self._model_thread = threading.Thread(target=self._install_model, args=(pack,), name="desktop-model", daemon=True)
+                self._model_thread.start()
+            return self._model
+
+    def _install_model(self, pack: str) -> None:
+        got: set[str | int] = set()  # names and sizes of files that arrived: seen again, they are being checked
+
+        def say(state: str, text: str, share: float | None = None) -> None:
+            self._model = {"state": state, "pack": pack, "name": _MODELS[pack], "text": safe_text(text), "share": share}
+
+        def progress(done: int, total: int, name: str) -> None:
+            if self._model_stop.is_set():
+                self.coordinator.cancel_current()
+            if not name:
+                return say("working", "Checking that it works. This can take a minute.")
+            if ": trouble reaching" in name:
+                return say("working", "T" + name.split(": t", 1)[1])
+            what = "Checking the files" if name in got or total in got else "Getting the files"
+            if total and done >= total:
+                got.update((name, total))
+            say("working", f"{what}: {done / 1e6:,.0f} of {total / 1e6:,.0f} MB" if total else f"{what}…",
+                min(1.0, done / total) if total else None)
+        try:
+            say(*self._installed(pack, self.coordinator.install_pack(pack, progress)))
+        except Exception as error:  # whatever happens, it ends: nothing goes on saying "working"
+            logger.error("A model could not be installed (%s).", type(error).__name__)
+            say("failed", "Something went wrong. Details are in Syami's log. Search works as before.")
+
+    def _installed(self, pack: str, outcome: Any) -> tuple[str, str]:
+        """How an installation ended, and what the user is told."""
+        if not isinstance(outcome, ModelsInstalled):  # nothing was started
+            return "failed", str(outcome.data["reason"])
+        if outcome.cancelled:
+            return "stopped", "What was downloaded is kept, so it goes on from there next time."
+        if outcome.failed:
+            return "failed", " ".join(reason for _, reason in outcome.failed if reason != "Not started.")
+        if outcome.healthy is False:
+            return "failed", f"Its files are installed, but it could not start: {outcome.note}."
+        runtime = self.coordinator.llm if pack == "language" else None
+        if runtime is not None and not runtime.enabled():
+            return "done", "It is turned off on this computer. Type /llm on in the chat to turn it on."
+        return "done", "It is ready to use."
 
     def clear(self) -> dict[str, Any]:
         """A new conversation. Everything still waiting for an answer is withdrawn, never answered; tabs that held only
@@ -298,7 +375,7 @@ class DesktopSession:
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
                 "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
                 "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
-                "indexing": self.coordinator.closing_state() == "indexing", "update": self._update,
+                "indexing": self.coordinator.closing_state() == "indexing", "update": self._update, "model": self._model,
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
 
     def settings(self, changes: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -561,9 +638,9 @@ class DesktopSession:
             raise DesktopError("That attachment is no longer available. Attach the files again.")
         return made
 
-    def _bind(self, sets: Sequence[FileSet], how: str) -> _Bound:
-        """The union of these sets, each file once, as what "these" means. A file that is not the one the user
-        pointed at any more stops the message: it is never dropped or swapped silently."""
+    def _still_there(self, sets: Sequence[FileSet]) -> dict[int, FileRef]:
+        """The files of these sets, each once. A file that is not the one the user pointed at any more stops the
+        message: it is never dropped or swapped silently."""
         wanted = {f.document_id: f for made in sets for f in made.files}
         now = files.file_refs(self._db, wanted)
         changed = [f for i, f in wanted.items() if i not in now or now[i].file_id != f.file_id]
@@ -571,6 +648,11 @@ class DesktopSession:
             names = ", ".join(os.path.basename(f.path) for f in changed[:3]) + (" and others" if len(changed) > 3 else "")
             raise DesktopError(f"{names} changed or went away since you picked {'it' if len(changed) == 1 else 'them'}. "
                                "Nothing was done. Attach the files again.")
+        return wanted
+
+    def _bind(self, sets: Sequence[FileSet], how: str) -> _Bound:
+        """The union of these sets as what "these" means."""
+        wanted = self._still_there(sets)
         label = sets[0].label if len(sets) == 1 else f"{len(wanted)} attached files"
         made = self.coordinator.fixed_set(label, tuple(wanted))
         if isinstance(made, Message):
@@ -666,22 +748,31 @@ class DesktopSession:
     def _continue(self, text: str) -> dict[str, Any]:
         """A reply to a question about a change: about the same files as the change, whatever was opened since."""
         bound, self._question, self._asking = self._question, None, False
-        if bound is not None and bound.sets:
-            bound = self._bind(bound.sets, bound.how)  # checked again, and "these" once more
-        elif bound is not None:
-            self.coordinator.focus(bound.result_set)
-        return self._send(text, bound)
+        if bound is not None:
+            self._still_there(bound.sets)
+            self.coordinator.focus(bound.result_set)  # "these" once more, under the handle the question names
+        return self._send(text, bound, answering=True)
 
-    def _send(self, text: str, bound: _Bound | None, tab: View | None = None, lists: Sequence[str] = ()) -> dict[str, Any]:
+    def _send(self, text: str, bound: _Bound | None, tab: View | None = None, lists: Sequence[str] = (),
+              answering: bool = False) -> dict[str, Any]:
         on_screen = tab is not None and tab.pending is not None
         if self.coordinator.pending_confirmation() == "task" and not on_screen:
             self._drop_confirmation()  # "copy them instead" is about the preview on screen, never one behind it
         before = self.coordinator.last_handle_number
-        if bound is not None and bound.sets:
-            text = _THIS.sub(r"\1these", text)
+        if bound is not None and bound.sets and not answering:
+            names = tuple(os.path.basename(r.document.path) if r.document is not None else "" for r in bound.result_set.items)
+            try:
+                text = about_files(text, bound.result_set.handle, names)
+            except OtherCount as other:
+                raise DesktopError(f"You {bound.how} {len(names)} file{'' if len(names) == 1 else 's'}, not {other}. Say which "
+                                   "ones by name, or point only at those. Nothing has changed.") from other
         request = self.coordinator.route(text)
         if request is None:
             raise DesktopError("Type a question or an instruction.")
+        if request.kind is RequestKind.APPROVE and self.coordinator.pending_confirmation() == "install":
+            self._drop_confirmation()
+            self.install_model(self._pack)  # as its button does: the chat stays free meanwhile
+            return _reply("I'm installing it now. You can go on using me; Settings shows how far it is.")
         outcome = self._handle(request)
         if not self._checked(outcome, text, bound, tab, before):
             self._drop_confirmation()
@@ -690,17 +781,29 @@ class DesktopSession:
                               f"{'attached' if bound.how == 'attached' else 'selected'}. Say \"these\" to use them, or "
                               "remove them and ask again. Nothing has changed.", True)
             return self._ask_which(text, tab, self._lists(lists))
-        reply = self._reply_to(outcome, bound)
-        if bound is not None and bound.sets:
+        used = bound if bound is None or self._about(outcome, bound) else None
+        reply = self._reply_to(outcome, used)
+        if bound is not None and used is None:  # the user's own words win, and the reply says so
+            reply["text"] = f"You named other files, so this is not about the ones you {bound.how}. {reply['text']}"
+        if used is not None and used.sets:
+            bound = used
             reply["used"] = {"how": bound.how, "sets": [self._set_data(s) for s in bound.sets],
                              "count": len(bound.result_set.items)}
         return reply
 
+    @staticmethod
+    def _about(outcome: Any, bound: _Bound) -> bool:
+        """Whether a preview acts on files the user pointed at; anything but a preview counts as about them."""
+        selection = outcome.pending.spec.selection if isinstance(outcome, TaskPreviewOutcome) else None
+        if selection is None or not bound.sets:
+            return True
+        pointed = {os.path.normcase(r.document.path) for r in bound.result_set.items if r.document is not None}
+        return any(os.path.normcase(item.path) in pointed for item in selection.items)
+
     def _drop_confirmation(self) -> None:
         self._handle(Request(RequestKind.REJECT, Source.COMMAND, "no"))
 
-    @staticmethod
-    def _checked(outcome: Any, text: str, bound: _Bound | None, tab: View | None, before: int) -> bool:
+    def _checked(self, outcome: Any, text: str, bound: _Bound | None, tab: View | None, before: int) -> bool:
         """Whether a preview's files are the ones the user pointed at. Paths named in the words are the user's own; a
         result set must be this message's, named in it ("R2"), the one of the preview on screen (a correction to it),
         or, with nothing attached or selected, a complete list just made from the words themselves."""
@@ -714,8 +817,8 @@ class DesktopSession:
             return True
         if bound is not None and handle == bound.result_set.handle:
             return True
-        if bound is not None and bound.sets:
-            return False
+        if bound is not None and bound.sets:  # "all PDFs in Inbox" names its files and their place itself
+            return selection.handle_kind == "complete" and int(handle[1:]) > before and self.coordinator.says_where(text)
         if tab is not None and tab.pending is not None:
             shown = tab.pending.spec.selection
             if shown is not None and shown.handle == handle:
@@ -757,6 +860,8 @@ class DesktopSession:
             return _reply(HELP)
         if isinstance(outcome, Message) and outcome.code == "clear":
             return {**_reply(""), "cleared": self.clear()}
+        if isinstance(outcome, InstallPreview):
+            self._pack = outcome.plan.pack
         reply = _reply(present.words(outcome), bool(getattr(outcome, "error", False)))
         if self.coordinator.pending_confirmation() is not None:
             reply["choices"] = ["yes", "no"]
@@ -798,7 +903,23 @@ class DesktopSession:
         done, total = data["done"], len(data["operations"])
         text = f"{data['heading']}: {done:,} of {total:,} steps." if done != total else \
             f"{data['heading']}. {done:,} step{'' if done == 1 else 's'}."
-        return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True}
+        return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True, "updated": self._reports_now(view)}
+
+    def _reports_now(self, latest: View) -> list[dict[str, Any]]:
+        """The tabs of earlier changes that this one, an undo, altered: each says how its change stands now."""
+        with self._lock:
+            earlier = [v for v in self._views.values() if v.kind == "report" and v is not latest]
+        updated = []
+        for view in earlier:
+            now = self.coordinator.tasks.report(view.data["task"])
+            if now is None:
+                continue
+            data = {**present.report(now), "using": view.data["using"], "undo_note": view.data["undo_note"]}
+            if (data["state"], data["done"]) != (view.data["state"], view.data["done"]):
+                was = view.data["heading"]
+                view.title, view.data = data["heading"] + view.title.removeprefix(was), data
+                updated.append(self.show(view.id))
+        return updated
 
     def _yes_or_no(self, text: str, tab: View | None) -> dict[str, Any] | None:
         """A typed yes or no is about the preview on screen, and only that one."""

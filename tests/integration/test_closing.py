@@ -376,3 +376,44 @@ def test_closing_a_second_window_leaves_the_first_ones_work_running(world):
     text, _ = closed(first)
     assert "Indexing goes on in the background" in text
     finished(world.db, 60)
+
+
+def test_an_approved_change_does_not_wait_for_a_file_that_takes_minutes_to_read(world, tmp_path, monkeypatch):
+    """Real lane, scheduler and extraction process: the file being read is put down, the change and its undo run at
+    once, and the file is due again without an attempt used."""
+    from syami.application.documents import activity
+    from syami.application.tasks.service import TaskService
+    from syami.infrastructure.documents import isolation
+    from syami.interface.desktop.service import DesktopSession
+    from tests.task_env import make_env
+
+    original = isolation.IsolatedExtractor
+    monkeypatch.setattr(isolation, "IsolatedExtractor",
+                        lambda *a, **k: original(40, target="tests.extraction_targets:behave"))
+    world.fill(2)
+    session = SessionCoordinator(world.db, embedder=BagOfWordsEmbedder(), tasks=TaskService(world.db, make_env(tmp_path)))
+    session.start()
+    try:
+        deadline = time.monotonic() + 40
+        while rows(world.db) != [("completed", 0)] * 2:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        (world.folder / "hang.txt").write_text("x", encoding="utf-8")
+        session.lane.trigger()
+        while (now := activity.current()) is None or "hang.txt" not in str(now):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        desktop = DesktopSession(session)
+        desktop._started = True  # the session above is the running one
+        view = desktop.folder(str(world.folder))
+        made = desktop.attach(view["id"], [r["id"] for r in view["rows"] if r["name"] == "note0.txt"])
+        plan = desktop.ask("rename to first", attached=[made["id"]], active=view["id"])["open"]
+        began = time.monotonic()
+        done = desktop.approve(plan["id"], plan["token"])
+        assert done["open"]["ok"] and (world.folder / "first.txt").exists()
+        back = desktop.undo(done["open"]["task"])["open"]
+        assert desktop.approve(back["id"], back["token"])["open"]["ok"] and (world.folder / "note0.txt").exists()
+        assert time.monotonic() - began < 15
+        assert dict(rows(world.db, "SELECT filename, attempt_count FROM documents WHERE deleted_at IS NULL"))["hang.txt"] == 0
+    finally:
+        assert session.shutdown(20)

@@ -30,7 +30,7 @@ from syami.application.tasks.planning import TaskEnvironment, build_preview, def
 from syami.application.tasks.recovery import recover
 from syami.application.tasks.undo import build_undo_preview
 from syami.infrastructure.runtime.owner_lock import FileLock
-from syami.domain.tasks import HistoryEntry, Preview, RecoveryReport, TaskReport, TaskSpec, TaskType
+from syami.domain.tasks import HistoryEntry, OperationResult, Preview, RecoveryReport, TaskReport, TaskSpec, TaskType
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,15 @@ class TaskService:
         return Executor(self.journal, self.env).run(pending.preview)
 
     # --- history -------------------------------------------------------------------------------------
+
+    def report(self, task_id: int) -> TaskReport | None:
+        """How an earlier task stands now, from the journal: a later undo changes it. None when it is not kept."""
+        task = self.journal.task(task_id)
+        if task is None:
+            return None
+        return TaskReport(task_id, task.task_type, task.state, tuple(
+            OperationResult(op.seq, op.kind, op.source, op.destination, op.state, op.detail)
+            for op in self.journal.operations(task_id)))
 
     def history(self, limit: int = 20) -> list[HistoryEntry]:
         return self.journal.history(limit)

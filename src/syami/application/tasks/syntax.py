@@ -166,6 +166,12 @@ def _safe_name(name: str) -> bool:
     return bool(name) and not re.search(r"[\\/:*?\"<>|]", name) and name not in (".", "..")
 
 
+def folder_name(words: str) -> str:
+    """The name in "folder AP", "a folder AP", 'the folder "AP"': the word before it says what AP is. Else `words`."""
+    match = re.match(r"^(?:(?:an?|the)\s+)?(?:folder|directory)\s+(?P<name>\S.*)$", words, re.I)
+    return _unquote(match.group("name")).strip() if match is not None else words
+
+
 def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
     """The folder `phrase` means in the active workspace, a question when that is unclear, or None (not a
     workspace phrase: the usual rules apply)."""
@@ -194,9 +200,11 @@ def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
         return base if isinstance(base, TaskParseError) else os.path.join(base, name)
     bare = re.sub(r"^(?:the|my)\s+", "", text, flags=re.I)
     bare = re.sub(r"\s+folder$", "", bare, flags=re.I).strip()
-    if bare.lower() in KNOWN or not _safe_name(bare) or re.match(r"^[A-Za-z]:", text):
+    if bare.lower() in KNOWN or not _safe_name(folder_name(bare)) or re.match(r"^[A-Za-z]:", text):
         return None  # a known folder (your real Downloads ...) or a path: the usual rules
     matches = places.folders_named(bare)
+    if not matches and (named := folder_name(bare)) != bare:  # unless a folder really is called "folder AP"
+        bare, matches = named, places.folders_named(named)
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
@@ -647,3 +655,125 @@ def _parse_organise(body: str, places: Places | None = None) -> ParsedTask | Tas
     if isinstance(items, TaskParseError):
         return replace(items, message=f"{items.message} Form: {USAGE[TaskType.BATCH_RENAME]}.")
     return ParsedTask(TaskType.BATCH_RENAME, items[0], items[1], rename_rule=rule)
+
+
+# --- instructions about files already pointed at ----------------------------------------------------------------------
+
+_POINTING = frozenset("over across it them this that these those the my all both each every of attached selected picked chosen "
+                      "everything".split())
+_FILE_WORDS = frozenset("file files document documents doc docs item items one ones attachment attachments".split())
+_HOW_MANY = re.compile(r"\b(?:these|those|all)\s+(?P<a>\d+|two|three|four|five|six|seven|eight|nine|ten)\b"
+                       r"|\b(?P<b>\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:attached\s+|selected\s+)?"
+                       r"(?:files|documents|docs|items|attachments)\b", re.I)
+_PLACE_WORD = re.compile(r"(?:^|\s)(?P<prep>to|into|in|inside|under)\s+(?=\S)", re.I)
+_NAME_WORD = re.compile(r"(?:^|\s)(?:to|as)\s+(?=\S)", re.I)
+_RENAME_HOW = re.compile(r"^(?:by|with|using|consistently|properly|nicely|neatly|uniformly|in\s+(?:a|one)\s)", re.I)
+_LIKE_A_NAME = re.compile(r"""^(?:"[^"]+"|'[^']+'|(?=\S*[A-Z0-9_.-])[^\W_][\w.()&+-]*)$""")
+
+
+class OtherCount(Exception):
+    """The instruction names a number of files ("these 2 files") other than the number pointed at."""
+
+
+def _picked(phrase: str, names: tuple[str, ...], by_name: bool = True) -> tuple[int, ...] | None:
+    """The positions in `names` that the words for the files mean ("it", "both files", "the attached pdf", nothing at
+    all), or None when they name something else."""
+    phrase = phrase.strip()
+    everything = tuple(range(1, len(names) + 1))
+    exact = tuple(n for n, name in enumerate(names, 1) if name.casefold() == _unquote(phrase).casefold())
+    if len(exact) == 1 and by_name:
+        return exact
+    if count := _HOW_MANY.search(phrase):
+        word = (count.group("a") or count.group("b")).lower()
+        said = int(word) if word.isdigit() else "two three four five six seven eight nine ten".split().index(word) + 2
+        phrase = phrase.replace(count.group("a") or count.group("b"), " ")
+    words = phrase.lower().replace(",", " ").split()
+    left = [w for w in words if w not in _POINTING and w not in _FILE_WORDS]
+    found: tuple[int, ...] | None = everything if not left else None
+    if len(left) == 1 and words[0] not in ("all", "every", "each"):  # "all pdfs" may be every PDF there is
+        from syami.application.search.planning.vocabulary import type_family
+
+        family = type_family(left[0]) or frozenset()
+        found = tuple(n for n, name in enumerate(names, 1) if os.path.splitext(name)[1].lower() in family) or None
+    if found is None and by_name and words and words[0] in ("the", "this", "that", "my", "attached", "selected"):
+        named = tuple(n for n, name in enumerate(names, 1)
+                      if set(left) <= set(re.findall(r"[^\W_]+", name.casefold())))  # "the budget report"
+        found = named if len(named) == 1 else None
+    if found is not None and count and said != len(found):
+        raise OtherCount(said)
+    return found
+
+
+def about_files(text: str, handle: str, names: tuple[str, ...]) -> str:
+    """`text` with the files the user pointed at (attached, or selected in a list) written in as its object, wherever it
+    leaves the object out or only points at it: "rename to Report", "move the attached pdf to Archive", "add prefix old_".
+    `handle` lists those files, called `names`, in order. Words that name other files stay as they are: they win. Only
+    the words change; the parser, the preview and the yes are the same as for a typed reference."""
+    body = task_body(re.sub(r"[`\u201c]([^`\u201c\u201d\"]+)[`\u201d]", r'"\1"', text))
+
+    def files(phrase: str, by_name: bool = True) -> str | None:
+        picked = _picked(phrase, names, by_name)
+        if picked is None:
+            return None
+        if len(picked) == len(names) > 1:
+            return "these"
+        return f"{handle}.{picked[0]}" if len(picked) == 1 else f"{', '.join(map(str, picked))} from {handle}"
+
+    def renamed(phrase: str) -> str | None:
+        """"it Report", "the pdf \"New name\"": the longest words that only point at files, then the new name. Not
+        "the files that mention raft", which describes files."""
+        if re.search(r"\s(?:that|which|about|where|containing|mentioning)\s", _QUOTED.sub("", phrase), re.I):
+            return None
+        for cut in reversed([m.start() for m in re.finditer(r"\s+(?=\S)", phrase)]):
+            name = phrase[cut:].strip()
+            if not _RENAME_HOW.match(name) and (these := files(phrase[:cut], by_name=False)) is not None:
+                return f"rename {these} to {name}"
+        return None
+
+    def filled(form: str, phrase: str | None) -> str:
+        these = files(phrase or "")
+        return text if these is None else form.format(these)
+
+    if match := re.match(r"^(?:change|set|update)\s+(?:(?:its|their)\s+|(?P<of>\S.*?)(?:'s)?\s+)??(?:(?:file|new)\s*)?name\s+(?:to|as)\s+"
+                         r"(?P<name>\S.*)$", body, re.I):
+        return filled(f"rename {{}} to {match.group('name')}", match.group("of"))
+    if match := re.match(r"^(?:open|show|reveal)(?P<items>(?:\s+.+?)?)(?P<where>\s+in\s+(?:the\s+)?(?:file\s+)?explorer)?$",
+                         body, re.I):
+        shown = match.group("where")
+        return filled(f"open {{}}{shown or ''}", match.group("items")) if shown or re.match("open", body, re.I) else text
+    if match := re.match(r"^(?:name|call)\s+(?P<rest>\S.*)$", body, re.I):
+        return renamed(re.sub(r"\s+as\s+", " ", match.group("rest"), count=1, flags=re.I)) or text
+    if match := re.match(rf"^add\s+(?:an?\s+|the\s+)?(?P<what>(?:prefix|suffix)(?:\s+(?!to\b){_TEXT})?|(?:modified\s+)?dates?)"
+                         r"(?:\s+to\s+(?P<items>.+))?$", body, re.I):
+        what = match.group("what")
+        without = what.lower() in ("prefix", "suffix")  # its text is asked for
+        return filled(f"rename {{}} by {what}" if without else f"add {what} to {{}}", match.group("items"))
+    if match := re.match(rf"^(?P<what>prefix|suffix)(?:\s+(?P<items>.+?))??\s+with\s+(?P<text>{_TEXT})$", body, re.I):
+        return filled(f"{match.group('what')} {{}} with {match.group('text')}", match.group("items"))
+    if match := re.match(rf"^(?P<what>replace\s+{_TEXT}\s+with\s+{_TEXT})(?:\s+in\s+(?P<items>.+))?$", body, re.I):
+        return filled(f"{match.group('what')} in {{}}", match.group("items"))
+    if match := re.match(r"^number(?:\s+(?P<items>.+?))??(?P<name>\s+as\s+.+)?$", body, re.I):
+        return filled(f"number {{}}{match.group('name') or ''}", match.group("items"))
+    if match := re.match(r"^(?P<verb>sort|organi[sz]e|arrange|group)(?:\s+(?P<items>.+?))??(?P<how>\s+by\s+.+)?$", body, re.I):
+        return filled(f"{match.group('verb')} {{}}{match.group('how') or ''}", match.group("items"))
+    match = re.match(r"^(?P<verb>\w+)(?:\s+(?P<rest>.*))?$", body, re.S)
+    kind = _VERBS.get(match.group("verb").lower()) if match is not None else None
+    if match is None or kind is None:
+        return text
+    verb, rest = match.group("verb"), (match.group("rest") or "").strip()
+    if kind is TaskType.RECYCLE:
+        return filled(f"{verb} {{}}", _RECYCLE_TAIL.sub("", " " + rest))
+    if kind is TaskType.RENAME:
+        if at := _NAME_WORD.search(rest):
+            return filled(f"rename {{}} to {rest[at.end():]}", rest[:at.start()])
+        if _RENAME_HOW.match(rest):
+            return filled(f"rename {{}} {rest}", "")
+        if (these := files(rest)) is not None:
+            return f"rename {these}"
+        return renamed(rest) or (f"rename {handle}.1 to {rest}" if len(names) == 1 and _LIKE_A_NAME.match(rest) else text)
+    at = _PLACE_WORD.search(rest)
+    if at is None:
+        return filled(f"{verb} {{}}", rest)
+    if at.group("prep").lower() not in ("to", "into") and re.search(r"\s(?:to|into)\s", _QUOTED.sub("", rest[at.end():])):
+        return text  # "the pdf in Inbox to Archive": it says where its files are
+    return filled(f"{verb} {{}} {rest[at.start():].strip()}", rest[:at.start()])
