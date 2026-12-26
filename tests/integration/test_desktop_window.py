@@ -726,7 +726,7 @@ def test_nothing_says_working_once_a_change_its_undo_or_a_failure_is_over(app, m
 
 # --- the language model -------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("button,installs", [("Install model", 1), ("Skip for now", 0)])
+@pytest.mark.parametrize("button,installs", [("Install model", 1), ("Skip for now", 0), ("Escape", 0)])
 def test_the_first_start_asks_once_about_the_language_model(tmp_path, syami_home, monkeypatch, button, installs):
     started = []
 
@@ -735,13 +735,19 @@ def test_the_first_start_asks_once_about_the_language_model(tmp_path, syami_home
         self._model = {"state": "working", "pack": pack, "name": "language model", "text": "Getting the files: 5 of 10 MB", "share": .5}
         return self._model
     monkeypatch.setattr(DesktopSession, "install_model", install)
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "no ollama"))  # a copy there would be used, not downloaded
     app = App(tmp_path, syami_home, asked=False)
     try:
         app.until("!!document.querySelector('#ask[open]')")
         said = app.js("$('ask').textContent")
         assert "Install the language model?" in said and "later in Settings" in said and "GB" in said
-        app.js("[...document.querySelectorAll('#ask button')].find(b => b.textContent === '%s').click()" % button)
-        app.until("!$('ask') && S.settings.model_asked")
+        if button == "Escape":
+            for kind in ("keyDown", "keyUp"):
+                app.window.call("Input.dispatchKeyEvent", {"type": kind, "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+        else:  # Edge tells a covered or locked window nothing about a closed dialog: the answer must be kept without that
+            app.js("document.addEventListener('close', e => e.stopImmediatePropagation(), true)")
+            app.js("[...document.querySelectorAll('#ask button')].find(b => b.textContent === '%s').click()" % button)
+        app.until("!document.querySelector('#ask[open]') && S.settings.model_asked")
         end = time.monotonic() + 5
         while not settings.load()["model_asked"] and time.monotonic() < end:
             time.sleep(0.02)

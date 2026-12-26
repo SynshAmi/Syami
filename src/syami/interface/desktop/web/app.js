@@ -381,11 +381,12 @@ function getModel(el) {
 const modelWay = way => { const el = h("div", { class: "get", "data-pack": way.pack }); el.way = way; getModel(el); return el; };
 /* The first start, while the language model is missing. Answered once, either way; Settings has the same button. */
 function offerModel(o) {
+  const answered = () => S.settings.model_asked || setting({ model_asked: true });
   const box = askBox("Install the language model?", "It lets you ask in your own words, and it runs only on this computer. It is optional: Syami works without it. About " + o.size + " to download."
       + (o.low ? " With 8 GB of memory or less it is slow, so it stays off until you turn it on." : ""),
-    then => [h("p", null, "You can also install it later in Settings."), h("div", { class: "row" }, h("button", { class: "go", type: "button", autofocus: true, onclick: then(() => install(o.pack)) }, "Install model"),
-      h("button", { class: "bt", type: "button", onclick: then() }, "Skip for now"))]);
-  box.addEventListener("close", () => setting({ model_asked: true }));  // Escape is "not now" too
+    then => [h("p", null, "You can also install it later in Settings."), h("div", { class: "row" }, h("button", { class: "go", type: "button", autofocus: true, onclick: then(() => { answered(); return install(o.pack); }) }, "Install model"),
+      h("button", { class: "bt", type: "button", onclick: then(answered) }, "Skip for now"))]);
+  box.addEventListener("close", answered);  // Escape skips too; the buttons don't wait for this event: a window that is covered doesn't get it
 }
 /* A newer version: said once in a corner and never in the way. "Later" is until Syami is opened again. */
 function drawUpdate() {
