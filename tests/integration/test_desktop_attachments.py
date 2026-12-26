@@ -136,6 +136,12 @@ def test_a_number_of_files_that_is_not_the_attached_number_is_not_guessed(chat):
 def test_one_file_of_a_kind_is_not_guessed_when_two_are_attached(chat, env):
     refused = chat("delete the text file", RAFT, "other.txt")
     assert refused["text"].startswith("You attached 2 files, not 1") and "open" not in refused
+    for words in ("delete one of these", "delete the file", "delete one of the pdfs"):
+        assert "open" not in chat(words, RAFT, PDF), words
+    env.write("Notes/page.pdf", b"%PDF-1.4 page")
+    env.index()
+    for words in ("move the pdfs to Archive", "move both pdf to Archive", "move these pdf to Archive"):
+        assert set(steps(chat(words, PDF, "page.pdf"), env)) == {PDF, "page.pdf"}, words
 
 
 # --- the user's own words win ------------------------------------------------------------------------------------------

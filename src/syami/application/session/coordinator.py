@@ -2309,6 +2309,11 @@ class SessionCoordinator:
             reason = (f"All {there} of them are already there" if there else
                       f"No files match \"{scoped.words}\" in your workspace")
             return Message("task_help", {"message": f"{reason}, so there is nothing to {verb}."})
+        if scoped.one and len(inside) > 1:
+            names = [f'"{os.path.basename(result_set.items[n - 1].document.path)}"' for n in inside[:6]]
+            more = f" and {len(inside) - 6} more" if len(inside) > 6 else ""
+            return Message("task_help", {"message": f"{len(inside)} files match \"{scoped.words}\": {', '.join(names)}{more}. "
+                                                    "Say which one by its name, or say \"all\" for every one."})
         whole = len(inside) == len(result_set.items)
         phrase = SelectionPhrase(result_set.handle, all_items=True) if whole else \
             SelectionPhrase(result_set.handle, numbers=tuple(inside))

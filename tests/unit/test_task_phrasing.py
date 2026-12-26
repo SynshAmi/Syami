@@ -235,13 +235,71 @@ def test_a_file_named_with_its_folder_is_that_file(places):
 def test_one_file_of_a_kind_is_never_every_one(places):
     for text in ("move the text file to Archive", "move my photo to Archive", "move the pdf to Archive"):
         assert parse_scoped(text, places) is None and isinstance(parse_task(text, places), TaskParseError), text
-    assert isinstance(parse_scoped("move the text files to Archive", places), ScopedTask)
+    for text in ("move the text files to Archive", "copy the spreadsheets to Archive", "move my photos to Archive",
+                 "move the pdfs to Archive", "move videos to Archive", "move my music to Archive"):
+        assert isinstance(parse_scoped(text, places), ScopedTask), text
 
 
 def test_a_folder_inside_one_that_is_not_there_is_asked_about(places):
     error = parse_task("move these to a new folder called Notes inside University", places)
     assert isinstance(error, TaskParseError) and "University" in str(error)
     assert parse_task("move these to a new folder called Work in Progress", places).destination.endswith("Work in Progress")
+
+
+@pytest.mark.parametrize("text", ["delete plan.txt in Projects and Archive", "copy plan.txt in Projects and Archive to Inbox",
+                                  "delete plan.txt in Projects, Archive", "delete notes.txt and plan.txt in Archive"])
+def test_a_place_shared_by_names_or_shared_out_is_never_a_whole_folder(text, places):
+    for folder in ("Archive", "Projects"):
+        with open(inside(places, folder, "plan.txt"), "w") as file:
+            file.write("x")
+    with open(inside(places, "Inbox", "notes.txt"), "w") as file:
+        file.write("x")
+    assert not isinstance(parse_task(text, places), ParsedTask)
+    scoped = parse_scoped(text, places)
+    assert not isinstance(scoped, ScopedTask) or scoped.criteria.startswith("notes.txt and plan.txt in:")  # then refused: no list
+    each = parse_task("delete notes.txt in Inbox and plan.txt in Archive", places)
+    assert each.paths == (inside(places, "Inbox", "notes.txt"), inside(places, "Archive", "plan.txt"))
+
+
+@pytest.mark.parametrize("text", [
+    "i want that pdf in which raft is explained", "i need that document I sent to my teacher", "i need this document in English",
+    "i need that letter I wrote to the bank", "I'd like that photo of us in Goa", "i want it in pdf format", "i need it to be a pdf",
+    "i want this year's results in physics", "transfer all funds to savings account letter", "shift 2 roster in march",
+    "transfer this semester credits to university form", "shift all day in hospital roster", "relocate all staff to new office memo"])
+def test_wanting_a_described_file_is_a_search(text):
+    assert route(text).kind is RequestKind.SEARCH
+
+
+def test_shifting_and_wanting_what_is_on_the_screen_moves_it(places):
+    for text in ("shift 2 and 5 to Archive", "transfer these files to Archive", "I want them in Archive", "I need these files into Archive", "shift all the pdfs to Archive"):
+        task = parse_scoped(text, places) or parse_task(text, places)
+        assert task.task_type is TaskType.MOVE and task.destination == inside(places, "Archive"), text
+    for text in ("relocate it to Archive", "I want this in the Archive folder"):  # the session says which file "it" is
+        assert route(text).kind is RequestKind.TASK, text
+
+
+def test_one_file_of_a_kind_in_a_folder_is_not_all_of_them(places):
+    for text in ("delete the photo in Inbox", "move the pdf in Inbox to Archive", "delete the pdf everywhere"):
+        assert parse_scoped(text, places).one, text
+    for text in ("delete the photos in Inbox", "delete all pdf in Inbox", "delete the empty files in Inbox"):
+        assert not parse_scoped(text, places).one, text
+
+
+def test_a_file_is_never_the_folder_of_that_name(places):
+    os.mkdir(inside(places, "Java"))
+    assert not isinstance(parse_task("move the java file to Archive", places), ParsedTask)
+    assert parse_task("move the java folder to Archive", places).paths == (inside(places, "Java"),)
+
+
+def test_a_path_that_holds_the_word_to_is_renamed_whole(places):
+    path = inside(places, "Trip to Goa", "a.txt")
+    task = parse_task(f'rename "{path}" to B', places)
+    assert task.paths == (path,) and task.destination == "B"
+
+
+def test_a_slash_in_a_new_name_is_no_path(places):
+    assert not isinstance(parse_task("create a folder called AC/DC", places), ParsedTask)
+    assert parse_task("create folder Projects/Notes", places).new_paths == (inside(places, "Projects", "Notes"),)
 
 
 def test_please_in_a_name_stays(places):
@@ -264,7 +322,8 @@ def test_a_path_in_a_named_place_keeps_both(places):
 
 @pytest.mark.parametrize("reply, answers", [("Archive", True), ("to the archive folder", True), ("2", True),
                                             ("put them in Projects", True), ("delete old.txt in Archive", False),
-                                            ("no, copy them to Archive", False), ("find raft in Archive", False)])
+                                            ("no, copy them to Archive", False), ("no, the Archive one", True),
+                                            ("delete the one in Archive", False), ("find raft in Archive", False)])
 def test_a_new_instruction_is_no_answer_because_it_names_the_folder(reply, answers, places):
     text = "move these to Archive or Projects"
     question = unsettled(text, parse_task(text, places), places.roots)

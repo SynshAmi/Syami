@@ -101,6 +101,8 @@ _DEST_CALLED = re.compile(r"\s(?:(?:to|into)\s+|(?:in|inside|under)\s+(?=an?\s|n
 _WORKSPACE_WORDS = re.compile(r"^(?:right\s+)?(?:here|this\s+folder|the\s+current\s+folder|"
                               r"(?:the\s+|my\s+|this\s+|our\s+)?(?:current\s+|active\s+)?workspace(?:'s)?(?:\s+folder)?)$",
                               re.I)
+_POINT = (r"(?:(?:all|both|each)\s+of\s+)?(?:these|those|them|this|that|it)"  # files on the screen, and nothing described
+          r"(?:\s+(?:files?|documents?|items?|ones?|pdfs?|photos?|images?|notes?))?")
 _CHANGE_NAME = re.compile(r"^change\s+(?:the\s+)?name\s+of\s+(?=\S)", re.I)
 # Other words for an operation, rewritten to its own verb before any parsing (D-136): a closed list of verbs and verb
 # frames, never whole requests. Everything after the verb is parsed and checked as usual.
@@ -115,12 +117,13 @@ _SAME_AS = (
                 re.I), "delete "),
     (re.compile(r"^throw\s+(?P<items>\S.*?)\s+(?:away|out)$", re.I), r"delete \g<items>"),
     # "shift the notes to Archive"; "transfer certificate pdf" says no place and stays a search
-    (re.compile(r"^(?:shift|transfer|relocate|store)\s+(?=(?:these|those|them|this|that|it|all|every|r?\d"
-                r"|(?:the\s+|my\s+)(?:\S+\s+){0,2}(?:files?|documents?|pdfs?|notes?|photos?|images?))\b.*\s(?:to|into|in|inside|under)\s)",
-                re.I), "move "),
+    (re.compile(rf"^(?:shift|transfer|relocate|store)\s+(?=(?:{_POINT}|r?\d+(?:(?:[\s,.-]|and|to)+r?\d+)*"
+                r"|(?:all|every|the|my)\s+(?:\S+\s+){0,2}(?:files?|documents?|pdfs?|notes?|photos?|pictures?|images?|videos?|slides"
+                r"|spreadsheets?|presentations?|ones?|results))\s+(?:to|into|in|inside|under)\s)", re.I), "move "),
     # "I want these in Archive"; "I want all text files in Archive" asks to see them, so only "into" moves those
-    (re.compile(r"^(?:i\s+(?:want|need|would\s+like)|i'd\s+like)\s+(?=(?:(?:all\s+of\s+)?(?:these|those|them|this|that|it)\b.*"
-                r"\s(?:to|into|in|inside|under)|(?:all|every)\b.*\s(?:into|in\s+an?\s+(?:new\s+)?folder))\s)", re.I), "move "),
+    (re.compile(r"^(?:i\s+(?:want|need|would\s+like)|i'd\s+like)\s+(?="
+                rf"(?:{_POINT}\s+(?:into|(?:in|inside|under)(?=\s.*\bfolder\b))|(?:all\s+of\s+|both\s+of\s+)?(?:these|those|them)"
+                r"(?:\s+files)?\s+(?:in|inside|under)|(?:all|every)\b.*\s(?:into|in\s+an?\s+(?:new\s+)?folder))\s)", re.I), "move "),
     (re.compile(r"^(?:(?:add|i\s+(?:want|need))\s+(?=(?:an?\s+)?(?:new\s+)?folder\s+(?:called|named)\b)"
                 r"|(?=new\s+folder\s+(?:(?:called|named)\s+\S|[\"']|(?-i:[A-Z0-9])\S*$)))", re.I), "create "),
     (re.compile(r'''^call\s+(?!(?:me|us|you|him|her|it)\b)(?P<a>"[^"]+"|(?:this|that|the)\s+(?:folder|file|one)|\S+)\s+(?P<b>"[^"]+"|\S+)$''', re.I),
@@ -180,10 +183,12 @@ def points_at_shown(phrase: str) -> bool:
 
 
 def _says_one(words: list[str]) -> bool:
-    """"the text file", "my photo", "pdf": one file of a kind, not all of that kind."""
+    """"the text file", "my photo", "pdf": one file of a kind. "The photos" and "my music" are all of that kind."""
     from syami.application.search.planning.vocabulary import type_family
 
-    return bool(words) and (words[-1] in ("file", "document") or type_family(words[-1] + "s") is not None)
+    last = words[-1] if words else ""
+    return last in ("file", "document") or (type_family(last) is not None and not last.endswith("s")
+                                            and last not in ("music", "audio", "code"))
 
 
 def names_a_kind(phrase: str) -> bool:
@@ -458,24 +463,35 @@ def _named(text: str, places: Places | None) -> tuple[None, tuple[str, ...]] | T
     if places is None or not places.roots:
         return None
     paths: list[str] = []
-    for part in re.split(r"\s*,\s*|\s+and\s+", text.strip()):
-        name = re.sub(r"^(?:(?:the|my)\s+)?(?:(?:file|folder|directory)\s+(?=\S))?", "", part.strip(), flags=re.I)
-        name = re.sub(r"\s+(?:folder|directory|file)$", "", name, flags=re.I).strip()
+    parts = re.split(r"\s*,\s*|\s+and\s+", text.strip())
+    with_folder = 0
+    for part in parts:
+        lead = re.match(r"^(?:(?:the|my)\s+)?(?:(file|folder|directory)\s+(?=\S))?", part.strip(), re.I)
+        name = part.strip()[lead.end():]
+        tail = re.search(r"\s+(folder|directory|file)$", name, re.I)
+        name = name[:tail.start()].strip() if tail else name.strip()
+        said = (lead.group(1) or (tail.group(1) if tail else "")).lower()  # "the java file" is never the folder Java
         if not _safe_name(name):
             return None
-        found = places.folders_named(name, files=True) or _file_in(name, places)
+        found = [path for path in places.folders_named(name, files=True)
+                 if not said or os.path.isdir(path) == (said != "file")]
+        if not found and (found := _file_in(part.strip(), places)):
+            with_folder += 1
         if not found:
             return None
         if len(found) > 1:
             return TaskParseError(f'There are {len(found)} items called "{name}" in your workspace '
                                   f'({"; ".join(found[:4])}). Which one? Give its full path in quotes.', name, tuple(found))
         paths.append(found[0])
+    if with_folder and with_folder != len(parts):  # "plan.txt in Notes and Archive" is not the whole folder Archive, and
+        return None  # "a.txt and b.txt in Archive" may mean both there
     return (None, tuple(paths)) if paths else None
 
 
 def _file_in(text: str, places: Places) -> list[str]:
     """The files "plan.txt in Archive" names: one file by its exact name, directly in a folder of the workspace."""
-    split = re.match(r"^(?P<name>\S.*?)\s+(?:in|inside|from)\s+(?:the\s+|my\s+)?(?P<folder>\S.*)$", text, re.I)
+    split = re.match(r"^(?:(?:the\s+)?file\s+)?(?P<name>\S.*?)\s+(?:in|inside|from)\s+(?:the\s+|my\s+)?(?P<folder>\S.*?)"
+                     r"(?:\s+(?:folder|directory))?$", text, re.I)
     if split is None or not _safe_name(split.group("name")):
         return []
     return [path for folder in places.folders_named(split.group("folder"))
@@ -571,7 +587,8 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
             return replace(items, message=f"{items.message} Form: {USAGE[task_type]}.")
         return ParsedTask(task_type, items[0], items[1])
     if task_type is TaskType.RENAME:
-        match = _RENAME_TO.search(rest)
+        quoted = re.match(r"(?:the\s+)?(?:(?:file|folder)\s+)?\"[^\"]+\"", rest, re.I)
+        match = _RENAME_TO.search(rest, quoted.end() if quoted else 0)  # never inside a name such as "Trip to Goa"
         if match is None:
             return TaskParseError(f"Say the new name. Form: {USAGE[task_type]}.")
         items = _items(rest[:match.start()], places)
@@ -609,6 +626,7 @@ class ScopedTask:
     destination: str | None = None  # move/copy
     folder: str | None = None  # the full path of the folder named, or None for the workspace
     stated: bool = True  # a place was stated; without one, a complete list just shown keeps its meaning
+    one: bool = False  # "the photo in Trips": one file, so several matches are a question
     then_remove: bool = False  # "... and delete the folder": remove `folder` once the move has emptied it (D-135)
 
 
@@ -753,7 +771,8 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
             return TaskParseError(f"I couldn't find the folder \"{_unquote(destination)}\". Use a full path, "
                                   "e.g. D:\\Archive.")
         destination = resolved
-    return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None)
+    return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None,
+                      one=not everything and _says_one(words.lower().split()))
 
 
 def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:
@@ -762,8 +781,8 @@ def _parse_create(rest: str, plural: bool, places: Places | None = None) -> Pars
     rest = _name_first(rest)
     if places is not None and not plural and not re.search(r"\s(?:in|inside|under|at)\s", rest, re.I) and (steps := re.fullmatch(r"[^\\/:]+(?:[\\/][^\\/:]+)+", _unquote(rest))):
         parts = [part.strip() for part in re.split(r"[\\/]", steps.group(0))]  # "create folder Projects\\Notes"
-        if all(map(_safe_name, parts)) and parts[0].lower() not in KNOWN:
-            found = places.folders_named(parts[0])
+        found = places.folders_named(parts[0]) if _safe_name(parts[0]) else []
+        if all(map(_safe_name, parts)) and parts[0].lower() not in KNOWN and (found or "/" not in rest):  # not "AC/DC"
             base = found[0] if len(found) == 1 else _place("here", places)
             if isinstance(base, TaskParseError):
                 return base
@@ -897,6 +916,7 @@ def _parse_organise(body: str, places: Places | None = None) -> ParsedTask | Tas
 _POINTING = frozenset("over across it them this that these those the my all both each every of attached selected picked chosen "
                       "everything".split())
 _FILE_WORDS = frozenset("file files document documents doc docs item items one ones attachment attachments".split())
+_ONE_FILE = frozenset("file document doc item one attachment".split())
 _HOW_MANY = re.compile(r"\b(?:these|those|all)\s+(?P<a>\d+|two|three|four|five|six|seven|eight|nine|ten)\b"
                        r"|\b(?P<b>\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:attached\s+|selected\s+)?"
                        r"(?:files|documents|docs|items|attachments)\b", re.I)
@@ -915,6 +935,8 @@ def _picked(phrase: str, names: tuple[str, ...], by_name: bool = True) -> tuple[
     all), or None when they name something else."""
     phrase = phrase.strip()
     everything = tuple(range(1, len(names) + 1))
+    if len(names) > 1 and re.match(r"(?:any\s+|just\s+|only\s+)?one\s+(?:of|file|document|item)\b", phrase, re.I):
+        raise OtherCount(1)
     exact = tuple(n for n, name in enumerate(names, 1) if name.casefold() == _unquote(phrase).casefold())
     if len(exact) == 1 and by_name:
         return exact
@@ -924,13 +946,16 @@ def _picked(phrase: str, names: tuple[str, ...], by_name: bool = True) -> tuple[
         phrase = phrase.replace(count.group("a") or count.group("b"), " ")
     words = phrase.lower().replace(",", " ").split()
     left = [w for w in words if w not in _POINTING and w not in _FILE_WORDS]
+    several = count is not None or not {"these", "those", "them", "both", "all", "each", "every"}.isdisjoint(words)
+    if not left and len(names) > 1 and not several and not _ONE_FILE.isdisjoint(words):
+        raise OtherCount(1)  # "the file", "this document": which of them is the user's to say
     found: tuple[int, ...] | None = everything if not left else None
     if len(left) == 1 and words[0] not in ("all", "every", "each"):  # "all pdfs" may be every PDF there is
         from syami.application.search.planning.vocabulary import type_family
 
         family = type_family(left[0]) or frozenset()
         found = tuple(n for n, name in enumerate(names, 1) if os.path.splitext(name)[1].lower() in family) or None
-        if found is not None and len(found) > 1 and count is None and _says_one(words):
+        if found is not None and len(found) > 1 and not several and _says_one(words):
             raise OtherCount(1)  # "the java file" when two of them are: which one is the user's to say
     if found is None and by_name and words and words[0] in ("the", "this", "that", "my", "attached", "selected"):
         named = tuple(n for n, name in enumerate(names, 1)

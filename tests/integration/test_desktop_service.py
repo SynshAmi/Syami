@@ -796,6 +796,8 @@ def test_a_finished_change_to_one_file_is_what_it_means_next(desktop, env):
     done = desktop.approve(preview["id"], preview["token"])["open"]
     renamed = desktop.ask("now rename it to consensus", active=done["id"], lists=[text["id"]])  # the index is not there yet
     assert sources(renamed) == ["raft.txt"]
+    desktop.clear()
+    assert "open" not in desktop.ask("delete it", active=done["id"], lists=[text["id"]])  # a new conversation
     assert "which" in desktop.ask("move these to Archive", active=done["id"], lists=[text["id"]])  # several: asked
 
 

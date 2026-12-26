@@ -265,9 +265,11 @@ def _just_the_answer(slot: Slot, reply: str) -> bool:
 
     if _normal(reply) in {word for _, label, words in slot.options for word in (*words, _normal(label))}:
         return True
+    reply = re.sub(r"^no\b[\s,]+(?=\S)", "", reply.strip(), flags=re.I)  # "no, the Inbox one"
     reply = re.sub(r"^(?:please\s+|just\s+)*(?:put|move)\s+(?:them|it|these|those)\s+(?=(?:to|into|in)\s)", "", reply, flags=re.I)
     return task_word(reply) is None and not re.match(
-        r"^(?:no\b|not\b|find|search|look|show|list|open|what|where|who|why|how|tell|undo|help)\b", reply, re.I)
+        r"^(?:no\b|not\b|find|search|look|show|list|open|what|where|who|why|how|tell|undo|help"
+        r"|delete|remove|recycle|trash|erase|rename)\b", reply, re.I)
 
 
 def accepts(question: TaskQuestion, reply: str) -> bool:

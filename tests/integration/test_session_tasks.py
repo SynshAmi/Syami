@@ -421,3 +421,28 @@ def test_a_restored_file_is_shown_by_its_own_name(session, env):
         assert "raft.txt" in out.getvalue() and "$R" not in out.getvalue()
     nothing = turn(session, "undo")
     assert "nothing left to undo" in nothing.data["reason"]
+
+
+def test_one_file_of_a_kind_in_a_folder_is_planned_or_asked_about(session):
+    preview = turn(session, "delete the text file in Archive")  # there is one
+    assert preview.pending.spec.task_type.value == "recycle" and len(preview.pending.spec.selection.items) == 1
+    turn(session, "no")
+    asked = turn(session, "delete the text file in Notes")  # there are twelve
+    assert session.pending_confirmation() is None
+    assert '12 files match "the text file in Notes"' in asked.data["message"] and "and 6 more" in asked.data["message"]
+
+
+@pytest.mark.parametrize("words", ["delete raft.txt in Archive and Notes", "copy raft.txt in Archive and Notes to Tools",
+                                   "delete setup.exe and raft.txt in Archive"])
+def test_a_named_file_never_brings_a_whole_folder(session, words):
+    turn(session, words)
+    assert session.pending_confirmation() is None
+
+
+def test_it_is_renamed_in_a_folder_whose_name_says_to(session, env):
+    turn(session, "raft")
+    turn(session, "move 1 to a new folder called Trip to Goa")
+    turn(session, "yes")
+    turn(session, "rename it to consensus")
+    turn(session, "yes")
+    assert (env.root / "Trip to Goa" / "consensus.txt").exists()

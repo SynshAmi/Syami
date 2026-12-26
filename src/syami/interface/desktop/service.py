@@ -324,6 +324,8 @@ class DesktopSession:
             waiting = [v.id for v in self._views.values() if v.pending is not None or v.data.get("questions")]
             for view_id in waiting:
                 del self._views[view_id]
+            for view in self._views.values():
+                view.about = None  # "it" was part of the conversation
         return {"closed": waiting}
 
     def _apart(self, view: View) -> bool:

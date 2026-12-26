@@ -19,7 +19,7 @@ const held = [];
 function release() {
   clearTimeout(pressed);
   pressed = 0;
-  for (const text of held.splice(0)) receive(text);
+  for (const text of held.splice(0)) try { receive(text); } catch (error) { console.error(error); }  // the rest still arrives
 }
 addEventListener("pointerdown", () => { clearTimeout(pressed); pressed = setTimeout(release, 1000); }, true);
 for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { if (pressed) { clearTimeout(pressed); pressed = setTimeout(release); } }, true);  // after its click
