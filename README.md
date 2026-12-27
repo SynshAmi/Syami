@@ -1,6 +1,6 @@
 # Syami
 
-A local-first assistant for the files on your Windows computer. You talk to it in a terminal or in its own window:
+A fully local assistant for the files on your Windows computer. You talk to it in a terminal or in its own window:
 
 - it **finds files** from whatever you remember: words inside them, what they're about, part of the name, the type, folder or dates, the text in a screenshot or scanned PDF, or what a photo shows;
 - it **organises them**: move, copy, rename, create folders, sort a folder, batch rename, find duplicates, clean up, delete to the Recycle Bin;
