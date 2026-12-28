@@ -31,6 +31,14 @@ class FakeSession:
     def status(self):
         return "ready"
 
+    def themes(self):
+        self.started.set()
+        assert self.hold.wait(10)
+        return "named"
+
+    def update(self, do):
+        return do
+
     def undo(self, task):
         raise DesktopError("Nothing to undo.")
 
@@ -117,3 +125,14 @@ def test_the_page_hears_what_the_users_own_turn_is_doing_and_nothing_of_the_back
     session.coordinator.events.publish(Activity.IDLE)
     bridge.close()
     assert sent == [{"activity": "file_operation"}, {"activity": "idle"}]
+
+
+def test_an_update_does_not_wait_for_the_naming_of_themes(linked):
+    """It did, for as long as the language model took, and the offer came back as if "Update now" had done nothing."""
+    session, _bridge, ask, reply = linked
+    ask(1, "themes")
+    assert session.started.wait(10)
+    ask(2, "update", do="install")
+    assert reply(2)["result"] == "install"
+    session.hold.set()
+    assert reply(1)["result"] == "named"

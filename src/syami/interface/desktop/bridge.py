@@ -22,7 +22,9 @@ TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "fo
                    "remove_folders", "language", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
 READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "workspace", "hide_theme",
                    "restore_theme", "leave", "install_model", "speed", "skip_file", "read_skipped"})
-SLOW = frozenset({"themes", "update", "large_folders"})
+SLOW = frozenset({"themes", "large_folders"})
+LANES = {**dict.fromkeys(TURNS, "turns"), **dict.fromkeys(READS, "reads"), **dict.fromkeys(SLOW, "slow"),
+         "update": "update"}  # on its own: "Update now" once waited half a minute behind the naming of themes (2026-12-29)
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."
 
@@ -30,7 +32,7 @@ FAILED = "Something went wrong with that. Details are in Syami's log."
 class Bridge:
     def __init__(self, session: DesktopSession, send: Callable[[dict[str, Any]], None]):
         self._session, self._send = session, send
-        self._queues: dict[str, queue.Queue] = {name: queue.Queue() for name in ("turns", "reads", "slow")}
+        self._queues: dict[str, queue.Queue] = {name: queue.Queue() for name in dict.fromkeys(LANES.values())}
         self._running: str | None = None
         self._closed = threading.Event()
         self._threads = {name: threading.Thread(target=self._work, args=(name,), name=f"desktop-{name}", daemon=True)
@@ -50,7 +52,7 @@ class Bridge:
         except (ValueError, KeyError, TypeError):
             logger.warning("The page sent a message that could not be read.")
             return
-        lane = "turns" if method in TURNS else "reads" if method in READS else "slow" if method in SLOW else None
+        lane = LANES.get(method)
         if lane is None or not isinstance(args, dict):
             self._post({"id": number, "error": FAILED})
             return
@@ -90,5 +92,5 @@ class Bridge:
         for waiting in self._queues.values():
             waiting.put(None)
         self._threads["turns"].join(None if self._running == "approve" else wait)
-        self._threads["reads"].join(wait)
-        self._threads["slow"].join(wait)
+        for name in ("reads", "slow", "update"):
+            self._threads[name].join(wait)
