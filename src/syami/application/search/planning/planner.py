@@ -624,6 +624,19 @@ class _Planning:
             return True
         return False
 
+    def _turned(self, cue) -> tuple[int, DateRange] | None:
+        """"not older than a year", "not modified after 2024": the other side of the same day, and where the "not" starts. None when
+        the "not" may be about something else ("not about cars older than a year")."""
+        first = self.index_at(cue.start)
+        at = next((i for i in range(first - 1, max(-1, first - 4), -1) if self.tokens[i].lower in V.NEGATIONS), None)
+        if at is None or any(t.lower not in V.MODIFIED_WORDS | V.CREATED_WORDS | {"any", "been", "from"} for t in self.tokens[at + 1:first]):
+            return None
+        today = self.reference.date()
+        if cue.value.start == EARLIEST_DATE:
+            start = cue.value.end + timedelta(days=1)
+            return (self.tokens[at].start, DateRange(start, today)) if start <= today else None
+        return self.tokens[at].start, DateRange(EARLIEST_DATE, cue.value.start - timedelta(days=1))
+
     def dates(self) -> None:
         for cue in find_dates(self.text, self.reference, [(s.start, s.end) for s in self.taken]):
             if cue.kind == "vague":
@@ -639,7 +652,10 @@ class _Planning:
             open_start = cue.rule in ("age", "side") and cue.value is not None and cue.value.start == EARLIEST_DATE
             if not open_start and self._not_since(cue):
                 continue
-            if self.negated(cue.start):
+            turned = self._turned(cue) if cue.rule in ("age", "side") and self.negated(cue.start) else None
+            if turned is not None:
+                cue = replace(cue, value=turned[1])
+            elif self.negated(cue.start):
                 self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
                 continue
             field, field_at = self._date_field(cue.start, cue.end)
@@ -648,6 +664,8 @@ class _Planning:
                 take_to = -field_at
             elif field is not None:
                 take_from = field_at
+            if turned is not None:
+                take_from = min(take_from, turned[0])
             preposition = re.search(r"\b(?:from|during|since|on|in)\s+$", self.text[max(0, take_from - 8):take_from])
             if preposition and self.free(take_from - len(preposition.group(0)), take_from):
                 take_from -= len(preposition.group(0))

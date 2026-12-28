@@ -222,3 +222,8 @@ def test_deleting_the_duplicates_opens_them_side_by_side(desktop, one_folder):  
     for text in ("delete the duplicates", "remove duplicates", "get rid of the extra copies"):
         reply = desktop.ask(text)
         assert len(reply["open"]["same"][0]["files"]) == 2 and "identical" in reply["text"], text
+
+
+@pytest.mark.parametrize("text", ["can you tidy up this mess", "could you clean up my files", "tidy up here for me"])
+def test_tidying_up_politely_is_not_a_folder_name(desktop, one_folder, text):  # noqa: F811
+    assert "find the folder" not in desktop.ask(text)["text"]

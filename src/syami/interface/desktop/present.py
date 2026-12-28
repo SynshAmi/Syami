@@ -9,6 +9,7 @@ import os
 import re
 from typing import Any
 
+from syami.application.overview import group_of, group_title
 from syami.application.session.coordinator import ResultSet, match_count
 from syami.domain.search import SearchResult
 from syami.domain.tasks import OperationKind, OpState, TaskReport, TaskState
@@ -69,7 +70,7 @@ def row(result: SearchResult, number: int, roots: tuple[str, ...], read: str = "
     label = relevance(result)
     return {"id": result.document_id, "n": number, "name": safe_text(document.filename),
             "path": safe_text(document.path), "folder": safe_text(folder_label(document.path, roots)),
-            "ext": (document.extension or "").lower(), "modified": document.modified_at,
+            "ext": (document.extension or "").lower(), "type": group_title(group_of(document.extension)), "modified": document.modified_at,
             "size": human_size(document.size), "bytes": document.size, "level": _LEVEL.get(label, 0),
             "why": safe_text(_strength_text(result)), "read": read}
 

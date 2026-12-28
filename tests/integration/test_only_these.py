@@ -1,5 +1,7 @@
 """A message about given files stays inside them: attached, selected, or the list on screen. Nothing widens it silently,
 and the answer says where it looked."""
+import os
+
 import pytest
 
 from syami.application.session.coordinator import DetailsOutcome, SearchOutcome
@@ -95,3 +97,21 @@ def test_taking_files_off_a_list_touches_no_file(coordinator, env):  # noqa: F81
     assert len(fewer.items) == len(listed.items) - 1
     assert not coordinator.handle(coordinator.route("remove the txt files from the list")).result_set.items
     assert (env.root / "Notes" / "kalman_0.txt").exists()
+
+
+def test_these_are_only_the_files_a_filter_leaves_on_screen(desktop, env):  # noqa: F811
+    view = desktop.group("text")
+    assert len(view["rows"]) > 2 and all(r["type"] == "Text" for r in view["rows"])
+    some = [r for r in view["rows"] if r["name"].startswith("kalman")][-2:]
+    left, kept = [r["id"] for r in some], sorted(r["name"] for r in some)
+    for text in ("delete these", "move them to Archive"):
+        plan = desktop.ask(text, active=view["id"], lists=[view["id"]], showing=left)["open"]
+        assert sorted(os.path.basename(o["from"]) for o in plan["operations"] if o["from"]) == kept, text
+    everything = desktop.ask("delete these", active=view["id"], lists=[view["id"]])["open"]
+    assert len(everything["operations"]) == len(view["rows"]), "without a filter it is the whole list, as before"
+
+
+def test_a_filter_does_not_limit_a_request_about_something_else(desktop, env):  # noqa: F811
+    view = desktop.group("text")
+    reply = desktop.ask("find kalman", active=view["id"], lists=[view["id"]], showing=[view["rows"][0]["id"]])
+    assert "whole" not in reply and len(reply["open"]["rows"]) > 1

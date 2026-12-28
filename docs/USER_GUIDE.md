@@ -148,7 +148,9 @@ Type whatever you remember. There is no special syntax to learn.
 | text in a screenshot or scan | `invoice 4471` |
 | what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3`; when no picture clearly shows it, Syami says so |
 
-**Age and dates** in plain words: `files older than a year`, `pdfs newer than 2 weeks`, `files modified before 2024`. How old a file is goes by its last change.
+**Age and dates** in plain words: `files older than a year`, `pdfs newer than 2 weeks`, `files not older than a month`, `files modified before 2024`. How old a file is goes by its last change.
+
+In the window, the box and buttons above a list (Type, Size, Modified) narrow what it shows. "These" then means the files still shown.
 
 **Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf` (or `type:docx,pptx`), `in:Downloads`, `empty files` (0 bytes), `modified:<2024`, `created:2024-05`, `size:>10mb`. They work alone, with words (`type:pdf in:Inbox raft`), and in `/list`. `/help` lists them.
 

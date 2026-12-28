@@ -118,9 +118,25 @@ const pointed = t => isList(t) && !t.apart;  // lists from before the conversati
 const active = () => S.overview && S.overview.active;
 const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
 function shown(t) {
-  const want = (t.filter || "").toLowerCase(), base = matched(t), rows = want ? base.filter(filterOf(want)) : base;
+  const rows = through(t);
   return t.sort ? sorted(rows, t.sort) : rows;
 }
+/* What the filter box and the filter buttons leave of a list; without `but`, to count what that button could show. */
+function through(t, but) {
+  const want = (t.filter || "").toLowerCase(), tests = Object.entries(t.only || {}).filter(([by]) => by !== but).map(([by, value]) => ONLY[by].test(value));
+  if (want) tests.push(filterOf(want));
+  return tests.length ? matched(t).filter(r => tests.every(test => test(r))) : matched(t);
+}
+const narrowed = t => !!(t.filter || Object.keys(t.only || {}).length);
+const MB = 1024 * 1024, since = (days, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days) / 1000;
+/* The filter buttons: what each can be, and which files that means. */
+const ONLY = {
+  type: { name: "Type", ways: rows => [...new Set(rows.map(r => r.type))].sort(byNameOf).map(x => [x, x]), test: value => r => r.type === value },
+  size: { name: "Size", ways: () => [["huge", "Over 100 MB"], ["big", "10 to 100 MB"], ["some", "1 to 10 MB"], ["small", "Under 1 MB"]],
+    test: value => { const [from, to] = { huge: [100 * MB, Infinity], big: [10 * MB, 100 * MB], some: [MB, 10 * MB], small: [0, MB] }[value]; return r => r.bytes >= from && r.bytes < to; } },
+  modified: { name: "Modified", ways: () => [["0", "Today"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["365", "Last 12 months"], ["old", "Older than 12 months"]],
+    test: value => { const from = since(value === "old" ? 365 : +value); return value === "old" ? r => r.modified < from : r => r.modified >= from; } } };
+function byNameOf(a, b) { return a === "Other" ? 1 : b === "Other" ? -1 : byName.compare(a, b); }
 /* A click on a heading sorts by it, a second click turns it round, a third gives back Syami's own order. */
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const SORTS = { name: (a, b) => byName.compare(a.name, b.name), folder: (a, b) => byName.compare(a.folder, b.folder) || byName.compare(a.name, b.name),
@@ -290,7 +306,7 @@ function addSet(set) {
   drawRight();
   $("say").focus({ preventScroll: true });
 }
-const attachTab = t => attach(t, shown(t), !t.filter && !(t.kind === "search" && t.weak));
+const attachTab = t => attach(t, shown(t), !narrowed(t) && !(t.kind === "search" && t.weak));
 
 /* An answer the person types: the question stays open, and its first words are already there. */
 function typing(start) { $("say").value = start || ""; $("say").focus(); $("say").setSelectionRange($("say").value.length, $("say").value.length); }
@@ -309,7 +325,8 @@ async function send(text) {
   S.menu = false; S.opened = null;
   $("say").value = "";
   await turn(call("ask", { text, attached: attached.map(a => a.id), selected: attached.length ? [] : sel.map(r => r.id),
-    active: /^v\d/.test(t.id) ? t.id : null, lists: lists().map(x => x.id) }), mine);
+    active: /^v\d/.test(t.id) ? t.id : null, lists: lists().map(x => x.id),
+    showing: attached.length || sel.length || !pointed(t) || !narrowed(t) ? [] : shown(t).map(r => r.id) }), mine);
 }
 async function turn(job, mine) {
   S.busy++;
@@ -758,7 +775,7 @@ function treeOf(t) {
   }
   (function list(node) {
     out.push(node);
-    node.open = !!t.filter || open.has(node.key);
+    node.open = narrowed(t) || open.has(node.key);
     if (!node.open) return;
     for (const d of [...node.dirs.values()].sort((a, b) => byName.compare(a.name, b.name))) list(d);
     for (const r of t.sort ? node.files : node.files.sort((a, b) => byName.compare(a.name, b.name))) out.push({ row: r, depth: node.depth + 1 });
@@ -769,7 +786,7 @@ const items = t => t.tree ? treeOf(t) : shown(t);
 const fileOf = x => x.dir ? null : x.row || x;
 const filesIn = list => [...new Set(list.flatMap(x => x.dir ? x.open ? [] : x.all : [fileOf(x)]))];  // an unfolded folder's files are in the list themselves
 function fold(t, x, open) {
-  if (t.filter) return;
+  if (narrowed(t)) return;
   if (open === undefined ? t.open.has(x.key) : !open) t.open.delete(x.key); else t.open.add(x.key);
   $("table").replaceChildren(table(t));
   t.paint(true);
@@ -782,7 +799,7 @@ function folderLine(t, x, at, paint) {
   const all = x.all.length && x.all.every(r => t.sel.has(r.id));
   return h("div", { class: "tr dir", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-level": x.depth + 1, "aria-expanded": String(x.open), "aria-selected": String(all), draggable: "true", vars: { top: at * ROW + "px" },
     onclick: e => { t.at = at; if (e.ctrlKey || e.shiftKey) choose(t, at, e.ctrlKey ? "toggle" : "range"); else fold(t, x); },
-    onkeydown: e => keys(t, at, x, e), ondragstart: e => drag(e, t, x.all, !x.key && !t.filter) },
+    onkeydown: e => keys(t, at, x, e), ondragstart: e => drag(e, t, x.all, !x.key && !narrowed(t)) },
     h("div", { class: "nm", title: x.path, role: "gridcell", vars: { "padding-left": indent(x.depth) } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, x.name)),
     h("div", { class: "in", role: "gridcell" }, files(x.all.length)), h("div", { class: "pk", role: "gridcell" }, h("button", { class: "lk", type: "button", tabindex: "-1", onclick: e => { e.stopPropagation(); choose(t, at, "toggle"); } }, all ? "Clear" : "Select all")));
 }
@@ -852,8 +869,38 @@ function heads(t) {
 }
 function narrow(t) {
   const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Shows only the listed files whose name or path contains this. Use * and ? as in Windows.", value: t.filter || "", spellcheck: "false",
-    oninput: e => { t.filter = e.target.value; t.at = 0; relist(t); $("count").replaceChildren(attachButton(t)); } });
-  return h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t)));
+    oninput: e => { t.filter = e.target.value; again(t); } });
+  return h("div", { class: "rh" }, h("div", { class: "by", role: "group", "aria-label": "Filter this list" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "only" }, onlyButtons(t))),
+    h("span", { id: "count" }, counted(t)));
+}
+function again(t) {
+  t.at = 0;
+  relist(t);
+  $("only").replaceChildren(...onlyButtons(t).filter(Boolean));
+  $("count").replaceChildren(...counted(t).filter(Boolean));
+  drawContext();
+}
+const counted = t => [narrowed(t) ? h("span", { class: "soft", role: "status" }, num(shown(t).length) + " of " + files(matched(t).length)) : null, attachButton(t)];
+/* A button only where the files differ in it; its menu has only what would leave files, with how many. */
+function onlyButtons(t) {
+  const set = (by, value) => {
+    const now = S.tabs.find(x => x.id === t.id) || t;  // the list may have been read anew while the menu was open
+    now.only = { ...(now.only || {}) };
+    if (value === null) delete now.only[by]; else now.only[by] = value;
+    now.at = 0;
+    draw();
+    const b = $("view").querySelector(`[data-only="${by}"]`);
+    if (b) b.focus({ preventScroll: true });
+  };
+  const made = Object.entries(ONLY).map(([by, { name, ways, test }]) => {
+    const now = (t.only || {})[by], rows = through(t, by), all = ways(matched(t)).map(([value, label]) => [value, label, rows.filter(test(value)).length]);
+    if (now === undefined && (!all.some(([, , n]) => n && n < rows.length))) return null;
+    const said = now === undefined ? "" : (all.find(([value]) => value === now) || [now, now])[1];
+    const open = e => { const at = e.currentTarget; menuAt({ preventDefault() {}, stopPropagation() {}, currentTarget: at }, name, [[["Any"], now === undefined ? null : () => set(by, null)],
+      ...all.filter(([value, , n]) => n || value === now).map(([value, label, n]) => [[value === now ? icon("task", 13) : null, h("span", null, label), h("small", null, num(n))], () => set(by, value)])], () => at.isConnected && at.focus()); };
+    return h("button", { class: "bt pickby" + (now === undefined ? "" : " chosen"), type: "button", "data-only": by, "aria-haspopup": "menu", "aria-label": "Filter by " + name.toLowerCase() + (said ? ": " + said : ""), onclick: open }, said || name, h("i", { class: "down", "aria-hidden": "true" }));
+  });
+  return [...made, Object.keys(t.only || {}).length ? h("button", { class: "lk", type: "button", onclick: () => { t.only = {}; draw(); } }, "Clear") : null];
 }
 /* What the words limited the search to. The cross searches again without that one. */
 function chips(t) {
@@ -873,7 +920,7 @@ function searchView(t) {
   return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."),
     chips(t), notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
-    t.passage && !t.filter ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
+    t.passage && !narrowed(t) ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
       h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
       h("blockquote", null, "“" + t.passage + "”")) : null,
     narrow(t), h("div", { id: "table" }, table(t)),

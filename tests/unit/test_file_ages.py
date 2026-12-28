@@ -43,6 +43,16 @@ def test_a_subject_and_an_age_together():
     assert [c.field for c in result.constraints] == [Field.MODIFIED] and "kalman" in result.topic.lexical_text
 
 
-def test_not_older_is_said_not_guessed():
-    result = plan("files not older than a year")
+@pytest.mark.parametrize("text, start, end", [
+    ("files not older than a year", date(2025, 12, 16), TODAY), ("files that are not older than 2 months", date(2026, 10, 16), TODAY),
+    ("files not newer than a week", START, date(2026, 12, 8)), ("files not modified after 2024", START, date(2024, 12, 31)),
+    ("files not changed before 2024", date(2024, 1, 1), TODAY)])
+def test_not_turns_the_side_round(text, start, end):
+    result = plan(text)
+    assert result.mode is QueryMode.METADATA_ONLY and not result.warnings
+    assert [(c.field, c.value) for c in result.constraints] == [(Field.MODIFIED, DateRange(start, end))]
+
+
+def test_a_not_about_something_else_is_said_not_guessed():
+    result = plan("notes not about cars older than a year")
     assert not result.constraints and result.warnings

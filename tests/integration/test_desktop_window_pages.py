@@ -1,6 +1,8 @@
 """The pages of 1.0.1 clicked through in a real (hidden) Edge window: a list sorted and filtered, a limit taken out, a big plan thinned
 out by folder, copies kept or not, and workspaces that keep their tabs."""
 import json
+import os
+import time
 
 import pytest
 
@@ -86,3 +88,36 @@ def test_each_workspace_keeps_its_tabs(app):
     app.until(f"!S.going && active().id === {first}")
     app.until("tab().kind === 'search' && tab().title === 'kalman'")
     assert app.session.coordinator.active_workspace().id == first and app.js("document.querySelectorAll('.body .tr').length") >= 3
+
+
+def _choose_only(app, by, label):
+    app.js(f"document.querySelector('[data-only={by}]').click()")
+    app.js(f"[...document.querySelectorAll('#tabmenu button')].find(b => b.textContent.includes('{label}')).click()")
+
+
+def test_filter_buttons_narrow_a_list_and_what_these_means(app):
+    for name, size in (("one.txt", 3000), ("two.txt", 2 * 1024 * 1024), ("three.md", 3000), ("old.md", 4000)):
+        app.env.write(f"Mix/{name}", "word " * (size // 5))
+    old = app.env.root / "Mix" / "old.md"
+    os.utime(old, (time.time() - 3 * 365 * 86400,) * 2)
+    app.env.index()
+    app.js("send('files above 2 kb')")
+    app.until("tab().kind === 'list' && !S.busy && S.tabs.length === 1")
+    assert sorted(app.js(NAMES)) == ["old.md", "one.txt", "three.md", "two.txt"]
+    app.js("document.querySelector('[data-only=type]').click()")
+    assert app.js("[...document.querySelectorAll('#tabmenu button')].map(b => b.textContent)") == ["Any", "Markdown2", "Text2"]
+    app.js("document.querySelector('#tabmenu button:enabled').click()")
+    assert sorted(app.js(NAMES)) == ["old.md", "three.md"] and app.js("$('count').textContent").startswith("2 of 4 files")
+    assert app.js("document.activeElement.dataset.only") == "type", "the keyboard stays on the button"
+    app.js("send('delete these')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert sorted(app.js("tab().operations.map(o => o.from.split('\\\\').pop())")) == ["old.md", "three.md"], "never the hidden ones"
+    app.js("go(S.tabs.find(t => t.kind === 'list').id)")
+    _choose_only(app, "modified", "Older than 12 months")
+    assert app.js(NAMES) == ["old.md"]
+    app.js("[...document.querySelectorAll('#only button')].find(b => b.textContent === 'Clear').click()")
+    assert len(app.js(NAMES)) == 4
+    app.js("document.querySelector('[data-only=size]').click(); window.before = tab(); refresh(tab())")
+    app.until("tab() !== window.before")  # the list was read anew while the menu was open
+    app.js("[...document.querySelectorAll('#tabmenu button')].find(b => b.textContent.includes('1 to 10 MB')).click()")
+    assert app.js(NAMES) == ["two.txt"]

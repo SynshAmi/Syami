@@ -747,9 +747,9 @@ class DesktopSession:
     # --- the assistant ------------------------------------------------------------------------------------------------
 
     def ask(self, text: str, attached: Sequence[str] = (), selected: Sequence[int] = (), active: str | None = None,
-            lists: Sequence[str] = ()) -> dict[str, Any]:
+            lists: Sequence[str] = (), showing: Sequence[int] = ()) -> dict[str, Any]:
         """One message. `attached`: set ids; `selected`: files picked in the open tab; `active`: the open tab;
-        `lists`: the list tabs open, in order."""
+        `lists`: the list tabs open, in order; `showing`: the files a filter leaves in the open tab, in the order shown."""
         text = text.strip()
         if not text:
             raise DesktopError("Type a question or an instruction.")
@@ -774,6 +774,11 @@ class DesktopSession:
         if request is None:
             raise DesktopError("Type a question or an instruction.")
         named = _HANDLE.search(text) is not None
+        if showing and tab is not None and tab.is_list and not named and not self._apart(tab) \
+                and not re.search(r"\d", re.sub(r"\b(?:first|last|top)\s+\d+\b", "", _DESTINATION.sub("", text), flags=re.I)) \
+                and (refers_back(text) or request.kind is RequestKind.SEARCH and not request.everywhere and points_here(text)
+                     or request.kind is RequestKind.TASK and self.coordinator.needs_files(text)):
+            return self._send(text, self._bind([self._fix(tab, showing, False)], "selected"))  # "these" are the ones on screen, not the hidden ones
         if tab is not None and tab.pending is not None and tab.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
                 and self.coordinator.corrects_preview(text):
             return self._send(text, None, tab, lists)

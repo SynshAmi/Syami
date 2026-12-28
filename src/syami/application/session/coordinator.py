@@ -1624,10 +1624,10 @@ class SessionCoordinator:
             return Message("no_folders")
         tail = re.sub(r"^\s*(?:(?:please\s+|can you\s+|could you\s+)*(?:find|show|list)\s+(?:me\s+|all\s+|my\s+|the\s+)*"
                       r"duplicates?(?:\s+files)?|(?:please\s+)?(?:delete|remove|clear|clean\s+up|get\s+rid\s+of)\s+(?:all\s+|my\s+|the\s+)*"
-                      r"(?:duplicates?(?:\s+files)?|extra\s+copies)|duplicate\s+files|(?:please\s+)?(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
+                      r"(?:duplicates?(?:\s+files)?|extra\s+copies)|duplicate\s+files|(?:please\s+|can\s+you\s+|could\s+you\s+)*(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
                       "", _TAIL.sub("", text), flags=re.I).strip()
         tail = re.sub(r"^(?:in|from|inside|under|of)\s+", "", tail, flags=re.I).strip().rstrip(".?!")
-        if not tail or re.fullmatch(r"(?:my\s+)?(?:files|everything|all|workspace|this workspace)", tail, re.I):
+        if not tail or re.fullmatch(r"(?:my\s+)?(?:files|everything|all|workspace|this\s+(?:workspace|mess|place)|(?:the|my)\s+mess|here)(?:\s+for\s+me)?", tail, re.I):
             return scope, None, scope.name
         placed = _place(tail, self._places())
         if isinstance(placed, TaskParseError) and placed.candidates:

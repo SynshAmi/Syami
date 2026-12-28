@@ -226,3 +226,4 @@ body{user-select:none}:is(input,textarea,pre,blockquote,.msg p,.op .mono,.note,.
 .copies{margin:16px 0 22px}
 .best{margin-top:16px}
 @container (max-width:560px){.best{grid-template-columns:minmax(0,1fr)}.same .one{grid-template-columns:66px minmax(0,1fr) auto}.same .one>.soft{display:none}.same .nm{display:block}}
+.by,#only,#count{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#only:empty{display:none}#count{gap:8px 14px}.pickby{padding:0 11px}.pickby i{border:4px solid transparent;border-bottom:0;border-top:5px solid var(--soft)}.pickby.chosen{border-color:var(--acc);background:var(--sel)}.ctx .it small{padding-left:18px}
