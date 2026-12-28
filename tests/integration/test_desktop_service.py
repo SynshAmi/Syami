@@ -822,5 +822,5 @@ def test_duplicates_speak_of_the_window_not_of_typed_commands(desktop, env):
     env.write("Archive/raft copy.txt", "raft consensus elects a leader")
     env.index()
     reply = desktop.ask("find duplicates")
-    assert reply["tabs"] and "Attach the ones you want" in reply["text"]
+    assert len(reply["open"]["same"][0]["files"]) == 2 and "Nothing changes without your yes" in reply["text"]
     assert "<folder>" not in reply["text"] and "exclude <n>" not in reply["text"]

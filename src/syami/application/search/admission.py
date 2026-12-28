@@ -16,7 +16,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from syami.domain.document import ContentState
+from syami.domain.document import ContentState, says_something
 from syami.infrastructure.vector.filters import Condition, holds
 
 _COLUMNS = ("id", "deleted_at", "extension", "size", "created_at", "modified_at", "content_hash",
@@ -50,6 +50,9 @@ def _admit(rows: list[dict[str, Any]], connection, conditions: Sequence[Conditio
         document = documents.get(int(row["document_id"]))
         if document is None or document["deleted_at"] is not None:
             admission.rejected["unknown_or_deleted"] += 1
+            continue
+        if chunks and not says_something(row.get("text") or "x x"):  # an older index holds ".", "}" and unreadable pages,
+            admission.rejected["no_words"] += 1  # which the model puts close to any short or odd search
             continue
         live = document["indexed_chunk_version"] if chunks else document["indexed_filename_version"]
         if live is None or int(row["row_version"]) != int(live):

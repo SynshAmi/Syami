@@ -283,6 +283,18 @@ _DETAILS = re.compile(r"^(?:(?:show\s+(?:me\s+)?)?(?:the\s+)?details?\s+(?:of\s+
                       # an inquiry about a shown item, only with a result reference after it (D-136)
                       r"|(?:(?:can\s+you\s+)?tell\s+me\s+(?:more\s+)?about|(?:more\s+)?info(?:rmation)?\s+(?:on|about)|"
                       r"describe|what(?:'s|\s+is)(?:\s+in)?)\s+)(?P<ref>.+?)\s*[?.!]*$", re.I)
+# Why a listed file is there: its details say what matched (2026-12-28: "what matches in 2" was called off-topic).
+_WHY_LISTED = (
+    re.compile(r"^(?:what|which\s+(?:part|words?|bit)|where|how)\s+(?:exactly\s+)?(?:(?:does|do|did|is|was)\s+)?(?:it\s+)?(?:match(?:es|ed|ing)?|the\s+match|found)\s+"
+               r"(?:in|with|for|from)\s+(?P<ref>.+?)\s*[?.!]*$", re.I),
+    re.compile(r"^(?:why|how|what)\s+(?:does|did|do|is|was|has|have|are|were)\s+(?P<ref>.+?)\s+(?:(?:a\s+)?match(?:ed|es|ing)?|(?:in\s+)?here|there|listed|shown|"
+               r"found|included|relevant|related|on\s+(?:the|this)\s+list|in\s+(?:the|this|these|my)\s+(?:list|results?|search))\s*[?.!]*$", re.I),
+    re.compile(r"^why\s+(?:did|do|have)\s+you\s+(?:show|shown|find|found|list|listed|pick|picked|include|included)\s+(?:me\s+)?(?P<ref>.+?)\s*[?.!]*$", re.I),
+    re.compile(r"^(?:why|how\s+come)\s+(?P<ref>.+?)\s*[?.!]*$", re.I),
+)
+# "remove the pdfs from the list": the list gets shorter, no file is touched
+_TAKE_OUT = re.compile(r"^(?:remove|take|drop|leave|exclude|hide|throw)\s+(?:out\s+)?(?P<ref>.+?)\s+(?:out\s+)?(?:from|of|off)\s+"
+                       r"(?:the|this|these|that|my)\s*(?:list|results?|selection|search)[\s.!]*$", re.I)
 _SIMILAR = re.compile(r"^(?:find\s+|show\s+(?:me\s+)?)?(?:(?:more\s+)?(?:images?|photos?|pictures?)\s+"
                       r"(?:similar\s+to|like|that\s+look\s+like)|similar\s+to)\s+(?P<ref>.+?)\s*$", re.I)
 _EXCLUDE = re.compile(r"^(?:exclude|drop|hide|skip|leave\s+out|remove\s+from\s+(?:the\s+)?(?:results?|list))\s+(?P<ref>.+?)\s*$",
@@ -438,10 +450,13 @@ def _single_reference(text: str) -> str | None:
 # Not a search (D-135), for the turns no model reads: an action Syami cannot do, at the start and aimed at something
 # ("convert report.pdf to word", "book me a flight", "email the report"), or a question that names no file ("what's
 # the weather tomorrow"). The session still searches such a line when the files are about it (the D-123 evidence).
+# "make a pdf of my notes", "turn these into a presentation": a new file out of others
+_MAKE_FROM = re.compile(r"^(?:(?:make|create|generate|build|prepare)\s+(?:me\s+)?(?:an?|the|one)\s+(?:\w+\s+)?(?:pdf|zip(?:\s+file)?|slides?|slideshow|presentation|spreadsheet|collage|document|summary|report)"
+                        r"\s+(?:of|from|with|out\s+of|for|about)|turn\s+.+\sinto\s+(?:an?|one)\s+)\b", re.I)
 _UNSUPPORTED = re.compile(
     r"^(?P<verb>convert|translate|compress|zip|unzip|archive|extract|untar|unarchive|email|e-mail|mail|send|forward|share|upload|download|print|encrypt|decrypt|"
-    r"edit|merge|split|resize|install|uninstall|play|book|buy|order|call|text|message|schedule|remind|post|tweet|"
-    r"summari[sz]e|write|draft)\s+(?:me\s+|us\s+|a\s+|an\s+|the\s+|my\s+|this\s+|that\s+|these\s+|those\s+|it\b|"
+    r"edit|merge|split|resize|rotate|crop|tag|hide|lock|password[\s-]protect|install|uninstall|play|book|buy|order|call|text|message|schedule|remind|post|tweet|"
+    r"summari[sz]e|write|draft)\s+(?:me\s+|us\s+|a\s+|an\s+|the\s+|my\s+|this\b|that\b|these\b|those\b|it\b|"
     r"them\b|some\s+|all\s+|(?:r?\d{1,2}|r\d+)(?:\s*(?:,|and|-|to)\s*(?:r?\d{1,2}|r\d+))*\b|\S+\.[A-Za-z0-9]{1,5}\b)", re.I)
 _CREATE_FILE = re.compile(
     r"^(?:"
@@ -468,11 +483,13 @@ def not_a_search(text: str) -> str | None:
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
     if _CREATE_FILE.match(body) and not re.search(r"\bfolders?\b", body, re.I):
         return "unsupported"
-    if _MERGE_FOLDERS.match(body):
+    if _MAKE_FROM.match(body) or _MERGE_FOLDERS.match(body) or re.match(r"empty\s+(?:out\s+)?(?:the\s+|my\s+)?(?:recycle\s+bin|trash)$", body, re.I):
         return "unsupported"
     if match := _UNSUPPORTED.match(body):
         if _FILE_WORDS.search(body):
             return "unsupported"
+        if re.match(r"(?:these|those|this|it|them)\b", body[match.end("verb"):].strip(), re.I):
+            return "unsupported"  # "email this to Bob": what is pointed at here is a file
         if match.group("verb").lower() in _FILE_ACTION_VERBS and re.search(
             r"\b(?:these|those|them|it|this|that|r?\d{1,2}|r\d+)\b", body[match.start():], re.I
         ):
@@ -496,7 +513,14 @@ def _reference_action(text: str) -> tuple[str, ...] | None:
     for pattern, action in ((_DETAILS, "details"), (_OPEN, "open"), (_EXCLUDE, "exclude"), (_SIMILAR, "similar")):
         if (match := pattern.match(text)) and parse_selection(match.group("ref")) is not None:
             return (action, match.group("ref"))
-    if match := _EXCLUDE.match(text.rstrip(".!")):  # "exclude the PDFs": a type left out of the latest results
+    for pattern in _WHY_LISTED:
+        if (match := pattern.match(text)) and parse_selection(match.group("ref")) is not None and re.search(
+                r"\d|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|one)\b", match.group("ref"), re.I):
+            return ("details", match.group("ref"))
+    taken_out = _TAKE_OUT.match(text)
+    if taken_out and parse_selection(taken_out.group("ref")) is not None:
+        return ("exclude", taken_out.group("ref"))
+    if match := taken_out or _EXCLUDE.match(text.rstrip(".!")):  # "exclude the PDFs": a type left out of the latest results
         what = re.sub(r"^(?:the|all|any)\s+|\s+(?:files?|documents?)$", "", match.group("ref"), flags=re.I)
         if type_family(what) is not None:
             return ("filter", what, "", "out")
@@ -539,6 +563,9 @@ def task_word(text: str) -> str | None:
         if ACTION_WORDS[word] == "delete" and re.search(r"[^\s.]\.[a-z]\w{0,4}(?:\s+in\s+\S.*)?$", tail, re.I) \
                 and not re.search(r"\sfrom\s", tail, re.I):
             return "delete"  # "delete old plan.txt", "… in Archive": it names a file
+        if ACTION_WORDS[word] in ("move", "copy") and re.fullmatch(r"(?:the\s+(?:file\s+)?)?(?:\"[^\"]+\"|[^\s\"]+)(?<=[\w\"])", tail) \
+                and re.search(r"[^\s.]\.[a-z]\w{0,4}\"?$", tail, re.I):
+            return ACTION_WORDS[word]  # "move plan.txt": where to is asked
         if not (_IMPERATIVE_NOUN.match(tail)
                 and not re.search(r"\b(?:kahan|where|what|which|when|who|how|wali|checklist|filter)\b|\?\s*$",
                                   tail, re.I)):

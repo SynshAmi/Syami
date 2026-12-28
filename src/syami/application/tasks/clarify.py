@@ -103,11 +103,23 @@ class TaskQuestion:
         return self.slots[0]
 
 
+_WHERE_TO = Slot("dest", "Which folder should they go to? A full path (D:\\Archive) or a known folder (Documents, Pictures\\Trips, ...).")
+
+
 def _body(text: str) -> str:
     return syntax.task_body(text)
 
 
+def _said(items: str) -> str:
+    """How a question calls the files: a folder by its name, not its whole path."""
+    path = syntax._unquote(items)
+    return os.path.basename(path.rstrip("\\/")) or path if path != items.strip() and os.path.isabs(path) else items
+
+
 def _items_ok(text: str, folders: bool = False, places: syntax.Places | None = None) -> bool:
+    from syami.application.tasks.everyday import without_exception
+
+    text = without_exception(f"sort {text}")[0].removeprefix("sort ") if folders else without_exception(text)[0]
     if folders:
         return not isinstance(syntax._sort_items(text, places), syntax.TaskParseError)
     return not isinstance(syntax._items(syntax._whole(text), places), syntax.TaskParseError)
@@ -138,6 +150,8 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
     if syntax.two_steps(text) is not None:
         return None  # which of the two is the user's to say, not a missing part
     body = _body(text)
+    if re.fullmatch(r"(?:create|make|new|mkdir)(?:\s+(?:me|a|an|the|new|empty|separate))*\s+(?:folder|directory)", body, re.I):
+        return TaskQuestion(text, "create folder {name}", (Slot("name", "What should the new folder be called?"),))
     if match := (_RENAME_BY.match(body) or _ADD_AFFIX.match(body)):
         items, rule = match.group("items").strip(), _RULE_WORDS[match.group("rule").lower()]
         if _items_ok(items, places=places):
@@ -148,8 +162,9 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
     if (match := _SORT_NO_KEY.match(body)) and not re.search(r"\bby\b", body, re.I):
         items = re.sub(r"^out\s+", "", match.group("items"), flags=re.I)
         if _items_ok(items, folders=True, places=places):
-            return TaskQuestion(text, f"sort {items} by {{key}}",
-                                (Slot("key", f"How should I sort {items}?", SORT_KEYS),), (("items", items),))
+            escaped = items.replace("{", "{{").replace("}", "}}")
+            return TaskQuestion(text, f"sort {escaped} by {{key}}",
+                                (Slot("key", f"How should I sort {_said(items)}?", SORT_KEYS),), (("items", items),))
     if (match := _RENAME.match(body)) and not syntax._RENAME_TO.search(match.group("items")):
         items = _MANNER.sub("", match.group("items")).strip()
         if items and _items_ok(items, places=places):
@@ -161,20 +176,38 @@ def clarify(text: str, places: syntax.Places | None = None) -> TaskQuestion | st
     if (match := _PLACE.match(body)) and syntax._DEST.search(" " + match.group("items")) is None:
         vague = _VAGUE_PLACE.search(match.group("items"))
         items = _VAGUE_PLACE.sub("", match.group("items")).strip()
+        verb = "copy" if match.group("verb").lower() == "copy" else "move"
+        if items and places is not None and places.roots and isinstance(
+                syntax.parse_scoped(f'{verb} {items} to "{places.roots[0]}"', places), syntax.ScopedTask):  # "move all PDFs": where to?
+            escaped = items.replace("{", "{{").replace("}", "}}")
+            return TaskQuestion(text, f"{verb} {escaped} to {{dest}}", (_WHERE_TO,))
         if items and _items_ok(items, places=places):
-            verb = "copy" if match.group("verb").lower() == "copy" else "move"
             if vague and re.search(r"\b(?:new|fresh)\b", vague.group(0), re.I):
                 return TaskQuestion(text, f"{verb} {{items}} to a new folder called {{name}}",
                                     (Slot("name", "What should the new folder be called?"),), (("items", items),))
             return TaskQuestion(text, f"{verb} {{items}} to {{dest}}",
-                                (Slot("dest", "Which folder should they go to? A full path (D:\\Archive) or a known "
-                                              "folder (Documents, Pictures\\Trips, ...)."),), (("items", items),))
+                                (_WHERE_TO,), (("items", items),))
     return None
 
 
 _MAKE_IT = ("make a new one", "make one", "make it", "create it", "create one", "new one", "new folder", "a new folder",
             "make a new folder", "create a new folder", "create a new one", "create the folder", "make the folder",
             "create that folder", "make that folder", "create it please", "yes", "yes please", "sure", "ok", "okay")
+
+
+def which_folder(text: str, places: syntax.Places) -> TaskQuestion | None:
+    """"sort this workspace" with several folders: all of them, each within itself, or one."""
+    from syami.application.tasks.everyday import ALL_FOLDERS
+
+    if ALL_FOLDERS not in text or len(places.roots) < 2:
+        return None
+    before, after = (part.replace("{", "{{").replace("}", "}}") for part in text.split(ALL_FOLDERS, 1))
+    options = [(ALL_FOLDERS, "The whole workspace, each folder within itself", ("all", "whole", "everything", "each", "every", "all of them", "whole workspace"))]
+    options += [(f'"{root}"', name := os.path.basename(root.rstrip("\\/")) or root, (name.lower(), root.lower())) for root in places.roots]
+    slots = (Slot("place", "Which folder should I sort?", tuple(options)),)
+    if not re.search(r"\bby\b", after, re.I):
+        after, slots = f"{after} by {{key}}", (*slots, Slot("key", "How should I sort it?", SORT_KEYS))
+    return TaskQuestion(text, f"{before}{{place}}{after}", slots)
 
 
 def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -> TaskQuestion | None:
@@ -184,6 +217,14 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
     same parser: the preview and the yes are unchanged."""
     if not error.phrase:
         return None
+    if error.whose:  # in which of the workspace's folders
+        options = tuple((f'"{root}"', name := os.path.basename(root.rstrip("\\/")) or root, (name.lower(), root.lower())) for root in error.candidates)
+        said = re.search(rf"(?<!\w){re.escape(error.phrase)}(?!\w)", text, re.I)
+        before, after = (text[:said.start()], text[said.end():]) if said else (f"{text.rstrip(' .!')} in ", "")
+        if re.fullmatch("here", error.phrase, re.I) and said:
+            before += "in "
+        before, after = (part.replace("{", "{{").replace("}", "}}") for part in (before, after))
+        return TaskQuestion(text, f"{before}{{place}}{after}", (Slot("place", "In which folder of your workspace?", options),))
     hit = re.search(rf"(?<![\w.-]){re.escape(error.phrase)}(?![\w.-])", text, re.I)
     at = hit.start() if hit is not None else text.lower().rfind(error.phrase.lower())
     if at < 0:
@@ -247,6 +288,9 @@ def choose(slot: Slot, reply: str) -> str | None:
     answer ("hmm, maybe by date I guess", "saal ke hisaab se") when exactly one option is named. None if it picks
     none or names two."""
     text = _normal(reply)
+    for value, label, _ in slot.options:
+        if reply.strip().casefold() == label.casefold():
+            return value
     if text.isdigit():
         number = int(text)
         return slot.options[number - 1][0] if 1 <= number <= len(slot.options) else None

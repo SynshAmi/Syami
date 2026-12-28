@@ -60,7 +60,7 @@ function path(d) { const el = document.createElementNS(SVG, "path"); el.setAttri
 const G = { home: "M2 7.5 8 2.5l6 5V14H2z", folder: "M1.5 3.5h5l1.5 2h6.5v8h-13z", plus: "M8 3v10M3 8h10", x: "M4 4l8 8M12 4l-8 8",
   left: "M1.5 2.5h13v11h-13zM6 2.5v11", right: "M1.5 2.5h13v11h-13zM10 2.5v11", hist: "M8 4.5V8l2.5 2M2.5 8a5.5 5.5 0 1 0 1.8-4M2.5 2v3h3",
   gear: "M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7M9 2.8h3.4v3.4H9zM3 9.8h3.4v3.4H3z", find: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14",
-  send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
+  send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", broom: "M14 2 9.2 6.8M7 5l4 4M7 5C5.5 7.500 4 8.500 1.500 9l5.500 5.500C7.500 12 8.500 10.500 11 9M4.200 11.700 6 10", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
 const icon = (name, size) => svg({ width: size || 16, height: size || 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "square" }, path(G[name]));
 const PAGE = { pdf: "M3 5h5v1H3zM3 7h5v1H3zM3 9h3v1H3z", image: "M3 9l2-3 1 1 1-2 2 4zM3 4h1v1H3z", markdown: "M3 5h1v5H3zM5 6h1v1H5zM7 5h1v5H7z",
   spreadsheet: "M3 4h2v2H3zM6 4h2v2H6zM3 7h2v2H3zM6 7h2v2H6z", code: "M3 7l2-2v1L4 7l1 1v1zM8 7L6 5v1l1 1-1 1v1z", doc: "M3 4h5v1H3zM3 6h3v1H3zM3 8h5v1H3zM3 10h5v1H3z", other: "M5 5h2v2H5zM5 9h2v1H5z" };
@@ -77,6 +77,7 @@ function sheet(ext) {
 const extOf = name => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i).toLowerCase() : ""; };
 const fileName = (name, tag) => h("div", { class: "nm", title: name }, sheet(extOf(name)), h(tag || "span", null, name));
 const num = n => n.toLocaleString("en-US");
+const size = bytes => { let n = bytes, u = 0; while (n >= 1024 && u < 3) { n /= 1024; u++; } return (u ? n.toFixed(1) : n) + " " + ["bytes", "KB", "MB", "GB"][u]; };  // as Windows counts
 const files = n => n === 1 ? "1 file" : num(n) + " files";
 const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 let toastTimer;
@@ -108,7 +109,7 @@ const guard = job => Promise.resolve(job).catch(error => { toast(error.message);
 const DEN = { id: "den", kind: "den", title: "Syami" };  // the app's home: nothing of a workspace is shown there
 const HOME = { id: "home", kind: "home", title: "Overview" };
 const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
-  opened: null, busy: 0, working: "", draft: null, small: false };
+  opened: null, kept: new Map(), going: null, moves: 0, busy: 0, working: "", draft: null, small: false };
 const base = () => active() ? "home" : "den";
 const tab = () => S.on === "den" ? DEN : S.tabs.find(t => t.id === S.on) || HOME;
 const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
@@ -117,8 +118,30 @@ const pointed = t => isList(t) && !t.apart;  // lists from before the conversati
 const active = () => S.overview && S.overview.active;
 const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
 function shown(t) {
-  const want = (t.filter || "").toLowerCase(), base = matched(t);
-  return want ? base.filter(filterOf(want)) : base;
+  const want = (t.filter || "").toLowerCase(), base = matched(t), rows = want ? base.filter(filterOf(want)) : base;
+  return t.sort ? sorted(rows, t.sort) : rows;
+}
+/* A click on a heading sorts by it, a second click turns it round, a third gives back Syami's own order. */
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const SORTS = { name: (a, b) => byName.compare(a.name, b.name), folder: (a, b) => byName.compare(a.folder, b.folder) || byName.compare(a.name, b.name),
+  modified: (a, b) => a.modified - b.modified, size: (a, b) => a.bytes - b.bytes, match: (a, b) => a.level - b.level || b.n - a.n };
+const BIGGEST = ["modified", "size", "match"];  // newest, largest and best first
+function sorted(rows, [by, down]) {
+  const less = SORTS[by];
+  return [...rows].sort((a, b) => (down ? less(b, a) : less(a, b)) || a.n - b.n);
+}
+function sortBy(t, by) {
+  const first = BIGGEST.includes(by), now = t.sort;
+  t.sort = !now || now[0] !== by ? [by, first] : now[1] === first ? [by, !first] : null;
+  t.at = 0;
+  relist(t);
+  const head = $("table").querySelector(`[data-by="${by}"]`);
+  if (head) head.focus({ preventScroll: true });
+}
+function relist(t) {
+  $("table").replaceChildren(table(t));
+  t.paint(true);
+  if ($("picked")) $("picked").replaceWith(pickBar(t));
 }
 const picked = t => isList(t) ? shown(t).filter(r => t.sel.has(r.id)) : [];
 
@@ -145,6 +168,8 @@ function put(view, after) {
   const made = { sel: new Set(), filter: "", weak: false, top: 0, ...(old || {}), ...view };
   if (old && old.token !== view.token) made.top = 0;
   if (made.rows) { const ids = new Set(made.rows.map(r => r.id)); made.sel = new Set([...made.sel].filter(id => ids.has(id))); }
+  made.then = view.then;
+  if (view.then && !(old && old.then && old.then.text === view.then.text)) made.sel = new Set(view.then.ticked);  // the strong matches
   if (old) S.tabs[S.tabs.indexOf(old)] = made;
   else if (after && S.tabs.some(t => t.id === after)) S.tabs[S.tabs.findIndex(t => t.id === after)] = made;
   else S.tabs.push(made);
@@ -187,19 +212,28 @@ function closeTabs(ids, then) {
 }
 /* The menu of a tab: right click, or the menu key on it. What would close nothing is shown, but can't be chosen. */
 function tabMenu(e, t) {
-  e.preventDefault();
-  e.stopPropagation();
-  shut();
   const at = S.tabs.indexOf(t), ids = list => list.map(x => x.id);
   const ways = [["Close tab", t === HOME ? [] : [t.id]], ["Close other tabs", ids(S.tabs.filter(x => x !== t))],
     ["Close tabs to the left", ids(S.tabs.slice(0, Math.max(0, at)))], ["Close tabs to the right", ids(S.tabs.slice(at + 1))], ["Close all tabs", ids(S.tabs)]];
-  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": "Tab: " + t.title }, ways.map(([label, list]) =>
-    h("button", { class: "it", type: "button", role: "menuitem", tabindex: "-1", disabled: !list.length, onclick: () => { shut(); closeTabs(list, t.id); focusTab(); } }, label)));
+  menuAt(e, "Tab: " + t.title, ways.map(([label, list]) => [label, list.length ? () => { closeTabs(list, t.id); focusTab(); } : null]), focusTab);
+}
+/* What can be done with a workspace, open or not: the same as on its own page. */
+function workspaceMenu(e, w) {
+  const row = e.currentTarget;
+  menuAt(e, "Workspace: " + w.name, [["Open", w.active && S.on !== "den" ? null : () => enter(w)], ["Rename…", () => workspacePage(w, "name")], ["Add folders…", () => addFolders(w.id)],
+    ["Leave something out…", () => workspacePage(w, "out")], ["Workspace settings", () => workspacePage(w)], ["Remove workspace…", () => removeWorkspace(w.id)]], () => row.isConnected && row.focus());
+}
+function menuAt(e, label, ways, back) {
+  e.preventDefault();
+  e.stopPropagation();
+  shut();
+  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": label }, ways.map(([name, job]) =>
+    h("button", { class: "it", type: "button", role: "menuitem", tabindex: "-1", disabled: !job, onclick: () => { shut(); job(); } }, name)));
   box.addEventListener("keydown", key => {
     const all = [...box.querySelectorAll("button:enabled")], here = all.indexOf(document.activeElement);
     const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: all.length - 1 }[key.key];
     if (to !== undefined) { key.preventDefault(); all[(to + all.length) % all.length].focus(); }
-    else if (key.key === "Escape" || key.key === "Tab") { key.preventDefault(); key.stopPropagation(); shut(); focusTab(); }
+    else if (key.key === "Escape" || key.key === "Tab") { key.preventDefault(); key.stopPropagation(); shut(); back(); }
   });
   document.body.append(box);
   const from = e.currentTarget.getBoundingClientRect(), pointed = e.clientX || e.clientY;  // the menu key points nowhere
@@ -258,6 +292,11 @@ function addSet(set) {
 }
 const attachTab = t => attach(t, shown(t), !t.filter && !(t.kind === "search" && t.weak));
 
+/* An answer the person types: the question stays open, and its first words are already there. */
+function typing(start) { $("say").value = start || ""; $("say").focus(); $("say").setSelectionRange($("say").value.length, $("say").value.length); }
+async function chooseFolder() {
+  await guard(call("pick_folder").then(f => f && send(f.path)));
+}
 async function send(text) {
   text = text.trim();
   if (!text || S.busy) return;
@@ -312,7 +351,7 @@ function cleared(done) {
 }
 function answer(reply) {
   if (reply.cleared) return cleared(reply.cleared);
-  for (const m of S.log) { delete m.choices; delete m.which; }  // an old question can't be answered twice
+  for (const m of S.log) { delete m.choices; delete m.which; delete m.tries; }  // an old question can't be answered twice
   if (reply.closed) {  // after a "no", back to where the change was asked for
     const { from } = S.tabs.find(t => t.id === reply.closed) || {};
     S.tabs = S.tabs.filter(t => t.id !== reply.closed);
@@ -321,8 +360,8 @@ function answer(reply) {
   if (reply.open) { const from = S.on, made = put(reply.open); if (from !== made.id) made.from = from; S.on = made.id; }
   if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
   if (reply.warning) warn(reply.warning);
-  if (reply.text || reply.which || reply.choices) S.log.push({ text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
-    tabs: reply.tabs, choices: reply.choices, which: reply.which });
+  if (reply.text || reply.which || reply.choices) S.log.push({ where: reply.where, other: reply.other, cancel: reply.cancel, tries: reply.tries, text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
+    tabs: reply.tabs, choices: reply.choices, which: reply.which, whole: reply.whole, again: reply.again });
   if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
   for (const view of reply.updated || []) if (S.tabs.some(t => t.id === view.id)) put(view);  // changes this one undid
   if (reply.changed) { S.history = null; reload(); }
@@ -424,7 +463,7 @@ function drawUpdate() {
   if (u.state === "ready" && !S.leaving) guard(leave(false));
 }
 async function reload() {
-  try { S.overview = await call("overview"); draw(); findThemes(); } catch { /* the next look shows it */ }
+  try { const at = S.moves, now = await call("overview"); if (at !== S.moves) return; S.overview = now; draw(); findThemes(); } catch { /* the next look shows it */ }
 }
 async function openFile(t, row, explorer) {
   await guard(call("open_file", { view_id: t.id, number: row.n, explorer: !!explorer }).then(done => {
@@ -446,9 +485,13 @@ const confirmBox = (title, text, no, yes, job) => askBox(title, text, then => h(
   h("button", { class: "bt", type: "button", autofocus: true, onclick: then() }, no), h("button", { class: "bt", type: "button", onclick: then(job) }, yes)));
 const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
-const removeWorkspace = () => guard(call("remove_workspace").then(w => confirmBox("Remove the workspace " + w.name + "?",
+const removeWorkspace = id => guard(call("remove_workspace", { workspace_id: id }).then(w => confirmBox("Remove the workspace " + w.name + "?",
   "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable." + (w.rules ? " " + w.rules : ""),
-  "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => { switched(o); go("den"); toast("The workspace was removed. Your files were not touched."); }))));
+  "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => {
+    S.kept.delete(id);
+    S.tabs = S.tabs.filter(t => t.id !== "ws" + id);
+    if (o.closed) { switched(o, true); go("den"); } else { S.overview = o; if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = base(); draw(); }  // another one was open: it stays
+    toast("The workspace was removed. Your files were not touched."); }))));
 function decide(t, yes) {
   t.working = true;
   draw();
@@ -475,10 +518,10 @@ function look() {
 // ---------- the centre
 function searchBar(text, big) {
   const input = h("input", { id: "q", "aria-label": "Describe the file you are looking for", placeholder: "Describe what you’re looking for", value: text || "", autocomplete: "off", spellcheck: "false", maxlength: 1000 });
-  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); find(input.value, false); } },
+  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); tab().edit = false; find(input.value, false); } },
     icon("find", 18), input, big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
 }
-function focusSearch() { if (!$("q")) go(active() ? "home" : "den"); const q = $("q"); if (q) { q.focus(); q.select(); } }
+function focusSearch() { const t = tab(); if (!$("q")) { if (t.kind === "search" && isList(t)) { t.edit = true; draw(); } else go(active() ? "home" : "den"); } const q = $("q"); if (q) { q.focus(); q.select(); } }
 
 let den = null;
 /* The painted den: one element kept for as long as the window is open, so going back to it costs nothing. */
@@ -507,7 +550,23 @@ function denView() {
       some ? h("div", { class: "doors", role: "group", "aria-label": "Workspaces" }, o.workspaces.map(w => h("button", { type: "button", title: w.name, onclick: () => enter(w) }, icon("folder", 18), h("b", null, w.name), h("small", null, files(w.files)), icon("arr")))) : null,
       o ? h("button", { class: some ? "lk" : "go", type: "button", onclick: () => local("create", "New workspace") }, some ? "New workspace" : "Set up a workspace") : null));
 }
-const enter = w => w.active ? go("home") : guard(call("use_workspace", { workspace_id: w.id }).then(switched));
+/* The chosen workspace is marked at once; the page on screen stays until the new one is ready, so nothing flashes. Of
+   several quick clicks, the last one counts. */
+async function enter(w) {
+  if (w.active && !S.going) return go("home");
+  S.going = w.id;
+  S.moves++;
+  drawLeft();
+  try {
+    const o = await call("use_workspace", { workspace_id: w.id });
+    if (S.going === w.id) S.going = null;
+    if (!S.going) switched(o); else keepTabs(o);
+  } catch (error) {
+    if (S.going === w.id) S.going = null;
+    drawLeft();
+    toast(error.message);
+  }
+}
 
 function homeView() {
   const a = active();
@@ -608,7 +667,7 @@ function startView() {
   const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [], out: [] });
   if (!d.everywhere) { d.everywhere = []; guard(call("exclusions").then(r => { d.everywhere = r.rules.filter(x => x.own && x.everywhere); if (d.everywhere.length && S.draft === d && d.folders.length) draw(); })); }
   const name = h("input", { type: "text", value: d.name, maxlength: 40, oninput: e => { d.name = e.target.value; } });
-  const pick = () => guard(call("pick_folder").then(f => { if (f && !d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } draw(); }));
+  const pick = () => guard(call("pick_folders").then(got => { for (const f of got ? got.folders : []) if (!d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } if (got && got.not_done.length) toast("Not added: " + got.not_done.join(" ")); draw(); }));
   const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path), left_out: d.out }).then(o => { S.draft = null; switched(o); })); };
   const drop = f => { d.folders = d.folders.filter(x => x !== f); d.out = d.out.filter(p => d.folders.some(x => p.toLowerCase().startsWith(x.path.toLowerCase().replace(/\\?$/, "\\")))); draw(); };
   const leaveOut = kind => () => guard(call("pick_left_out", { kind, paths: d.folders.map(f => f.path), left_out: d.out }).then(out => { if (out) d.out = out; draw(); }));
@@ -616,19 +675,36 @@ function startView() {
     h("p", { class: "hint" }, "Pick the folders to include. Your files stay exactly where they are, everything stays on this computer, and nothing is read until you create the workspace."),
     h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
       d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
-      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add another folder" : "Choose a folder")),
+      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add more folders" : "Choose folders")),
       d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out?"),
           h("p", { class: "hint" }, "This is optional: skip it to include everything. What you leave out is not read or searched in this workspace. It stays on your disk, and other workspaces are not affected."),
           d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
-          h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: leaveOut("folder") }, "Leave out a folder…"), h("button", { class: "bt", type: "button", onclick: leaveOut("file") }, "Leave out a file…")),
+          h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: leaveOut("folder") }, "Leave out folders…"), h("button", { class: "bt", type: "button", onclick: leaveOut("file") }, "Leave out files…")),
           d.everywhere.length ? h("p", { class: "hint" }, "Also left out here, as in every workspace: ", h("span", { class: "mono" }, d.everywhere.map(r => r.text).join(", ")), ". Change that in Settings.") : null),
         h("div", { class: "row" }, h("button", { class: "go" }, "Create workspace"))] : null));
 }
-function switched(overview) {
-  for (const t of S.tabs) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
-  Object.assign(S, { overview, themes: null, tabs: [], on: base(), attached: [], log: [], menu: false, opened: null });
+/* Each workspace keeps its open tabs, for when it is opened again. Settings and History belong to all of them, and stay. */
+const SHARED = ["settings", "history", "workspace"];
+function keepTabs(overview) {
+  S.moves++;
+  const was = active(), now = overview.active, gone = overview.closed || [], own = S.tabs.filter(t => !SHARED.includes(t.kind) && t.kind !== "create" && t.kind !== "load" && !gone.includes(t.id));
+  if (was) S.kept.set(was.id, { tabs: own, on: S.on, themes: S.themes });
+  const back = now && S.kept.get(now.id) || { tabs: [], on: "home", themes: null };
+  for (const t of back.tabs) if (isList(t)) { t.apart = true; t.handle = ""; }  // the conversation they were part of is over
+  S.tabs = [...S.tabs.filter(t => SHARED.includes(t.kind)), ...back.tabs];
+  S.overview = overview;
+  return back;
+}
+function switched(overview, plain) {
+  const here = tab(), back = keepTabs(overview);
+  if (!active()) S.on = "den";
+  else if (!plain && here.kind === "workspace") { S.on = "home"; workspacePage(active()); }  // in the settings of one, choosing another shows that one's
+  else if (plain || here.kind !== "settings") S.on = S.tabs.some(t => t.id === back.on) ? back.on : "home";
+  Object.assign(S, { themes: back.themes, attached: [], log: [], menu: false, opened: null });
   poll();
   draw();
+  $("view").scrollTop = tab().top || 0;
+  if (isList(tab())) refresh(tab());
 }
 
 const pips = level => [h("span", { class: "pip", "aria-hidden": "true" }, [1, 2, 3].map(i => h("u", { class: i <= level ? "f" : "" }))), ["", "Low", "Medium", "High"][level]];
@@ -641,10 +717,14 @@ const READ = { content: ["Searchable", "Syami has read this file; its contents a
 function table(t) {
   const rows = items(t), ranked = t.kind === "search";
   t.list = rows;
-  const head = ranked ? [["n", "#"], ["", "Name"], ["e", "Folder"], ["d", "Modified"], ["", "Match"], ["w", "Why"]] : [...(t.tree ? [["", "Name"]] : [["n", "#"], ["", "Name"], ["e", "Folder"]]), ["", "Modified"], ["d", "Size"], ["s", "Contents"]];
+  const head = ranked ? [["n", "#"], ["", "Name", "name"], ["e", "Folder", "folder"], ["d", "Modified", "modified"], ["", "Match", "match"], ["w", "Why"]]
+    : [...(t.tree ? [["", "Name", "name"]] : [["n", "#"], ["", "Name", "name"], ["e", "Folder", "folder"]]), ["", "Modified", "modified"], ["d", "Size", "size"]];
+  const order = t.sort || (t.order && t.order.length > 1 && !t.tree ? [t.order[0], t.order[1] === "desc"] : []);
+  const heading = ([c, x, by]) => h("div", { class: c, role: "columnheader", "aria-sort": by && by === order[0] ? order[1] ? "descending" : "ascending" : null },
+    by ? h("button", { type: "button", "data-by": by, title: "Sort by " + x.toLowerCase(), onclick: () => sortBy(t, by) }, x, by === order[0] ? h("i", { class: order[1] ? "down" : "up", "aria-hidden": "true" }) : null) : x);
   const body = h("div", { class: "body", role: "rowgroup", vars: { height: rows.length * ROW + "px" } });
   const grid = h("div", { class: ranked ? "ranked" : t.tree ? "tree" : "plain", role: t.tree ? "treegrid" : "grid", "aria-label": t.title, "aria-rowcount": rows.length + 1, "aria-multiselectable": "true" },
-    h("div", { class: "tr th", role: "row" }, head.map(([c, x]) => h("div", { class: c, role: "columnheader" }, x))), body);
+    h("div", { class: "tr th", role: "row" }, head.map(heading)), body);
   let from = -1, to = -1;
   function paint(force) {
     const view = $("view"), top = Math.max(0, view.scrollTop - offset(body, view)), a = Math.max(0, Math.floor(top / ROW) - 12), b = Math.min(rows.length, a + Math.ceil(view.clientHeight / ROW) + 28);
@@ -660,7 +740,6 @@ function table(t) {
 }
 /* A folder's files in their own folders, folders first, as File Explorer shows them. Only what is unfolded is listed;
    while a filter is on, everything that matches is. */
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 function treeOf(t) {
   const rows = shown(t), cut = t.tree.replace(/\\+$/, "").length + 1, open = t.open || (t.open = new Set([""]));
   const root = { dir: true, name: t.title, key: "", path: t.tree, depth: 0, dirs: new Map(), files: [], all: [] }, out = [];
@@ -682,7 +761,7 @@ function treeOf(t) {
     node.open = !!t.filter || open.has(node.key);
     if (!node.open) return;
     for (const d of [...node.dirs.values()].sort((a, b) => byName.compare(a.name, b.name))) list(d);
-    for (const r of node.files.sort((a, b) => byName.compare(a.name, b.name))) out.push({ row: r, depth: node.depth + 1 });
+    for (const r of t.sort ? node.files : node.files.sort((a, b) => byName.compare(a.name, b.name))) out.push({ row: r, depth: node.depth + 1 });
   })(root);
   return out;
 }
@@ -709,13 +788,13 @@ function folderLine(t, x, at, paint) {
 }
 function line(t, r, at, ranked, paint, depth) {
   const cells = ranked ? [h("div", { class: "e", title: r.path }, r.folder), h("div", { class: "d" }, day(r.modified)), h("div", null, r.level ? pips(r.level) : r.why.length < 14 ? r.why : "Yes"), h("div", { class: "w", title: r.why }, r.why)]
-    : [t.tree ? null : h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size), h("div", { class: "s" + (r.read === "content" ? "" : " soft"), title: (READ[r.read] || READ.other)[1] }, (READ[r.read] || READ.other)[0])];
+    : [t.tree ? null : h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size)];
   return h("div", { class: "tr", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-level": depth === undefined ? null : depth + 1, "aria-selected": String(t.sel.has(r.id)), draggable: "true", vars: { top: at * ROW + "px" },
-    onclick: e => { choose(t, at, e.ctrlKey ? "toggle" : e.shiftKey ? "range" : "one"); },
+    onclick: e => { choose(t, at, e.ctrlKey || t.then && !e.shiftKey ? "toggle" : e.shiftKey ? "range" : "one"); },
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
     ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
-    t.tree ? null : h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path, role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
+    t.tree ? null : h("div", { class: "n", role: "gridcell" }, t.then ? h("i", { class: "tick" + (t.sel.has(r.id) ? " on" : ""), "aria-hidden": "true" }) : r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
 function choose(t, at, how) {
   const rows = t.list, x = rows[at], ids = (x.dir ? x.all : [fileOf(x)]).map(r => r.id), id = ids[0];
@@ -750,6 +829,9 @@ function keys(t, at, r, e) {
 function selectAll(t) { t.sel = new Set(shown(t).map(x => x.id)); t.paint(true); $("picked").replaceWith(pickBar(t)); drawRight(); }
 function pickBar(t) {
   const sel = picked(t);
+  if (t.then) return h("div", { id: "picked", class: "pick" }, h("b", null, sel.length ? files(sel.length) + " ticked" : "Tick the files that belong"),
+    h("button", { class: "bt", type: "button", onclick: () => { t.sel = sel.length === shown(t).length ? new Set() : new Set(shown(t).map(r => r.id)); draw(); } }, sel.length === shown(t).length ? "Untick all" : "Tick all"),
+    h("button", { class: "bt full", type: "button", disabled: !sel.length || S.busy > 0, onclick: () => send(t.then.text) }, t.then.label + "…"));
   if (!sel.length) return h("div", { id: "picked" });
   return h("div", { id: "picked", class: "pick" }, h("b", null, num(sel.length) + " selected"),
     sel.length === 1 ? [h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0]) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0], true) }, "Show in Explorer")] : null,
@@ -758,30 +840,43 @@ function pickBar(t) {
 }
 const attachButton = t => { const n = shown(t).length; return n ? h("button", { class: "bt", type: "button", onclick: () => attachTab(t) }, icon("plus", 14), n === 1 ? "Attach this file to chat" : "Attach these " + num(n) + " to chat") : null; };
 function readingNotes(t) {
-  const count = state => t.rows.filter(r => r.read === state).length, failed = count("failed"), waits = count("waiting");
-  return [failed && failed === t.rows.length ? h("p", { class: "hint" }, "Search finds " + (failed === 1 ? "this file" : "these files") + " by name only.") : null,  // elsewhere the mark in the list says it
-    waits ? h("p", { class: "hint" }, files(waits) + " still to be read.") : null];
+  const failed = t.rows.filter(r => r.read === "failed").length;
+  return failed && failed === t.rows.length ? h("p", { class: "hint" }, "Search finds " + (failed === 1 ? "this file" : "these files") + " by name only.") : null;  // elsewhere the file's own tip says it
 }
 const notes = t => [t.incomplete ? h("p", { class: "hint" }, t.incomplete) : null, (t.warnings || []).map(w => h("p", { class: "hint" }, w))];
 
+/* The same head over a search and a list: what was asked for, then a filter that only narrows what is listed below it. */
+function heads(t) {
+  if (t.edit) return h("div", { class: "edit" }, searchBar(t.title), h("button", { class: "bt", type: "button", onclick: () => { t.edit = false; draw(); } }, "Cancel"));
+  return h("div", { class: "rh top" }, h("h1", null, t.title), t.kind === "search" ? h("button", { class: "bt", type: "button", onclick: () => { t.edit = true; draw(); focusSearch(); } }, "Edit search") : null);
+}
+function narrow(t) {
+  const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Shows only the listed files whose name or path contains this. Use * and ? as in Windows.", value: t.filter || "", spellcheck: "false",
+    oninput: e => { t.filter = e.target.value; t.at = 0; relist(t); $("count").replaceChildren(attachButton(t)); } });
+  return h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t)));
+}
+/* What the words limited the search to. The cross searches again without that one. */
+function chips(t) {
+  return !t.chips || !t.chips.length ? null : h("div", { class: "limits", role: "group", "aria-label": "This search is limited to" }, h("span", { class: "soft" }, "Limited to"),
+    t.chips.map((c, at) => h("span", { class: "limit", title: "From your words: “" + c.said + "”" }, c.text, c.rest ? h("button", { type: "button", title: "Search without this", "aria-label": "Search without " + c.text, disabled: S.busy > 0, onclick: () => showInto(null, call("drop", { view_id: t.id, chip: at })) }, icon("x", 12)) : null)));
+}
 function searchView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   const more = t.rows.length - t.matches;
   const everywhere = h("button", { class: "bt", type: "button", onclick: () => find(t.title, true) }, "Search all workspaces");
   const wider = t.broader ? h("button", { class: "bt", type: "button", onclick: () => showInto(null, call("broader", { view_id: t.id })) }, "Search more widely") : null;
-  if (!t.matches || !t.confident && !t.weak && !t.matches) return [searchBar(t.title), h("div", { class: "emp" }, h("h1", null, "No confident match"),
-    h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " backs that up. Try fewer words, or something you remember from inside the file."), notes(t),
+  if (!t.matches || !t.confident && !t.weak && !t.matches) return [searchBar(t.title), h("div", { class: "emp" }, h("h1", null, t.nothing || "No confident match"),
+    t.nothing ? null : h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " backs that up. " + (/\s/.test(t.title.trim()) ? "Try fewer words, or something" : "Try another word for it, or something") + " you remember from inside the file."), notes(t),
     h("div", { class: "row" }, wider, S.overview.workspaces.length > 1 ? everywhere : null),
     more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), t.rows.slice(0, 5).map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)))) : null)];
   const best = t.rows[0];
-  return [searchBar(t.title),
-    h("div", { class: "rh" }, h("p", { class: "soft" }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."), attachButton(t)),
-    notes(t),
+  return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."),
+    chips(t), notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
     t.passage && !t.filter ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
       h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
       h("blockquote", null, "“" + t.passage + "”")) : null,
-    table(t),
+    narrow(t), h("div", { id: "table" }, table(t)),
     h("div", { class: "row", vars: { "margin-top": "16px" } }, more > 0 && !t.weak ? h("button", { class: "lk", type: "button", onclick: () => { t.weak = true; draw(); } }, "Show " + num(more) + " weaker " + (more === 1 ? "match" : "matches")) : null, wider),
     pickBar(t)];
 }
@@ -792,12 +887,29 @@ function questionView(t) {
     h("div", { class: "row", vars: { "margin-top": "10px" } }, q.options.map((o, n) => h("button", { class: "bt", type: "button", onclick: e => { chosen[i] = n + 1; for (const b of e.target.parentNode.children) b.classList.toggle("full", b === e.target); if (chosen.every(Boolean)) reply(); } }, o)),
       q.options.length ? null : h("p", { class: "soft" }, "Reword the search above, or search without that part.")))))];
 }
+/* Identical files side by side. In each set one is kept, never none; the marks can be moved to other files. */
+const keeps = (t, g) => { const chosen = g.files.filter(f => t.keep && t.keep.has(f.id)); return new Set((chosen.length ? chosen : g.files.slice(0, 1)).map(f => f.id)); };
+function sameView(t) {
+  const going = t.same.flatMap(g => { const k = keeps(t, g); return g.files.filter(f => !k.has(f.id)).map(f => ({ ...f, bytes: g.bytes })); });
+  const keep = (g, f, on) => { const k = keeps(t, g); if (on) k.add(f.id); else if (k.size > 1) k.delete(f.id); else return toast("One of them has to stay."); t.keep = new Set([...(t.keep || [])].filter(id => !g.files.some(x => x.id === id))); for (const id of k) t.keep.add(id); draw(); };
+  const act = h("div", { class: "row copies" }, h("button", { class: "go bad", type: "button", disabled: !going.length || S.busy > 0, onclick: () => turn(call("recycle_copies", { view_id: t.id, document_ids: going.map(f => f.id) })) },
+    "Move " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") + " to the Recycle Bin (" + size(going.reduce((sum, f) => sum + f.bytes, 0)) + ")"), h("span", { class: "soft" }, "You see the plan first."));
+  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, "Each set holds the same file, byte for byte, whatever the names. One of each is kept: the oldest, unless you choose another."),
+    t.same.length ? act : h("p", { class: "hint" }, "None are left."),
+    t.same.slice(0, t.sets || 50).map(g => { const k = keeps(t, g), all = t.open && t.open.has(g.files[0].id), cut = all || g.files.length <= 8 ? g.files : g.files.slice(0, 6);
+      return h("section", { class: "same" }, h("h3", null, h("b", { title: g.files[0].name }, g.files[0].name), h("span", { class: "soft" }, g.files.length + " files, " + g.size + " each")),
+        cut.map(f => h("div", { class: "one" + (k.has(f.id) ? " kept" : "") }, h("label", null, h("input", { type: "checkbox", checked: k.has(f.id), onchange: e => { keep(g, f, e.target.checked); } }), "Keep"),
+          h("span", { class: "nm", title: f.path }, h("b", null, f.name), h("small", null, f.folder)), h("span", { class: "soft" }, day(f.modified)),
+          h("button", { class: "lk", type: "button", onclick: () => openFile(t, { n: f.id }, true) }, "Show in Explorer"))),
+        cut.length < g.files.length ? h("button", { class: "lk", type: "button", onclick: () => { t.open = (t.open || new Set()).add(g.files[0].id); draw(); } }, "Show " + num(g.files.length - cut.length) + " more") : null); }),
+    t.same.length > (t.sets || 50) ? h("button", { class: "bt", type: "button", onclick: () => { t.sets = (t.sets || 50) + 100; draw(); } }, "Show more sets (" + num(t.same.length - (t.sets || 50)) + ")") : null];
+}
 function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
+  if (t.same) return sameView(t);
   const n = t.rows.length;
-  const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Shows only the listed files whose name or path contains this. Use * and ? as in Windows. To search inside files, use the search bar.", value: t.filter || "", spellcheck: "false", oninput: e => { t.filter = e.target.value; t.at = 0; $("table").replaceChildren(table(t)); t.paint(true); $("count").replaceChildren(...[attachButton(t)].filter(Boolean)); $("picked").replaceWith(pickBar(t)); drawRight(); } });
-  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, h("b", { class: "mono" }, t.handle ? t.handle + "  " : ""), files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), notes(t), readingNotes(t),
-    n ? [h("div", { class: "rh" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "count" }, attachButton(t))), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
+  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), notes(t), readingNotes(t),
+    n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
   return [searchBar(t.title), h("div", { class: "rh" }, h("p", { class: "soft", role: "status" }, "Looking through " + (active() ? files(active().files) : "your files") + "…")), h("div", { "aria-hidden": "true" }, [72, 54, 80, 61, 47].map(w => h("div", { class: "sk", vars: { width: w + "%" } })))];
@@ -808,18 +920,70 @@ function place(text, cls) {
   const cut = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/")) + 1;
   return h("div", { class: "mono " + (cls || "") }, text.slice(0, cut), h("b", null, text.slice(cut)));
 }
-function operations(list, state) {
-  return h("div", { class: "ops", role: "list" }, list.map(o => h("div", { class: "op" + (state ? " st" : ""), role: "listitem" }, h("div", null, o.verb), place(o.from || o.to, o.from ? "" : "to"), o.from && o.to ? icon("arr", 14) : h("span"), o.from && o.to ? place(o.to, "to") : h("span"),
-    state ? h("div", { class: o.ok ? "" : "no" }, o.state, o.detail ? h("div", { class: "hint", vars: { margin: "0" } }, o.detail) : null) : null)));
+function operations(list, state, extra) {
+  return h("div", { class: "ops", role: "list" }, list.map(o => h("div", { class: "op" + (state || extra ? " st" : ""), role: "listitem" }, h("div", null, o.verb), place(o.from || o.to, o.from ? "" : "to"), o.from && o.to ? icon("arr", 14) : h("span"), o.from && o.to ? place(o.to, "to") : h("span"),
+    state ? h("div", { class: o.ok ? "" : "no" }, o.state, o.detail ? h("div", { class: "hint", vars: { margin: "0" } }, o.detail) : null) : extra ? extra(o) || h("span") : null)));
 }
 const using = t => t.using && t.using.length ? h("div", { class: "scope" }, h("span", null, "Using"), t.using.map(u => h("i", null, u.label + (u.count === 1 ? "" : ", " + files(u.count))))) : null;
+/* A plan as a person checks it. A few steps are listed one by one with their whole paths; many are gathered by the folder they go to (or
+   come from, when they go to the Recycle Bin), and each can be opened, or left out as a whole. */
+const MANY = 12, SOME = 200;
+const upOf = path => path.slice(0, Math.max(path.lastIndexOf("\\"), 0));
+const lastOf = path => path.slice(path.lastIndexOf("\\") + 1);
+function shortPath(path) {
+  const roots = active() ? active().folders : [], low = path.toLowerCase();
+  for (const root of roots) {
+    const top = root.path.replace(/\\+$/, "");
+    if (low === top.toLowerCase()) return lastOf(top) || top;
+    if (low.startsWith(top.toLowerCase() + "\\")) return (roots.length > 1 ? lastOf(top) + "\\" : "") + path.slice(top.length + 1);
+  }
+  return path;
+}
+function gathered(t) {
+  const bin = t.task === "recycle", made = new Set(t.operations.filter(o => !o.from).map(o => o.to.toLowerCase())), groups = new Map();
+  for (const o of t.operations) {
+    if (!o.from) continue;
+    const at = upOf(bin ? o.from : o.to), key = at.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { at, key, fresh: !bin && made.has(key), steps: [] });
+    groups.get(key).steps.push(o);
+  }
+  return [...groups.values()].sort((a, b) => byName.compare(a.at, b.at));
+}
+const canLeaveOut = t => !t.failed && ["move", "copy", "sort", "recycle", "batch_rename"].includes(t.task);
+async function leaveOut(t, paths) {
+  if (S.busy || t.working) return;
+  await guard(call("leave_out", { view_id: t.id, token: t.token, paths }).then(view => { const top = $("view").scrollTop; put(view); draw(); $("view").scrollTop = top; }));
+}
+function steps(t) {
+  const some = t.operations.filter(o => o.from), without = t.without || [], out = paths => leaveOut(t, [...without, ...paths]);
+  const one = (paths, name) => canLeaveOut(t) && some.length > 1 ? h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.working, "aria-label": "Leave out " + name, onclick: () => out(paths) }, "Leave out") : null;
+  if (some.length > MANY) t.many = true;  // it stays gathered while files are left out
+  if (!t.many) return operations(t.operations, false, o => o.from ? one([o.from], lastOf(o.from)) : null);
+  const groups = gathered(t), open = t.unfolded || (t.unfolded = new Set()), bin = t.task === "recycle";
+  const homes = new Set(some.map(o => upOf(o.from).toLowerCase()));
+  return h("div", { class: "ops", role: "list" }, groups.map(g => {
+    const on = open.has(g.key), room = t.wide && t.wide.has(g.key) ? g.steps.length : SOME;
+    return h("div", { class: "grp", role: "listitem" }, h("div", { class: "gh" },
+      h("button", { type: "button", "aria-expanded": String(on), title: g.at, onclick: () => { if (on) open.delete(g.key); else open.add(g.key); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, shortPath(g.at)), g.fresh ? h("small", null, "new folder") : null),
+      h("span", { class: "soft" }, files(g.steps.length)), one(g.steps.map(o => o.from), shortPath(g.at)) || h("span")),
+      on ? h("ul", null, g.steps.slice(0, room).map(o => h("li", null, o.folder ? h("div", { class: "nm", title: lastOf(o.from) }, icon("folder"), h("span", null, lastOf(o.from))) : fileName(lastOf(o.from)),
+        h("span", { class: "soft", title: o.from + (bin ? "" : "\n→ " + o.to) }, lastOf(o.to) !== lastOf(o.from) && !bin ? "→ " + lastOf(o.to) : homes.size > 1 && !bin ? "from " + shortPath(upOf(o.from)) : ""), one([o.from], lastOf(o.from)) || h("span"))),
+        g.steps.length > room ? h("li", null, h("button", { class: "lk", type: "button", onclick: () => { (t.wide || (t.wide = new Set())).add(g.key); draw(); } }, "Show all " + num(g.steps.length))) : null) : null);
+  }));
+}
+function leftOutNote(t) {
+  const n = (t.without || []).length, stuck = canLeaveOut(t) ? t.stuck || [] : [];
+  return [n ? h("p", { class: "hint" }, files(n) + " left out and staying where " + (n === 1 ? "it is" : "they are") + ". ", h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.working, onclick: () => leaveOut(t, []) }, n === 1 ? "Put it back" : "Put them back")) : null,
+    stuck.length && t.operations.some(o => o.from) ? h("p", { class: "hint" }, h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => leaveOut(t, [...(t.without || []), ...stuck]) }, "Leave out what can’t be done (" + num(stuck.length) + ")")) : null];
+}
 function previewView(t) {
   const bin = t.task === "recycle", n = t.operations.length;
-  const verb = { move: "move", copy: "copy", rename: "rename", recycle: "recycle", undo: "undo it", create_folder: "create" }[t.task];
+  const verb = { move: "move", copy: "copy", rename: "rename", recycle: "recycle", sort: "sort", batch_rename: "rename", undo: "undo it", create_folder: "create" }[t.task];
   return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, t.failed ? "This did not finish. History shows what was changed." : "This is a preview. Nothing has changed yet."),
     t.stale ? h("div", { class: "note", vars: { "margin-top": "14px" } }, h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.")) : null, using(t),
     t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
-    n ? operations(t.operations) : null,
+    t.programs ? h("p", { class: "hint" }, t.programs + " ", t.approvable ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null,
+    n ? steps(t) : null, leftOutNote(t),
     h("div", { class: "note" }, n ? h("p", null, num(n) + (n === 1 ? " step, " : " steps, ") + t.size + (t.picked ? ". Only the results you picked, not every matching file." : ".")) : null,
       t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : ""))), t.undo_note && t.approvable ? h("p", null, t.undo_note) : null),
     t.approvable && !t.failed ? h("div", { class: "acts row" }, h("button", { class: "go" + (bin ? " bad" : ""), type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, true) }, t.working ? "Working…" : "Yes, " + (verb || "do this") + (n > 1 && verb && verb !== "undo it" ? " (" + num(n) + " steps)" : "")),
@@ -837,31 +1001,58 @@ function historyView() {
       e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
 }
 const segment = (options, now, pick) => h("div", { class: "seg" }, options.map(([v, label]) => h("button", { type: "button", "aria-pressed": String(v === now), onclick: () => pick(v) }, label)));
+/* What is left out, with the window for folders and files and a field for patterns. `id`: of one workspace, else of every one. */
+function leftOut(title, hint, id, roots, rules) {
+  const pattern = h("input", { type: "text", "aria-label": "Pattern to leave out", placeholder: "A pattern such as *.tmp, or a full path", spellcheck: "false" });
+  const changed = r => { S.rules = r.rules; if (S.draft) S.draft.everywhere = null; for (const t of S.tabs) if (t.kind === "workspace") t.data = null; reload(); draw(); };
+  const leave = patterns => guard(call("exclude", { patterns, here: id !== null, workspace_id: id }).then(changed));
+  const pick = kind => () => guard(call("pick_left_out", { kind, paths: roots }).then(out => out && leave(out)));
+  return h("div", { class: "sec", id: id === null ? null : "out" }, h("h2", null, title), h("p", { class: "hint", vars: { "margin-top": "6px" } }, hint),
+    h("div", { class: "set" }, rules.map(r => h("div", null, h("span", { class: "mono" }, r.text), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(changed)) }, "Include again"))),
+      roots.length ? h("div", null, h("span", { class: "soft" }, rules.length ? "" : "Nothing is left out."), h("span", { class: "row" }, h("button", { class: "bt", type: "button", onclick: pick("folder") }, "Leave out folders…"), h("button", { class: "bt", type: "button", onclick: pick("file") }, "Leave out files…"))) : null,
+      h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); if (pattern.value.trim()) leave([pattern.value.trim()]); } }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out")))));
+}
+/* One workspace's own page: `at` is where to start ("name", "out"). */
+function workspacePage(w, at) {
+  const id = "ws" + w.id, old = S.tabs.find(t => t.id === id);
+  if (old) old.data = null; else S.tabs.push({ id, kind: "workspace", ws: w.id, title: w.name + ", settings" });
+  S.tabs.find(t => t.id === id).at_ = at;
+  go(id);
+}
+function workspaceView(t) {
+  const w = S.overview.workspaces.find(x => x.id === t.ws);
+  if (!w) return [h("h1", null, "This workspace was removed")];
+  t.title = w.name + ", settings";
+  if (!t.data) { if (!t.asked) { t.asked = true; guard(call("workspace", { workspace_id: t.ws }).then(d => { t.data = t.last = d; }).finally(() => { t.asked = false; if (S.on === t.id && t.data) draw(); })); } if (!t.last) return [h("h1", null, w.name), h("p", { class: "hint" }, "One moment…")]; }
+  const d = t.data || t.last, ticks = t.ticks = new Set([...(t.ticks || [])].filter(p => d.folders.some(f => f.path === p)));
+  const name = h("input", { type: "text", id: "wsname", "aria-label": "Workspace name", value: w.name, maxlength: 40, spellcheck: "false" });
+  const stop = () => { const paths = [...ticks]; confirmBox("Stop looking after " + (paths.length === 1 ? "this folder?" : num(paths.length) + " folders?"), paths.join("\n") + "\n\nThe files themselves are not touched. Search in " + w.name + " no longer finds them.",
+    "Keep", "Stop looking after", () => call("remove_folders", { paths, workspace_id: t.ws }).then(o => { ticks.clear(); newer(o); said("Done. The files were not touched.", o); })); };
+  if (t.at_ && t.data) { const at = t.at_; t.at_ = null; setTimeout(() => { const el = at === "name" ? $("wsname") : $("out"); if (!el) return; if (at === "name") { el.focus(); el.select(); } else { el.scrollIntoView({ block: "start" }); const b = el.querySelector("button"); if (b) b.focus({ preventScroll: true }); } }); }
+  return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + (w.active ? ". This workspace is open." : ". "), w.active ? null : h("button", { class: "lk", type: "button", onclick: () => enter(w) }, "Open it")),
+    h("div", { class: "sec" }, h("h2", null, "Name"), h("div", { class: "set" },
+      h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: name.value, workspace_id: t.ws }).then(o => { newer(o); toast("Renamed."); })); } }, h("label", { class: "fl" }, name), h("button", { class: "bt" }, "Rename"))))),
+    h("div", { class: "sec" }, h("h2", null, "Folders"), h("div", { class: "set" }, d.folders.map(f => h("div", null, h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: ticks.has(f.path), onchange: e => { if (e.target.checked) ticks.add(f.path); else ticks.delete(f.path); draw(); } }), h("span", { class: "mono" }, f.path)))),
+      h("div", null, h("span", { class: "soft" }, d.folders.length ? "Files are read where they are. Nothing leaves this computer." : "No folder yet."), h("span", { class: "row" },
+        ticks.size ? h("button", { class: "bt", type: "button", onclick: stop }, "Stop looking after " + (ticks.size === 1 ? "it…" : "these " + num(ticks.size) + "…")) : null, h("button", { class: "bt", type: "button", onclick: () => addFolders(t.ws) }, icon("plus", 14), "Add folders"))))),
+    leftOut("Left out of " + w.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", t.ws, d.folders.map(f => f.path), d.rules),
+    h("div", { class: "sec" }, h("h2", null, "Remove"), h("div", { class: "set" }, h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: () => removeWorkspace(t.ws) }, "Remove workspace…"))))];
+}
 function settingsView() {
-  const a = active();
-  if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
-  const own = (S.rules || []).filter(r => r.own), rules = r => { S.rules = r.rules; if (S.draft) S.draft.everywhere = null; reload(); draw(); };
-  const named = h("input", { type: "text", "aria-label": "Workspace name", value: a ? a.name : "", maxlength: 40, spellcheck: "false" });
-  const leftOut = (title, hint, here, where) => {
-    const pattern = h("input", { type: "text", "aria-label": "Folder, file or pattern to leave out of " + where, placeholder: "A full path, or a pattern such as *.tmp", spellcheck: "false" });
-    const add = e => { e.preventDefault(); if (pattern.value.trim()) guard(call("exclude", { pattern: pattern.value.trim(), here }).then(r => { pattern.value = ""; rules(r); })); };
-    return h("div", { class: "sec" }, h("h2", null, title), h("p", { class: "hint", vars: { "margin-top": "6px" } }, hint),
-      h("div", { class: "set" }, own.filter(r => here ? r.here : r.everywhere).map(r => h("div", null, h("span", { class: "mono" }, r.text), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
-        h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out")))));
-  };
+  if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("language").then(x => { S.language = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
+  const all = S.overview.workspaces, model = S.language;
   if (!S.speed) guard(call("speed").then(x => { S.speed = x.speed; if (S.on === "settings") draw(); }));
   return [h("h1", null, "Settings"),
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
       h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
       h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
-    a ? h("div", { class: "sec" }, h("h2", null, "Workspace"), h("div", { class: "set" },
-      h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: named.value }).then(o => { S.overview = o; toast("Renamed."); draw(); })); } }, h("label", { class: "fl" }, named), h("button", { class: "bt" }, "Rename"))),
-      h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: removeWorkspace }, "Remove workspace…")))) : null,
-    a ? h("div", { class: "sec" }, h("h2", null, "Folders in " + a.name), h("div", { class: "set" }, a.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "bt", type: "button", onclick: () => guard(call("remove_folder", { path: f.path }).then(o => { S.overview = o; toast("Syami no longer looks after that folder. Its files were not touched."); draw(); })) }, "Stop looking after"))),
-      h("div", null, h("span", { class: "soft" }, "Files are read where they are. Nothing leaves this computer."), h("button", { class: "bt", type: "button", onclick: addFolder }, icon("plus", 14), "Add a folder")))) : null,
-    a ? leftOut("Left out of " + a.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", true, "this workspace") : null,
-    leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", false, "every workspace"),
+    h("div", { class: "sec" }, h("h2", null, "Workspaces"), h("div", { class: "set" }, all.map(w => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
+        h("button", { class: "bt", type: "button", "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, "Folders, name and more…"))),
+      h("div", null, h("span", { class: "soft" }, all.length ? "Right-click a workspace here or at the left for the same." : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
+    leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
+    model ? h("div", { class: "sec" }, h("h2", null, "Language model"), h("div", { class: "set" }, h("div", null, h("span", null, "Understand everyday language ", h("span", { class: "soft" }, model.words)),
+      model.installed ? segment([["on", "On"], ["off", "Off"]], model.on ? "on" : "off", v => guard(call("language", { do: v }).then(x => { S.language = x; draw(); lookAgain(); }))) : null))) : null,
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
     h("div", { class: "sec" }, h("h2", null, "Reading files"), h("div", { class: "set" },
       h("div", null, h("span", null, "Speed ", h("span", { class: "soft" }, S.speed === "fast" ? "(as fast as it can, also while you work)" : "(steps back while you use the computer or run on battery, speeds up when you’re away)")),
@@ -897,9 +1088,11 @@ function statusView(x) {
       h("p", { class: "hint" }, "For looking into a problem. Nothing here needs your attention."),
       x.report.map(s => h("section", null, h("h3", null, s.title), h("dl", null, s.rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value)))))))];
 }
-const addFolder = () => guard(call("pick_folder").then(f => f && call("add_folder", { path: f.path }).then(o => { S.overview = o; draw(); poll(); })));
-const VIEWS = { den: denView, home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, create: startView };
-const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", create: "plus" };
+const said = (what, o) => toast(what + (o.not_done.length ? " Not done: " + o.not_done.join(" ") : ""));
+const newer = o => { S.overview = o; for (const t of S.tabs) if (t.kind === "workspace") t.data = null; draw(); poll(); };
+const addFolders = id => guard(call("pick_folders").then(got => got && call("add_folders", { paths: got.folders.map(f => f.path), workspace_id: id }).then(o => { newer(o); o.not_done.push(...got.not_done); said((o.done === 1 ? "1 folder" : num(o.done) + " folders") + " added.", o); })));
+const VIEWS = { den: denView, home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, workspace: workspaceView, create: startView };
+const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", workspace: "gear", create: "plus" };
 
 // ---------- drawing
 function drawTabs() {
@@ -926,7 +1119,7 @@ function drawLeft() {
   $("left").replaceChildren(h("div", { class: "grip", "data-grip": "left" }),
     h("div", { class: "brand" }, h("button", { class: "logo", type: "button", title: "Syami’s home", "aria-label": "Syami’s home", "aria-current": S.on === "den" ? "true" : null, onclick: () => go("den") }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami")), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
     h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => local("create", "New workspace") }, icon("plus"))),
-    ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active && S.on !== "den"), onclick: () => enter(w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
+    ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(S.going ? S.going === w.id : w.active && S.on !== "den"), onclick: () => enter(w), oncontextmenu: e => workspaceMenu(e, w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
       ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
     h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History")),
       h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
@@ -963,13 +1156,19 @@ function message(m) {
   return h("div", { class: "msg sy" + (m.error ? " err" : "") }, m.text ? h("p", { class: boxed ? "mono" : "" }, m.text) : null,
     m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
     m.which ? m.which.options.map(o => h("button", { class: "ref", type: "button", disabled: S.busy > 0, onclick: () => { S.log.push({ me: true, text: "Use " + o.label, sets: [o] }); turn(call("choose", { which_id: m.which.id, set_id: o.id })); } }, icon("folder"), h("span", null, o.label), h("small", null, files(o.count)))) : null,
-    m.choices && m.choices.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.choices.map((c, i) => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(/^(yes|no)$/.test(c) ? c : String(i + 1)) }, c))) : null);
+    m.again ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(m.again.text) }, m.again.label) : null,
+    m.whole ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => find(m.whole) }, "Search the whole workspace instead") : null,
+    m.choices && (m.choices.length || m.where || m.cancel) ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.choices.map(c => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(c) }, c)),
+      m.where ? [h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => typing("a new folder called ") }, "New folder…"), h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: chooseFolder }, "Choose a folder…")] : null,
+      m.other ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => typing("by ") }, "Something else…") : null,
+      m.cancel ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send("cancel") }, "Cancel") : null) : null,
+    m.tries && m.tries.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.tries.map(c => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(c) }, c))) : null);
 }
 const reference = o => { const here = S.tabs.some(t => t.id === o.id); return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, here ? o.count ? files(o.count) : "Open" : "Closed")); };
 const made = new WeakMap();
 function drawn(m) {
   const open = [m.open, ...(m.tabs || [])].map(o => o && S.tabs.some(t => t.id === o.id));
-  const now = JSON.stringify([m, open, (m.which || m.choices) && S.busy > 0], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
+  const now = JSON.stringify([m, open, (m.which || m.choices || m.tries) && S.busy > 0], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
   if (old && old.now === now) return old.el;
   const el = message(m);
   made.set(m, { now, el });
@@ -1081,20 +1280,23 @@ addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isLis
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
 $("attach").append(icon("plus", 14), "Attach");
 $("send").append(icon("send"));
-$("fresh").append(icon("plus"));
-$("fresh").setAttribute("aria-label", "Clear this conversation");
-$("fresh").title = "Clear this conversation";
+$("fresh").append(icon("broom"));
+$("fresh").setAttribute("aria-label", "Clear chat");
+$("fresh").title = "Clear chat";
 
 /* Workspaces, folders, exclusions or the history changed, here or in another Syami window (a terminal, say). */
 async function elsewhere(now) {
-  const overview = await call("overview"), moved = active() && overview.active && overview.active.id !== active().id;
-  if (moved || (active() && !overview.active)) { const there = S.on === "den"; call("clear"); switched(overview); if (there) go("den"); return; }  // the workspace open here was removed there
+  const at = S.moves, overview = await call("overview");
+  if (at !== S.moves) return;  // the workspace was changed here meanwhile: this answer is about the one before
+  const moved = active() && overview.active && overview.active.id !== active().id;
+  if (moved || (active() && !overview.active)) { const there = S.on === "den"; const done = await call("clear"); if (at !== S.moves) return; switched({ ...overview, ...done }, true); if (there) go("den"); return; }  // the workspace open here was removed there
   S.overview = overview;
   S.history = S.rules = null;
   S.rulesAsked = false;
+  for (const x of S.tabs) if (x.kind === "workspace") x.data = null;
   const t = tab();
   if (isList(t)) { drawLeft(); drawStatus(); refresh(t); }
-  else if (["den", "home", "history", "settings"].includes(t.kind) && !/^(INPUT|TEXTAREA)$/.test($("view").querySelector(":focus")?.tagName)) draw();
+  else if (["den", "home", "history", "settings", "workspace"].includes(t.kind) && !/^(INPUT|TEXTAREA)$/.test($("view").querySelector(":focus")?.tagName)) draw();
   else { drawLeft(); drawStatus(); }
   if (now.stage === "ready") findThemes();
 }
@@ -1103,13 +1305,14 @@ let polling;
 async function poll() {
   clearTimeout(polling);
   try {
-    const before = S.status, now = await call("status");
+    const before = S.status, at = S.moves, now = await call("status");
     S.status = now;
     for (const text of now.notices || []) S.log.push({ text });
     if (now.notices && now.notices.length) drawRight(); else drawStatus();
     findLarge();
-    if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
-    else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { S.overview = await call("overview"); findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
+    if (at !== S.moves || S.going) { S.status = { ...now, mark: null }; }  // on the way to another workspace: looked at again next time
+    else if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
+    else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { const fresh = await call("overview"); if (at === S.moves) S.overview = fresh; findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
   } catch { /* tried again below */ }
   polling = setTimeout(poll, [S.status.update, S.status.model].some(x => (x || {}).state === "working") ? 700 : S.status.stage === "ready" ? 5000 : 2500);
 }

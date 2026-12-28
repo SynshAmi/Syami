@@ -47,7 +47,7 @@ EARLIEST_DATE = date(1601, 1, 1)  # the Windows file-time epoch: an open start f
 
 logger = logging.getLogger(__name__)
 
-PLANNER_VERSION = "2.3"  # 2.3: open date bounds, `empty`, a bare type word after a command (D-131); 2.1: a query that is only a quoted filename or path is identity (D-007); 2.2: operator
+PLANNER_VERSION = "2.4"  # 2.4: orders ("largest file", "top 5 biggest pdfs"), videos and songs as types; 2.3: open date bounds, `empty`, a bare type word after a command (D-131); 2.1: a query that is only a quoted filename or path is identity (D-007); 2.2: operator
                          # words inside quotes are text (D-127)
 
 # D-036: `name:` is supported only if a filename substring query over 100,000 rows measures p95
@@ -75,6 +75,15 @@ _ANY_FILENAME_TOKEN = re.compile(r"(?<![\w.\\/-])(\w[\w.-]*\.\w+)(?![\w.])")
 _ANY_EXTENSION = re.compile(r"[^\s./\\]\.\w+$")  # "report (1).psd" too, as for known extensions
 _SORT = re.compile(r"\b(?:(newest|latest|most\s+recent|oldest|largest|biggest|smallest)\s+first"
                    r"|sort(?:ed)?\s+by\s+(date|size|name|created|modified)(?:\s+(asc|desc)\w*)?)\b", re.IGNORECASE)
+# "largest file", "top 5 biggest pdfs", "what takes the most space": an order, when nothing is left to be about.
+_NUMBER = r"\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|twelve"
+_SUPERLATIVE = re.compile(
+    rf"\b(?:top\s+(?P<top>{_NUMBER})\s+)?(?:(?P<before>{_NUMBER})\s+)?"
+    r"(?P<word>largest|biggest|heaviest|smallest|lightest|tiniest|oldest|longest|shortest)\b"
+    rf"(?:\s+(?P<after>{_NUMBER})\b)?|\btop\s+(?P<by_count>{_NUMBER})\b(?=.*\bby\s+size\b)|"
+    r"\b(?P<space>(?:tak(?:es?|ing)|us(?:es?|ing)|eat(?:s|ing)?)\s+(?:up\s+)?(?:the\s+)?most\s+(?:disk\s+|storage\s+)?(?:space|storage|room))\b",
+    re.IGNORECASE)
+_SMALLEST_FIRST = frozenset({"smallest", "lightest", "tiniest", "oldest", "shortest"})
 _SIZE_UNITS = "|".join(sorted(V.SIZE_UNITS, key=len, reverse=True))
 # D-131: "empty" as a file detail (0 bytes): "empty files", "empty text files", "find empty documents", or the
 # word alone as a filter. Not inside a topic ("empty set theory notes" has no file noun right after it).
@@ -176,6 +185,9 @@ class _Token:
     @property
     def lower(self) -> str:
         return self.text.lower()
+
+
+_DOTTED = re.compile(r"(?<!\S)\.([a-z][a-z0-9]{0,9})\s+files?\b", re.I)
 
 
 class _Planning:
@@ -280,6 +292,7 @@ class _Planning:
             self.recency_adjectives()
             self.sizes()
             self.folders()
+            self.superlatives()
             self.types()
         constraints = self.merged_types()
         topic = self.topic()
@@ -458,6 +471,8 @@ class _Planning:
         frame_words = {"about", "regarding", "concerning", "discussing", "mentioning", "containing", "from",
                        "created", "modified", "edited", "updated", "changed", "named", "called", "titled", "with",
                        "only", "maybe", "probably", "last", "this", "yesterday", "today", "folder"}
+        if re.fullmatch(rf"\.(?:{_EXT})", last) and len(words) == 1:
+            return None  # ".java": the type, not a file of that name
         if ends_with_extension and len(words) <= 10 and not lowered & frame_words:
             return IdentityKind.FILENAME
         # An extension outside the vocabulary: a filename only if exactly this name is indexed (D-122).
@@ -501,6 +516,53 @@ class _Planning:
                                  not (direction or "").lower().startswith("asc") if by != "name" else
                                  (direction or "").lower().startswith("desc"))
             self.take(match.start(), match.end(), "sort")
+
+    def superlatives(self) -> None:
+        """"largest file here" is an order; "largest element in an array" and "biggest loser" are about something. The
+        words around it settle it: only file words, places and other details, or a file word followed by its topic
+        ("largest files about physics")."""
+        if self.sort is not None:
+            return
+        for match in _SUPERLATIVE.finditer(self.text):
+            if not self.free(match.start(), match.end()):
+                continue
+            rest = [t for t in self.tokens if self.free(t.start, t.end) and not match.start() <= t.start < match.end()]
+            after = [t.lower for t in rest if t.start >= match.end()]
+            names_files = bool(after) and (after[0] in V.GENERIC_FILE_NOUNS or V.type_family(after[0]) is not None
+                                           and after[0].endswith("s"))
+            if any(not self._file_word(t) for t in rest) and not (
+                    names_files and len(after) > 1 and after[1] in V.TOPIC_PREPOSITIONS
+                    and all(self._file_word(t) for t in rest if t.start < match.start())):
+                continue
+            word = (match.group("word") or "largest").lower()
+            number = next((g for g in match.group("top", "before", "after", "by_count") if g), None)
+            count = None if number is None else V.NUMBER_WORDS.get(number.lower()) or int(number)
+            if count is None and not match.group("space") and self._one_file(after):
+                count = 1
+            self.sort = Sort("created" if word == "oldest" else "size", word not in _SMALLEST_FIRST, word, count)
+            if word in ("longest", "shortest"):
+                self.warnings.append("how long a video, a recording or a document is isn't known; ordered by size")
+            self.take(match.start(), match.end(), "sort")
+            for token in rest:
+                if token.lower in V.ORDER_WORDS:
+                    self.take(token.start, token.end, "sort")
+            return
+
+    @staticmethod
+    def _file_word(token: _Token) -> bool:
+        word = token.lower
+        return word in V.NON_TOPIC_WORDS or word in V.FILE_NOUNS or word in V.ORDER_WORDS or V.type_family(word) is not None
+
+    @staticmethod
+    def _one_file(after: list[str]) -> bool:
+        """"the biggest pdf", "largest file here", "which is the largest": one file is asked for."""
+        noun = None
+        for word in after:  # "excel files": the last of the words that name them
+            if word in V.FILE_NOUNS or word in V.GENERIC_FILE_NOUNS or V.type_family(word) is not None:
+                noun = word
+            elif noun is not None:
+                break
+        return noun is None or not noun.endswith("s") or noun in ("xls",)
 
     def _date_field(self, start: int, end: int) -> tuple[Field | None, int]:
         """The field word governing a date phrase: nearest within four words before it in the same
@@ -688,11 +750,16 @@ class _Planning:
             self.add(Field.FOLDER, name.lower(), Interpretation.EXPLICIT, match.start(), match.end(), "folder:known")
 
     def types(self) -> None:
+        for match in _DOTTED.finditer(self.text):  # ".dll files": any ending written with its dot is a type, known or not
+            if match.group(1).lower() not in V.KNOWN_EXTENSIONS and self.free(match.start(), match.end()):
+                self.add(Field.TYPE, (f".{match.group(1).lower()}",), Interpretation.EXPLICIT, match.start(), match.end(), "type:ending")
         tokens, i = self.tokens, 0
         while i < len(tokens):
             token = tokens[i]
             word = token.lower
             entry = V.STRONG_FORMAT_WORDS.get(word) or V.WEAK_FORMAT_WORDS.get(word)
+            if entry is None and word in V.PLAYED_WORDS:
+                entry = (V.MEDIA_WORDS[word], "descriptive")  # "videos", "my songs": weak, "music theory" is a topic
             if entry is None and word in V.KNOWN_EXTENSIONS and word not in V.NON_TOPIC_WORDS and len(word) >= 2 \
                     and word not in ("key", "pages", "numbers", "doc"):
                 entry = ((f".{word}",), "explicit")  # a bare extension token: "mp4", "zip"; read as a weak word
@@ -707,6 +774,9 @@ class _Planning:
                     and self.free(tokens[first - 1].start, token.end):
                 first -= 1
             has_noun = word in V.STRONG_FORMAT_WORDS and word.endswith("s") and word not in ("xls",)
+            if word in V.SUBJECT_TOO and last + 2 < len(tokens) and tokens[last + 1].lower in ("code", "source") \
+                    and tokens[last + 2].lower in V.FILE_NOUNS and self.free(tokens[last + 1].start, tokens[last + 2].end):
+                last += 1  # "java code files"
             if last + 1 < len(tokens) and (tokens[last + 1].lower in (V.FILE_NOUNS | {"file", "files"})
                                            or word in V.NOTE_FORMAT_WORDS and tokens[last + 1].lower in ("notes", "note")) \
                     and self.free(tokens[last + 1].start, tokens[last + 1].end) \
@@ -743,8 +813,14 @@ class _Planning:
         nxt = nxt_token.lower if nxt_token and not self._clause_break_between(end, nxt_token.start) else None
         if self._inside_topic_phrase(first):
             return "topic"
+        if prev is not None and any(s.role == "sort" and s.end == tokens[first - 1].end for s in self.taken):
+            return "file"  # "the smallest images"
         if has_noun or (nxt_token is not None and nxt is not None and not self.free(nxt_token.start, nxt_token.end)):
             return "file"
+        if not has_noun and tokens[last].lower in V.SUBJECT_TOO and self.text[start - 1:start] != "." \
+                and prev not in V.RESTRICTIVE_WORDS and prev not in ("all", "every", "each") \
+                and not any(self.free(t.start, t.end) and t.lower not in V.NON_TOPIC_WORDS for t in tokens[:first] + tokens[last + 1:]):
+            return "topic"  # "java", "python in Downloads": what is about it, files of the type among them
         if nxt is None and all(not self.free(t.start, t.end) for t in tokens[:first]):
             return "file"  # D-131: "find images", "all images": only command words before it, nothing else to be about
         if nxt is None:  # end of the clause: "..., probably a PDF", "notes, markdown maybe", not "per slide"

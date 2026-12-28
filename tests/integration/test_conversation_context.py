@@ -191,7 +191,10 @@ def test_a_workspace_with_two_folders_asks_which_one_is_here(tmp_path, syami_hom
     session = make_session(syami_home, [one, two])
     try:
         _, asked = say(session, "create folder Temporary here")
-        assert isinstance(asked, Message) and not (one / "Temporary").exists() and not (two / "Temporary").exists()
+        assert isinstance(asked, TaskQuestionOutcome) and not (one / "Temporary").exists() and not (two / "Temporary").exists()
+        assert [label for _, label, _ in asked.question.slot.options] == ["One", "Two"]
+        _, plan = say(session, "Two")  # the answer completes the words; it still needs its yes
+        assert [op.destination for op in plan.pending.preview.plan.operations] == [str(two / "Temporary")] and not (two / "Temporary").exists()
     finally:
         session.shutdown(timeout=30)
 

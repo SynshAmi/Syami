@@ -111,7 +111,8 @@ The orchestration is `DocumentProcessingService` (`documents/processing.py`), sc
    - channels are fused by **reciprocal-rank fusion** (k = 60, equal weights), normalised to [0, 1]; raw scores from different channels are never added together;
    - a small capped adjustment for soft constraints (+0.05 / −0.02);
    - deterministic tie-breaks.
-5. **Hydration** from SQLite, and **labels** (`labels.py`): every result carries its evidence, such as "the filename matches the query words" or "a passage is close in meaning", plus the matching passage.
+5. **Names** (`names.py`): the words typed are also compared with the words of each file and folder name, joined or apart ("per vehicle" and `pervehicle27`), and in singular or plural; the folders between a workspace's folder and a file count, the ones above it don't.
+6. **Hydration** from SQLite, and **labels** (`labels.py`): every result carries its evidence, such as "the filename matches the query words" or "a passage is close in meaning", plus the matching passage.
 
 Why hybrid: words find exact terms ("invoice 4471"), vectors find meaning ("notes about state estimation" → Kalman notes), and filenames matter on their own. RRF combines rankings without calibrating incompatible scores.
 
@@ -136,6 +137,7 @@ Each cue is classified on two axes: how it is interpreted and how restrictive it
 Three ways in, one way through:
 
 - **Router** (`application/session/router.py`): deterministic and deliberately small. It recognises commands, answers to a pending question, references to results, a few conversational forms, and file-task verbs. Everything else is a search.
+- **Everyday wordings** (`application/tasks/everyday.py`) are rewritten before the parser sees them, never guessed: "sort this workspace" becomes its folder's path, "everything except X" an instruction and a test for what stays. **Pointing words** (`session/pointing.py`) decide which files "these" and "here" are: the attached ones, else the selected ones, else the open tab; a search then stays inside them (`SessionCoordinator.only`).
 - **Task syntax** (`application/tasks/syntax.py`) parses structured requests ("sort X by type", "add prefix 2024- to 1-5"). **References** (`session/references.py`) resolve "1-3", "R2.4", "the first three from R1" against result sets. "All" applies only to a *complete* list, never to a ranked search.
 - **Interpreter** (`application/interpreter/interpreter.py`) runs when the language model is on and the line is free-form. It sends versioned prompts (`interpreter/prompts/*.md`) to a local model with a **JSON schema** as the response format, at temperature 0. The output is a *proposal*, validated deterministically:
   - search text must come from the user's own words;
@@ -182,6 +184,7 @@ Key mechanisms:
   - *During:* a shell progress sink aborts any item Windows won't recycle.
   - *Post-check:* the bin must have grown by exactly that item.
   - Syami never empties the bin.
+- **Whole things stay whole** (`planning.py`, `application/programs.py`): files inside a program's folder are left out of changes that describe their files, a saved web page and its folder are one item, and files left out of a plan by hand (`TaskSpec.without`) make a new preview with its own token, so the yes always belongs to the plan on screen.
 - **Undo** (`undo.py`) is itself a task: previewed, approved and journaled, applying inverses in reverse order, each with its own preconditions (for example, "the item is unchanged where the task put it, and its old place is free").
 - **Session lock:** one process at a time may run tasks (`tasks.lock`, an OS file lock).
 - **Stale references:** acting on a result whose file moved or changed is refused ("R2.1 is no longer the file that was listed").

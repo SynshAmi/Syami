@@ -152,6 +152,7 @@ MESSAGES = {
                        "Type the whole search you want, e.g. {previous} from 2023."),
     "undo_unavailable": "There's nothing to undo yet.",
     "llm_fallback": "The language model couldn't run ({reason}), so I searched for your words as typed.",
+    "llm_missing": "The language model couldn't run ({reason}).",
     "task_help": "{message}",
     "reference_problem": "{message}",
     "find_then": "Those are the closest matches, not a complete list, so nothing is planned yet. Say which ones by number, for example: {example}.",

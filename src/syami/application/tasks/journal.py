@@ -14,6 +14,7 @@ Authoritative for task history and recovery; nothing about an operation lives on
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -258,6 +259,18 @@ class Journal:
                     for r in rows]
         finally:
             connection.close()
+
+    def recent_folders(self, limit: int) -> list[str]:
+        """Where moves and copies went, newest first, each folder once. Sorting is left out: its folders are its own."""
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT o.source, o.destination FROM task_operations o JOIN tasks t ON t.id = o.task_id WHERE t.task_type IN "
+                f"('{TaskType.MOVE.value}', '{TaskType.COPY.value}') AND o.state = '{OpState.DONE.value}' AND o.source IS NOT NULL "
+                "AND o.destination IS NOT NULL ORDER BY o.task_id DESC, o.id LIMIT 500").fetchall()
+        finally:
+            connection.close()
+        return list(dict.fromkeys(os.path.dirname(row["destination"]) for row in rows))[:limit]
 
     # --- retention (D-085) --------------------------------------------------------------------------
 

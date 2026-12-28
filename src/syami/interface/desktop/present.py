@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 import io
 import os
+import re
 from typing import Any
 
 from syami.application.session.coordinator import ResultSet, match_count
@@ -19,11 +20,46 @@ _WIDTH = 400  # no wrapping: the page wraps
 _LEVEL = {"high": 3, "medium": 2, "low": 1}
 
 
+# What only the command line can use, and what the window says instead
+_TYPED = ((re.compile(r"\s*\bForms?: [^\n]*"), ""), (re.compile(r"\s*/folders tree lists them\."), ""), (re.compile(r"\bAdd it with /folders add(?: first)?"), "Add its folder first"),
+          (re.compile(r"Pick the files from /list, or rename"), "Open the folder and select the files, or rename"),
+          (re.compile(r",? or /memory forget organise_by to be asked"), ""), (re.compile(r"\s*\(see /history\)"), ""), (re.compile(r"\s*/history lists them\."), " History lists them."))
+
+
+_NUMBERS = ((re.compile(r"^details R\d+\.\d+ shows the file; open \d+ opens it\.$", re.M), ""), (re.compile(r"\bWhy R\d+ matched\b"), "Why these matched"),
+            (re.compile(r'(stored from each file is shown); "details N" shows a file\.'), r"\1."), (re.compile(r"^(\s*)R\d+\.\d+ {2,}", re.M), r"\1"))
+
+
+def plainly(text: str) -> str:
+    """`text` without the forms and commands of the command line."""
+    for pattern, said in (*_TYPED, *_NUMBERS):
+        text = pattern.sub(said, text)
+    return text.strip()
+
+
+def language_words(now: Any, room: tuple[float, float] | None) -> str:
+    """What the language model's switch means at the moment. `room`: the gigabytes it needs and those free."""
+    state = now.state.value
+    if state == "not_installed":
+        return "Not installed. Syami works without it; it helps with requests in everyday words."
+    if not now.enabled:
+        return "Off. Search and all commands work without it." + (" It is off by default on computers with 8 GB of memory or less." if now.low_memory_machine else "")
+    if state == "ready":
+        return f"On and loaded. It frees its memory after {now.idle_minutes:g} minutes unused."
+    if state == "loading":
+        return "On, loading now."
+    if room is not None and room[1] < room[0]:
+        return f"On, but there isn’t enough free memory for it right now: it needs about {room[0]:.1f} GB, {room[1]:.1f} GB is free. Until then Syami works without it."
+    if state == "unavailable" and now.reason:
+        return f"On, but it could not start: {now.reason}. Syami works without it."
+    return "On. It loads when a request needs it."
+
+
 def words(outcome: Any, width: int = _WIDTH) -> str:
     """What the command line prints for this outcome, as plain text."""
     out = io.StringIO()
     render(make_console(file=out, width=width, force_terminal=False, color_system=None), outcome)
-    return "\n".join(line.rstrip() for line in out.getvalue().splitlines()).strip()
+    return plainly("\n".join(line.rstrip() for line in out.getvalue().splitlines()))
 
 
 def row(result: SearchResult, number: int, roots: tuple[str, ...], read: str = "") -> dict[str, Any] | None:
@@ -47,11 +83,142 @@ def rows(result_set: ResultSet, roots: tuple[str, ...], left_out: Iterable[int] 
     return [item for item in made if item is not None]
 
 
+def found(made: ResultSet, count: int) -> str:
+    """A search's answer in one line: where it looked, how many, and the one file at the top when that was asked."""
+    from syami.application.session.titles import kind_words
+    from syami.domain.query_plan import Field
+
+    plan, best = made.response.plan, made.items[0].document if made.items else None
+    where = "" if made.within is None else f"In {safe_text(made.within_label)} ({len(made.within):,} file{'' if len(made.within) == 1 else 's'}): "
+    if not count or best is None:
+        if made.within is None:
+            return "I found nothing that backs that up."
+        kinds = [c for c in plan.constraints if c.field is Field.TYPE]
+        these = "The file you mean isn’t" if len(made.within) == 1 else f"None of these {len(made.within):,} files is"
+        if len(plan.constraints) == 1 and kinds and not plan.topic.lexical_text:
+            return f"{these} one of the {kind_words(kinds[0].value)}." if len(made.within) == 1 else \
+                f"There are no {kind_words(kinds[0].value)} among these {len(made.within):,} files."
+        return "This file doesn’t match that." if len(made.within) == 1 else f"None of these {len(made.within):,} files matches that."
+    if plan.sort is not None and plan.sort.said:
+        fact = f"from {day(best.created_at)}" if plan.sort.field == "created" else human_size(best.size)
+        said = {"longest": "largest", "shortest": "smallest"}.get(plan.sort.said, plan.sort.said)
+        lead = "I can’t see how long a file plays or reads, so by size: " if said != plan.sort.said else ""
+        if plan.sort.count == 1 or count == 1:
+            return f"{where}{lead}the {said} is {safe_text(best.filename)}, {fact}." if where or lead else \
+                f"The {said} is {safe_text(best.filename)}, {fact}."
+        return f"{where}{lead}{count:,} files, {said} first. The {said} is {safe_text(best.filename)}, {fact}."
+    noun = ("file" if count == 1 else "files") if made.kind == "complete" else "match" if count == 1 else "matches"
+    return f"{where}{count:,} {noun}."
+
+
+def nothing(made: ResultSet) -> str:
+    """What an empty page says was looked for, when that was a kind of file and nothing else."""
+    from syami.application.session.titles import kind_words
+    from syami.domain.query_plan import Field
+
+    plan = made.response.plan
+    if made.derivation and made.derivation.startswith("pictures of "):
+        return f"No picture that clearly shows {safe_text(made.derivation[len('pictures of '):])}"
+    if plan.topic.lexical_text or plan.quoted_phrases or plan.identity_probes or [c.field for c in plan.constraints] != [Field.TYPE]:
+        return ""
+    return f"There are no {kind_words(plan.constraints[0].value)} here."
+
+
+def same_files(group: Any) -> dict[str, Any]:
+    """Identical files, the one Syami would keep first."""
+    return {"bytes": group.size, "size": human_size(group.size), "files": [
+        {"id": c.document_id, "name": os.path.basename(c.path), "path": c.path, "modified": c.modified_at,
+         "ext": os.path.splitext(c.path)[1].lower()} for c in (group.kept, *group.copies)]}
+
+
+def duplicates_line(report: Any, left_out: str) -> str:
+    sets, copies = len(report.groups), len(report.copies)
+    line = f"I found {sets:,} set{'' if sets == 1 else 's'} of identical files. Keeping one of each would free {human_size(report.reclaimable)} " \
+           f"({copies:,} extra cop{'y' if copies == 1 else 'ies'}). Nothing changes without your yes."
+    return " ".join(p for p in (line, left_out) if p)
+
+
+def programs_left_out(count: int) -> str:
+    return "" if not count else f"{count:,} file{'' if count == 1 else 's'} inside program folders {'was' if count == 1 else 'were'} left out, " \
+                                "because programs can stop working without them."
+
+
+def day(seconds: float | None) -> str:
+    if not seconds:
+        return "an unknown date"
+    at = datetime.fromtimestamp(seconds)
+    return f"{at.day} {at.strftime('%b %Y')}"
+
+
 def moment(seconds: float | None) -> str:
     if not seconds:
         return ""
     at = datetime.fromtimestamp(seconds)
     return at.strftime("%H:%M") if at.date() == datetime.now().date() else f"{at.day} {at.strftime('%b %Y, %H:%M')}"
+
+
+def details(outcome: Any, roots: tuple[str, ...]) -> str:
+    """One file, as a person would describe it: where it is, what it is, whether its contents were read and why it matched."""
+    from syami.interface.render import content_words
+
+    result, file = outcome.result, outcome.result.document
+    if file is None:
+        return "Syami no longer has this file."
+    kind = (file.extension or "").lstrip(".").upper()
+    lines = [safe_text(file.filename), f"In {safe_text(folder_label(file.path, roots))}.",
+             f"{kind + ' file' if kind else 'File'}, {human_size(file.size)}, modified {day(file.modified_at)}" + (f", created {day(file.created_at)}." if file.created_at else "."),
+             "Syami has read its contents." if file.content_state == "content_indexed" and not file.content_state_reason else
+             f"Contents: {content_words(file.content_state, file.content_state_reason)}."]
+    if result.evidence:
+        lines.append("Why it matched: " + safe_text("; ".join(item.description for item in result.evidence)) + ".")
+    if result.passages:
+        lines.append(f"“{safe_text(' '.join(result.passages[0].text.split())[:400])}”")
+    if not outcome.exists:
+        lines.append("It is no longer in that place: it was moved or deleted since Syami last looked.")
+    return "\n".join(lines)
+
+
+def cleanup(outcome: Any) -> str:
+    found = [s for s in outcome.sections if s.result_set is not None]
+    if not found:
+        return f"Nothing stands out in {safe_text(outcome.where)}: " + ", ".join(f"no {s.title}" for s in outcome.sections) + "."
+    title = {"extra copies of duplicate files": ("extra copy of another file", "extra copies of other files")}
+    said = []
+    for section in found:
+        one, many = title.get(section.title, (section.title.replace("files", "file", 1), section.title))
+        said.append(f"- {section.count:,} {one if section.count == 1 else many}, {human_size(section.total)}")
+    return f"This could free space in {safe_text(outcome.where)}:\n" + "\n".join(said)
+
+
+def _limit(constraint: Any) -> str:
+    """One limit of a search as a person says it: "PDFs", "larger than 100 MB", "modified 14 Dec 2026 to 20 Dec 2026"."""
+    from syami.application.session.titles import kind_words
+    from syami.domain.query_plan import DateRange, Field, SizeBound
+
+    value, words = constraint.value, constraint.evidence.span.text
+    if constraint.field is Field.TYPE:
+        return kind_words(value)
+    if isinstance(value, SizeBound):
+        return "empty files" if value.op == "<" and value.bytes <= 1 else f"{'larger' if value.op == '>' else 'smaller'} than {human_size(value.bytes).replace('.0 ', ' ')}"
+    if isinstance(value, DateRange):
+        first, last = (f"{d.day} {d:%b %Y}" for d in (value.start, value.end))
+        when = f"before {last}" if value.start.year <= 1601 else first if first == last else f"{first} to {last}"
+        return f"{constraint.field.value} {when}"
+    return words
+
+
+def limits(plan: Any) -> list[dict[str, str]]:
+    """What a search was limited to, and the same words without each limit: "" when nothing would be left to look for."""
+    made, about = [], bool(plan.topic.lexical_text or plan.quoted_phrases or plan.identity_probes)
+    for constraint in plan.constraints:
+        span = constraint.evidence.span
+        others = any(c.evidence.span != span for c in plan.constraints)
+        if constraint.value is None or not (about or others):
+            continue
+        rest = " ".join((plan.normalised[:span.start] + " " + plan.normalised[span.end:]).split())
+        if not any(chip["said"] == span.text for chip in made):
+            made.append({"text": safe_text(_limit(constraint)), "said": safe_text(span.text), "rest": re.sub(r"(?:\s+(?:and|from|in|of|with|the|modified|created))+$", "", rest, flags=re.I)})
+    return made
 
 
 def search(outcome: Any) -> dict[str, Any]:
@@ -66,7 +233,9 @@ def search(outcome: Any) -> dict[str, Any]:
         "ranked": result_set.kind != "complete", "matches": match_count(response), "total": len(response.results),
         "confident": response.confident_count is None or response.confident_count > 0,
         "passage": safe_text(passage),
-        "broader": bool(response.broader_search_available),
+        "nothing": "" if match_count(response) else nothing(result_set),
+        "broader": bool(response.broader_search_available), "chips": limits(response.plan) if not asking else [],
+        "order": (response.sort_basis or "").split("_") if result_set.kind == "complete" else [],
         "warnings": [safe_text(w) for w in response.warnings] + [safe_text(d.effect) for d in response.degraded],
         "incomplete": incomplete_words(*outcome.incomplete) if outcome.incomplete else "",
         "checked": copy.list_checked(outcome.checked, moment(outcome.checked.at)) if outcome.checked else "",
@@ -119,10 +288,13 @@ def preview(outcome: Any) -> dict[str, Any]:
         "token": made.token, "title": safe_text(_short(plan.description, plan.operations)), "task": plan.task_type.value,
         "approvable": made.approvable, "stale": safe_text(outcome.stale_reason or ""),
         "read_as": safe_text(outcome.read_as or ""), "default_note": safe_text(outcome.default_note or ""),
-        "operations": [_operation(op.kind, op.source, op.destination) for op in plan.operations],
+        "programs": programs_left_out(outcome.in_programs), "with_programs": safe_text(outcome.with_programs),
+        "operations": [{**_operation(op.kind, op.source, op.destination), **({"folder": True} if op.is_dir and op.source else {})} for op in plan.operations],
         "size": human_size(plan.total_bytes), "picked": kind == "ranked",
         "warnings": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.warnings],
         "blocking": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.blocking],
+        "stuck": list(dict.fromkeys(i.item for i in made.blocking if i.item)) if all(i.item for i in made.blocking) else [],
+        "without": list(outcome.pending.spec.without),
         "undo_note": safe_text(made.undo_note)}
 
 

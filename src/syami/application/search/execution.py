@@ -21,7 +21,7 @@ failure skips the vector channels; without LanceDB only SQLite identity and meta
 SQLite errors propagate: without the authority no result can be produced. Only the failure types
 the stores and the embedder raise are caught; anything else is a bug and propagates.
 """
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
@@ -30,11 +30,13 @@ import os
 import re
 import sqlite3
 from typing import Any
+from types import MappingProxyType
 import unicodedata
 
 from syami.application.search import labels as L
 from syami.application.search.admission import admit_chunks, admit_filenames
 from syami.application.search.confidence import assess, query_terms
+from syami.application.search.names import NameMatch, file_names, lift, match_names, words_of
 from syami.application.search.planning import QueryPlanner
 from syami.application.search.planning.vocabulary import VAGUE_SIZE_WORDS
 from syami.application.search.ranking import Hit, Scored, fuse, maxp, merge_lanes, order_key, place, soft_adjustment
@@ -49,6 +51,7 @@ from syami.domain.query_plan import (
     IdentityProbe,
     QueryMode,
     QueryPlan,
+    SizeBound,
 )
 from syami.domain.search import (
     Clarification,
@@ -166,10 +169,15 @@ class _ScopeItem:
     conditions: tuple[Condition, ...]
 
 
-def _scope_item(connection: sqlite3.Connection, workspace: Any) -> _ScopeItem:
+def _scope_item(connection: sqlite3.Connection, workspace: Any, within: frozenset[int] | None = None) -> _ScopeItem | None:
+    """`within`: only these files, of the workspace's."""
     from syami.application.workspaces import workspace_predicate
 
-    predicate = workspace_predicate(connection, workspace)
+    if workspace is None and within is None:
+        return None
+    predicate = workspace_predicate(connection, workspace) if workspace is not None else Predicate("1 = 1")
+    if within is not None:  # written out: they are numbers, and more than SQLite takes as parameters
+        predicate = Predicate(f"({predicate.sql}) AND id IN ({','.join(str(int(i)) for i in sorted(within))})", predicate.params)
     ids = document_ids_where(connection, predicate)
     live = connection.execute("SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL").fetchone()[0]
     # The workspace covers every indexed file: no LanceDB prefilter is needed.
@@ -229,7 +237,7 @@ def _values(row: Any) -> dict[str, Any]:  # a sqlite3.Row or a dict
     return {"document_id": int(row["id"]), **{key: row[key] for key in _VALUE_COLUMNS}}
 
 
-def _metadata(row: Any) -> DocumentMetadata:
+def document_metadata(row: Any) -> DocumentMetadata:
     """Displayed metadata, from the SQLite row itself (D-016); the original-case path for display."""
     return DocumentMetadata(
         id=row["id"], path=row["display_path"] or row["path"], filename=row["filename"],
@@ -248,6 +256,7 @@ class _Outcome:
     sort_basis: str | None = None
     warnings: list[str] = field(default_factory=list)
     confident_count: int | None = None
+    name_has_all: bool = False  # some file's own name holds every word asked for
 
     def top_ids(self, k: int = CLARIFICATION_TOP_K) -> frozenset[int]:
         normal = [r for r in self.results if r.group in (ResultGroup.PRIMARY, ResultGroup.ALTERNATIVE)]
@@ -258,12 +267,14 @@ class SearchCoordinator:
 
     def __init__(self, db_path=None, planner: QueryPlanner | None = None, *, store: Any = _REGISTRY,
                  embedder: Any = None, identity_budget: int = IDENTITY_BUDGET, metadata_budget: int = METADATA_BUDGET,
-                 workspace: Any = None):
+                 workspace: Any = None, within: Collection[int] | None = None):
         """`db_path` None means the configured data root (D-022). `store` defaults to the active index
         (index registry); None means no LanceDB index is available. `embedder` defaults to the
         indexing model (P-006), loaded on first use. `workspace` (application.workspaces.Workspace)
-        limits every result to that workspace's files; None searches every indexed file (D-094)."""
+        limits every result to that workspace's files; None searches every indexed file (D-094). `within`: only these
+        files (attached, selected or the list on screen), as hard as the workspace."""
         self._db_path = db_path
+        self._within = frozenset(within) if within is not None else None
         self._workspace = workspace
         self._planner = planner or QueryPlanner()
         self._store_option = store
@@ -318,7 +329,11 @@ class SearchCoordinator:
         "all"/"every". Cheap: plans the query, touches no index."""
         plan = self._plan(raw_query, dict(answers or {}))
         return (plan.mode is QueryMode.METADATA_ONLY
-                and bool(plan.constraints) and not any(c.vague for c in plan.constraints))
+                and self._listable(plan) and not any(c.vague for c in plan.constraints))
+
+    def _listable(self, plan: QueryPlan) -> bool:
+        """Details that say which files, or an order over files already given ("largest first" of these)."""
+        return bool(plan.constraints) or plan.sort is not None and self._within is not None
 
     def details(self, raw_query: str) -> QueryPlan:
         """The planner's reading of a line (D-136): a refinement checks it names file details only."""
@@ -348,14 +363,14 @@ class SearchCoordinator:
         if plan.mode is QueryMode.TOPICAL or plan.mode is QueryMode.IDENTITY:
             return ("it has topic words or a file name, so it is a ranked search (best matches first), not a "
                     "complete list")
-        if plan.mode is not QueryMode.METADATA_ONLY or not plan.constraints:
+        if plan.mode is not QueryMode.METADATA_ONLY or not self._listable(plan):
             return "it has no file details to list by (type, folder, dates, size)"
         connection = get_connection(self._db_path)
         try:
             questions = self._fixed_questions(plan, answered, connection)
             if questions:
                 return self._clarification(plan, questions)
-            scope = _scope_item(connection, self._workspace) if self._workspace is not None else None
+            scope = _scope_item(connection, self._workspace, self._within)
             constraints = _Constraints(plan, connection, frozenset(), scope)
             vague = [i.constraint.evidence.span.text for i in constraints.items if i.vague]
             if vague:
@@ -365,7 +380,7 @@ class SearchCoordinator:
             if scope is not None:
                 required.append(scope.predicate)
             order, sort_basis = _order(plan, constraints)
-            rows = metadata_documents(connection, required, (), (), order, limit=-1)  # SQLite: no limit
+            rows = metadata_documents(connection, required, (), (), order, limit=_wanted(plan) or -1)  # -1: no limit
             outcome = _Outcome(warnings=list(plan.warnings))
             outcome.sort_basis = sort_basis
             for row in rows:
@@ -405,7 +420,7 @@ class SearchCoordinator:
 
     def _run(self, plan: QueryPlan, connection: sqlite3.Connection, relaxed: frozenset[int] = frozenset(),
              broader: bool = False) -> _Outcome:
-        scope = _scope_item(connection, self._workspace) if self._workspace is not None else None
+        scope = _scope_item(connection, self._workspace, self._within)
         constraints = _Constraints(plan, connection, relaxed, scope)
         outcome = _Outcome(warnings=list(plan.warnings))
         if plan.degraded:
@@ -440,7 +455,7 @@ class SearchCoordinator:
     def _result(self, row, constraints: _Constraints, plan: QueryPlan, **fields) -> SearchResult:
         values = _values(row)
         labels = constraints.labels(values)
-        return SearchResult(document_id=int(row["id"]), document=_metadata(row), constraints=labels,
+        return SearchResult(document_id=int(row["id"]), document=document_metadata(row), constraints=labels,
                             date_basis=L.date_basis([i.constraint for i in constraints.items]), **fields)
 
     def _identity(self, plan: QueryPlan, constraints: _Constraints, connection: sqlite3.Connection,
@@ -469,7 +484,8 @@ class SearchCoordinator:
                     if i.predicate is not None and i.enforcement is not Enforcement.HARD]
         preferred = [i.predicate for i in constraints.preferred if i.predicate is not None]
         order, outcome.sort_basis = _order(plan, constraints)
-        rows = metadata_documents(connection, required, criteria, preferred, order, self._metadata_budget)
+        rows = metadata_documents(connection, required, criteria, preferred, order,
+                                  min(self._metadata_budget, _wanted(plan) or self._metadata_budget))
         for row in rows:
             if not constraints.hard_hold(_values(row)):  # invariant 6, whatever the query said
                 continue
@@ -511,6 +527,17 @@ class SearchCoordinator:
             if broader and merged_stale:
                 stale[channel] = merge_lanes(merged_stale[0], merged_stale[1] if len(merged_stale) > 1 else [], higher)
 
+        # 2b. Names and folder names, compared in SQLite: joined words, capitals and digits don't matter (names.py).
+        named = match_names(file_names(connection), plan.topic.lexical_text) if plan.topic.lexical_text.strip() else {}
+        said = {stem for _, stem in words_of(plan.topic.lexical_text)}
+        if named:
+            by_name = self._named_hits(connection, constraints, named)
+            outcome.name_has_all = len(said) > 1 and any(said <= named[h.document_id].in_name for h in by_name)
+            known = {h.document_id for h in by_name}
+            current[RetrievalChannel.TITLE_BM25] = by_name + [h for h in current.get(RetrievalChannel.TITLE_BM25, [])
+                                                              if h.document_id not in known][:FILENAME_BUDGET]
+            active = max(active, len(current))
+
         # 3. Identity channel (SQLite) under the same hard constraints.
         identity = {doc_id: m for doc_id, m in _identity_matches(connection, plan.identity_probes).items()
                     if constraints.hard_hold(_values(m[0]))}
@@ -537,7 +564,7 @@ class SearchCoordinator:
         scored = {}
         for document_id, row in documents.items():
             values = _values(row)
-            base = fused.get(document_id, 0.0)
+            base = fused.get(document_id, 0.0) + (lift(named.get(document_id), said) / active if active else 0.0)
             adjustment = soft_adjustment(constraints.status(i, values) for i in constraints.soft)
             tier = identity[document_id][1] if document_id in identity else IdentityTier.NONE
             best = min(ranks.get(document_id, {}).values(), default=None)
@@ -569,25 +596,43 @@ class SearchCoordinator:
                 result.evidence, result.passages = L.evidence(hits_by_doc.get(item.document_id, {}),
                                                               identity_evidence, phrases, self._satisfied(result))
                 outcome.results.append(result)
-            self._by_strength(terms, outcome, section_start, by_relevance=plan.sort is None)
+            self._by_strength(terms, outcome, section_start, by_relevance=plan.sort is None, named=named)
 
         if broader:
             self._stale_group(plan, constraints, connection, store, phrases, U, stale, documents, outcome)
 
     @staticmethod
-    def _by_strength(terms: list[str], outcome: _Outcome, start: int, by_relevance: bool) -> None:
+    def _named_hits(connection: sqlite3.Connection, constraints: _Constraints, named: dict[int, NameMatch]) -> list[Hit]:
+        """The best FILENAME_BUDGET files by name that meet every hard constraint, as a channel's hits."""
+        order = sorted(named, key=lambda d: (-named[d].score, d))
+        hits: list[Hit] = []
+        for start in range(0, len(order), 200):
+            part = order[start:start + 200]
+            rows = get_documents_by_ids(connection, part)
+            for document_id in part:
+                if (row := rows.get(document_id)) is not None and constraints.hard_hold(_values(row)):
+                    hits.append(Hit(document_id, named[document_id].score, {"filename_text": row["filename"]}))
+                    if len(hits) == FILENAME_BUDGET:
+                        return hits
+        return hits
+
+    @staticmethod
+    def _by_strength(terms: list[str], outcome: _Outcome, start: int, by_relevance: bool,
+                     named: Mapping[int, NameMatch] = MappingProxyType({})) -> None:
         """D-131: within one section (preferred, alternatives, other matches: their order is an invariant), the
         confident results first in their ranked order, then the weaker ones (the nearest neighbours a dense channel
         always returns), each labelled with its evidence. Nothing is dropped; a search with no confident result
         says so (application/search/confidence.py, calibrated in eval/d131/calibrate.py).
         D-139: in a relevance order, confident results that only share words come after the other confident ones. One
         common word in a file's name wins both filename channels, and those votes outranked files about the topic."""
-        confident, words_only, weak = [], [], []
+        confident, words_only, weak = [], [], []  # in a relevance order "High" comes before "Medium": order and label agree
         for result in outcome.results[start:]:
-            strength = assess(result, terms)
+            strength = assess(result, terms, named.get(result.document_id))
             result.strength, result.strength_why = strength.label, strength.why
             (weak if not strength.confident else words_only if by_relevance and strength.words_only
              else confident).append(result)
+        if by_relevance:
+            confident.sort(key=lambda r: r.strength != "strong")
         outcome.results[start:] = confident + words_only + weak
         outcome.confident_count = (outcome.confident_count or 0) + len(confident) + len(words_only)
 
@@ -772,6 +817,8 @@ class SearchCoordinator:
         topic reading is taken, and the file-type reading is shown as a label (`alternative_readings`)."""
         pending = [a for a in plan.ambiguities
                    if not a.ask and a.span.start not in answers and not L.is_type_cue(a)]
+        if any("created=year" in a.readings for a in pending) and outcome.name_has_all:
+            pending = [a for a in pending if "created=year" not in a.readings]  # "budget 2025" is budget-2025.xlsx
         questions = []
         for ambiguity in pending[:MAX_READINGS - 1]:
             alternative = next(r for r in ambiguity.readings if r != ambiguity.chosen)
@@ -851,6 +898,9 @@ def _order(plan: QueryPlan, constraints: _Constraints) -> tuple[list[tuple[str, 
     (D-029); else a vague size word's direction; else created, newest first (D-032)."""
     if plan.sort is not None:
         return [(_SORT_COLUMNS[plan.sort.field], plan.sort.descending)], _sort_basis(plan)
+    for item in constraints.items:  # "above 100 MB": the largest first
+        if isinstance(item.constraint.value, SizeBound) and item.constraint.value.op == ">":
+            return [("size", True)], "size_desc"
     for item in constraints.items:
         if item.constraint.field in DATE_FIELDS:
             return [(f"{item.constraint.field.value}_at", True)], f"{item.constraint.field.value}_desc"
@@ -859,6 +909,11 @@ def _order(plan: QueryPlan, constraints: _Constraints) -> tuple[list[tuple[str, 
             descending = VAGUE_SIZE_WORDS.get(item.constraint.vague or "", ">") == ">"
             return [("size", descending)], f"size_{'desc' if descending else 'asc'}"
     return [("created_at", True)], "created_desc"
+
+
+def _wanted(plan: QueryPlan) -> int | None:
+    """"top 5": that many files. "The largest" is answered by name, with the files after it still listed."""
+    return plan.sort.count if plan.sort is not None and (plan.sort.count or 0) > 1 else None
 
 
 def _sort_basis(plan: QueryPlan) -> str:

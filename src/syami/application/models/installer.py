@@ -264,8 +264,8 @@ def run_install(manager: ModelManager, plan: InstallPlan, progress: Progress | N
     """Do the plan; the entries installed now. Raises ModelManagerError with a plain reason when nothing was started,
     and InstallIncomplete when some pieces failed: those that succeeded stay installed."""
     if plan.free_bytes < plan.needed_bytes:
-        raise ModelManagerError(f"Not enough free space: this needs about {plan.needed_bytes / 1e9:.1f} GB free and "
-                                f"there is {plan.free_bytes / 1e9:.1f} GB. Free some space and try again.")
+        raise ModelManagerError(f"Not enough free space: this needs about {plan.needed_bytes / 2**30:.1f} GB free and "
+                                f"there is {plan.free_bytes / 2**30:.1f} GB. Free some space and try again.")
     staging = manager.store.root.parent / "downloads"
     done: list[CatalogEntry] = []
     failed: list[tuple[CatalogEntry, str]] = []

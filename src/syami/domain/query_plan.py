@@ -3,7 +3,7 @@
 The planner emits one immutable plan. Retrieval consumes it and never re-reads the raw text.
 Every span is a [start, end) range over `normalised`; no planning stage edits text.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 from typing import Any
@@ -134,6 +134,8 @@ class Ambiguity:
 class Sort:
     field: str  # created | modified | size | name
     descending: bool
+    said: str = field(default="", compare=False)  # the word asked with ("largest"), for the answer's own words
+    count: int | None = field(default=None, compare=False)  # "top 5": that many; 1: the one file at the top was asked for
 
 
 @dataclass(frozen=True)
@@ -184,7 +186,7 @@ class QueryPlan:
             return QueryMode.IDENTITY
         if any(a.ask and a.reason == "recent_files" for a in self.ambiguities):
             return QueryMode.RECENT
-        if self.constraints:
+        if self.constraints or self.sort is not None:  # "largest files": every file, in that order
             return QueryMode.METADATA_ONLY
         return QueryMode.EMPTY
 

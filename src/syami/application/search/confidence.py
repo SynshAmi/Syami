@@ -49,7 +49,7 @@ def _stem(word: str) -> str:
     for suffix in _SUFFIXES:
         if word.endswith(suffix) and len(word) - len(suffix) >= 4:
             return word[:-len(suffix)]
-    return word
+    return word[:-1] if word.endswith("e") and len(word) >= 5 else word  # "resume" and "resumes" are one word
 
 
 def query_terms(plan: Any) -> list[str]:
@@ -70,21 +70,23 @@ def _cos(distance: float | None) -> float:
     return 0.0 if distance is None else 1.0 - float(distance) / 2.0
 
 
-def evidence_features(result: Any, terms: list[str]) -> dict:
+def evidence_features(result: Any, terms: list[str], named: Any = None) -> dict:
     """What supports one result: identity, phrase, the share of the query's words in its stored text or name, its
-    closest passage's and its name's cosine similarity, and which channels found it."""
+    closest passage's and its name's cosine similarity, and which channels found it. `named`: its NameMatch, if any."""
     scores = result.channel_scores or {}
     name = _folded(_SEPARATORS.sub(" ", result.document.filename)) if result.document is not None else ""
     texts = {p.text for p in result.passages if p.text}  # both content channels often give the same chunk
     haystack = " ".join([*(_folded(t) for t in texts), name])
     patterns = [_word_start(t) for t in terms]
-    found = [p for p in patterns if p.search(haystack)]
-    in_name = [p for p in found if p.search(name)]
+    own, above = (named.in_name, named.in_folder) if named is not None else (frozenset(), frozenset())
+    in_name = [t for t, p in zip(terms, patterns) if t in own or p.search(name)]
+    found = [t for t, p in zip(terms, patterns) if t in in_name or t in above or p.search(haystack)]
     return {
         "identity": result.identity_tier not in (None, IdentityTier.NONE),
         "phrase": any(e.evidence_type is EvidenceType.QUOTE_MATCH for e in result.evidence),
         "coverage": round(len(found) / len(terms), 3) if terms else 0.0,
         "name_coverage": round(len(in_name) / len(terms), 3) if terms else 0.0,
+        "folder_coverage": round(sum(t in above for t in terms) / len(terms), 3) if terms else 0.0,
         "terms": len(terms),
         "content_cos": round(_cos(scores.get(RetrievalChannel.CONTENT_VECTOR.value)), 4)
         if RetrievalChannel.CONTENT_VECTOR.value in scores else 0.0,
@@ -103,9 +105,9 @@ class Strength:
     words_only: bool = False  # a "good" result that shares words with the query but has no passage close in meaning
 
 
-def assess(result: Any, terms: list[str]) -> Strength:
+def assess(result: Any, terms: list[str], named: Any = None) -> Strength:
     """The evidence strength of one ranked result (D-131)."""
-    f = evidence_features(result, terms)
+    f = evidence_features(result, terms, named)
     why: list[str] = []
     if f["identity"]:
         return Strength(True, "strong", ("its exact name",))
@@ -117,12 +119,14 @@ def assess(result: Any, terms: list[str]) -> Strength:
         why.append("most of your words")
     if f["name_coverage"] >= MIN_COVERAGE:
         why.append("in its name" if not why else "including its name")
+    if f["folder_coverage"] >= MIN_COVERAGE:
+        why.append(f"in the folder {named.folder}")
     if f["content_cos"] >= MIN_CONTENT_COS:
         why.append("a passage close in meaning")
     lexical = f["coverage"] >= MIN_COVERAGE
     semantic = f["content_cos"] >= MIN_CONTENT_COS
     if not (lexical or semantic):
         return Strength(False, "weak", tuple(why) or ("only loosely related",))
-    strong = (f["coverage"] >= 1.0 and (semantic or f["name_coverage"] >= MIN_COVERAGE)) or \
+    strong = (f["coverage"] >= 1.0 and (semantic or f["name_coverage"] >= MIN_COVERAGE or f["folder_coverage"] >= 1.0)) or \
         f["content_cos"] >= STRONG_CONTENT_COS
     return Strength(True, "strong" if strong else "good", tuple(why), words_only=not strong and not semantic)

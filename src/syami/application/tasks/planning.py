@@ -18,11 +18,13 @@ Rules enforced here (§9; D-063, D-079, D-087; O-025 answered by the owner, 2026
 """
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 import os
 import uuid
 
+from syami.application.programs import Programs
 from syami.application.tasks.ports import Recycler
 from syami.domain.tasks import (
     PARTIAL_SUFFIX,
@@ -71,6 +73,8 @@ def default_protected(home: str | None = None) -> tuple[str, ...]:
     """§9 protected locations (working default): Windows, program folders, ProgramData, Syami's own data."""
     names = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData")
     paths = [os.environ.get(n, "") for n in names]
+    if local := os.environ.get("LOCALAPPDATA"):
+        paths.append(os.path.join(local, "Programs", "Syami Desktop"))  # the installed app itself
     if home:
         paths.append(home)
     return tuple(_key(p) for p in paths if p)
@@ -111,9 +115,20 @@ class _Builder:
         self.claimed: dict[str, str] = {}  # destination key -> source, for in-plan collisions
         self.created: set[str] = set()  # folders this plan creates
         self.recycle_checks: list[RecycleCheck] = []
+        self.item: str | None = None  # the selected item being planned
+        self.without = {_key(path) for path in spec.without}
 
     def issue(self, code: str, message: str, path: str | None = None, warning: bool = False) -> None:
-        self.issues.append(Issue(code, message, path, Severity.WARNING if warning else Severity.BLOCKING))
+        self.issues.append(Issue(code, message, path, Severity.WARNING if warning else Severity.BLOCKING, self.item))
+
+    def chosen(self, pages: "dict[str, str] | None" = None) -> Iterator[ItemRef]:
+        """The selected items the plan is about, without those left out by hand."""
+        items = self.spec.selection.items if self.spec.selection else ()
+        for item in items if pages is None else _whole_pages(self, list(items), pages):
+            if _key(item.path) not in self.without:
+                self.item = (pages or {}).get(_key(item.path), item.path)
+                yield item
+        self.item = None
 
     def add(self, **kwargs) -> PlannedOperation:
         op = PlannedOperation(seq=len(self.operations), **kwargs)
@@ -217,6 +232,66 @@ class _Builder:
         return True
 
 
+# A web page saved with everything in it: "Trip.html" and a folder beside it, named by the browser's language
+_PAGE_FOLDERS = ("_files", "-Dateien", "_fichiers", "_archivos", "_bestanden", "_arquivos", "-filer", ".files")
+
+
+def _page_folder(path: str) -> str | None:
+    stem, ending = os.path.splitext(path)
+    if ending.lower() not in (".html", ".htm"):
+        return None
+    return next((folder for tail in _PAGE_FOLDERS if os.path.isdir(folder := stem + tail) and not fsops.is_reparse_point(folder)), None)
+
+
+def _page_of(path: str) -> str | None:
+    """The saved page whose folder `path` lies in: it needs that file to look as it did."""
+    folder = os.path.dirname(path)
+    while (parent := os.path.dirname(folder)) != folder:
+        name = os.path.basename(folder)
+        for tail in _PAGE_FOLDERS:
+            if name.lower().endswith(tail.lower()):
+                for ending in (".html", ".htm"):
+                    if os.path.isfile(page := os.path.join(parent, name[:-len(tail)] + ending)):
+                        return page
+        folder = parent
+    return None
+
+
+def _whole_pages(builder: _Builder, items: list[ItemRef], pages: dict[str, str]) -> list[ItemRef]:
+    """`items` with every saved web page kept whole: its folder comes right after it, and its parts are never taken one by one.
+    `pages`: filled with each such folder and its page. One item picked by hand is taken as it is."""
+    asked = {_key(item.path) for item in items}
+    if len(items) < 2 and not any(_page_folder(item.path) for item in items):
+        return items
+    made, stay, homes, out = [], 0, {}, False
+    for item in items:
+        home = os.path.dirname(item.path)
+        if home not in homes:
+            homes[home] = _page_of(item.path)
+        page = homes[home]
+        if page is not None and builder.spec.selection is not None and (_key(page) in asked or builder.spec.selection.source == "handle"):
+            stay += _key(page) not in asked
+            continue
+        folder = _page_folder(item.path)
+        if _key(item.path) in builder.without or folder is not None and _key(folder) in builder.without:
+            out = True  # both or neither, also when one of them is left out by hand
+            continue
+        made.append(item)
+        if folder is not None and _key(folder) not in asked:
+            pages[_key(folder)] = item.path
+            made.append(ItemRef(folder))
+    if not made and not out:
+        return items  # nothing else was picked, so these are meant
+    if pages:
+        n = len(pages)
+        builder.issue("web_page", f"{n} saved web page{'' if n == 1 else 's'} and {'its' if n == 1 else 'their'} folder{'' if n == 1 else 's'} of pictures and "
+                                  "styles stay together.", warning=True)
+    if stay:
+        builder.issue("web_page_parts", f"{stay:,} file{'' if stay == 1 else 's'} belong{'s' if stay == 1 else ''} to saved web pages that are not part of this, "
+                                        "and stay with them.", warning=True)
+    return made
+
+
 def _transfer(builder: _Builder, kind: str) -> None:
     spec, env = builder.spec, builder.env
     folder = spec.destination
@@ -228,7 +303,7 @@ def _transfer(builder: _Builder, kind: str) -> None:
         return
     totals: dict[int, int] = {}
     recycle_items: list[tuple[str, int]] = []
-    for item in spec.selection.items if spec.selection else ():
+    for item in builder.chosen({}):
         fp = builder.source(item)
         if fp is None:
             continue
@@ -302,7 +377,7 @@ def _recycle(builder: _Builder) -> None:
         builder.issue("recycling_disabled", RECYCLING_OFF + " Nothing was changed.")
         return
     items = []
-    for item in builder.spec.selection.items if builder.spec.selection else ():
+    for item in builder.chosen():
         fp = builder.source(item)
         if fp is None:
             continue
@@ -380,7 +455,7 @@ def _rename(builder: _Builder) -> None:
 _SKIP_NAMES = frozenset({"desktop.ini", "thumbs.db"})
 
 
-def _folder_files(folder: str) -> list[str]:
+def folder_files(folder: str) -> list[str]:
     """The files directly in `folder` that sorting acts on: not subfolders, links, hidden or system files."""
     paths = []
     with os.scandir(folder) as entries:
@@ -399,6 +474,14 @@ def _folder_files(folder: str) -> list[str]:
     return sorted(paths, key=str.lower)
 
 
+def _single_types(items: list[ItemRef], root: str) -> frozenset[str]:
+    """The extensions with one file each, when there are so many that their folders would hide the others. A type whose folder is
+    there already goes into it."""
+    count = Counter(os.path.splitext(item.path)[1].lower() for item in items if not os.path.isdir(item.path))
+    alone = frozenset(e for e, n in count.items() if n == 1 and not os.path.isdir(os.path.join(root, e[1:].upper() or "No extension")))
+    return alone if len(alone) >= 4 else frozenset()
+
+
 def _sort(builder: _Builder) -> None:
     """M6: files into subfolders named by type, extension, year, month or size. A single folder sorts the
     files directly inside it, into subfolders of it; picked items go into subfolders of the named folder (or
@@ -411,6 +494,13 @@ def _sort(builder: _Builder) -> None:
         builder.issue("sort_key", "Sort by type, extension, year, month or size.")
         return
     items = list(spec.selection.items) if spec.selection else []
+    if len(items) > 1 and spec.selection and spec.selection.source == "paths" and not spec.destination \
+            and all(os.path.isdir(item.path) for item in items):
+        for item in items:  # the folders of a workspace: each within itself, no file goes from one to another
+            builder.spec = replace(spec, selection=replace(spec.selection, items=(item,)))
+            _sort(builder)
+        builder.spec = spec
+        return
     root = os.path.abspath(os.path.expanduser(spec.destination)) if spec.destination else None
     if len(items) == 1 and os.path.isdir(items[0].path) and spec.selection and spec.selection.source == "paths":
         folder = os.path.abspath(items[0].path)
@@ -420,10 +510,12 @@ def _sort(builder: _Builder) -> None:
             return
         root = root or folder
         try:
-            items = [ItemRef(path) for path in _folder_files(folder)]
+            items = [ItemRef(path) for path in folder_files(folder)]
         except OSError as error:
             builder.issue("unreadable", f"The folder could not be read ({error.strerror or error}).", folder)
             return
+        if any(os.path.isdir(entry) for entry in os.scandir(folder)):
+            builder.issue("sort_scope", "Only files directly in this folder are sorted; its subfolders stay as they are.", folder, warning=True)
         if not items:
             builder.issue("nothing_to_sort", "There are no files directly in this folder to sort (subfolders, hidden "
                                              "and system files are left alone).", folder)
@@ -438,15 +530,25 @@ def _sort(builder: _Builder) -> None:
     if not builder.destination_folder(root):
         return
     in_place = 0
+    pages: dict[str, str] = {}
+    alone = _single_types(items, root) if spec.sort_by == "extension" else frozenset()  # leaving files out never moves the others elsewhere
+    items = [item for item in _whole_pages(builder, items, pages) if _key(item.path) not in builder.without]
+    if alone:
+        builder.issue("sorted_other", f"{len(alone)} types with a single file go together into the folder Other.", warning=True)
     for item in items:
+        page = pages.get(_key(item.path))
+        builder.item = page or item.path
         fp = builder.source(item)
         if fp is None:
             continue
-        if fp.is_dir:
+        if fp.is_dir and page is None:
             builder.issue("sort_folder_item", "Folders are not sorted; only files are.", item.path, warning=True)
             continue
         source = os.path.abspath(item.path)
-        target = os.path.join(root, sort_folder(spec.sort_by, os.path.basename(source), fp.size, fp.mtime_ns / 1e9))
+        judged = fp if page is None else fsops.try_fingerprint(page) or fp  # a page's folder goes where its page goes
+        name = os.path.basename(page or source)
+        target = os.path.join(root, "Other" if os.path.splitext(name)[1].lower() in alone else
+                              sort_folder(spec.sort_by, name, judged.size, judged.mtime_ns / 1e9))
         if _key(os.path.dirname(source)) == _key(target):
             in_place += 1
             continue
@@ -459,9 +561,10 @@ def _sort(builder: _Builder) -> None:
         destination = os.path.join(target, os.path.basename(source))
         if not builder.destination_free(destination, None):
             continue
-        builder.add(kind=OperationKind.MOVE, source=source, destination=destination, is_dir=False, size=fp.size,
+        builder.add(kind=OperationKind.MOVE, source=source, destination=destination, is_dir=fp.is_dir, size=fp.size,
                     fingerprint=fp, document_id=item.document_id, reference=item.reference,
                     outside_workspaces=builder.outside(source))
+    builder.item = None
     if in_place:
         what = f"{in_place} files are" if in_place != 1 else "1 file is"
         builder.issue("already_sorted", f"{what} already in the right folder and left where it is.", warning=True)
@@ -474,7 +577,7 @@ def _batch_rename(builder: _Builder) -> None:
 
     spec = builder.spec
     rule = spec.rename_rule
-    items = spec.selection.items if spec.selection else ()
+    items = [item for item in spec.selection.items if _key(item.path) not in builder.without] if spec.selection else []
     if rule is None:
         builder.issue("rename_rule", "Say how to rename them: add prefix, add suffix, replace, number or add date.")
         return
@@ -596,6 +699,17 @@ def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None
         raise ValueError(f"not a planned task type: {spec.task_type}")
     if spec.selection is not None and not spec.selection.items and spec.task_type is not TaskType.CREATE_FOLDER:
         builder.issue("nothing_selected", "Nothing is selected.")
+    if spec.without and not any(op.source for op in builder.operations) and not any(i.severity is Severity.BLOCKING for i in builder.issues):
+        builder.issue("all_left_out", "Everything is left out, so there is nothing to do.")
+    if spec.task_type is not TaskType.COPY and spec.task_type is not TaskType.CREATE_FOLDER:
+        programs = Programs(env.workspace_roots)
+        inside_one = [top for op in builder.operations if op.source and not op.is_dir and op.kind is not OperationKind.CREATE_FOLDER
+                      and (top := programs.folder_of(op.source)) is not None]
+        if inside_one:
+            n, places = len(inside_one), list(dict.fromkeys(os.path.basename(p) for p in inside_one))
+            builder.issue("inside_program", f"{n:,} of these files {'is' if n == 1 else 'are'} inside a program's folder ({', '.join(places[:3])}"
+                                            f"{' and others' if len(places) > 3 else ''}). It may stop working without {'it' if n == 1 else 'them'}.",
+                          warning=True)
     if any(op.outside_workspaces for op in builder.operations):
         builder.issue("outside_workspaces", "Some paths are outside your workspaces. Syami acts on them for this "
                                             "request only; they are not indexed or added to a workspace.",

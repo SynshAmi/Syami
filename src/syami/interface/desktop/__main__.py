@@ -21,18 +21,18 @@ def _say(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, "Syami", 0x10)
 
 
-def _pick(title: str, start: str | None = None, kind: str = "folder") -> str | None:
+def _pick(title: str, start: str | None = None, kind: str = "folder") -> list[str]:
     from syami.interface.desktop.service import DesktopError
-    from syami.interface.folder_picker import PickerUnavailable, pick_file, pick_folder
+    from syami.interface.folder_picker import PickerUnavailable, pick_files, pick_folders
 
     try:
-        return (pick_folder if kind == "folder" else pick_file)(title, start)
+        return (pick_folders if kind == "folder" else pick_files)(title, start)
     except PickerUnavailable as error:
         raise DesktopError("The folder window could not be opened.") from error
 
 
-def _pick_left_out(kind: str, start: str) -> str | None:
-    return _pick(f"Choose a {kind} to leave out", start, kind)
+def _pick_left_out(kind: str, start: str) -> list[str]:
+    return _pick(f"Choose the {kind}s to leave out", start, kind)
 
 
 def main() -> int:

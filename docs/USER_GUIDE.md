@@ -75,7 +75,7 @@ The greeting appears at once and Syami gets ready in the background, so the **fi
 
 You can have several Syami windows open, in terminals or on the desktop. They share your workspaces, index, exclusions, preferences and history, and one can undo what another did. Each stays in the workspace you opened in it. File changes run one after another: if another window is changing files at that moment, Syami says so; say yes again when it has finished.
 
-**In a window:** install Syami Desktop from its own download ([SETUP.md](SETUP.md#syami-desktop-on-its-own)), or double-click `syami-desktop.cmd` in the command line's folder, for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. **Clear this conversation** there makes Syami forget what was said in the chat; your files, settings and history stay. It needs Microsoft Edge, which Windows includes. It opens at a home page where you choose a workspace; the Syami logo brings you back there. While you set up a workspace you can leave out folders or files inside the ones you chose. In its settings, **Left out of** *(the workspace's name)* applies to that workspace only, and **Left out of every workspace** to all of them. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. With files attached you don't name them again: `rename to Graphs-DMS`, `move to Archive` or `delete` is about the attached files, and Syami asks only for what is missing. If you name other files, those count instead, and Syami says so. Right-click a tab (or press Shift+F10 on it) to close it, the others, those to its left or right, or all of them; the overview stays. A folder opens as a tree that you can filter by name, `*.pdf` or part of a path. Themes on the overview can be folded, hidden one by one and restored. The dragon can be picked up; it flies back when you let go. Files change only after you press the gold button on a preview.
+**In a window:** install Syami Desktop from its own download ([SETUP.md](SETUP.md#syami-desktop-on-its-own)), or double-click `syami-desktop.cmd` in the command line's folder, for the same Syami in a window: the same workspaces, index, previews and undo. It can be open together with a terminal session. **Clear chat** (the broom above the chat) makes Syami forget what was said in the chat; your files, settings and history stay. It needs Microsoft Edge, which Windows includes. It opens at a home page where you choose a workspace; the Syami logo brings you back there. While you set up a workspace you can leave out folders or files inside the ones you chose. **Settings** lists all your workspaces, and right-clicking a workspace offers the same: rename it, add folders (several at once), leave something out, or remove it, without opening it first. **Left out of** *(the workspace's name)* applies to that workspace only, and **Left out of every workspace** to all of them. Settings also switches the language model on and off and says whether there is enough free memory for it. Each workspace keeps its open tabs while you are in another; a preview is closed, as it is about files as they were. Search in the middle; ask on the right; attach a list or select files to say which ones you mean. With files attached you don't name them again: `rename to Graphs-DMS`, `move to Archive` or `delete` is about the attached files, and Syami asks only for what is missing. If you name other files, those count instead, and Syami says so. Questions stay inside the attached files too: `largest`, `only the pdfs` or `which mention invoices` never look at others. With nothing attached, `here` and `these` mean the tab you are looking at. Right-click a tab (or press Shift+F10 on it) to close it, the others, those to its left or right, or all of them; the overview stays. A folder opens as a tree. Every list and search has a filter above it (a name, `*.pdf` or part of a path) that only narrows what is listed; click a heading to sort by it. A search shows what it was limited to ("PDFs", "modified 1 Dec 2026 to 29 Dec 2026"); the cross beside a limit searches again without it, and **Edit search** changes the words. Themes on the overview can be folded, hidden one by one and restored. The dragon can be picked up; it flies back when you let go. Files change only after you press the gold button on a preview.
 
 ## 3. Workspaces and folders
 
@@ -123,7 +123,7 @@ What `/status` means:
 - **Progress**: files still to prepare (found by their exact name meanwhile); files that couldn't be read yet, which Syami tries again later; files that couldn't be read after 5 tries, which are not tried again unless the file changes; and files whose names are still being added to search. Files Syami couldn't read are found by their name, never by their contents. A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
 - **Time left** (beside the files still to prepare, and in the line under the input): measured from how fast each kind of file has been read recently (pictures go fast, large text and data files slowly) and updated as Syami goes. Until it has measured enough, it shows only how many files are ready. A large folder can take hours the first time.
 - **Activity**: what the background work is doing. When one large file takes a while (10 seconds or more), it names the file, its size, the step (taking out its text, or preparing its passages for search) and how long it has taken so far; there is no percentage, because only the step is known.
-- **Speed**: Syami reads files gently while you use the computer, and speeds up by itself when you're away for a few minutes. On battery or with little free memory it reads slowly. In the Desktop app the line above the results always says which it is; "Speed up now" there reads at full speed until this reading is finished, and Settings has a permanent choice ("Fast"). A file that takes long doesn't hold up the others, and you can skip it: it is then found by its name, and "Read them now" reads it after all.
+- **Speed**: Syami reads files gently while you use the computer, and speeds up by itself when you're away for a few minutes. On battery or with little free memory it reads slowly. In the Desktop app the line above the results always says which it is; "Speed up now" there reads at full speed until this reading is finished, and Settings has a permanent choice ("Fast"). A file that takes long doesn't hold up the others, and you can skip it: it is then found by its name, and "Read it after all" on that line reads it later.
 - **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
 - **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
 - **Free space**: free space on the drive, and the reserve Syami always leaves free (10 GB unless you change it).
@@ -138,13 +138,15 @@ Type whatever you remember. There is no special syntax to learn.
 | You remember | Type |
 |---|---|
 | what it's about | `notes about kalman filters` |
-| part of its name | `thesis` |
+| part of its name | `thesis`; joined names are found as well: `per vehicle` finds `pervehicle27-paper40.pdf` |
+| the folder it is in | `resume` also finds the files in a folder called Resumes |
 | words inside it | `router firmware` |
 | its exact name | `kalman_filter_notes.txt` |
 | its type | `csv files`, `pdfs about transformers` |
+| a programming language | `java` finds files about Java and `.java` files; `type:java` only the latter |
 | when | `files modified today`, `pdfs from last month`, `photos from 2024` |
 | text in a screenshot or scan | `invoice 4471` |
-| what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3` |
+| what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3`; when no picture clearly shows it, Syami says so |
 
 **Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf` (or `type:docx,pptx`), `in:Downloads`, `empty files` (0 bytes), `modified:<2024`, `created:2024-05`, `size:>10mb`. They work alone, with words (`type:pdf in:Inbox raft`), and in `/list`. `/help` lists them.
 
@@ -213,21 +215,25 @@ The optional language model warms up in the background once indexing finishes (o
 | Folder first, then its files | `create a folder called Java Files and move these into it` |
 | Rename | `rename 2 to notes-2024` (the file keeps its extension; type one to change it) |
 | Create a folder | `create folder D:\Projects\Thesis` (or `/mkdir <path>`) |
+| All but some | `move everything except md files to Archive`, `delete all images but the Holiday folder`; the preview says how many stay |
+| Files about a subject | `move all java related files to Projects`: Syami lists the matches with boxes to tick, the strong ones ticked, and previews what you ticked |
 | Delete (to the Recycle Bin) | `delete 2`, `delete all of R5` |
-| Sort a folder | `sort C:\Users\you\Downloads by type` (or by extension, year, month, size) |
+| Sort a folder | `sort C:\Users\you\Downloads by type` (or by extension, year, month, size), `sort this workspace`. Only the files directly in the folder; its subfolders stay as they are |
 | Organise, letting Syami ask how | `organise my Downloads folder` |
 | Group picked results | `group R2 by year`, `sort R2 by year into D:\Photos` |
 | Batch rename | `add prefix 2024- to 1-5`, `add suffix _final to R2`, `replace IMG with Trip in R3`, `number R3 as Goa`, `add date to 1-3` |
-| Duplicates | `find duplicates`, `find duplicates in D:\Photos` (the oldest copy is kept) |
+| Duplicates | `find duplicates`, `find duplicates in D:\Photos` (the oldest copy is kept). The window shows identical files side by side; tick the ones to keep, and at least one of each always stays |
 | Clean up | `clean up`, `clean up D:\Downloads` (large, old and duplicate files to act on) |
 
 Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. A file or folder can also be named: `delete "old plan.txt"` finds it anywhere in your workspace, and only there. `it` or `this file` means the one file you last looked at or changed (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
+
+**Program folders** (an installed or unpacked program: its `.exe` with its libraries) stay whole. `move all .exe files` or `find duplicates` leaves their files out and says how many; `including program folders`, or **Include them** in the window, takes them in. **Saved web pages** (`Trip.html` with its folder `Trip_files`) move together or not at all. When you sort by extension and four or more types have a single file each, those files go together into a folder called Other.
 
 **All matching files or the results?** `all PDFs`, `all empty files` and the like mean every such file in the workspace, or in the folder you name, from a fresh complete list; the preview shows all of them. Words that point at results (`these`, `them`, `R3`, `the first two`) mean those results. Right after a complete list, `all the PDFs` without a place means that list. Files described by topic (`find the notes about raft and move them to Archive`) are only searched: which of the matches you mean is yours to say, so Syami waits for `move 1-3 to Archive`.
 
 Folders can be named the easy way inside your workspace: `here` or `my workspace` (its folder), `a folder called Reports` (a new folder in your workspace; it is created by the task), or the name of a folder that is already in your workspace (`move 2 to the archive`). If that could mean more than one folder, Syami asks which. `Downloads`, `Documents`, `Pictures` and the like mean **your real folders** of that name, not folders in the workspace; the preview always shows the full path before you type `yes`.
 
-When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`. One instruction is one change: for `delete these and move them to Archive`, Syami asks for one at a time, and for `move these to Archive or Projects` it asks which folder.
+When something is missing, Syami asks instead of guessing: "How should I sort …?" with numbered options, or which folder, or which name. Answer with a number, in words, or say `cancel`; in the window, click an answer, choose a folder, or write your own. One instruction is one change: for `delete these and move them to Archive`, Syami asks for one at a time, and for `move these to Archive or Projects` it asks which folder.
 
 **Safety rules Syami always applies:**
 
@@ -251,6 +257,7 @@ Type yes to do exactly this, or no. Anything else cancels it.
 - Type `yes` to do exactly what is shown. `no`, or anything else, cancels it.
 - If something changed on disk between the preview and your `yes` (a file edited, a name taken, the bin filled), Syami doesn't run the old plan; it shows a fresh preview to approve.
 - The report afterwards lists each step as done or not done.
+- In the window, a plan with many files is shown by folder. Open a folder to see its files; **Leave out** takes a file or a whole folder out of the plan, and **Put them back** undoes that. When some files can't be done (a name is taken, for example), you can leave out just those.
 
 ## 10. Undo and history
 

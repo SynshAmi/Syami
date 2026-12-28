@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import os
+import re
 
 # A file or folder with this name lies in the top folder of a code project or a program's installation.
 _MARKS = frozenset({".git", "package.json", "pyproject.toml", "cargo.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
@@ -47,6 +48,18 @@ class Programs:
         if key not in self._known:
             self._known[key] = _looks_like_one(folder)
         return self._known[key]
+
+
+# Said at the end of a request, or by the button "Include them": files inside programs count as well.
+_INCLUDING = re.compile(r"[\s,]*\b(?:and\s+)?(?:including|include)\s+(?:the\s+)?(?:(?:files|ones)\s+(?:in|of|inside)\s+)?(?:the\s+)?"
+                        r"programs?(?:['’]s?)?(?:\s+(?:files|folders?))?[\s.!]*$", re.I)
+INCLUDING = "including program folders"
+
+
+def without_including(text: str) -> tuple[str, bool]:
+    """(the request, whether it said that files inside programs count too)."""
+    plain = _INCLUDING.sub("", text)
+    return (plain, True) if plain.strip() and plain != text else (text, False)
 
 
 def _key(path: str) -> str:

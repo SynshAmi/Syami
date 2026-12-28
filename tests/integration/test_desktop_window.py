@@ -298,6 +298,8 @@ def test_a_screen_reader_hears_only_the_new_answer_and_finds_names_for_everythin
 
 def test_a_workspace_is_renamed_and_removed_in_the_settings(app):
     app.js("local('settings', 'Settings')")
+    app.js("document.querySelector('[aria-label^=\"Settings of\"]').click()")
+    app.until("document.querySelector('[aria-label=\"Workspace name\"]')")
     app.js("const field = document.querySelector('[aria-label=\"Workspace name\"]'); field.value = 'Study'; field.form.requestSubmit()")
     app.until("active().name === 'Study'")
     app.js("removeWorkspace()")
@@ -447,35 +449,38 @@ def test_a_new_workspace_shows_what_it_leaves_out_and_the_settings_keep_the_two_
         (folder / name).parent.mkdir(parents=True)
         (folder / name).write_text("shelf", "utf-8")
     app.session.exclude("*.bak", here=False)
-    app.session._pick, app.session._pick_left_out = lambda _: str(folder), lambda kind, start: str(folder / "out")
+    app.session._pick, app.session._pick_left_out = lambda _: [str(folder)], lambda kind, start: [str(folder / "out")]
     press = "[...document.querySelectorAll('#view button')].find(b => b.textContent.startsWith('%s')).click()"
     app.js("local('create', 'New workspace')")
     app.until("document.querySelector('#view form')")
     assert "Leave anything out" not in app.js("$('view').textContent")
-    app.js(press % "Choose a folder")
+    app.js(press % "Choose folders")
     app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('This is optional') && $('view').textContent.includes('*.bak')")
-    app.js(press % "Leave out a folder")
+    app.js(press % "Leave out folders")
     app.until("S.draft.out.length === 1")
     app.js("document.querySelector('[aria-label^=\"Don’t include\"]').click()")  # the folder goes, and what was left out of it
     assert app.js("S.draft.out.length + S.draft.folders.length") == 0
-    app.js(press % "Choose a folder")
+    app.js(press % "Choose folders")
     app.until("S.draft.folders.length === 1")
-    app.js(press % "Leave out a folder")
+    app.js(press % "Leave out folders")
     app.until("S.draft.out.length === 1")
     app.js("S.draft.name = 'Shelf'; draw()")
     app.js("local('settings', 'Settings')")  # what is left out everywhere is changed there, and the form shows it
     app.until("S.rules && $('view').textContent.includes('*.bak')")
-    app.js("document.querySelector('[aria-label$=\"every workspace\"]').value = '*.old'")
-    app.js("document.querySelector('[aria-label$=\"every workspace\"]').form.requestSubmit()")
+    app.js("document.querySelector('[aria-label=\"Pattern to leave out\"]').value = '*.old'")
+    app.js("document.querySelector('[aria-label=\"Pattern to leave out\"]').form.requestSubmit()")
     app.until("S.rules.some(r => r.text === '*.old' && r.everywhere && !r.here)")
     app.js("local('create', 'New workspace')")
     app.until("$('view').textContent.includes('*.old')")
     app.js(press % "Create workspace")
     app.until("active() && active().name === 'Shelf'")
     app.js("S.rules = null; S.rulesAsked = false; local('settings', 'Settings')")
-    app.until("$('view').textContent.includes('Left out of Shelf') && $('view').textContent.includes('*.bak') && S.about && S.rules.some(r => r.here)")
+    app.until("$('view').textContent.includes('*.bak') && S.about && S.rules")
     section = "[...document.querySelectorAll('#view .sec')].find(s => s.querySelector('h2').textContent.startsWith('%s')).textContent"
-    here, everywhere = app.js(section % "Left out of Shelf"), app.js(section % "Left out of every workspace")
+    everywhere = app.js(section % "Left out of every workspace")
+    app.js("workspacePage(active())")
+    app.until("$('view').textContent.includes('Left out of Shelf') && tab().data")
+    here = app.js(section % "Left out of Shelf")
     assert str(folder / "out") in here and "*.bak" not in here
     assert "*.bak" in everywhere and str(folder / "out") not in everywhere
 

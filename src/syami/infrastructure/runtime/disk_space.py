@@ -43,7 +43,7 @@ from syami.infrastructure.runtime import settings_file
 
 logger = logging.getLogger(__name__)
 
-GB = 10**9
+GB = 2**30  # as Windows counts, so both show the same number
 SETTINGS_KEY = "storage"
 DEFAULT_MIN_FREE_GB = 10.0
 MIN_ALLOWED_GB = 1.0  # a reserve below this is refused as invalid (it would let Syami fill the disk)

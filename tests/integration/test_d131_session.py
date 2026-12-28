@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from syami.application.session.coordinator import (
-    EvidenceOutcome, FolderTreeOutcome, Message, SearchOutcome, TaskPreviewOutcome, TaskReportOutcome)
+    EvidenceOutcome, FolderTreeOutcome, Message, SearchOutcome, TaskPreviewOutcome, TaskQuestionOutcome, TaskReportOutcome)
 from syami.domain.request import RequestKind
 from syami.infrastructure.filesystem import recycle_bin
 from syami.interface.console import make_console
@@ -103,13 +103,15 @@ def test_all_of_a_ranked_search_is_still_refused(work):
 
 def test_topics_unknown_folders_and_finished_moves_are_explained_not_guessed(work):
     session, root = work
-    for text, words in (("move all river notes to temp", "complete list"), ("delete all md files in Nowhere", "Nowhere"),
+    _, chosen_from = say(session, "move all river notes to temp")  # a subject: its matches to choose from, never "all" (D-131)
+    assert isinstance(chosen_from, SearchOutcome) and chosen_from.then.startswith("move these to ") and session.pending_confirmation() is None
+    for text, words in (("delete all md files in Nowhere", "Nowhere"),
                         ("move all docx files to temp", "nothing to move")):
         _, outcome = say(session, text)
         assert isinstance(outcome, Message) and words in outcome.data["message"], text
     (root / "Other" / "Inbox").mkdir(parents=True)
     _, outcome = say(session, "move all md files in Inbox to temp")
-    assert isinstance(outcome, Message) and "2 folders" in outcome.data["message"]
+    assert isinstance(outcome, TaskQuestionOutcome) and "2 called" in outcome.question.slot.prompt
 
 
 def test_files_already_in_the_destination_are_left_out(work):

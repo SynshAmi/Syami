@@ -296,6 +296,7 @@ class Places:
     Pure: built by the session from its active workspace; the plan's own checks (protected places, collisions)
     still apply to whatever is resolved here, and the preview shows it before any yes."""
     roots: tuple[str, ...] = ()
+    shown: bool = True  # whether a list is shown that "everything" can mean; without one it is the workspace
 
     def folders_named(self, name: str, depth: int = 3, limit: int = 6, files: bool = False) -> list[str]:
         """Existing folders (and with `files`, files) called `name` (any case) inside the workspace, up to `depth`
@@ -349,7 +350,7 @@ def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
         if len(roots) > 1:
             names = ", ".join(os.path.basename(r.rstrip("\\/")) or r for r in roots)
             return TaskParseError(f"Your workspace has {len(roots)} folders ({names}). Which one? Give its path, for "
-                                  f"example {roots[0]}.")
+                                  f"example {roots[0]}.", text, roots, whose=True)
         return roots[0]
     if _WORKSPACE_WORDS.match(text):
         return one_root(f'"{text}"')
@@ -403,6 +404,7 @@ class ParsedTask:
     sort_by: str | None = None  # sort
     rename_rule: RenameRule | None = None  # batch rename
     then_remove: str | None = None  # move: the folder to remove once the move has emptied it (D-135)
+    but: str = ""  # "except the PDFs": the words for the files that stay as they are
 
 
 @dataclass(frozen=True)
@@ -415,6 +417,7 @@ class TaskParseError:
     described: bool = False  # the files are described ("the budget spreadsheet"): a search may find them
     either: tuple[str, ...] = ()  # two or more folders named with "or": which one is asked
     unnamed: bool = False  # `phrase` is a new folder without a name: the name is asked
+    whose: bool = False  # `candidates` are the workspace's folders: in which of them is asked
     settled: bool = False  # only the user can say what is missing, so the language model is not asked to read it
 
 
@@ -544,6 +547,15 @@ def _items(text: str, places: Places | None = None) -> tuple[SelectionPhrase | N
 
 
 def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskParseError | None:
+    """`_parse_task`, with "... except X" taken out first and kept beside the task."""
+    from syami.application.tasks.everyday import without_exception
+
+    plain, but = without_exception(text)
+    parsed = _parse_task(plain, places)
+    return replace(parsed, but=but) if but and isinstance(parsed, ParsedTask) else parsed
+
+
+def _parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskParseError | None:
     """The task in `text`, an explanation of what is missing, or None when `text` is not a task. With `places`
     (the active workspace), "here", "my workspace", "a folder called X" and existing folder names resolve inside it
     (D-129)."""
@@ -603,7 +615,8 @@ def parse_task(text: str, places: Places | None = None) -> ParsedTask | TaskPars
         return TaskParseError(f"Say where to, as a full path or a known folder. Form: {USAGE[task_type]}.")
     destination = _place(match.group("dest"), places)
     if isinstance(destination, TaskParseError):
-        return destination
+        which = _items(items_text or "", places)  # the files first: no use asking about a folder for files not understood
+        return which if isinstance(which, TaskParseError) and not which.described else destination
     if destination is None:
         destination = resolve_known(match.group("dest"))
     if destination is None:
@@ -628,6 +641,7 @@ class ScopedTask:
     stated: bool = True  # a place was stated; without one, a complete list just shown keeps its meaning
     one: bool = False  # "the photo in Trips": one file, so several matches are a question
     then_remove: bool = False  # "... and delete the folder": remove `folder` once the move has emptied it (D-135)
+    but: str = ""  # "except the PDFs": the words for the files that stay as they are
 
 
 _SCOPED_VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "delete": TaskType.RECYCLE,
@@ -662,6 +676,15 @@ def is_empty_out(text: str) -> bool:
                                       or not match.group(0).lower().startswith("empty"))
 
 
+def _folders(name: str, places: Places) -> list[str]:
+    """The workspace's folders called `name`, or the one written with its full path."""
+    found = places.folders_named(name)
+    if not found and os.path.isabs(name) and os.path.isdir(name) and any(
+            os.path.normcase(os.path.normpath(name) + os.sep).startswith(os.path.normcase(os.path.normpath(root) + os.sep)) for root in places.roots):
+        return [os.path.normpath(name)]
+    return found
+
+
 def _empty_out(body: str, places: Places) -> ScopedTask | TaskParseError | None:
     """Every file in a folder moved out of it (to its parent unless a place is named), and the folder removed
     afterwards when asked: one preview, one yes (D-135). The folder is only removed if it is then empty."""
@@ -673,11 +696,11 @@ def _empty_out(body: str, places: Places) -> ScopedTask | TaskParseError | None:
     if gone and not re.match(r"^(?:it|that|this|the\s+folder|that\s+folder)$", gone, re.I):
         if re.sub(r"^the\s+|\s+folder$", "", gone, flags=re.I).casefold() != name.casefold():
             return None  # "... and delete notes": another folder, not this form
-    found = places.folders_named(name)
+    found = _folders(name, places)
     if not found:
         return TaskParseError(f"There's no folder called \"{name}\" in your workspace. /folders tree lists them.")
     if len(found) > 1:
-        return TaskParseError(f"There are {len(found)} folders called \"{name}\": {', '.join(found)}. Which one?")
+        return TaskParseError(f"There are {len(found)} folders called \"{name}\": {', '.join(found)}. Which one?", name, tuple(found))
     folder = found[0]
     if any(os.path.normcase(folder) == os.path.normcase(root) for root in places.roots):
         return TaskParseError("That is your workspace folder itself; Syami doesn't move everything out of it.")
@@ -694,6 +717,15 @@ def _empty_out(body: str, places: Places) -> ScopedTask | TaskParseError | None:
 
 
 def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseError | None:
+    """`_parse_scoped`, with "... except X" taken out first and kept beside the task."""
+    from syami.application.tasks.everyday import without_exception
+
+    plain, but = without_exception(text)
+    scoped = _parse_scoped(plain, places, bool(but))
+    return replace(scoped, but=but) if but and isinstance(scoped, ScopedTask) else scoped
+
+
+def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> ScopedTask | TaskParseError | None:
     """A task on every file matching file details in the workspace or one of its folders, or None. Only with
     "all"/"every" or a stated place ("in Inbox", "in the workspace", "everywhere") and no word that points at shown
     results ("these", "them", "R3", "the first two"): those keep acting on the results, as before."""
@@ -734,24 +766,30 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
     everything = re.match(r"^(?:all|every)\b(?:\s+(?:of\s+)?(?:the|my|our))?\s*", words, re.I)
     whole_kind = (task_type is not TaskType.RECYCLE and names_a_kind(words)  # "java files": every one of them, unless
                   and not isinstance(_named(words, places), tuple))  # something is really called that
-    if not (everything or scope or whole_kind) or _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
+    # with no list shown, "everything" can only be the workspace; deleting it all is never read out of one word
+    whole = not places.shown and re.match(r"^(?:all|every)" if excepting else r"^(?:everything|(?:all\s+(?:of\s+)?)?my\s+(?:files|stuff|things|documents))$", words, re.I) is not None \
+        and (excepting or task_type is not TaskType.RECYCLE)
+    if not (everything or scope or whole_kind or whole) or _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
         return None
     if scope is not None and not everything and isinstance(_named(items, places), tuple):
         return None  # "plan.txt in Archive": one file by its name, not a set
     criteria = words[everything.end():].strip() if everything else words.strip()
     criteria = re.sub(r"^(?:the|my|our)\s+", "", criteria, flags=re.I)
-    if re.fullmatch(r"(?:everything|anything|(?:the\s+)?(?:files|items|documents))?", criteria, re.I):
+    if re.fullmatch(r"(?:everything|anything|(?:the\s+)?(?:files|items|documents|stuff|things))?", criteria, re.I):
         criteria = ""  # "everything in Inbox": the folder alone says which files
     if _QUOTED.search(criteria) or _ABSOLUTE.match(criteria):
         return None
     if (kind := re.match(r"^(?P<kind>[\w.+#]+)[\s-]+related\s+files?$", criteria, re.I)) and names_a_kind(kind.group("kind")):
-        criteria = f"{kind.group('kind')} files"  # "Java-related files"; a topic ("tax-related") is no file detail
-    if not criteria and not (scope is not None and scope.group("folder")):
+        from syami.application.search.planning.vocabulary import SUBJECT_TOO
+
+        if kind.group("kind").lower() not in SUBJECT_TOO:  # "java related" is a subject: guides and notes, too
+            criteria = f"{kind.group('kind')} files"  # "PDF-related files"
+    if not criteria and not whole and not (scope is not None and scope.group("folder")):
         return None  # "move all to temp", "delete all files": the results shown, under the usual reference rules
-    folder = None
+    folder = places.roots[0] if whole and not criteria and scope is None and len(places.roots) == 1 else None
     if scope is not None and scope.group("folder"):
         name = _unquote(scope.group("folder"))
-        found = places.folders_named(name)
+        found = _folders(name, places)
         if not found:
             if resolve_known(name) is not None:
                 return TaskParseError(f"{name} is not in your workspace, so its files are not indexed. Add it with "
@@ -759,7 +797,7 @@ def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseErro
             return TaskParseError(f"There's no folder called \"{name}\" in your workspace. /folders tree lists them.")
         if len(found) > 1:
             return TaskParseError(f"There are {len(found)} folders called \"{name}\": {', '.join(found)}. Which one? "
-                                  "Pick the files from /list, or rename one of the folders.")
+                                  "Pick the files from /list, or rename one of the folders.", name, tuple(found))
         folder = found[0]
         criteria = f"{criteria} in:\"{os.path.basename(folder)}\"".strip()
     if destination is not None:
@@ -870,6 +908,10 @@ def _whole(text: str) -> str:
 
 def _sort_items(text: str, places: Places | None = None) -> tuple[SelectionPhrase | None, tuple[str, ...]] | TaskParseError:
     """A folder (full path, known folder or one named in the workspace) or result references."""
+    from syami.application.tasks.everyday import ALL_FOLDERS
+
+    if text.strip().lower() == ALL_FOLDERS and places is not None and places.roots:
+        return None, places.roots  # each is sorted within itself
     text = re.sub(r"^(?:all\s+)?(?:the\s+)?(?:files|items|contents|everything)\s+(?:in|inside|of|from|within)\s+(?=\S)",
                   "", text, flags=re.I)  # "the files in temp" sorts the folder temp
     folder = resolve_known(text)

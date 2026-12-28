@@ -263,6 +263,14 @@ class LLMRuntime:
                                                        "installed (/models import llama-cpp-b12774-cpu <folder>)")
         return ServerSpec(installation.cpu_executable, installation.model, None)
 
+    def room(self) -> tuple[float, float] | None:
+        """(gigabytes it needs, gigabytes free) to load on the processor, or None when that isn't known or a graphics card
+        may take it. Loads nothing."""
+        installation, memory = self._resolve(), self._memory()
+        if installation is None or memory is None or installation.gpu_executable is not None:
+            return None
+        return installation.memory_mb / 1024, memory.available_bytes / 2**30
+
     def _check_memory(self, installation: Installation, device: Device | None) -> None:
         memory = self._memory()
         if memory is None:

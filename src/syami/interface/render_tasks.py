@@ -276,6 +276,9 @@ def render_duplicates(console: Console, outcome) -> None:
     if report.placeholders:
         notes.append(f"{report.placeholders} online-only file{'s' if report.placeholders != 1 else ''} not read "
                      "(that would download them)")
+    if outcome.in_programs:
+        notes.append(f"{outcome.in_programs} file{'s' if outcome.in_programs != 1 else ''} inside program folders left out, because "
+                     "programs need their copies (to include them, say: find duplicates including program folders)")
     if report.unreadable:
         notes.append(f"{report.unreadable} file{'s' if report.unreadable != 1 else ''} could not be read")
     if notes:

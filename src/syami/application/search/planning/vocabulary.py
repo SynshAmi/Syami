@@ -195,6 +195,12 @@ SIZE_UNITS = {"b": 1, "byte": 1, "bytes": 1, "kb": 1024, "kib": 1024, "mb": 1024
               "gb": 1024 ** 3, "gib": 1024 ** 3}
 VAGUE_SIZE_WORDS = {"large": ">", "big": ">", "huge": ">", "massive": ">", "small": "<", "tiny": "<"}
 
+# Words around an order that are not about anything: "which one takes the most space on this computer".
+ORDER_WORDS = frozenset({"one", "ones", "size", "sizes", "sized", "space", "disk", "storage", "drive", "list", "results", "result",
+                         "computer", "laptop", "pc", "workspace", "takes", "take", "taking", "up", "most", "top", "get", "give",
+                         "tell", "list", "sort", "sorted", "order", "ordered", "single", "by", "actually", "currently", "now",
+                         "right", "among", "out", "whole", "entire", "overall", "item", "items"})
+
 # --- folders (§11, D-013) ---------------------------------------------------------------------------
 
 # Well-known Windows folders, recognised without the word "folder" ("in my Downloads").
@@ -214,6 +220,12 @@ MEDIA_WORDS: dict[str, tuple[str, ...]] = {
     "video": VIDEO, "videos": VIDEO, "movie": VIDEO, "movies": VIDEO,
     "archive": ARCHIVE, "archives": ARCHIVE, "zip": ARCHIVE, "zips": ARCHIVE,
 }
+# Words that are a subject as much as a file type: "java" alone asks for what is about Java, .java files among it; a
+# type is meant when the words say so (".java", "java files", "type:java").
+SUBJECT_TOO = frozenset({"java", "python", "sql", "go", "swift", "html", "css", "markdown", "kotlin", "scala", "perl", "ruby", "php",
+                         "rust", "dart", "lua", "json", "xml", "yaml", "bash", "r", "tex", "latex", "matlab"})
+# The ones a search takes as a type too, in a file frame ("videos from 2024"; "music theory" is a topic).
+PLAYED_WORDS = frozenset(word for word, family in MEDIA_WORDS.items() if family in (AUDIO, VIDEO))
 
 
 def type_family(word: str) -> frozenset[str] | None:

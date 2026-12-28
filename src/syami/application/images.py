@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+import os
 import time
 
 import numpy as np
@@ -19,7 +20,12 @@ from syami.infrastructure.vision.encoder import NOT_WANTED
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff"})
 BATCH = 16
 TOP_K = 20
-MIN_TEXT_SCORE = 0.15  # CLIP text-image cosine below this is noise; results are still ranked, never "all"
+# CLIP text-image cosine for "a photo of ...", measured on 38 labelled pictures and 36 searches (2026-12-29): the best right
+# picture of a scene had 0.258 or more, the best picture for something none of them showed at most 0.224.
+CLEAR_TEXT_SCORE = 0.23
+MIN_TEXT_SCORE = 0.19  # between the two: only "closest", never a match
+ICON_PIXELS = 128  # a picture no larger than this is a button or an icon: found by its name, not by what it shows
+_ICON_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -27,6 +33,23 @@ class VisualMatch:
     document_id: int
     path: str
     score: float
+    clear: bool = True  # False: the closest there is, and probably not what was meant
+
+
+def _is_icon(path: str) -> bool:
+    """By its measurements, read only for small files; a file that can't be looked at is not called an icon."""
+    from PIL import Image
+
+    from syami.infrastructure.filesystem.cloud import CLOUD_ONLY_ATTRIBUTES
+
+    try:
+        about = os.stat(path)
+        if about.st_size > _ICON_BYTES or getattr(about, "st_file_attributes", 0) & CLOUD_ONLY_ATTRIBUTES:
+            return False
+        with Image.open(path) as image:
+            return max(image.size) <= ICON_PIXELS
+    except Exception:  # Pillow raises many types for broken files
+        return False
 
 
 def _image_clause() -> str:
@@ -132,10 +155,15 @@ def search_text(db_path, encoder, text: str, within: Collection[int] | None = No
     meta, matrix = _vectors(db_path, encoder.model_id, within)
     if not meta:
         return []
-    query = np.asarray(encoder.encode_text([text])[0], dtype=np.float32)
+    query = np.asarray(encoder.encode_text([f"a photo of {text}"])[0], dtype=np.float32)
     scores = matrix @ query
-    order = np.argsort(-scores)[:k]
-    return [VisualMatch(meta[i][0], meta[i][1], float(scores[i])) for i in order if scores[i] >= MIN_TEXT_SCORE]
+    found: list[VisualMatch] = []
+    for i in np.argsort(-scores):
+        if len(found) == k or scores[i] < MIN_TEXT_SCORE:
+            break
+        if not _is_icon(meta[i][1]):
+            found.append(VisualMatch(meta[i][0], meta[i][1], float(scores[i]), bool(scores[i] >= CLEAR_TEXT_SCORE)))
+    return found
 
 
 def search_similar(db_path, model_id: str, document_id: int, within: Collection[int] | None = None,

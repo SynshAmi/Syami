@@ -101,7 +101,7 @@ def test_photos_of_returns_a_ranked_visual_set_and_similar_works(env):
     try:
         found = turn(session, "photos of a beach")
         assert isinstance(found, SearchOutcome) and found.result_set.kind == "ranked"
-        assert found.result_set.derivation == 'visual matches for "a beach"'
+        assert found.result_set.derivation == 'pictures of a beach'
         names = [os.path.basename(r.document.path) for r in found.result_set.items]
         assert set(names[:2]) == {"beach_sunset.jpg", "beach_walk.png"} and "broken.jpg" not in names
         assert "beach_trip_plan.txt" not in names  # documents are not visual matches

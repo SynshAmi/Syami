@@ -250,7 +250,7 @@ def test_exclusions_folders_and_preferences_are_the_same_in_both(tmp_path, notes
     assert any("raft.txt" in r["text"] for r in desktop.call("exclusions")["rules"])
     desktop.call("exclude", pattern=str(notes / "bread.md"))
     assert "bread.md" in cli.say("/exclude")["text"]
-    desktop.call("add_folder", path=str(more))
+    desktop.call("add_folders", paths=[str(more)])
     assert "More" in cli.say("/folders")["text"]
     ready(cli, 2)
     cli.say(f'/folders remove "{more}"')

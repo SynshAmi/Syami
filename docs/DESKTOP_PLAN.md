@@ -111,7 +111,7 @@ rejected:
 
 Worth looking at again only if the assistant starts to give long answers people reread, or users ask to resume chats.
 
-**"Clear this conversation" is a real new start**, for the session as well as the screen:
+**"Clear chat" is a real new start**, for the session as well as the screen:
 
 | Forgotten | Kept |
 |---|---|

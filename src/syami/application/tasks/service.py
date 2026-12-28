@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import logging
+import os
 from pathlib import Path
 import threading
 
@@ -164,6 +165,10 @@ class TaskService:
 
     def history(self, limit: int = 20) -> list[HistoryEntry]:
         return self.journal.history(limit)
+
+    def recent_folders(self, limit: int = 6) -> list[str]:
+        """The folders files were moved or copied to last, newest first, that are still there."""
+        return [folder for folder in self.journal.recent_folders(limit) if os.path.isdir(folder)]
 
     def clear_history(self) -> int:
         return self.journal.clear_history()

@@ -369,6 +369,13 @@ def _marked(folders, left_out) -> str:
 
 
 def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
+    _render_search(console, outcome, paged)
+    if outcome.then:
+        console.print(Text(f"Those are files that look related to {outcome.subject}, best first; Syami doesn't decide alone which belong. Say which: "
+                           f"{outcome.then.replace('these', '1-3', 1)}" + (f"   Only that file type: {outcome.exact}" if outcome.exact else ""), "brand.soft"))
+
+
+def _render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
     """One page of results. `paged=False` (one-shot `syami search`, where no `next` can follow): every match."""
     result_set = outcome.result_set
     response = result_set.response
@@ -537,8 +544,8 @@ def render_details(console: Console, outcome: DetailsOutcome) -> None:
         table.add_row("Created", Text(_datetime(document.created_at)))
         table.add_row("Modified", Text(_datetime(document.modified_at)))
         table.add_row("Content", Text(content_words(document.content_state, document.content_state_reason)))
-    matched = [item.description for item in result.evidence] or ["-"]
-    table.add_row("Matched", Text("; ".join(matched)))
+    if result.evidence:  # a list put together by hand or by type matched nothing
+        table.add_row("Matched", Text("; ".join(item.description for item in result.evidence)))
     for label in result.constraints:
         status = label.status.value.replace("_", " ") if label.status else "applied"
         table.add_row("Condition", Text(f"{_label(label.field, label.value, label.span)}: {status}"))
@@ -922,7 +929,7 @@ def _size(value: int | None) -> str:
     """A size to three significant figures at most: measured values are not more precise than that to a reader."""
     if value is None:
         return "unknown"
-    for unit, scale in (("GB", 10**9), ("MB", 10**6), ("KB", 10**3)):
+    for unit, scale in (("GB", 2**30), ("MB", 2**20), ("KB", 2**10)):  # as Windows counts
         if value >= scale:
             number = value / scale
             return f"{number:.3g} {unit}" if number < 1000 else f"{number:.0f} {unit}"
