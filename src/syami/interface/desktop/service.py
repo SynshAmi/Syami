@@ -86,8 +86,8 @@ _EXAMPLES = (("files modified this week", "files modified this month", "files mo
              ("images in {folder}", "spreadsheets in {folder}", "markdown files in {folder}"),
              ("files larger than 10 MB",))
 # How fast files are being read and why; said beside the progress, so a slower scan is never a riddle
-_PACE = {"in_use": "Reading gently while you use the computer", "away": "Speeding up while you’re away", "fast": "Reading at full speed",
-         "battery": "Reading slowly to save the battery", "memory": "Reading slowly, because little memory is free"}
+_PACE = {"in_use": "Slower while you use the computer", "away": "Faster while the computer is idle", "fast": "Full speed",
+         "battery": "Slower to save battery", "memory": "Slower because free memory is low"}
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
 _MODELS = {"language": "language model", "visual": "picture model", "search": "search model"}
 
@@ -158,7 +158,7 @@ class DesktopSession:
         self._themes: tuple[Any, grouping.Found] | None = None  # what they were found from, and them
         self._theme_names: dict[str, str] = {}
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
-        self._examples: tuple[Any, list[str]] | None = None  # what they were counted in, and them
+        self._examples: dict[int, tuple[Any, list[str]]] = {}  # by workspace: what they were counted in, and them
         self.on_leave: Callable[[], None] | None = None  # closes the window
         self.left = False  # the user was asked, or nothing had to be asked: the window may close
         self._update: dict[str, Any] = {}  # the newer version found and how far its installation is; shown by the page
@@ -364,25 +364,40 @@ class DesktopSession:
         data["active"] = {
             "id": start.workspace.id, "name": safe_text(start.workspace.name), "files": start.progress.files,
             "searchable": coverage.get("content", 0), "waiting": coverage.get("waiting", 0),
-            "unread": coverage.get("failed", 0), "skipped": len(files.skipped_files(self._db, start.workspace)), "examples": self._example_searches(start),
+            "unread": coverage.get("failed", 0), "skipped": len(files.skipped_files(self._db, start.workspace)), **self._known_examples(start),
             "folders": [{"path": safe_text(f.path), "name": safe_text(os.path.basename(f.path.rstrip("\\/")) or f.path)}
                         for f in start.progress.folders],
             "groups": [{"key": g.key, "title": g.title, "files": g.files}
                        for g in files.type_groups(self._db, start.workspace)]}
         return data
 
-    def _example_searches(self, start: Any) -> list[str]:
-        """Up to three searches that find files here now, counted again when the workspace's files change."""
-        folders = start.progress.folders
-        state = (start.workspace.id, start.progress.files, tuple((f.path, f.last_full_check_at) for f in folders))
-        if self._examples is None or self._examples[0] != state:
+    @staticmethod
+    def _example_state(start: Any) -> Any:
+        return start.progress.files, tuple((f.path, f.last_full_check_at) for f in start.progress.folders)
+
+    def _known_examples(self, start: Any) -> dict[str, Any]:
+        """The example searches counted last. `counted`: still right; if not, the page asks for `examples` afterwards,
+        because counting them took most of the time a change of workspace needed (2026-12-29)."""
+        state, made = self._examples.get(start.workspace.id, (None, []))
+        return {"examples": made, "counted": state == self._example_state(start)}
+
+    def examples(self) -> dict[str, Any]:
+        """Up to three searches that find files in the open workspace now."""
+        start = self.coordinator.workspace_start(True)
+        if start is None:
+            return {"workspace": None, "examples": []}
+        folders, state = start.progress.folders, self._example_state(start)
+        if self._examples.get(start.workspace.id, (None,))[0] != state:
             folder = os.path.basename(folders[0].path.rstrip("\\/")) if folders else ""
             made = []
             for choices in _EXAMPLES:
                 texts = [c.format(folder=folder) for c in choices if folder or "{" not in c]
                 made += [t for t in texts if self.coordinator.count_listed(t)][:1]
-            self._examples = (state, [safe_text(t) for t in made[:3]])
-        return self._examples[1]
+            now = self.coordinator.active_workspace()
+            if now is None or now.id != start.workspace.id:  # another was opened meanwhile: these counts are of both
+                return {"workspace": None, "examples": []}
+            self._examples[start.workspace.id] = (state, [safe_text(t) for t in made[:3]])
+        return {"workspace": start.workspace.id, "examples": self._examples[start.workspace.id][1]}
 
     def status(self) -> dict[str, Any]:
         """What Syami is doing with the files now; read every few seconds."""

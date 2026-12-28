@@ -705,7 +705,9 @@ def test_a_list_from_the_index_says_when_the_folders_were_last_looked_through(de
 
 
 def test_every_example_search_finds_files(desktop):
-    examples = desktop.overview()["active"]["examples"]
+    assert desktop.overview()["active"]["counted"] is False
+    examples = desktop.examples()["examples"]
+    assert desktop.overview()["active"]["examples"] == examples and desktop.overview()["active"]["counted"]
     assert examples and all(desktop.search(text)["total"] for text in examples)
 
 

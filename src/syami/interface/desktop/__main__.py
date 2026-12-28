@@ -123,7 +123,7 @@ def _run() -> int:
     try:
         while True:
             saved = settings.load()
-            window = Window(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"])
+            window = Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"])
             session.on_leave = window.end
             bridge = Bridge(session, window.send)
             try:

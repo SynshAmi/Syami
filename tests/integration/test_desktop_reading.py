@@ -31,7 +31,7 @@ def test_the_window_says_how_fast_it_reads_and_why(desktop, monkeypatch, reason)
     monkeypatch.setattr(pace, "now", lambda: pace.Pace("low", reason, 1, 0.5))
     monkeypatch.setattr(type(desktop.coordinator), "indexing", property(lambda self: True))
     said = desktop._reading("reading")
-    assert said["text"].startswith(("Reading", "Speeding")) and said["slow"] == []
+    assert said["text"].startswith(("Slower", "Faster", "Full speed")) and said["slow"] == []
     assert desktop._reading("ready") is None
 
 

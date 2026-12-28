@@ -121,6 +121,27 @@ def test_a_page_that_is_not_syamis_is_left_and_not_listened_to(app, tmp_path):
     assert "history" not in calls
 
 
+def test_edge_gets_a_second_try(syami_home, monkeypatch):
+    """The owner saw "did not answer" once on a busy computer; opening Syami again worked (2026-12-29)."""
+    attach, tries = Window._attach, []
+
+    def slow(self):
+        tries.append(self)
+        if len(tries) == 1:
+            raise TimeoutError("no page")
+        attach(self)
+    monkeypatch.setattr(Window, "_attach", slow)
+    window = Window.opened(flags=("--headless=new",))
+    try:
+        assert len(tries) == 2 and tries[1] is window and not window.closed.is_set()
+        assert tries[0]._process.poll() is not None, "the first one is gone"
+    finally:
+        window.close()
+    monkeypatch.setattr(Window, "_attach", lambda self: (_ for _ in ()).throw(TimeoutError("no page")))
+    with pytest.raises(WindowUnavailable, match="did not answer"):
+        Window.opened(flags=("--headless=new",))
+
+
 def test_the_window_leaves_no_profile_behind(tmp_path, syami_home):
     app = App(tmp_path, syami_home)
     assert list((syami_home / "desktop-window").iterdir())

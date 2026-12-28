@@ -113,7 +113,13 @@ const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: []
 const base = () => active() ? "home" : "den";
 const tab = () => S.on === "den" ? DEN : S.tabs.find(t => t.id === S.on) || HOME;
 const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
-const lists = () => S.tabs.filter(isList);
+const strip = () => S.tabs.filter(t => !t.quiet);  // the list of an answer in the chat is no tab until it is opened
+const lists = () => S.tabs.filter(t => isList(t) && (!t.quiet || t.id === S.peek));
+/* What the next message is about: the files of the last answer, until files are picked or another tab is opened. */
+function meant() {
+  const t = tab(), last = S.peek && S.tabs.find(x => x.id === S.peek);
+  return last && isList(last) && t.kind !== "preview" && !picked(t).length ? last : t;
+}
 const pointed = t => isList(t) && !t.apart;  // lists from before the conversation was cleared are only looked at
 const active = () => S.overview && S.overview.active;
 const matched = t => t.kind === "search" && !t.weak ? t.rows.slice(0, t.matches) : t.rows;
@@ -155,6 +161,7 @@ function sortBy(t, by) {
   if (head) head.focus({ preventScroll: true });
 }
 function relist(t) {
+  if (S.peek) { S.peek = null; drawContext(); }  // the user is at work in the open tab again
   $("table").replaceChildren(table(t));
   t.paint(true);
   if ($("picked")) $("picked").replaceWith(pickBar(t));
@@ -196,6 +203,8 @@ function go(id) {
   const from = tab();
   if (from !== HOME || S.on === "home") from.top = $("view").scrollTop;
   S.on = id;
+  S.peek = null;
+  delete tab().quiet;
   draw();
   $("view").scrollTop = tab().top || 0;
   const t = tab();
@@ -219,7 +228,7 @@ function closeTabs(ids, then) {
   S.tabs = old.filter(t => !gone.includes(t));
   for (const t of gone) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
   if (gone.some(t => t.id === S.on)) {
-    const left = t => S.tabs.includes(t);
+    const left = t => S.tabs.includes(t) && !t.quiet;
     S.on = then && S.tabs.some(t => t.id === then) ? then : (old.slice(at).find(left) || old.slice(0, at).reverse().find(left) || { id: base() }).id;
   }
   const waiting = gone.filter(t => t.kind === "preview" && t.approvable).length;
@@ -228,9 +237,9 @@ function closeTabs(ids, then) {
 }
 /* The menu of a tab: right click, or the menu key on it. What would close nothing is shown, but can't be chosen. */
 function tabMenu(e, t) {
-  const at = S.tabs.indexOf(t), ids = list => list.map(x => x.id);
-  const ways = [["Close tab", t === HOME ? [] : [t.id]], ["Close other tabs", ids(S.tabs.filter(x => x !== t))],
-    ["Close tabs to the left", ids(S.tabs.slice(0, Math.max(0, at)))], ["Close tabs to the right", ids(S.tabs.slice(at + 1))], ["Close all tabs", ids(S.tabs)]];
+  const all = strip(), at = all.indexOf(t), ids = list => list.map(x => x.id);
+  const ways = [["Close tab", t === HOME ? [] : [t.id]], ["Close other tabs", ids(all.filter(x => x !== t))],
+    ["Close tabs to the left", ids(all.slice(0, Math.max(0, at)))], ["Close tabs to the right", ids(all.slice(at + 1))], ["Close all tabs", ids(all)]];
   menuAt(e, "Tab: " + t.title, ways.map(([label, list]) => [label, list.length ? () => { closeTabs(list, t.id); focusTab(); } : null]), focusTab);
 }
 /* What can be done with a workspace, open or not: the same as on its own page. */
@@ -316,7 +325,7 @@ async function chooseFolder() {
 async function send(text) {
   text = text.trim();
   if (!text || S.busy) return;
-  const t = tab(), sel = picked(t);
+  const t = meant(), sel = picked(t);
   const attached = S.attached.slice();
   const seen = attached.length ? null : sel.length || pointed(t) && shown(t).length ? { label: t.title } : null;
   const mine = { me: true, text, sets: attached, seen };
@@ -360,12 +369,15 @@ async function clearChat() {
 }
 function cleared(done) {
   const waited = S.tabs.some(t => done.closed.includes(t.id) && t.kind === "preview");
-  S.tabs = S.tabs.filter(t => !done.closed.includes(t.id));
+  for (const t of S.tabs) if (t.quiet) call("close_view", { view_id: t.id });
+  S.tabs = strip().filter(t => !done.closed.includes(t.id));
   for (const t of S.tabs) if (isList(t)) { t.apart = true; t.handle = ""; t.sel = new Set(); }
   if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = base();
-  Object.assign(S, { log: [], attached: [], menu: false, opened: null });
+  Object.assign(S, { log: [], attached: [], menu: false, opened: null, peek: null });
   if (waited) toast("The preview that was waiting is withdrawn. Nothing was changed.");
 }
+/* A plain list is answered in the chat. What needs ticking or a yes, and duplicates, needs its own page. */
+const inChat = t => isList(t) && /^(search|list)$/.test(t.kind) && !t.then && !t.same;
 function answer(reply) {
   if (reply.cleared) return cleared(reply.cleared);
   for (const m of S.log) { delete m.choices; delete m.which; delete m.tries; }  // an old question can't be answered twice
@@ -374,10 +386,15 @@ function answer(reply) {
     S.tabs = S.tabs.filter(t => t.id !== reply.closed);
     if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = S.tabs.some(t => t.id === from) ? from : base();
   }
-  if (reply.open) { const from = S.on, made = put(reply.open); if (from !== made.id) made.from = from; S.on = made.id; }
+  if (reply.open) {
+    const from = S.on, there = strip().some(t => t.id === reply.open.id), made = put(reply.open);
+    S.peek = null;
+    if (inChat(made) && from !== made.id) { S.peek = made.id; made.quiet = !there; }  // the tab on screen stays
+    else { delete made.quiet; if (from !== made.id) made.from = from; S.on = made.id; }
+  }
   if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
   if (reply.warning) warn(reply.warning);
-  if (reply.text || reply.which || reply.choices) S.log.push({ where: reply.where, other: reply.other, cancel: reply.cancel, tries: reply.tries, text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind },
+  if (reply.text || reply.which || reply.choices) S.log.push({ where: reply.where, other: reply.other, cancel: reply.cancel, tries: reply.tries, text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind, ...sample(S.tabs.find(t => t.id === reply.open.id)) },
     tabs: reply.tabs, choices: reply.choices, which: reply.which, whole: reply.whole, again: reply.again });
   if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
   for (const view of reply.updated || []) if (S.tabs.some(t => t.id === view.id)) put(view);  // changes this one undid
@@ -590,6 +607,7 @@ function homeView() {
   if (!a) return denView();
   const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 28));
   const by = a.files - a.searchable - a.waiting - a.unread;
+  if (!a.counted) findExamples();
   return [searchBar("", true),
     a.examples.length ? h("div", { class: "egs" }, h("span", null, "For example"), a.examples.map(x => h("button", { class: "lk", type: "button", onclick: () => find(x) }, x))) : h("div", { class: "egs" }),
     h("h1", null, a.name),
@@ -622,6 +640,19 @@ function themeSection() {
       : [t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => card(x))) : null,
         t.hidden.length ? h("div", { class: "away" }, h("button", { class: "lk", type: "button", "aria-expanded": String(!!S.away), onclick: () => { S.away = !S.away; draw(); } }, (S.away ? "Close hidden themes" : "Hidden themes (" + t.hidden.length + ")")), S.away ? h("div", { class: "lnks" }, t.hidden.map(x => card(x, true))) : null) : null]);
 }
+/* The example searches are counted after the overview is on screen: it doesn't wait for them. */
+let counting = false;
+async function findExamples() {
+  if (counting) return;
+  counting = true;
+  const place = active().id, found = await call("examples").catch(() => null), now = active();
+  counting = false;
+  if (!now) return;
+  if (now.id === place && (!found || found.workspace === place)) {
+    Object.assign(now, { examples: found ? found.examples : now.examples, counted: true });
+    if (S.on === "home") draw();
+  } else if (now.id !== place && S.on === "home") findExamples();  // another workspace was opened meanwhile
+}
 let finding = false;
 async function findThemes() {
   if (finding || !S.settings.themes || !active() || S.status.stage !== "ready") return;
@@ -649,7 +680,7 @@ function progress() {
   const after = skipped ? h("p", { class: "hint" }, files(skipped) + " skipped, found by name only. ", h("button", { class: "lk", type: "button", onclick: () => guard(call("read_skipped").then(poll)) }, "Read " + (skipped === 1 ? "it" : "them") + " after all")) : null;
   if (!["first_look", "looking", "reading"].includes(s.stage)) return [after];
   const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
-  const pace = r && S.settings.speed_asked && r.speed === "gentle" ? h("button", { class: "lk", type: "button", onclick: () => faster(!r.boosted) }, r.boosted ? "Read gently again" : "Speed up now") : null;
+  const pace = r && S.settings.speed_asked && r.speed === "gentle" ? h("button", { class: "lk", type: "button", onclick: () => faster(!r.boosted) }, r.boosted ? "Back to balanced" : "Speed up now") : null;
   return [share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })),
     h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now; results grow as it goes. " : "")), pace, decision(r), after];
 }
@@ -658,8 +689,8 @@ const tell = (title, text, ...buttons) => h("div", { class: "tell", role: "note"
 function decision(r) {
   if (r && r.speed === "gentle" && !S.settings.speed_asked) {
     const answer = on => () => { setting({ speed_asked: true }); if (on) faster(true); else drawStatus(); };
-    return tell("Reading your files gently, so your laptop stays smooth.", "I’ll speed up when you’re away. You can already search what’s ready. You can change this anytime in Settings.",
-      h("button", { class: "bt full", type: "button", onclick: answer(true) }, "Speed up now"), h("button", { class: "bt", type: "button", onclick: answer(false) }, "Keep it gentle"));
+    return tell("Indexing runs slower while you work.", "It speeds up when the computer is idle. You can already search the files that are ready, and change the speed in Settings.",
+      h("button", { class: "bt full", type: "button", onclick: answer(true) }, "Speed up now"), h("button", { class: "bt", type: "button", onclick: answer(false) }, "Keep balanced"));
   }
   const slow = r && r.slow[0];
   if (slow && !(S.patient || []).includes(slow.id))
@@ -704,7 +735,7 @@ function startView() {
 const SHARED = ["settings", "history", "workspace"];
 function keepTabs(overview) {
   S.moves++;
-  const was = active(), now = overview.active, gone = overview.closed || [], own = S.tabs.filter(t => !SHARED.includes(t.kind) && t.kind !== "create" && t.kind !== "load" && !gone.includes(t.id));
+  const was = active(), now = overview.active, gone = overview.closed || [], own = strip().filter(t => !SHARED.includes(t.kind) && t.kind !== "create" && t.kind !== "load" && !gone.includes(t.id));
   if (was) S.kept.set(was.id, { tabs: own, on: S.on, themes: S.themes });
   const back = now && S.kept.get(now.id) || { tabs: [], on: "home", themes: null };
   for (const t of back.tabs) if (isList(t)) { t.apart = true; t.handle = ""; }  // the conversation they were part of is over
@@ -715,9 +746,9 @@ function keepTabs(overview) {
 function switched(overview, plain) {
   const here = tab(), back = keepTabs(overview);
   if (!active()) S.on = "den";
-  else if (!plain && here.kind === "workspace") { S.on = "home"; workspacePage(active()); }  // in the settings of one, choosing another shows that one's
-  else if (plain || here.kind !== "settings") S.on = S.tabs.some(t => t.id === back.on) ? back.on : "home";
-  Object.assign(S, { themes: back.themes, attached: [], log: [], menu: false, opened: null });
+  else if (!plain && /^(settings|workspace)$/.test(here.kind)) S.on = "home";  // from a settings page into the workspace, not nowhere
+  else S.on = S.tabs.some(t => t.id === back.on) ? back.on : "home";
+  Object.assign(S, { themes: back.themes, attached: [], log: [], menu: false, opened: null, peek: null });
   poll();
   draw();
   $("view").scrollTop = tab().top || 0;
@@ -1101,9 +1132,9 @@ function settingsView() {
     model ? h("div", { class: "sec" }, h("h2", null, "Language model"), h("div", { class: "set" }, h("div", null, h("span", null, "Understand everyday language ", h("span", { class: "soft" }, model.words)),
       model.installed ? segment([["on", "On"], ["off", "Off"]], model.on ? "on" : "off", v => guard(call("language", { do: v }).then(x => { S.language = x; draw(); lookAgain(); }))) : null))) : null,
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
-    h("div", { class: "sec" }, h("h2", null, "Reading files"), h("div", { class: "set" },
-      h("div", null, h("span", null, "Speed ", h("span", { class: "soft" }, S.speed === "fast" ? "(as fast as it can, also while you work)" : "(steps back while you use the computer or run on battery, speeds up when you’re away)")),
-        segment([["gentle", "Gentle"], ["fast", "Fast"]], S.speed, v => guard(call("speed", { do: v }).then(x => { S.speed = x.speed; setting({ speed_asked: true }); draw(); poll(); })))))),
+    h("div", { class: "sec" }, h("h2", null, "Indexing"), h("div", { class: "set" },
+      h("div", null, h("span", null, "Indexing speed ", h("span", { class: "soft" }, S.speed === "fast" ? "Always full speed. Other apps may slow down." : "Slower while you work or on battery, faster when idle.")),
+        segment([["gentle", "Balanced"], ["fast", "Fast"]], S.speed, v => guard(call("speed", { do: v }).then(x => { S.speed = x.speed; setting({ speed_asked: true }); draw(); poll(); })))))),
     S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
       h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
       h("div", null, h("span", null, "Look for a newer version ", h("span", { class: "soft" }, "(asks GitHub; sends nothing about you or your files)")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
@@ -1143,7 +1174,7 @@ const ICONS = { home: "home", search: "find", load: "find", list: "folder", prev
 
 // ---------- drawing
 function drawTabs() {
-  const all = active() ? [HOME, ...S.tabs] : S.tabs, strip = $("tabs");
+  const all = active() ? [HOME, ...strip()] : strip(), bar = $("tabs");
   const step = e => {
     const to = { ArrowRight: 1, ArrowLeft: -1, Home: -all.length, End: all.length }[e.key], here = all.findIndex(t => t.id === S.on);
     if (to !== undefined) { e.preventDefault(); go(all[Math.min(all.length - 1, Math.max(0, here + to))].id); }
@@ -1151,12 +1182,12 @@ function drawTabs() {
     else return;
     focusTab();
   };
-  strip.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); }, oncontextmenu: e => tabMenu(e, t) },
+  bar.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t === HOME ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1 && t !== HOME) close(t.id); }, oncontextmenu: e => tabMenu(e, t) },
     h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title, onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title)),
     t === HOME ? null : h("button", { class: "x", type: "button", tabindex: "-1", title: "Close", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
   const view = $("view");
   if (S.on === "den") { view.removeAttribute("aria-labelledby"); view.setAttribute("aria-label", "Syami's home"); } else { view.removeAttribute("aria-label"); view.setAttribute("aria-labelledby", "tab-" + S.on); }
-  const on = strip.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const on = bar.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   $("tools").replaceChildren(S.settings.right_open ? h("button", { class: "ic", type: "button", "aria-label": "Hide the assistant", title: "Hide the assistant", onclick: () => { setting({ right_open: false }); draw(); } }, icon("right"))
     : h("button", { class: "ask", type: "button", "aria-label": "Ask Syami", title: "Ask Syami (Ctrl J)", onclick: () => { setting({ right_open: true }); draw(); } }, h("img", { src: "assets/icon.png", alt: "" })));
 }
@@ -1179,7 +1210,7 @@ function names(set) {
   return box;
 }
 function drawContext() {
-  const t = tab(), sel = picked(t);
+  const t = meant(), sel = picked(t);
   let inside;
   if (S.attached.length) {
     const all = new Set(S.attached.flatMap(a => a.ids)), sum = S.attached.reduce((n, a) => n + a.count, 0), open = S.attached.find(a => a.id === S.opened);
@@ -1201,7 +1232,7 @@ function message(m) {
     m.open === s.id ? [names(s), h("button", { class: "lk", type: "button", onclick: () => addSet(s) }, "Attach again")] : null]), m.seen && !(m.sets || []).length ? h("div", { class: "use" }, icon("eye", 13), h("b", null, m.seen.label)) : null);
   const boxed = /\S {3,}\S/.test(m.text || "");
   return h("div", { class: "msg sy" + (m.error ? " err" : "") }, m.text ? h("p", { class: boxed ? "mono" : "" }, m.text) : null,
-    m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
+    m.open && m.open.first && m.open.first.length ? few(m.open) : null, m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
     m.which ? m.which.options.map(o => h("button", { class: "ref", type: "button", disabled: S.busy > 0, onclick: () => { S.log.push({ me: true, text: "Use " + o.label, sets: [o] }); turn(call("choose", { which_id: m.which.id, set_id: o.id })); } }, icon("folder"), h("span", null, o.label), h("small", null, files(o.count)))) : null,
     m.again ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(m.again.text) }, m.again.label) : null,
     m.whole ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => find(m.whole) }, "Search the whole workspace instead") : null,
@@ -1211,10 +1242,17 @@ function message(m) {
       m.cancel ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send("cancel") }, "Cancel") : null) : null,
     m.tries && m.tries.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.tries.map(c => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(c) }, c))) : null);
 }
-const reference = o => { const here = S.tabs.some(t => t.id === o.id); return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, here ? o.count ? files(o.count) : "Open" : "Closed")); };
+const reference = o => { const there = S.tabs.find(t => t.id === o.id), here = !!there; return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, !here ? "Closed" : there.quiet ? o.count > 3 ? "Show all " + num(o.count) : "Open in a tab" : o.count ? files(o.count) : "Open")); };
+/* The first files of an answer, in the chat itself. */
+function sample(t) {
+  if (!t || t.id !== S.peek) return {};
+  const rows = shown(t);
+  return { count: rows.length, first: rows.slice(0, 3).map(r => ({ n: r.n, name: r.name, folder: r.folder, note: size(r.bytes) })) };
+}
+const few = o => h("ul", { class: "few" }, o.first.map(r => h("li", null, h("button", { type: "button", title: "Open " + r.name + "\n" + r.folder, onclick: () => openFile(o, r) }, fileName(r.name), h("small", null, r.note)))));
 const made = new WeakMap();
 function drawn(m) {
-  const open = [m.open, ...(m.tabs || [])].map(o => o && S.tabs.some(t => t.id === o.id));
+  const open = [m.open, ...(m.tabs || [])].map(o => { const t = o && S.tabs.find(x => x.id === o.id); return t ? t.quiet ? "chat" : "tab" : null; });
   const now = JSON.stringify([m, open, (m.which || m.choices || m.tries) && S.busy > 0], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
   if (old && old.now === now) return old.el;
   const el = message(m);
@@ -1300,7 +1338,7 @@ document.addEventListener("keydown", e => {
     else if (key === "b") { e.preventDefault(); toggleLeft(); }
     else if (key === "w") { e.preventDefault(); if (S.on !== "home" && S.on !== "den") close(S.on); }
     else if (key === "a" && !e.target.closest("input,textarea,[data-at]")) { e.preventDefault(); if (isList(tab()) && $("picked")) selectAll(tab()); }
-    else if (key === "tab") { e.preventDefault(); const all = ["den", ...(active() ? ["home"] : []), ...S.tabs.map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
+    else if (key === "tab") { e.preventDefault(); const all = ["den", ...(active() ? ["home"] : []), ...strip().map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
     else if (["o", "p", "s", "n", "t", "u", "r", "h", "d", "g", "f"].includes(key)) e.preventDefault();  // the browser's own; here they would leave the page
   } else if (key === "f5" || (e.altKey && (key === "arrowleft" || key === "arrowright"))) e.preventDefault();
   else if (key === "escape" && S.menu) { S.menu = false; drawContext(); $("attach").focus(); }

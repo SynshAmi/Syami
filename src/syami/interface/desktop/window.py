@@ -50,6 +50,10 @@ class WindowUnavailable(Exception):
     """No window can be shown; its text says why and what to do."""
 
 
+class NoAnswer(WindowUnavailable):
+    """Edge started and gave no sign. A second start often works."""
+
+
 def edge_path() -> Path:
     for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         try:
@@ -111,6 +115,14 @@ class Window:
             self.close()
             raise
 
+    @classmethod
+    def opened(cls, **how: Any) -> Window:
+        """A window, with a second try when Edge does not answer."""
+        try:
+            return cls(**how)
+        except NoAnswer:
+            return cls(**how)
+
     def _start(self, edge: Path, size: tuple[int, int], flags: tuple[str, ...]) -> None:
         read_there, self._write = os.pipe()
         self._read, write_there = os.pipe()
@@ -131,18 +143,16 @@ class Window:
         try:
             self._attach()
         except (OSError, TimeoutError) as error:
-            raise WindowUnavailable("Microsoft Edge started but did not answer, so Syami's window could not be shown. "
+            logger.warning("Edge did not answer (%s: %s).", type(error).__name__, error)
+            raise NoAnswer("Microsoft Edge started but did not answer, so Syami's window could not be shown. "
                                     "Close Syami and try again.") from error
 
     def _attach(self) -> None:
         self.call("Target.setDiscoverTargets", {"discover": True}, page=False)
-        for _ in range(100):
-            pages = [t for t in self.call("Target.getTargets", page=False)["targetInfos"] if t["type"] == "page"]
-            if pages:
-                break
-            self.closed.wait(0.05)
-        else:
-            raise TimeoutError
+        end = time.monotonic() + 20  # a busy computer: 5 seconds were too few on 2026-12-29
+        while not (pages := [t for t in self.call("Target.getTargets", page=False)["targetInfos"] if t["type"] == "page"]):
+            if self.closed.wait(0.05) or time.monotonic() > end:
+                raise TimeoutError("no page")
         self._target = pages[0]["targetId"]
         self._session = self.call("Target.attachToTarget", {"targetId": self._target, "flatten": True},
                                   page=False)["sessionId"]

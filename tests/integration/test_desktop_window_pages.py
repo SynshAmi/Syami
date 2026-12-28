@@ -23,7 +23,8 @@ def test_a_list_is_sorted_by_its_headings_and_filtered(app):
         app.env.write(f"Sizes/{n}", "x" * size)
     app.env.index()
     app.js("send('files above 2 kb')")
-    app.until("tab().kind === 'list' && !S.busy")
+    app.until("S.peek && !S.busy")
+    app.js("go(S.peek)")
     assert app.js(NAMES) == ["b2.txt", "a.txt", "b10.txt"] and app.js("document.querySelector('[aria-sort]').textContent") == "Size"
     app.js("document.querySelector('[data-by=name]').click()")
     assert app.js(NAMES) == ["a.txt", "b2.txt", "b10.txt"], "numbers in names count as numbers"
@@ -102,7 +103,8 @@ def test_filter_buttons_narrow_a_list_and_what_these_means(app):
     os.utime(old, (time.time() - 3 * 365 * 86400,) * 2)
     app.env.index()
     app.js("send('files above 2 kb')")
-    app.until("tab().kind === 'list' && !S.busy && S.tabs.length === 1")
+    app.until("S.peek && !S.busy && S.tabs.length === 1")
+    app.js("go(S.peek)")
     assert sorted(app.js(NAMES)) == ["old.md", "one.txt", "three.md", "two.txt"]
     app.js("document.querySelector('[data-only=type]').click()")
     assert app.js("[...document.querySelectorAll('#tabmenu button')].map(b => b.textContent)") == ["Any", "Markdown2", "Text2"]
@@ -121,3 +123,91 @@ def test_filter_buttons_narrow_a_list_and_what_these_means(app):
     app.until("tab() !== window.before")  # the list was read anew while the menu was open
     app.js("[...document.querySelectorAll('#tabmenu button')].find(b => b.textContent.includes('1 to 10 MB')).click()")
     assert app.js(NAMES) == ["two.txt"]
+
+
+STRIP = "[...document.querySelectorAll('#tabs .tab')].map(e => e.textContent)"
+
+
+def _sizes(app):
+    for n, size in (("b10.txt", 3000), ("b2.txt", 9000), ("a.txt", 6000), ("c.txt", 4000)):
+        app.env.write(f"Sizes/{n}", "x" * size)
+    app.env.index()
+
+
+def test_an_answer_stays_in_the_chat_until_its_list_is_opened(app):
+    _sizes(app)
+    app.js("openList('group', {key: 'markdown'})")
+    app.until("tab().kind === 'list'")
+    before, on = app.js(STRIP), app.js("S.on")
+    app.js("send('files above 2 kb')")
+    app.until("S.peek && !S.busy")
+    assert app.js(STRIP) == before and app.js("S.on") == on, "the tab on screen stays"
+    assert app.js("[...document.querySelectorAll('.few .nm')].map(e => e.textContent)") == ["b2.txt", "a.txt", "c.txt"]
+    assert app.js("document.querySelector('#log .ref small').textContent") == "Show all 4"
+    assert app.js("document.querySelector('#context b').textContent") == app.js("S.tabs.find(t => t.id === S.peek).title")
+    app.js("document.querySelector('#log .ref').click()")
+    assert app.js("tab().kind") == "list" and app.js(NAMES) == ["b2.txt", "a.txt", "c.txt", "b10.txt"] and len(app.js(STRIP)) == len(before) + 1
+
+
+def test_these_after_an_answer_in_the_chat(app):
+    """They are the answer's files, as the line above the message box says; never quietly the ones of the open tab."""
+    _sizes(app)
+    app.js("send('files above 2 kb')")
+    app.until("S.peek && !S.busy")
+    app.js("send('delete these')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert sorted(app.js("tab().operations.map(o => o.from.split('\\\\').pop())")) == ["a.txt", "b10.txt", "b2.txt", "c.txt"]
+    app.js("send('no')")
+    app.until("tab().kind !== 'preview' && !S.busy")
+
+    app.js("openList('group', {key: 'markdown'})")  # the user went on to another list
+    app.until("tab().kind === 'list' && !S.peek")
+    app.js("send('files above 2 kb')")
+    app.until("S.peek && !S.busy")
+    app.js("tab().sel.add(tab().rows[0].id); draw()")  # files picked on screen are meant before the answer
+    picked = app.js("tab().rows[0].name")
+    assert app.js("document.querySelector('#context b').textContent") == picked
+    app.js("send('delete these')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("tab().operations.map(o => o.from.split('\\\\').pop())") == [picked]
+    app.js("send('which files are above 2 kb')")  # a question while a preview waits, then its yes
+    app.until("!S.busy")
+    assert app.js("meant().kind") == "preview"
+
+
+def test_clearing_the_chat_forgets_the_lists_it_held(app):
+    _sizes(app)
+    app.js("send('files above 2 kb')")
+    app.until("S.peek && !S.busy")
+    view = app.js("S.peek")
+    app.js("clearChat()")
+    app.until("!S.busy && !S.peek")
+    assert app.js("S.tabs.length") == 0
+    app.until("true")
+    assert view not in app.session._views or app.js("new Promise(r => setTimeout(() => r(true), 500))") and view not in app.session._views
+
+
+def test_from_the_settings_a_workspace_opens_on_its_overview(app):
+    (app.env.root.parent / "second").mkdir()
+    first = app.session.overview()["active"]["id"]
+    app.session.create_workspace("Second", [str(app.env.root.parent / "second")])
+    app.js("reload()")
+    app.until("S.overview.workspaces.length === 2 && !S.going")
+    for page in ("local('settings', 'Settings')", "workspacePage(active())"):
+        other = app.js("S.overview.workspaces.find(w => !w.active).id")
+        app.js(page)
+        app.js(f"enter(S.overview.workspaces.find(w => w.id === {other}))")
+        app.until(f"active().id === {other} && !S.going")
+        assert app.js("S.on") == "home", page
+    assert first
+
+
+def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
+    counted = app.session.coordinator.count_listed
+    monkeypatch.setattr(app.session.coordinator, "count_listed", lambda text: time.sleep(1) or counted(text))
+    app.session._examples.clear()
+    began = time.monotonic()
+    overview = app.session.overview()
+    assert time.monotonic() - began < 1 and overview["active"]["counted"] is False
+    app.js("reload()")
+    app.until("active().counted && active().examples.length && document.querySelector('.egs .lk')", 30)

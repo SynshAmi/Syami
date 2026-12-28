@@ -24,7 +24,7 @@ READS = frozenset({"overview", "status", "settings", "show", "close_view", "atta
                    "restore_theme", "leave", "install_model", "speed", "skip_file", "read_skipped"})
 SLOW = frozenset({"themes", "large_folders"})
 LANES = {**dict.fromkeys(TURNS, "turns"), **dict.fromkeys(READS, "reads"), **dict.fromkeys(SLOW, "slow"),
-         "update": "update"}  # on its own: "Update now" once waited half a minute behind the naming of themes (2026-12-29)
+         "examples": "examples", "update": "update"}  # each on its own: "Update now" once waited half a minute behind the naming of themes (2026-12-29)
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."
 
@@ -92,5 +92,5 @@ class Bridge:
         for waiting in self._queues.values():
             waiting.put(None)
         self._threads["turns"].join(None if self._running == "approve" else wait)
-        for name in ("reads", "slow", "update"):
+        for name in self._threads.keys() - {"turns"}:
             self._threads[name].join(wait)
