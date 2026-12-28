@@ -49,7 +49,7 @@ from syami.application.session.router import not_a_search, refers_back, route
 from syami.application.tasks.syntax import OtherCount, about_files
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
-from syami.domain.tasks import TaskType
+from syami.domain.tasks import OperationKind, OpState, TaskType
 from syami.infrastructure.runtime import pace
 from syami.interface import copy, render
 from syami.interface.console import safe_text
@@ -108,6 +108,7 @@ class View:
     data: dict[str, Any] = field(default_factory=dict)
     pending: Any = None  # tasks.service.PendingTask
     plan: Any = None  # the preview shown, approvable or not: what leaving files out starts from
+    source: tuple[str, ...] = ()  # the tabs this plan's files were picked in
     about: str | None = None  # where the one file a finished change moved is: "now rename it" is that file
 
     @property
@@ -1094,6 +1095,7 @@ class DesktopSession:
         data = present.preview(outcome)
         if bound is not None and bound.sets:
             data["using"] = [{"label": safe_text(s.label), "count": len(s.files)} for s in bound.sets]
+        source = tuple(s.view for s in bound.sets if s.view) if bound is not None else view.source if view is not None else ()
         count = len(data["operations"])
         if view is None:
             view = self._add(View(self._new_id("v"), "preview", data["token"], "", self._active_id()))
@@ -1101,7 +1103,7 @@ class DesktopSession:
             data.setdefault("using", view.data.get("using", []))
         view.kind, view.key, view.title = "preview", data["token"], data["title"]
         view.data, view.pending = data, outcome.pending if data["approvable"] else None
-        view.plan = outcome.pending
+        view.plan, view.source = outcome.pending, source
         steps = f"{count:,} step{'' if count == 1 else 's'}"
         text = f"Here's the plan: {steps}. Nothing has changed yet." if data["approvable"] else \
             "This can't be done as it stands. The preview says why. Nothing has changed."
@@ -1112,13 +1114,32 @@ class DesktopSession:
     def _report_reply(self, outcome: TaskReportOutcome, view: View | None = None) -> dict[str, Any]:
         data = present.report(outcome.report)
         view = view or self._add(View(self._new_id("v"), "report", "", "", self._active_id()))
+        answered = self._answered(view, outcome.report)
         data["using"] = view.data.get("using", [])
         view.title = f"{data['heading']}: {view.title}" if view.title else data["heading"]
         view.kind, view.data, view.pending = "report", data, None
         done, total = data["done"], len(data["operations"])
         text = f"{data['heading']}: {done:,} of {total:,} steps." if done != total else \
             f"{data['heading']}. {done:,} step{'' if done == 1 else 's'}."
-        return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True, "updated": self._reports_now(view)}
+        return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True, "updated": answered + self._reports_now(view)}
+
+    def _answered(self, view: View, report: Any) -> list[dict[str, Any]]:
+        """The other tabs this finished change answers too. The list its files were ticked in asks no longer and says what
+        was done; a second plan about the same files, still waiting, can't be run any more and says why."""
+        moved = {os.path.normcase(path) for r in report.results if r.state is OpState.DONE and r.kind is not OperationKind.CREATE_FOLDER
+                 for path in (r.destination, r.source if r.kind is not OperationKind.COPY else None) if path}
+        if not moved:
+            return []
+        with self._lock:
+            asked = [v for v in self._views.values() if v.id in view.source and v.data.get("then")]
+            waiting = [v for v in self._views.values() if v is not view and v.kind == "preview" and v.pending is not None and v.plan is not None
+                       and any(path and os.path.normcase(path) in moved for op in v.plan.preview.plan.operations for path in (op.source, op.destination))]
+            for v in asked:
+                v.data = {**{k: x for k, x in v.data.items() if k != "then"}, "used": {"text": view.title, "view": view.id}}
+            for v in waiting:
+                v.pending = None
+                v.data = {**v.data, "approvable": False, "ended": "Another change to these files was made since. Nothing was done from here."}
+        return [self.show(v.id) for v in (*asked, *waiting)]
 
     def _reports_now(self, latest: View) -> list[dict[str, Any]]:
         """The tabs of earlier changes that this one, an undo, altered: each says how its change stands now."""
@@ -1181,6 +1202,10 @@ class DesktopSession:
             view.data = {**view.data, "approvable": False}
         return {**_reply(present.words(outcome), True), "open": self.show(view.id)}
 
+    def changing(self) -> list[int] | None:
+        """How far the change running now is: [steps done, all steps]. None: none runs, or it has not begun."""
+        return list(now) if (now := self.coordinator.tasks.progress) else None
+
     def leave_out(self, view_id: str, token: str, paths: Sequence[str]) -> dict[str, Any]:
         """The plan without these files (all of those left out by hand, [] for none), in the same tab. Nothing runs here."""
         view = self._view(view_id)
@@ -1191,7 +1216,7 @@ class DesktopSession:
         if {os.path.normcase(p) for p in paths} - known:
             raise DesktopError("Those files are not part of this plan.")
         self._risky = None
-        said = {key: view.data.get(key) for key in ("read_as", "default_note", "programs", "with_programs", "using")}
+        said = {key: view.data.get(key) for key in ("read_as", "default_note", "programs", "with_programs", "left_in", "using")}
         self._preview_reply(self.coordinator.leave_out(view.plan, list(paths)), view=view)
         view.data |= {key: value for key, value in said.items() if value is not None}
         return self.show(view.id)

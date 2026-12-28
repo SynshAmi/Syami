@@ -126,6 +126,7 @@ class TaskPreviewOutcome:
     default_note: str | None = None  # M4 (D-110): a saved default filled a missing part (said in the preview)
     in_programs: int = 0  # files that fit the words but lie inside a program's folder, and were left out
     with_programs: str = ""  # the same request with them
+    left_in_programs: tuple[tuple[str, str], ...] = ()  # those files: (path, the program's folder)
 
     @property
     def preview(self):
@@ -1660,17 +1661,22 @@ class SessionCoordinator:
             out.append(Candidate(row["id"], path, row["size"] or 0, row["modified_at"] or 0.0))
         return out
 
-    def _outside_programs(self, items: list, path_of, folder: str | None) -> tuple[list, int]:
-        """(`items` that lie in no program's folder, how many do). What files are described by never reaches into a
+    def _outside_programs(self, items: list, path_of, folder: str | None) -> tuple[list, tuple[tuple[str, str], ...]]:
+        """(`items` that lie in no program's folder, the paths of the others, each with its program's folder). What files are described by never reaches into a
         program: taking files out can break it. A program's folder the user names is meant, and so is "including …"."""
         from syami.application.programs import Programs
 
         if self._with_programs:
-            return items, 0
+            return items, ()
         programs = Programs(self._places().roots)
-        kept = [item for item in items if (top := programs.folder_of(path_of(item))) is None
-                or folder is not None and ws.inside(_key(folder), _key(top))]
-        return kept, len(items) - len(kept)
+        kept, left = [], []
+        for item in items:
+            top = programs.folder_of(path_of(item))
+            if top is None or folder is not None and ws.inside(_key(folder), _key(top)):
+                kept.append(item)
+            else:
+                left.append((path_of(item), top))
+        return kept, tuple(left)
 
     def _documents(self, document_ids: Sequence[int]) -> dict[int, Any]:
         """These files' records as they are in the index now (dates and reading state included), without the ones gone."""
@@ -1717,7 +1723,8 @@ class SessionCoordinator:
 
         policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)  # before the list is read
         listed_under = policy.generation
-        candidates, self._in_programs = self._outside_programs(self._candidates(scope, folder), lambda c: c.path, folder)
+        candidates, left = self._outside_programs(self._candidates(scope, folder), lambda c: c.path, folder)
+        self._in_programs = len(left)
         connection = get_connection(self.db_path)
         try:
             def current() -> bool:
@@ -2500,7 +2507,8 @@ class SessionCoordinator:
                 kept += 1
                 continue
             inside.append(number)
-        inside, in_programs = self._outside_programs(inside, lambda n: result_set.items[n - 1].document.path, scoped.folder)
+        inside, left_in = self._outside_programs(inside, lambda n: result_set.items[n - 1].document.path, scoped.folder)
+        in_programs = len(left_in)
         if not inside and in_programs:
             return Message("task_help", {"message": f"The {in_programs} matching files are all inside program folders, and a program may stop "
                                                     f"working without them. To {verb} them anyway, say: {text.rstrip(' .!')} {INCLUDING}"})
@@ -2525,7 +2533,8 @@ class SessionCoordinator:
             if not scoped.criteria and scoped.task_type is not TaskType.RECYCLE and any(
                     _key(os.path.dirname(result_set.items[n - 1].document.path)) not in {_key(root) for root in roots} for n in inside):
                 left += "; files in subfolders come too, without their folders"
-            outcome = replace(outcome, in_programs=in_programs, with_programs=f"{text.rstrip(' .!')} {INCLUDING}" if in_programs else "")
+            outcome = replace(outcome, in_programs=in_programs, with_programs=f"{text.rstrip(' .!')} {INCLUDING}" if in_programs else "",
+                              left_in_programs=left_in)
             return replace(outcome, read_as=f"{verb} {count} file{'s' if count != 1 else ''}: every match for "
                                             f"{scoped.criteria or 'everything'} (complete list {result_set.handle}{left})")
         return outcome

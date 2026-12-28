@@ -20,6 +20,7 @@ Batch rule (§10.2): one operation at a time in plan order; stop at the first fa
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import errno
 import logging
@@ -70,9 +71,10 @@ def _os_reason(error: OSError) -> tuple[OpState, str]:
 
 
 class Executor:
-    def __init__(self, journal: Journal, env: TaskEnvironment):
+    def __init__(self, journal: Journal, env: TaskEnvironment, progress: Callable[[int, int], None] = lambda done, total: None):
         self.journal = journal
         self.env = env
+        self.progress = progress  # told before each operation: how many are behind it, of how many
 
     def _cp(self, label: str, op: object) -> None:
         self.env.checkpoint(label, op)
@@ -86,6 +88,7 @@ class Executor:
         stopped = False
         incomplete_inverse: set[int] = set()  # originals whose earlier inverse step did not complete
         for op in plan.operations:
+            self.progress(len(results), len(plan.operations))
             if stopped:
                 self.journal.set_state(ids[op.seq], OpState.NOT_STARTED, expected=OpState.PLANNED,
                                        detail="not started: the task stopped earlier")

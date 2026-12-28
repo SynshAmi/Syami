@@ -72,6 +72,7 @@ class TaskService:
         self.env = env or default_environment(self.db_path)
         self._lock = FileLock(self.db_path.parent / "tasks.lock")
         self._running = threading.Lock()  # the file lock does not tell this process's threads apart
+        self.progress: tuple[int, int] | None = None  # the change running now: (operations behind it, all of them)
         self.recovered: RecoveryReport | None = None  # what the last execute() settled first, if anything
 
     def set_workspace_roots(self, roots: tuple[str, ...]) -> None:
@@ -150,7 +151,13 @@ class TaskService:
             reason = ("something changed since the preview (a file was changed, moved or added, or the Recycle Bin "
                       "changed), so nothing was done")
             return StalePreview(PendingTask(spec, fresh), reason)
-        return Executor(self.journal, self.env).run(pending.preview)
+        try:
+            return Executor(self.journal, self.env, self._say_progress).run(pending.preview)
+        finally:
+            self.progress = None
+
+    def _say_progress(self, done: int, total: int) -> None:
+        self.progress = (done, total)
 
     # --- history -------------------------------------------------------------------------------------
 

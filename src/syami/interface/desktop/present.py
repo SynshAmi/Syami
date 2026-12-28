@@ -145,6 +145,15 @@ def programs_left_out(count: int) -> str:
                                 "because programs can stop working without them."
 
 
+def left_in_programs(left: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Those files by the program they belong to. A program can hold thousands: the count is whole, the names are the first ones."""
+    programs: dict[str, list[str]] = {}
+    for path, folder in left:
+        programs.setdefault(folder, []).append(path)
+    return [{"folder": safe_text(folder), "count": len(paths), "files": [safe_text(p) for p in sorted(paths, key=str.lower)[:200]]}
+            for folder, paths in sorted(programs.items(), key=lambda item: item[0].lower())]
+
+
 def day(seconds: float | None) -> str:
     if not seconds:
         return "an unknown date"
@@ -281,6 +290,10 @@ def _short(text: str, operations: Iterable[Any]) -> str:
     return text
 
 
+# The command line refers to a list by its number (R1); here the list is a tab, and the number says nothing.
+_HANDLE = re.compile(r" \(complete list R\d+(?:(; )|\))")
+
+
 def preview(outcome: Any) -> dict[str, Any]:
     """Every operation of the plan with its exact source and destination, and everything that limits it."""
     made = outcome.preview
@@ -289,8 +302,9 @@ def preview(outcome: Any) -> dict[str, Any]:
     return {
         "token": made.token, "title": safe_text(_short(plan.description, plan.operations)), "task": plan.task_type.value,
         "approvable": made.approvable, "stale": safe_text(outcome.stale_reason or ""),
-        "read_as": safe_text(outcome.read_as or ""), "default_note": safe_text(outcome.default_note or ""),
+        "read_as": safe_text(_HANDLE.sub(lambda m: " (" if m[1] else "", outcome.read_as or "")), "default_note": safe_text(outcome.default_note or ""),
         "programs": programs_left_out(outcome.in_programs), "with_programs": safe_text(outcome.with_programs),
+        "left_in": left_in_programs(outcome.left_in_programs),
         "operations": [{**_operation(op.kind, op.source, op.destination), **({"folder": True} if op.is_dir and op.source else {})} for op in plan.operations],
         "size": human_size(plan.total_bytes), "picked": kind == "ranked",
         "warnings": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.warnings],

@@ -211,3 +211,34 @@ def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
     assert time.monotonic() - began < 1 and overview["active"]["counted"] is False
     app.js("reload()")
     app.until("active().counted && active().examples.length && document.querySelector('.egs .lk')", 30)
+
+
+def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
+    """What the owner met on 2026-12-29: an undo plan with a folder without a name, and an old tab that still asked."""
+    env = app.env
+    for i in range(14):
+        env.write(f"Study/java {i}.txt", f"java threads part {i}")
+    for name in ("setup.exe", "core.dll", "ui.dll", "a.txt", "b.txt"):
+        env.write(f"Installer/{name}", f"part {name}")
+    env.index()
+    text = f'copy all text files to "{env.root / "java files"}"'
+    app.js(f"send({json.dumps(text)})")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert "2 files inside program folders were left out" in app.js("$('view').textContent") and "R1" not in app.js("$('view').textContent")
+    app.js("document.querySelector('.ops.left .gh button').click()")
+    assert app.js("[...document.querySelectorAll('.ops.left li .nm')].map(e => e.textContent)") == ["a.txt", "b.txt"]
+    app.js("window.first = S.on")
+    app.js(f"send({json.dumps(text)})")  # the same again: a second plan
+    app.until("S.on !== first && tab().kind === 'preview' && !S.busy")
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && !S.busy")
+    app.js("go(first)")
+    assert not app.js("document.querySelector('.acts')") and "Nothing was done from here" in app.js("$('view').textContent")
+    app.js("go(S.tabs.find(t => t.kind === 'report').id)")
+    app.js("[...document.querySelectorAll('#view button')].find(b => b.textContent === 'Undo…').click()")
+    app.until("tab().kind === 'preview' && tab().task === 'undo' && !S.busy")
+    groups = app.js("[...document.querySelectorAll('.gh button')].map(e => e.textContent)")
+    assert groups and all(g.strip() for g in groups) and any(g.startswith("java files") and g.endswith("to the Recycle Bin, folder removed") for g in groups), groups
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && !S.busy")
+    assert not (env.root / "java files").exists()

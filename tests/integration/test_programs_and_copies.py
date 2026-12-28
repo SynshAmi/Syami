@@ -37,6 +37,10 @@ def test_all_exe_files_leaves_the_program_whole(desktop, program):  # noqa: F811
     reply = desktop.ask(f'move all .exe files to "{program.root / "exe"}"')
     assert sources(reply) == ["invoice.pdf.exe", "tool.exe"]
     assert reply["open"]["programs"].startswith("2 files inside program folders were left out")
+    (left,) = reply["open"]["left_in"]  # which ones, to be looked at
+    assert left["folder"] == str(program.root / "Installer") and left["count"] == 2
+    assert [os.path.basename(p) for p in left["files"]] == ["helper.exe", "setup.exe"]
+    assert "every match for" in reply["open"]["read_as"] and "complete list" not in reply["open"]["read_as"]  # nor its number, R1
     more = desktop.ask(reply["open"]["with_programs"])
     assert sources(more) == ["helper.exe", "invoice.pdf.exe", "setup.exe", "tool.exe"] and not more["open"]["programs"]
     assert any("inside a program's folder (Installer)" in w["text"] for w in more["open"]["warnings"])

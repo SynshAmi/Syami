@@ -82,6 +82,11 @@ def render_task_preview(console: Console, outcome) -> None:
         console.print(Text.assemble(("Read as: ", "muted"), (outcome.read_as, "brand.soft")))
     if getattr(outcome, "default_note", None):
         console.print(Text(outcome.default_note, "muted"))
+    if left := getattr(outcome, "left_in_programs", ()):
+        folders = list(dict.fromkeys(folder for _, folder in left))
+        console.print(Text(f"{len(left)} file{'s' if len(left) != 1 else ''} inside program folders left out, because programs can stop "
+                           f"working without them: {', '.join(folders[:3])}{f' and {len(folders) - 3} more' if len(folders) > 3 else ''}. "
+                           f"To include them, say: {outcome.with_programs}", "muted"))
     title = Text.assemble(("Preview", "bold"), (" · ", "muted"), (plan.description, ""))
     if plan.selection is not None and plan.selection.handle:
         title.append(f"  ({plan.selection.description})", "muted")

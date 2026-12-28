@@ -529,7 +529,16 @@ const removeWorkspace = id => guard(call("remove_workspace", { workspace_id: id 
 function decide(t, yes) {
   t.working = true;
   draw();
+  if (yes) follow(t);
   return turn(call(yes ? "approve" : "reject", { view_id: t.id, token: t.token })).finally(() => { t.working = false; const now = S.tabs.find(x => x.id === t.id); if (now) now.working = false; draw(); });
+}
+/* How far a running change is, on its button and beside the chat; only a change that takes a while gets to show it. */
+async function follow(t) {
+  await new Promise(done => setTimeout(done, 500));
+  if (!t.working) return;
+  const now = await call("changing").catch(() => null);
+  if (now && t.working) { t.far = num(now[0]) + " of " + num(now[1]); S.working = "Changing files… " + t.far; const el = $("far"); if (el) el.textContent = "Working… " + t.far; drawStatus(); }
+  follow(t);
 }
 const undo = (task, finish) => turn(call("undo", { task, finish: !!finish }));
 async function setting(changes) {
@@ -949,7 +958,7 @@ function searchView(t) {
     more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), t.rows.slice(0, 5).map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)))) : null)];
   const best = t.rows[0];
   return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."),
-    chips(t), notes(t),
+    chips(t), used(t), notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
     t.passage && !narrowed(t) ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
       h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
@@ -986,7 +995,7 @@ function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   if (t.same) return sameView(t);
   const n = t.rows.length;
-  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), notes(t), readingNotes(t),
+  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), used(t), notes(t), readingNotes(t),
     n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
@@ -1017,13 +1026,14 @@ function shortPath(path) {
   }
   return path;
 }
+const BIN = "Recycle Bin";  // where a step goes that has no folder to show: such files are gathered by where they are
 function gathered(t) {
   const bin = t.task === "recycle", made = new Set(t.operations.filter(o => !o.from).map(o => o.to.toLowerCase())), groups = new Map();
   for (const o of t.operations) {
     if (!o.from) continue;
-    const at = upOf(bin ? o.from : o.to), key = at.toLowerCase();
+    const at = !o.to ? o.from : upOf(bin || o.to === BIN ? o.from : o.to), key = at.toLowerCase();
     if (!groups.has(key)) groups.set(key, { at, key, fresh: !bin && made.has(key), steps: [] });
-    groups.get(key).steps.push(o);
+    if (o.to) groups.get(key).steps.push(o); else groups.get(key).goes = true;  // the folder itself, once it is empty
   }
   return [...groups.values()].sort((a, b) => byName.compare(a.at, b.at));
 }
@@ -1042,10 +1052,10 @@ function steps(t) {
   return h("div", { class: "ops", role: "list" }, groups.map(g => {
     const on = open.has(g.key), room = t.wide && t.wide.has(g.key) ? g.steps.length : SOME;
     return h("div", { class: "grp", role: "listitem" }, h("div", { class: "gh" },
-      h("button", { type: "button", "aria-expanded": String(on), title: g.at, onclick: () => { if (on) open.delete(g.key); else open.add(g.key); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, shortPath(g.at)), g.fresh ? h("small", null, "new folder") : null),
-      h("span", { class: "soft" }, files(g.steps.length)), one(g.steps.map(o => o.from), shortPath(g.at)) || h("span")),
+      h("button", { type: "button", "aria-expanded": String(on), title: g.at, onclick: () => { if (on) open.delete(g.key); else open.add(g.key); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, shortPath(g.at)), h("small", null, g.fresh ? "new folder" : !g.steps.length ? "empty folder, removed" : !bin && g.steps[0].to === BIN ? "to the Recycle Bin" + (g.goes ? ", folder removed" : "") : "")),
+      h("span", { class: "soft" }, g.steps.length ? files(g.steps.length) : ""), one(g.steps.map(o => o.from), shortPath(g.at)) || h("span")),
       on ? h("ul", null, g.steps.slice(0, room).map(o => h("li", null, o.folder ? h("div", { class: "nm", title: lastOf(o.from) }, icon("folder"), h("span", null, lastOf(o.from))) : fileName(lastOf(o.from)),
-        h("span", { class: "soft", title: o.from + (bin ? "" : "\n→ " + o.to) }, lastOf(o.to) !== lastOf(o.from) && !bin ? "→ " + lastOf(o.to) : homes.size > 1 && !bin ? "from " + shortPath(upOf(o.from)) : ""), one([o.from], lastOf(o.from)) || h("span"))),
+        h("span", { class: "soft", title: o.from + (bin ? "" : "\n→ " + o.to) }, lastOf(o.to) !== lastOf(o.from) && !bin && o.to !== BIN ? "→ " + lastOf(o.to) : homes.size > 1 && !bin && o.to !== BIN ? "from " + shortPath(upOf(o.from)) : ""), one([o.from], lastOf(o.from)) || h("span"))),
         g.steps.length > room ? h("li", null, h("button", { class: "lk", type: "button", onclick: () => { (t.wide || (t.wide = new Set())).add(g.key); draw(); } }, "Show all " + num(g.steps.length))) : null) : null);
   }));
 }
@@ -1054,17 +1064,32 @@ function leftOutNote(t) {
   return [n ? h("p", { class: "hint" }, files(n) + " left out and staying where " + (n === 1 ? "it is" : "they are") + ". ", h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.working, onclick: () => leaveOut(t, []) }, n === 1 ? "Put it back" : "Put them back")) : null,
     stuck.length && t.operations.some(o => o.from) ? h("p", { class: "hint" }, h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => leaveOut(t, [...(t.without || []), ...stuck]) }, "Leave out what can’t be done (" + num(stuck.length) + ")")) : null];
 }
+/* The files left out because they belong to a program, by that program's folder: to look at, not to change. */
+function leftIn(t) {
+  if (!t.left_in || !t.left_in.length) return null;
+  const open = t.shown_in || (t.shown_in = new Set());
+  return h("div", { class: "ops left", role: "list" }, t.left_in.map(g => {
+    const on = open.has(g.folder);
+    return h("div", { class: "grp", role: "listitem" }, h("div", { class: "gh" },
+      h("button", { type: "button", "aria-expanded": String(on), title: g.folder, onclick: () => { if (on) open.delete(g.folder); else open.add(g.folder); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, shortPath(g.folder)), h("small", null, "left out")),
+      h("span", { class: "soft" }, files(g.count)), h("span")),
+      on ? h("ul", null, g.files.map(path => h("li", null, fileName(lastOf(path)), h("span", { class: "soft", title: path }, "in " + shortPath(upOf(path))), h("span"))),
+        g.count > g.files.length ? h("li", null, h("span", { class: "soft" }, "and " + num(g.count - g.files.length) + " more")) : null) : null);
+  }));
+}
+/* A list whose files were ticked for a change that is done: it asks no more and leads to what was done. */
+const used = t => t.used ? h("p", { class: "hint" }, "Already used: " + t.used.text + ". ", S.tabs.some(x => x.id === t.used.view) ? h("button", { class: "lk", type: "button", onclick: () => go(t.used.view) }, "Show what was done") : "History has the details.") : null;
 function previewView(t) {
   const bin = t.task === "recycle", n = t.operations.length;
   const verb = { move: "move", copy: "copy", rename: "rename", recycle: "recycle", sort: "sort", batch_rename: "rename", undo: "undo it", create_folder: "create" }[t.task];
-  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, t.failed ? "This did not finish. History shows what was changed." : "This is a preview. Nothing has changed yet."),
+  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, t.failed ? "This did not finish. History shows what was changed." : t.ended || "This is a preview. Nothing has changed yet."),
     t.stale ? h("div", { class: "note", vars: { "margin-top": "14px" } }, h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.")) : null, using(t),
     t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
-    t.programs ? h("p", { class: "hint" }, t.programs + " ", t.approvable ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null,
+    t.programs ? h("p", { class: "hint" }, t.programs + " ", t.approvable ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null, leftIn(t),
     n ? steps(t) : null, leftOutNote(t),
     h("div", { class: "note" }, n ? h("p", null, num(n) + (n === 1 ? " step, " : " steps, ") + t.size + (t.picked ? ". Only the results you picked, not every matching file." : ".")) : null,
       t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : ""))), t.undo_note && t.approvable ? h("p", null, t.undo_note) : null),
-    t.approvable && !t.failed ? h("div", { class: "acts row" }, h("button", { class: "go" + (bin ? " bad" : ""), type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, true) }, t.working ? "Working…" : "Yes, " + (verb || "do this") + (n > 1 && verb && verb !== "undo it" ? " (" + num(n) + " steps)" : "")),
+    t.approvable && !t.failed ? h("div", { class: "acts row" }, h("button", { class: "go" + (bin ? " bad" : ""), type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, true) }, t.working ? h("span", { id: "far" }, "Working…" + (t.far ? " " + t.far : "")) : "Yes, " + (verb || "do this") + (n > 1 && verb && verb !== "undo it" ? " (" + num(n) + " steps)" : "")),
       h("button", { class: "bt", type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, false) }, "No, change nothing")) : null];
 }
 function reportView(t) {
