@@ -22,7 +22,8 @@ from typing import Any
 import numpy as np
 from tokenizers import Tokenizer
 
-_THREADS = max(1, min(10, (os.cpu_count() or 2) * 5 // 8))
+_MOST = max(1, min(10, (os.cpu_count() or 2) * 5 // 8))
+_THREADS = _MOST
 _TABLE = 4096  # rows of one table at most: more texts are done one table after another
 
 def read_tensors(path: Path, prefixes: tuple[str, ...] = ("",)) -> dict[str, np.ndarray]:
@@ -79,6 +80,12 @@ def _gelu(x: np.ndarray) -> np.ndarray:
     return x
 
 
+def use_threads(count: int) -> None:
+    """How many cores the models of this process may use from now on."""
+    global _THREADS
+    _THREADS = max(1, min(_MOST, count))
+
+
 _pool: ThreadPoolExecutor | None = None
 _pool_lock = threading.Lock()
 
@@ -95,7 +102,7 @@ def _each(work: Callable[[Any], None], parts: Sequence[Any]) -> None:
     if helpers > 0:
         with _pool_lock:
             if _pool is None:
-                _pool = ThreadPoolExecutor(_THREADS, thread_name_prefix="embedding")
+                _pool = ThreadPoolExecutor(_MOST, thread_name_prefix="embedding")
         waiting = []
         try:
             for _ in range(helpers):
@@ -212,6 +219,13 @@ def _tables(lengths: Sequence[int]) -> Iterator[range]:
         yield range(start, len(lengths))
 
 
+def read_tokenizer(folder: str | Path) -> Tokenizer:
+    tokenizer = Tokenizer.from_str((Path(folder) / "tokenizer.json").read_text(encoding="utf-8"))
+    tokenizer.no_padding()
+    tokenizer.no_truncation()
+    return tokenizer
+
+
 class TextModel:
     """all-MiniLM-L6-v2 (BERT, mean of the word vectors, unit length) from its folder."""
 
@@ -224,9 +238,7 @@ class TextModel:
         config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
         self.max_length = json.loads((folder / "sentence_bert_config.json").read_text(encoding="utf-8"))["max_seq_length"]
         tensors = read_tensors(folder / "model.safetensors")
-        self._tokenizer = Tokenizer.from_str((folder / "tokenizer.json").read_text(encoding="utf-8"))
-        self._tokenizer.no_padding()
-        self._tokenizer.no_truncation()
+        self._tokenizer = read_tokenizer(folder)
         self._words = tensors["embeddings.word_embeddings.weight"]
         self._places = tensors["embeddings.position_embeddings.weight"] + tensors["embeddings.token_type_embeddings.weight"][0]
         self._first = tensors["embeddings.LayerNorm.weight"], tensors["embeddings.LayerNorm.bias"]
@@ -279,10 +291,7 @@ class ImageTextModel:
     def encode_text(self, texts: list[str]) -> np.ndarray:
         tensors, encoder = self._half("text")
         if self._tokenizer is None:
-            tokenizer = Tokenizer.from_str((self._folder / "tokenizer.json").read_text(encoding="utf-8"))
-            tokenizer.no_padding()
-            tokenizer.no_truncation()
-            self._tokenizer = tokenizer
+            self._tokenizer = read_tokenizer(self._folder)
         longest = self._config["text_config"]["max_position_embeddings"]
         tokens = [e.ids if len(e.ids) <= longest else e.ids[:longest - 1] + e.ids[-1:] for e in self._tokenizer.encode_batch(texts)]
 

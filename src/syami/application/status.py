@@ -91,6 +91,7 @@ RATE_MIN_BUSY = 3.0  # enough for a first estimate
 RATE_TARGET_BUSY = 10.0  # how much work the estimate reads when there is that much
 RATE_WINDOW = 24 * 3600.0
 IDLE_GAP = 120.0
+SAME_BATCH = 0.05  # files recorded within this many seconds of each other were published together
 
 
 def processing_rate(connection, now: float, extensions: tuple[str, ...] | None = None) -> float | None:
@@ -120,19 +121,37 @@ def processing_rate(connection, now: float, extensions: tuple[str, ...] | None =
     return (count - 1) / busy
 
 
-def _family_extensions() -> dict[str, tuple[str, ...]]:
+def kind_costs(connection, now: float) -> dict[str, float]:
+    """Seconds one file of each kind took lately. The time between two finished files belongs to the later one alone, so
+    the kinds' costs add up to the time that really passed: counting it for every kind being read at the time told the
+    owner "about 6 hours" for 90 minutes (2026-12-28). A batch published at once shares its time evenly."""
     from syami.domain.document import FORMAT_FAMILIES
 
-    families: dict[str, list[str]] = {}
-    for extension, family in FORMAT_FAMILIES.items():
-        families.setdefault(family, []).append(extension)
-    return {family: tuple(sorted(exts)) for family, exts in families.items()}
+    rows = connection.execute(  # newest first; `+` as in processing_rate
+        "SELECT processed_at, lower(extension) FROM documents WHERE processed_at > ? "
+        "AND +processing_status IN ('completed', 'unsupported', 'failed') ORDER BY processed_at DESC LIMIT ?",
+        (now - RATE_WINDOW, RATE_MAX_SAMPLES)).fetchall()
+    spent: dict[str, float] = {}
+    count: dict[str, int] = {}
+    batch: list[str] = []
+    for position, (finished, extension) in enumerate(rows):
+        batch.append(FORMAT_FAMILIES.get(extension or "", "other"))
+        earlier = rows[position + 1][0] if position + 1 < len(rows) else None
+        if earlier is None:
+            break  # when the oldest one began is not known
+        if finished - earlier < SAME_BATCH:
+            continue
+        for family in batch if finished - earlier <= IDLE_GAP else ():  # longer: Syami was closed or paused
+            spent[family] = spent.get(family, 0.0) + (finished - earlier) / len(batch)
+            count[family] = count.get(family, 0) + 1
+        batch = []
+    return {family: spent[family] / n for family, n in count.items() if n >= RATE_MIN_SAMPLES}
 
 
 def remaining_seconds(connection, now: float, predicate_sql: str = "1", params: tuple = ()) -> float | None:
     """The measured time the waiting files need (D-129): each kind of file (pictures, PDFs, text ...) at its own
-    recent pace, since they differ by orders of magnitude (D-124: about 5 pictures a second, 0.3 large text files a
-    second). A kind with no recent pace of its own uses the overall pace; None when no pace is measured yet."""
+    recent cost, since they differ by orders of magnitude (D-124: about 5 pictures a second, 0.3 large text files a
+    second). A kind with too few recent files uses the overall pace; None when no pace is measured yet."""
     from syami.domain.document import FORMAT_FAMILIES
 
     waiting: dict[str, int] = {}
@@ -144,14 +163,10 @@ def remaining_seconds(connection, now: float, predicate_sql: str = "1", params: 
     if not waiting:
         return None
     overall = processing_rate(connection, now)
-    extensions = _family_extensions()
-    total = 0.0
-    for family, count in waiting.items():
-        rate = (processing_rate(connection, now, extensions[family]) if family in extensions else None) or overall
-        if rate is None:
-            return None
-        total += count / rate
-    return total
+    if overall is None:
+        return None
+    costs = kind_costs(connection, now)
+    return sum(count * costs.get(family, 1 / overall) for family, count in waiting.items())
 
 
 def index_status(db_path=None) -> IndexStatus:

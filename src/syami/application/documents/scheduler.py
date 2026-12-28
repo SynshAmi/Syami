@@ -99,6 +99,8 @@ class DocumentProcessingScheduler:
                                                 isolated_extractor=ExtractorPool(extraction_workers()))
             if stopping is not None:  # closing Syami doesn't wait for a long file
                 service.stop_when(stopping)
+            if scan_function is None:
+                service.between = self._first_looks
             worker = DocumentProcessingWorker(processing_service=service, db_path=db_path)
         self._worker = worker
 
@@ -129,6 +131,8 @@ class DocumentProcessingScheduler:
             reconcile_function = reconcile
         self._reconcile = reconcile_function
 
+        self._stopping = stopping or (lambda: False)
+        self._next_look = 0.0
         self._interval_seconds = interval_seconds
         self._batch_size = batch_size
         self._stop_event = threading.Event()
@@ -398,6 +402,26 @@ class DocumentProcessingScheduler:
     @staticmethod
     def _index_ready(result: dict[str, Any]) -> bool:
         return result["index"].get("state") in ("current", "switched")
+
+    def _first_looks(self) -> None:
+        """Between two parts of a long file: list the files of a folder nobody has looked through yet. It takes seconds,
+        and without it a new workspace showed "0 files" until the file was done (12 minutes, 2026-12-28)."""
+        if time.monotonic() < self._next_look or self._stopping():
+            return
+        self._next_look = time.monotonic() + 2.0
+        try:
+            connection = get_connection(self._db_path)
+            try:
+                paths = [row["path"] for row in connection.execute(
+                    "SELECT s.path FROM scan_scopes s WHERE s.enabled = 1 AND NOT EXISTS (SELECT 1 FROM scan_sessions x "
+                    "WHERE x.scope_id = s.id AND x.status IN ('completed', 'failed')) ORDER BY s.id")]
+            finally:
+                connection.close()
+            for path in paths[:1]:
+                self._scan(path, db_path=self._db_path, vector_store=self._store(),
+                           checkpoint=lambda stage: not self._stopping(), deadline=time.monotonic() + 5.0)
+        except Exception as error:  # the cycle's own scan reports it
+            logger.warning("A new folder's first look failed (%s); the next cycle repeats it.", type(error).__name__)
 
     def _claimable_work(self) -> bool:
         """Documents the worker would claim now: pending, or failed with a retry due."""

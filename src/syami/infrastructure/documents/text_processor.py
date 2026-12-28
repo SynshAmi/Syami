@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import FORMAT_FAMILIES, ContentUnit, ProcessedDocument
+from syami.domain.document import FORMAT_FAMILIES, ContentUnit, NoIndexableText, ProcessedDocument
 from syami.infrastructure.documents.text_decoding import decode_text
 
 
@@ -12,6 +12,16 @@ def line_units(text: str, unit_type: str = "line") -> list[ContentUnit]:
         for index, line in enumerate(text.splitlines(), start=1)
         if line.strip()
     ]
+
+
+PACKED = frozenset({".js", ".mjs", ".cjs", ".css"})
+
+
+def is_packed(text: str) -> bool:
+    """Code packed by a build tool: nearly all of it in very long lines. Reading it costs minutes and helps no search."""
+    if len(text) < 50_000:
+        return False
+    return sum(len(line) for line in text.splitlines() if len(line) > 500) > 0.8 * len(text)
 
 
 def read_bytes(path: Path) -> bytes:
@@ -35,6 +45,8 @@ class TextProcessor(DocumentProcessor):
             raise ValueError(f"Expected a text file: {path}")
 
         text = decode_text(read_bytes(path))
+        if path.suffix.lower() in PACKED and is_packed(text):
+            raise NoIndexableText("machine_made")
         return ProcessedDocument(
             document_id=document_id,
             source_path=str(path),

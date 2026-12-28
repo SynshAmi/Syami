@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-from syami.domain.document import DocumentChunk, ProcessedDocument
+from syami.domain.document import DocumentChunk, ProcessedDocument, says_something
 
 CHUNKER_VERSION = 2  # 1: character-based (before S4); 2: token-aware
 MAX_CHUNK_TOKENS = 254  # all-MiniLM-L6-v2 reads 256 tokens including its two special markers (P-006)
@@ -75,7 +75,7 @@ class DocumentChunker:
             pieces = self._merged(document, *_MERGED.get(doc_type, _MERGED["text"]))
         return [
             DocumentChunk(document_id=document.document_id, chunk_index=index, text=text, source_metadata=metadata)
-            for index, (text, metadata) in enumerate(pieces, start=1)
+            for index, (text, metadata) in enumerate((p for p in pieces if says_something(p[0])), start=1)
         ]
 
     # --- grouping per format --------------------------------------------------------------------

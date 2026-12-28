@@ -134,6 +134,84 @@ def files_unread(db_path, workspace: Workspace) -> tuple[int, ...]:
         connection.close()
 
 
+def skipped_files(db_path, workspace: Workspace) -> tuple[int, ...]:
+    """The files the user chose not to wait for: found by name only until they are read after all."""
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        return tuple(row["id"] for row in connection.execute(
+            "SELECT id FROM documents WHERE deleted_at IS NULL AND content_state_reason = 'skipped' "
+            f"AND processing_status <> 'pending' AND ({predicate.sql})", predicate.params))
+    finally:
+        connection.close()
+
+
+def read_again(db_path, document_ids) -> int:
+    """Queue skipped files once more."""
+    connection = get_connection(db_path)
+    try:
+        for document_id in document_ids:
+            connection.execute("UPDATE documents SET processing_status = 'pending', attempt_count = 0, next_attempt_at = NULL "
+                               "WHERE id = ? AND deleted_at IS NULL AND content_state_reason = 'skipped'", (document_id,))
+        connection.commit()
+        return len(document_ids)
+    finally:
+        connection.close()
+
+
+@dataclass(frozen=True)
+class LargeFolder:
+    path: str
+    files: int
+    mostly: str  # what most of its files are, as its group's title says it
+    program: bool
+
+
+LARGE_FOLDER_FILES = 150
+LARGE_FOLDER_SHARE = 0.06  # of the workspace's files
+MOST_LARGE_FOLDERS = 5
+
+
+def large_folders(db_path, workspace: Workspace) -> tuple[LargeFolder, ...]:
+    """Folders inside the workspace that hold unusually many of its files, a program's first: worth a look before Syami
+    reads them all. Folders of documents are what people want read, so they are never pointed out."""
+    from syami.application.programs import Programs
+
+    roots = [os.path.normpath(root.path) for root in workspace.roots]
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        rows = connection.execute("SELECT COALESCE(display_path, path) AS path, extension FROM documents WHERE deleted_at IS NULL "
+                                  f"AND ({predicate.sql})", predicate.params).fetchall()
+    finally:
+        connection.close()
+    held: dict[str, dict[str, int]] = {}
+    names: dict[str, str] = {}
+    tops = {os.path.normcase(root) for root in roots}
+    for row in rows:
+        group, folder = group_of(row["extension"]), os.path.dirname(row["path"])
+        while (key := os.path.normcase(folder)) not in tops and os.path.dirname(folder) != folder:
+            names.setdefault(key, folder)
+            counts = held.setdefault(key, {})
+            counts[group] = counts.get(group, 0) + 1
+            folder = os.path.dirname(folder)
+    least = max(LARGE_FOLDER_FILES, LARGE_FOLDER_SHARE * len(rows))
+    large = {key: sum(counts.values()) for key, counts in held.items() if sum(counts.values()) >= least}
+    programs, found = Programs(roots), []
+    for key in sorted(large, key=len):  # outer folders first
+        if any(key.startswith(os.path.normcase(taken.path) + os.sep) for taken in found):
+            continue
+        program = programs.is_program(names[key])
+        inner = [k for k in large if k.startswith(key + os.sep)]
+        if not program and inner and max(large[k] for k in inner) >= 0.6 * large[key]:
+            continue  # nearly all of it is in one folder further in: that one is the one to look at
+        most, count = max(held[key].items(), key=lambda item: item[1])
+        if not program and (most in ("pdf", "word", "slides", "spreadsheet") or count < 0.4 * large[key]):
+            continue
+        found.append(LargeFolder(names[key], large[key], group_title(most) or most, program))
+    return tuple(sorted(found, key=lambda f: (not f.program, -f.files))[:MOST_LARGE_FOLDERS])
+
+
 def reading_states(db_path, document_ids) -> dict[int, str]:
     """How far Syami got with each of these files: the same categories as `/status` (status.COVERAGE_KEYS)."""
     from syami.application.status import category_of

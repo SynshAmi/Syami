@@ -10,6 +10,9 @@ LEASE_SECONDS = 30 * 60
 # A failed document is retried at most this many times in total.
 MAX_ATTEMPTS = 5
 
+# A file that takes longer than the time limit is tried this often: the same bytes take as long the next time.
+TIMEOUT_ATTEMPTS = 2
+
 # Delay before the next attempt: BASE * 2**(attempt - 1), capped at MAX.
 RETRY_BASE_SECONDS = 5 * 60
 RETRY_MAX_SECONDS = 24 * 60 * 60

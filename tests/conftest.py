@@ -4,6 +4,8 @@ Every test runs with SYAMI_HOME pointing at its own temporary directory, so no
 test can read or write the real data root (%LOCALAPPDATA%\\Syami) or the
 repository's data/ directory (docs/CODING_RULES.md §4.5).
 """
+import syami  # noqa: F401  before numpy: it keeps numpy from starting threads of its own (syami/__init__.py)
+
 import pytest
 
 
@@ -16,6 +18,14 @@ def syami_home(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     return home
+
+
+@pytest.fixture(autouse=True)
+def full_speed(monkeypatch):
+    """Reading files never waits for whoever uses this computer while the tests run (runtime/pace.py)."""
+    from syami.infrastructure.runtime import pace
+
+    monkeypatch.setattr(pace, "now", lambda: pace.Pace("full", "fast", 4, 1.0))
 
 
 @pytest.fixture(scope="session")

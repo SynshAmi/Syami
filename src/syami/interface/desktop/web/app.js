@@ -521,7 +521,7 @@ function homeView() {
       a.waiting ? h("div", null, h("b", null, num(a.waiting)), "still to read") : null, by > 0 ? h("div", null, h("b", null, num(by)), "found by name and details") : null,
       a.unread ? h("button", { type: "button", title: "Found by name only. Opens the list.", onclick: () => openList("group", { key: "unread" }) }, h("b", null, num(a.unread)), "not readable", icon("arr", 12)) : null,
       h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders")),
-    h("div", { id: "progress" }, progress()),
+    h("div", { id: "progress" }),
     a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles" }, a.groups.map(g =>
       h("button", { class: "pile", type: "button", "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
         h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files)))))] :
@@ -567,11 +567,41 @@ async function findThemes() {
   finding = false;
   if (active() && active().id !== place) findThemes();  // another workspace was opened meanwhile
 }
+/* What is being read, how fast and why, and at most one thing to decide about it. Nothing here waits for an answer. */
 function progress() {
-  const s = S.status, busy = ["first_look", "looking", "reading"].includes(s.stage);
-  if (!busy) return null;
+  const s = S.status, r = s.reading, a = active(), skipped = a ? a.skipped : 0;
+  const after = skipped ? h("p", { class: "hint" }, files(skipped) + " skipped, found by name only. ", h("button", { class: "lk", type: "button", onclick: () => guard(call("read_skipped").then(poll)) }, "Read " + (skipped === 1 ? "it" : "them") + " after all")) : null;
+  if (!["first_look", "looking", "reading"].includes(s.stage)) return [after];
   const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
-  return h("div", { vars: { "margin-bottom": "26px" } }, share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })), h("p", { class: "soft" }, s.text + ". You can search now; results grow as it goes."));
+  const pace = r && S.settings.speed_asked && r.speed === "gentle" ? h("button", { class: "lk", type: "button", onclick: () => faster(!r.boosted) }, r.boosted ? "Read gently again" : "Speed up now") : null;
+  return [share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })),
+    h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now; results grow as it goes. " : "")), pace, decision(r), after];
+}
+const faster = on => guard(call("speed", { do: on ? "now" : "gently" }).then(poll));
+const tell = (title, text, ...buttons) => h("div", { class: "tell", role: "note" }, h("b", null, title), h("p", null, text), h("div", { class: "row" }, buttons));
+function decision(r) {
+  if (r && r.speed === "gentle" && !S.settings.speed_asked) {
+    const answer = on => () => { setting({ speed_asked: true }); if (on) faster(true); else drawStatus(); };
+    return tell("Reading your files gently, so your laptop stays smooth.", "I’ll speed up when you’re away. You can already search what’s ready. You can change this anytime in Settings.",
+      h("button", { class: "bt full", type: "button", onclick: answer(true) }, "Speed up now"), h("button", { class: "bt", type: "button", onclick: answer(false) }, "Keep it gentle"));
+  }
+  const slow = r && r.slow[0];
+  if (slow && !(S.patient || []).includes(slow.id))
+    return tell(slow.name + " is taking a while (" + slow.size + ").", "Everything else goes on. If you skip it, Syami still finds it by its name.",
+      h("button", { class: "bt", type: "button", onclick: () => guard(call("skip_file", { document_id: slow.id }).then(() => { r.slow = []; drawStatus(); toast("Skipped " + slow.name + ". You can have it read later."); })) }, "Skip it"),
+      h("button", { class: "bt", type: "button", onclick: () => { S.patient = [...(S.patient || []), slow.id]; drawStatus(); } }, "Keep trying"));
+  const x = S.large && active() && S.large.of === active().id && S.large.list[0];
+  if (!x || S.status.stage !== "reading") return null;
+  const next = job => () => guard(job().then(() => { S.large.list.shift(); drawStatus(); }));
+  return tell("Do you need everything in " + x.name + "?", "It holds " + files(x.files) + ", " + (x.program ? "and looks like a program’s own folder" : "mostly " + x.mostly) + ": " + x.path + ". If you leave it out, the rest is ready sooner. The files stay on your disk.",
+    h("button", { class: "bt", type: "button", onclick: next(() => call("exclude", { pattern: x.path, here: true }).then(() => { S.rules = null; S.rulesAsked = false; toast("Left out " + x.name + ". Settings can include it again."); reload(); })) }, "Leave it out"),
+    h("button", { class: "bt", type: "button", onclick: next(() => call("large_folders", { keep: x.path })) }, "Read it too"));
+}
+async function findLarge() {
+  const a = active();
+  if (!a || S.status.stage !== "reading" || S.large && S.large.of === a.id) return;
+  S.large = { of: a.id, list: [] };
+  try { S.large.list = await call("large_folders"); drawStatus(); } catch { /* only a hint */ }
 }
 function startView() {
   const some = S.overview.workspaces.length > 0;
@@ -819,6 +849,7 @@ function settingsView() {
       h("div", { class: "set" }, own.filter(r => here ? r.here : r.everywhere).map(r => h("div", null, h("span", { class: "mono" }, r.text), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(rules)) }, "Include again"))),
         h("div", null, h("form", { class: "form inline", onsubmit: add }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out")))));
   };
+  if (!S.speed) guard(call("speed").then(x => { S.speed = x.speed; if (S.on === "settings") draw(); }));
   return [h("h1", null, "Settings"),
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
@@ -832,6 +863,9 @@ function settingsView() {
     a ? leftOut("Left out of " + a.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", true, "this workspace") : null,
     leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", false, "every workspace"),
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
+    h("div", { class: "sec" }, h("h2", null, "Reading files"), h("div", { class: "set" },
+      h("div", null, h("span", null, "Speed ", h("span", { class: "soft" }, S.speed === "fast" ? "(as fast as it can, also while you work)" : "(steps back while you use the computer or run on battery, speeds up when you’re away)")),
+        segment([["gentle", "Gentle"], ["fast", "Fast"]], S.speed, v => guard(call("speed", { do: v }).then(x => { S.speed = x.speed; setting({ speed_asked: true }); draw(); poll(); })))))),
     S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
       h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
       h("div", null, h("span", null, "Look for a newer version ", h("span", { class: "soft" }, "(asks GitHub; sends nothing about you or your files)")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
@@ -958,7 +992,12 @@ function drawStatus() {
   drawUpdate();
   drawModel();
   $("bar").replaceChildren(h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace · " : num(n) + " workspaces · ") + ready(o.ready) : a.name + " · " + ready(a.files - a.waiting - a.unread)), h("span", null, S.status.text || ""));
-  const p = $("progress"); if (p) p.replaceChildren(...[progress()].filter(Boolean));
+  const p = $("progress");
+  if (p) {  // only what changed, so a button keeps the keyboard's focus and a click is never lost
+    const now = progress().filter(Boolean);
+    now.forEach((el, i) => { const old = p.children[i]; if (!old) p.append(el); else if (old.outerHTML !== el.outerHTML) old.replaceWith(el); });
+    while (p.children.length > now.length) p.lastChild.remove();
+  }
 }
 function draw() {
   const t = tab(), view = $("view"), top = view.scrollTop;
@@ -1068,6 +1107,7 @@ async function poll() {
     S.status = now;
     for (const text of now.notices || []) S.log.push({ text });
     if (now.notices && now.notices.length) drawRight(); else drawStatus();
+    findLarge();
     if (now.mark !== before.mark || now.workspace !== (active() ? active().id : null)) await elsewhere(now);
     else if (active() && (now.files !== active().files || now.stage !== before.stage || now.ready !== before.ready || now.all_ready !== S.overview.ready)) { S.overview = await call("overview"); findThemes(); if (/^(den|home)$/.test(tab().kind) && active()) draw(); else { drawLeft(); drawStatus(); if (isList(tab())) refresh(tab()); if (S.on === "settings" && S.about) lookAgain(); } }
   } catch { /* tried again below */ }
@@ -1082,6 +1122,7 @@ async function boot() {
     for (const text of first.status.notices || []) S.log.push({ text });
     draw();
     findThemes();
+    findLarge();
     if (first.offer) offerModel(first.offer);
     polling = setTimeout(poll, 2500);
   } catch (error) { toast(error.message); }

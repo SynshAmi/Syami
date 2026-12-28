@@ -3,18 +3,21 @@ import logging
 import time
 from typing import Any
 
+from syami.application.documents import activity
 from syami.application.documents.lifecycle import LEASE_SECONDS, MAX_ATTEMPTS
 from syami.application.documents.processing import AttemptRejected, Claim, DocumentProcessingService, ReadyDocument
 from syami.domain.document import ExtractionStatus
 from syami.infrastructure.database.db import get_connection
 from syami.infrastructure.database.migrations import CLAIM_TIER, CLAIM_TIERS
-from syami.infrastructure.documents.isolation import ProcessingStopped
+from syami.infrastructure.documents.isolation import SLOW_FILE_SECONDS, ProcessingStopped
 from syami.infrastructure.runtime import test_barrier
 from syami.infrastructure.runtime.disk_space import PUBLISH_PEAK_BYTES, StorageGuard, guard_for_database
 from syami.infrastructure.vector.errors import StoragePressure
 
 
 logger = logging.getLogger(__name__)
+
+MAX_ASIDE = 4  # slow files read alongside at most; a further one is waited for
 
 # Claimable (S2.6): pending; abandoned by a crashed worker (lease expired); or failed with a retry due and attempts
 # remaining. The leading terms match the claimable-rows indexes' condition (migration 14), so SQLite can use them.
@@ -117,6 +120,7 @@ class DocumentProcessingWorker:
         self._space_guard = space_guard
         self._claims: dict[int, Claim] = {}
         self._claim_turns = 0
+        self._aside: list[int] = []  # claimed files whose text takes long: read alongside, prepared when ready
         try:  # replacement services (tests, tools) may take only the document id
             self._passes_claim = "claim" in inspect.signature(self._processing_service.process_document).parameters
         except (TypeError, ValueError):
@@ -141,7 +145,65 @@ class DocumentProcessingWorker:
         stats: dict[str, Any] = {"claimed": 0, "completed": 0, "unsupported": 0, "failed": 0}
         if self._publisher is not None:
             _merge_flush(stats, self._publisher.flush(reason))
+        if self._aside and reason in ("stop", "storage", "drained"):
+            aside, self._aside = self._aside, []
+            self._give_back(aside, stats)
         return stats
+
+    def _give_back(self, rest: list[int], stats: dict[str, Any]) -> None:
+        discard = getattr(self._processing_service, "discard_prefetched", None)
+        for document_id in rest:
+            activity.back(document_id)
+        if discard is not None:
+            discard(rest)
+        stats["released"] = stats.get("released", 0) + self.release_claimed(rest)
+
+    def _next(self, waiting: list[int], patient: bool) -> int | None:
+        """The next file to prepare: the first whose text is ready. A file still being read after SLOW_FILE_SECONDS is
+        set aside, so the others don't wait for it (`patient`: there is nothing else to do). None: only slow ones are left.
+        ProcessingStopped: closing, or a change the user approved comes first; `waiting` still holds every file."""
+        service = self._processing_service
+        ready = getattr(service, "ready", None)
+        if ready is None:
+            return waiting.pop(0)
+        between, stopped = getattr(service, "between", None), getattr(service, "stopped", lambda: False)
+        named: int | None = None  # the file the status says is being read
+        slow: set[int] = set()
+        while waiting:
+            for position, document_id in enumerate(waiting):
+                if ready(document_id) or activity.skipped(document_id):
+                    activity.back(document_id)
+                    return waiting.pop(position)
+            for document_id in list(waiting):
+                took = service.reading_for(document_id)
+                if took >= SLOW_FILE_SECONDS:
+                    if document_id not in slow:
+                        slow.add(document_id)
+                        activity.set_aside(document_id, *self._path_of(document_id), time.time() - took)
+                    if not patient and len(self._aside) < MAX_ASIDE:
+                        waiting.remove(document_id)
+                        self._aside.append(document_id)
+            if waiting:
+                if stopped():
+                    activity.end()
+                    raise ProcessingStopped
+                if waiting[0] != named:
+                    named = waiting[0]
+                    activity.waiting_for(named, *self._path_of(named), time.time() - service.reading_for(named))
+                if between is not None:
+                    between()
+                time.sleep(0.05)
+        activity.end()
+        return None
+
+    def _path_of(self, document_id: int) -> tuple[str, int]:
+        connection = get_connection(self._db_path)
+        try:
+            row = connection.execute("SELECT COALESCE(display_path, path) AS path, size FROM documents WHERE id = ?",
+                                     (document_id,)).fetchone()
+            return (row["path"], row["size"]) if row else ("", 0)
+        finally:
+            connection.close()
 
     @property
     def space_guard(self) -> StorageGuard:
@@ -232,7 +294,7 @@ class DocumentProcessingWorker:
         """Process claimed documents. With the batched publisher, `keep_buffer=True` leaves prepared documents in
         the publisher; by default they are published before this returns."""
         if self._publisher is not None:
-            stats = self._process_batched(document_ids, will_yield)
+            stats = self._process_batched(document_ids, will_yield, patient=not keep_buffer)
             if not keep_buffer:
                 _add_counts(stats, self.flush("processed"))
             return stats
@@ -294,7 +356,7 @@ class DocumentProcessingWorker:
 
         return stats
 
-    def _process_batched(self, document_ids: list[int], will_yield) -> dict[str, Any]:
+    def _process_batched(self, document_ids: list[int], will_yield, patient: bool = False) -> dict[str, Any]:
         """Prepare each claimed document and hand it to the publisher (G1.5). Failures, rejections and outcomes
         without new rows are recorded per document, as with `single`; publication outcomes come from flushes."""
         publisher = self._publisher
@@ -302,22 +364,33 @@ class DocumentProcessingWorker:
         stats: dict[str, Any] = {"claimed": len(document_ids), "completed": 0, "unsupported": 0, "failed": 0}
 
         service = self._processing_service
+        # Slow files of earlier batches first, once their text is there.
+        back = [i for i in self._aside if patient or service.ready(i) or activity.skipped(i)]
+        self._aside = [i for i in self._aside if i not in back]
         prefetch = getattr(service, "prefetch", None)
         discard = getattr(service, "discard_prefetched", None)
 
         def give_back(rest: list[int]) -> None:
-            if discard is not None:
-                discard(rest)
-            stats["released"] = stats.get("released", 0) + self.release_claimed(rest)
+            self._give_back(rest, stats)
 
         if prefetch is not None:
             # Extraction of the whole claimed batch starts now, in parallel where the extractor allows; each
             # document is still prepared and published in claim order below.
             prefetch([document_id for document_id in document_ids if document_id in self._claims])
-        for position, document_id in enumerate(document_ids):
+        waiting = back + [i for i in document_ids if i not in back]
+        while waiting:
+            try:
+                document_id = self._next(waiting, patient)
+            except ProcessingStopped:
+                give_back(waiting + self._aside)
+                self._aside = []
+                _merge_flush(stats, publisher.flush("stop"))
+                return stats
+            if document_id is None:
+                break
             verdict = self.space_guard.check("publish", PUBLISH_PEAK_BYTES)
             if not verdict.ok:
-                give_back(document_ids[position:])
+                give_back([document_id, *waiting])
                 _merge_flush(stats, publisher.flush("storage"))  # refused too: its claims go back as well
                 stats["storage"] = verdict
                 return stats
@@ -337,11 +410,12 @@ class DocumentProcessingWorker:
             except AttemptRejected:
                 stats["rejected"] = stats.get("rejected", 0) + 1
             except ProcessingStopped:  # closing, or a change is waiting: what is prepared is published, the rest goes back
-                give_back(document_ids[position + 1:])
+                give_back(waiting + self._aside)
+                self._aside = []
                 _merge_flush(stats, publisher.flush("stop"))
                 return stats
             except StoragePressure as error:
-                give_back(document_ids[position + 1:])
+                give_back(waiting)
                 _merge_flush(stats, publisher.flush("storage"))
                 stats["storage"] = error.verdict
                 return stats
@@ -353,11 +427,12 @@ class DocumentProcessingWorker:
                     discard([document_id])  # finished without using its extraction (unchanged, unsupported, failed)
             _merge_flush(stats, publisher.flush_if_due())
             if "storage" in stats:  # a flush was refused for space: its claims went back; so do the rest
-                give_back(document_ids[position + 1:])
+                give_back(waiting)
                 return stats
-            if will_yield is not None and position + 1 < len(document_ids) and will_yield():
+            if will_yield is not None and waiting and will_yield():
                 _merge_flush(stats, publisher.flush("yield"))
-                give_back(document_ids[position + 1:])
+                self._aside += [i for i in waiting if i in back]  # they go on being read
+                give_back([i for i in waiting if i not in back])
                 return stats
         return stats
 
@@ -380,6 +455,10 @@ class DocumentProcessingWorker:
             batch_size = max(1, min(batch_size, self._publisher.bounds.documents - self._publisher.buffered))
         claimed_ids = self.claim_pending_documents(batch_size=batch_size)
 
+        if not claimed_ids and self._aside:  # nothing else to do: now the slow ones are waited for
+            stats = self._process_batched([], will_yield, patient=True)
+            stats["claimed"] = 1  # still busy: the caller comes back
+            return stats
         if not claimed_ids:
             empty: dict[str, Any] = {
                 "claimed": 0,

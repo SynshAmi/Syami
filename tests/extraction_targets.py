@@ -10,6 +10,9 @@ def behave(document_id: int, source_path: str) -> ProcessedDocument:
     name = os.path.basename(source_path)
     if name.startswith("hang"):
         time.sleep(600)
+    if name.startswith("held"):  # read once the test says so
+        while not os.path.exists(source_path + ".go"):
+            time.sleep(0.02)
     if name.startswith("crash"):
         os._exit(3)  # the interpreter dies, as a crashing native parser would
     if name.startswith("missing"):

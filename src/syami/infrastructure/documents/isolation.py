@@ -23,7 +23,7 @@ from typing import Any
 
 from syami.domain.document import ProcessedDocument
 from syami.infrastructure.documents.limits import EXTRACTION_TIMEOUT_SECONDS
-from syami.infrastructure.runtime import test_barrier
+from syami.infrastructure.runtime import pace, test_barrier
 
 logger = logging.getLogger(__name__)
 child_logger = logging.getLogger("syami.extraction.child")  # the child's records, relayed by the parent
@@ -119,6 +119,7 @@ def _quiet_child(log_dir: str | None) -> _Collected:
 
 def _serve(connection, target: str, log_dir: str | None = None) -> None:  # runs in the child process
     collected = _quiet_child(log_dir)
+    pace.lower_priority()
     module_name, function_name = target.split(":")
     function = getattr(importlib.import_module(module_name), function_name)
     connection.send(("ready", None, collected.take()))
@@ -194,6 +195,7 @@ class IsolatedExtractor:
                                         daemon=True, name="syami-extractor")
         process.start()
         child_end.close()
+        pace.helper(process.pid, True)
         deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
         while not parent_end.poll(STOP_CHECK_SECONDS):
             if self.stopping():
@@ -214,6 +216,7 @@ class IsolatedExtractor:
         child, self._child = self._child, None
         if child is None:
             return
+        pace.helper(child.process.pid, False)
         try:
             child.connection.close()
         except OSError:
@@ -241,6 +244,7 @@ class IsolatedExtractor:
 # Parallel extraction (indexing performance pass, 2026-12-22). Measured on an i5-13450HX: Windows OCR reads
 # 4.9 images/s in one process and 16.4 in four, and text extraction is idle time for the parent while it embeds.
 MAX_EXTRACTION_WORKERS = 4
+SLOW_FILE_SECONDS = 8.0  # a file whose text takes longer is read alongside the others, not before them
 WORKERS_ENVIRONMENT = "SYAMI_EXTRACTION_WORKERS"
 
 
@@ -280,27 +284,51 @@ class ExtractorPool:
         import queue
 
         self.workers = max(1, int(workers))
-        self._free: Any = queue.SimpleQueue()
-        self._extractors = [factory() for _ in range(self.workers)]
-        for extractor in self._extractors:
+        self._free: Any = queue.LifoQueue()  # the one used last first, so the spare process starts only when it is needed
+        # One more than may read at once: a file that takes long keeps its process and no longer counts.
+        self._extractors = [factory() for _ in range(self.workers + 1)]
+        for extractor in reversed(self._extractors):
             self._free.put(extractor)
-        self._executor = ThreadPoolExecutor(self.workers, thread_name_prefix="syami-extract")
+        self._executor = ThreadPoolExecutor(self.workers + 1, thread_name_prefix="syami-extract")
         self._futures: dict[tuple[int, str], Any] = {}
         self._lock = threading.Lock()
+        self._since: dict[int, float] = {}  # document id -> when its reading began
+        self._stopping: Callable[[], bool] = lambda: False
 
     def stop_when(self, stopping: Callable[[], bool]) -> None:
         """Once `stopping()` is true, running extractions are ended and no new one starts (ProcessingStopped)."""
+        self._stopping = stopping
         for extractor in self._extractors:
             extractor.stopping = stopping
 
     def _run(self, document_id: int, source_path: str, wanted: Callable[[], bool] | None = None) -> Any:
+        self._wait_for_room(document_id)
         extractor = self._free.get()
         try:
             if wanted is not None and not wanted():
                 return None
             return extractor(document_id, source_path)
         finally:
-            self._free.put(extractor)
+            self._free.put(extractor)  # before its place is free, so the next file finds this process
+            with self._lock:
+                self._since.pop(document_id, None)
+
+    def _wait_for_room(self, document_id: int) -> None:
+        """While the computer is in use, fewer of the processes read at once (runtime/pace.py)."""
+        while True:
+            room = max(1, int(self.workers * pace.now().readers))
+            with self._lock:
+                now = time.monotonic()
+                if self._stopping() or sum(now - since < SLOW_FILE_SECONDS for since in self._since.values()) < room:
+                    self._since[document_id] = now
+                    return
+            time.sleep(0.05)
+
+    def reading_for(self, document_id: int) -> float:
+        """Seconds this file has been read so far; 0 while it waits for its turn, or once it is done."""
+        with self._lock:
+            since = self._since.get(document_id)
+        return time.monotonic() - since if since is not None else 0.0
 
     def submit(self, document_id: int, source_path: str, wanted: Callable[[], bool] | None = None) -> None:
         """Extract ahead. `wanted()` is asked when the file's turn comes, just before it is opened: a file left out
@@ -315,6 +343,12 @@ class ExtractorPool:
         with self._lock:
             for key in [key for key in self._futures if key[0] in wanted]:
                 self._futures.pop(key).cancel()
+
+    def ready(self, document_id: int) -> bool:
+        """Whether this file can be had without waiting: its extraction ended, or none was started ahead."""
+        with self._lock:
+            future = next((f for key, f in self._futures.items() if key[0] == document_id), None)
+        return future is None or future.done()
 
     @property
     def pending(self) -> int:

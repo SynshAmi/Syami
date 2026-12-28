@@ -96,6 +96,9 @@ NO_TEXT_REASONS: dict[str, str] = {
     "decompression_limit": "its compressed contents unpack beyond the safety limit",
     "text_limit": "its extracted text is longer than the safety limit",
     "cell_limit": "the spreadsheet has more cells than the safety limit",
+    "machine_made": "it is packed code made by a program, so only its name is searched",
+    "damaged": "the file is damaged or isn't what its type says",
+    "skipped": "you chose to skip reading it",
     "cloud_only": "the file is only in the cloud (e.g. OneDrive); its content is indexed once it is on this device",
 }
 
@@ -118,6 +121,15 @@ class NoIndexableText(Exception):
 
     def __str__(self) -> str:
         return NO_TEXT_REASONS[self.reason]
+
+
+def says_something(text: str) -> bool:
+    """Whether a passage holds anything to search for. A PDF font without usable letters gives only replacement marks, and
+    a lone "." or "o" is close in meaning to any odd word: "haha" found such passages with High (2026-12-28)."""
+    letters = sum(ch.isalnum() for ch in text)
+    if not letters or text.count("\ufffd") > letters:
+        return False
+    return letters > 1 or not text.isascii()  # one Chinese or Japanese character is a word
 
 
 @dataclass

@@ -10,6 +10,8 @@ from typing import Any
 from syami.application.documents import activity
 from syami.application.documents.chunker import CHUNKER_VERSION, DocumentChunker
 from syami.application.documents.lifecycle import (
+    MAX_ATTEMPTS,
+    TIMEOUT_ATTEMPTS,
     UNAVAILABLE_RETRY_SECONDS,
     is_embedding_model_missing,
     uses_no_attempt,
@@ -25,7 +27,7 @@ from syami.domain.document import (
     ProcessedDocument,
 )
 from syami.infrastructure.database.db import get_connection, index_write
-from syami.infrastructure.documents.isolation import ProcessingStopped
+from syami.infrastructure.documents.isolation import ExtractionTimeout, ProcessingStopped
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.cloud import CloudOnlyFile, ensure_local
@@ -176,7 +178,7 @@ def _locator(metadata: dict) -> str:
     return ";".join(f"{key}={metadata[key]}" for key in sorted(metadata) if key != "unit_type")
 
 
-EMBED_SLICE = 256  # passages of one file embedded between two looks at whether Syami is closing: a few seconds
+EMBED_SLICE = 64  # passages of one file embedded between two looks at whether something else comes first: a second or two
 
 
 class DocumentProcessingService:
@@ -212,6 +214,8 @@ class DocumentProcessingService:
         # fingerprint taken before the extraction could start reading it).
         self._ahead: dict[int, tuple[str, tuple[int, int, int, int] | None]] = {}
         self._stopping: Callable[[], bool] = lambda: False
+        # Called between two slices of a long file: what must not wait for its end (a new folder's first look).
+        self.between: Callable[[], None] | None = None
 
     def stop_when(self, stopping: Callable[[], bool]) -> None:
         """Once `stopping()` is true (Syami is closing), put the file being prepared down (ProcessingStopped)."""
@@ -240,6 +244,10 @@ class DocumentProcessingService:
             if self._stopping():
                 raise ProcessingStopped
             self._check_included(document_id)
+            if activity.skipped(document_id):
+                raise NoIndexableText("skipped")
+            if start and self.between is not None:
+                self.between()
             vectors.extend(self._embedder.embed_chunks(texts[start:start + EMBED_SLICE]))
         return vectors
 
@@ -292,6 +300,19 @@ class DocumentProcessingService:
             submitted += 1
         return submitted
 
+    def stopped(self) -> bool:
+        return self._stopping()
+
+    def ready(self, document_id: int) -> bool:
+        """Whether preparing this file needs no waiting for its text."""
+        ready = getattr(self._isolated_extractor, "ready", None)
+        return ready is None or document_id not in self._ahead or ready(document_id)
+
+    def reading_for(self, document_id: int) -> float:
+        """Seconds this file's text has been read so far (0: its turn has not come)."""
+        since = getattr(self._isolated_extractor, "reading_for", None)
+        return since(document_id) if since is not None else 0.0
+
     def discard_prefetched(self, document_ids) -> None:
         """Forget extractions started ahead for documents that will not be prepared (given back, or finished
         without extraction)."""
@@ -341,9 +362,11 @@ class DocumentProcessingService:
 
         While it runs, `activity` names the file and its step (D-122: /status shows a long one).
         """
-        activity.begin(document["path"], document["size"])
+        activity.begin(document["path"], document["size"], document["id"])
         try:
-            return self._prepare(document, reuse, observed)
+            prepared = self._prepare(document, reuse, observed)
+            activity.skip(document["id"], False)  # recorded; reading it again later is a new decision
+            return prepared
         finally:
             activity.end()
 
@@ -359,6 +382,8 @@ class DocumentProcessingService:
         before = ahead[1] if ahead is not None and ahead[0] == document["path"] else _stat_fingerprint(document["path"])
         activity.step("extracting")
         try:
+            if activity.skipped(document["id"]):
+                raise NoIndexableText("skipped")
             if self._isolated_extractor is not None:
                 processed = self._isolated_extractor(document["id"], document["path"])
             else:
@@ -383,7 +408,11 @@ class DocumentProcessingService:
         # One model call per document: the new chunk texts and, unless its stored vector is reused, the filename
         # text (a separate call cost one more model pass per file, about 6 ms measured).
         texts = missing if name_reused or not name_text else missing + [name_text]
-        vectors = self._embed(texts, document["id"])
+        try:
+            vectors = self._embed(texts, document["id"])
+        except NoIndexableText as outcome:  # skipped by the user meanwhile: its name stays
+            no_text_reason, chunks, missing = outcome.reason, [], []
+            vectors = self._embedder.embed_chunks([] if name_reused or not name_text else [name_text])
         fresh = dict(zip(missing, vectors[:len(missing)]))
         embedded, reused = len(missing), len({c.text for c in chunks}) - len(missing)
         chunk_records = []
@@ -705,6 +734,8 @@ class DocumentProcessingService:
         else:
             attempts = row["attempt_count"] + 1
             next_attempt = now + retry_delay_seconds(attempts)
+            if isinstance(error, ExtractionTimeout) and attempts >= TIMEOUT_ATTEMPTS:
+                attempts = MAX_ATTEMPTS  # given up; a change of the file starts again
         if row["indexed_content_hash"] is None:
             reason = ("embedding_model_unavailable" if is_embedding_model_missing(error) else
                       "cloud_only" if isinstance(error, CloudOnlyFile) else

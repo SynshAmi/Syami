@@ -74,6 +74,7 @@ class SentenceTransformerEmbedder:
         self._model_path = str(model_path) if model_path is not None else None
         self._source: str | None = None
         self._model = model
+        self.is_installed_model = model is None  # not one given by a test or a tool
         # One embedder is shared by the session's search and its background lane (M2), so the
         # first load is serialised: the model is never loaded twice.
         self._load_lock = threading.Lock()
@@ -97,6 +98,26 @@ class SentenceTransformerEmbedder:
         """The model every embedding comes from; an index never mixes models (D-050)."""
         return self._model_name
 
+    @property
+    def model_path(self) -> str | None:
+        return self._model_path
+
+    def _location(self) -> tuple[Path, str]:
+        if self._model_path is not None:
+            return Path(self._model_path), "path"
+        if (stored := _store_location(self._model_name)) is not None:
+            return stored, "store"
+        return _cached_copy(self._model_name), "cache"
+
+    def own_tokenizer(self) -> Any:
+        """A tokenizer apart from the loaded model's, for measuring passages while the model is in use."""
+        from syami.infrastructure.embedding.transformer import read_tokenizer
+
+        try:
+            return read_tokenizer(self._location()[0])
+        except OSError as error:
+            raise _missing(self._model_name) from error
+
     def _get_model(self) -> Any:
         if self._model is not None:
             return self._model
@@ -107,12 +128,7 @@ class SentenceTransformerEmbedder:
         if self._model is None:
             from syami.infrastructure.embedding.transformer import TextModel
 
-            if self._model_path is not None:
-                location, source = Path(self._model_path), "path"
-            elif (stored := _store_location(self._model_name)) is not None:
-                location, source = stored, "store"
-            else:
-                location, source = _cached_copy(self._model_name), "cache"
+            location, source = self._location()
             try:
                 self._model = TextModel(location)
                 self._source = source

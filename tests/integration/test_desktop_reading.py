@@ -1,0 +1,59 @@
+"""What the window says and offers while files are read: the pace and why, a file that takes long, folders with
+unusually many files, and the choice of speed."""
+import pytest
+
+from syami.application import overview
+from syami.application.documents import activity
+from syami.infrastructure.runtime import pace
+from syami.interface.desktop import settings
+from tests.integration.test_desktop_service import coordinator, desktop, env  # noqa: F401  fixtures
+
+
+@pytest.fixture(autouse=True)
+def quiet():
+    yield
+    pace.boost(False)
+    activity.end()
+    activity._skipped.clear()
+
+
+def test_full_speed_for_this_reading_is_not_the_choice_in_settings(desktop):  # noqa: F811
+    assert desktop.speed() == {"speed": "gentle", "boosted": False}
+    assert desktop.speed("now") == {"speed": "gentle", "boosted": True}
+    assert desktop.speed("gently") == {"speed": "gentle", "boosted": False}
+    assert desktop.speed("fast")["speed"] == "fast" == pace.chosen_speed()
+    desktop.speed("gentle")
+    assert pace.chosen_speed() == "gentle"
+
+
+@pytest.mark.parametrize("reason", ["fast", "away", "in_use", "battery", "memory"])
+def test_the_window_says_how_fast_it_reads_and_why(desktop, monkeypatch, reason):  # noqa: F811
+    monkeypatch.setattr(pace, "now", lambda: pace.Pace("low", reason, 1, 0.5))
+    monkeypatch.setattr(type(desktop.coordinator), "indexing", property(lambda self: True))
+    said = desktop._reading("reading")
+    assert said["text"].startswith(("Reading", "Speeding")) and said["slow"] == []
+    assert desktop._reading("ready") is None
+
+
+def test_a_file_that_takes_long_is_offered_to_skip_once(desktop, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(activity, "LONG_READ_SECONDS", 0.0)
+    monkeypatch.setattr(type(desktop.coordinator), "indexing", property(lambda self: True))
+    activity.begin(r"C:\files\big.pdf", 1_900_000, 7)
+    assert [s["name"] for s in desktop._reading("reading")["slow"]] == ["big.pdf"]
+    desktop.skip_file(7)
+    assert desktop._reading("reading")["slow"] == []
+
+
+def test_a_folder_of_program_files_is_pointed_out_and_documents_are_not(desktop, env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(overview, "LARGE_FOLDER_FILES", 10)
+    for i in range(12):
+        env.write(f"Tool/lib/part{i}.dll", b"MZ")
+        env.write(f"Papers/paper{i}.docx", b"x")
+    env.write("Tool/tool.exe", b"MZ")
+    env.write("Tool/unins000.exe", b"MZ")
+    env.index()
+    found = desktop.large_folders()
+    assert [(f["name"], f["program"], f["files"]) for f in found] == [("Tool", True, 14)]
+    assert desktop.large_folders(keep=found[0]["path"]) == []
+    assert desktop.large_folders() == [] and len(settings.load()["large_kept"]) == 1
+    assert found[0]["path"] not in str(settings.load()["large_kept"])  # no folder of the user's in the settings file

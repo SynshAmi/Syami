@@ -18,6 +18,7 @@ from syami.infrastructure.documents.isolation import (
     ExtractorPool,
     IsolatedExtractor,
 )
+from syami.infrastructure.runtime import pace
 from tests.integration.test_index_versions import FakeEmbedder
 
 TARGET = "tests.extraction_targets:behave"
@@ -148,7 +149,8 @@ def _rows(db):
         return {r["filename"]: r for r in connection.execute("SELECT * FROM documents")}
 
 
-def test_the_pool_extracts_submitted_files_in_parallel_processes(tmp_path):
+def test_the_pool_extracts_submitted_files_in_parallel_processes(tmp_path, monkeypatch):
+    monkeypatch.setattr(pace, "now", lambda: pace.Pace("full", "fast", 4, 1.0))
     pool = ExtractorPool(2, factory=lambda: IsolatedExtractor(timeout_seconds=30, target=TARGET))
     try:
         for index in range(4):
@@ -157,7 +159,19 @@ def test_the_pool_extracts_submitted_files_in_parallel_processes(tmp_path):
         assert pool.pending == 0
     finally:
         pool.close()
-    assert len(set(titles)) == 2  # two children, each extracting while the other did
+    assert len(set(titles)) == 2  # two children, each extracting while the other did; the spare one never started
+
+
+def test_while_the_computer_is_in_use_fewer_processes_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(pace, "now", lambda: pace.Pace("gentle", "in_use", 2, 0.5))
+    pool = ExtractorPool(2, factory=lambda: IsolatedExtractor(timeout_seconds=30, target=TARGET))
+    try:
+        for index in range(2):
+            pool.submit(index, str(tmp_path / f"slow{index}.txt"))
+        titles = [pool(index, str(tmp_path / f"slow{index}.txt")).title for index in range(2)]
+    finally:
+        pool.close()
+    assert len(set(titles)) == 1
 
 
 def test_the_worker_extracts_its_batch_ahead_and_records_every_outcome(tmp_path):

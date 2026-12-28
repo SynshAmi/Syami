@@ -569,6 +569,7 @@ class SessionCoordinator:
         self._launcher: Any = launcher  # opens files and File Explorer (D-077), built on first use
         self._vision_option: Any = vision  # M7 image encoder: injected (tests), or the installed CLIP model
         self._vision: Any = None
+        self._helper: Any = None  # the background lane's models (embedding/background.py)
         self.progress: Any = None  # a callable(done, total, name) the interface sets for long operations
         # One indexing owner per data folder (G1.1, owner_lock): an interactive session that cannot take the
         # index lock at start is an observer, and retries every `owner_retry_seconds`.
@@ -1416,7 +1417,9 @@ class SessionCoordinator:
         if not guard_for_database(self.db_path).check("images", SMALL_WRITE_PEAK_BYTES).ok:
             return 0  # paused for free space (Group 0); /status says why
         try:
-            return encode_pending(self.db_path, encoder, proceed)
+            helper = self._helper
+            real = helper is not None and self._vision_option is _REGISTRY
+            return encode_pending(self.db_path, helper.images(encoder) if real else encoder, proceed)
         except Exception as error:  # visual search is an addition: it never breaks indexing
             logger.warning("Encoding images failed (%s); retried next cycle.", type(error).__name__)
             return 0
@@ -3805,7 +3808,13 @@ class SessionCoordinator:
         # The cycle is the scheduler's fair loop (S6): reading what is already found and sweeping the folders
         # take turns in short slices, and an interrupted sweep resumes where it stopped, so a short session
         # still makes progress on both.
-        kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": self._embedder,
+        from syami.infrastructure.embedding.background import BackgroundEmbedder
+        from syami.infrastructure.runtime import pace
+
+        # Reading computes in a process of its own, so it holds up neither the window nor a search.
+        helper = BackgroundEmbedder(self._embedder) if getattr(self._embedder, "is_installed_model", False) else None
+        self._helper = helper
+        kwargs: dict[str, Any] = {"db_path": self.db_path, "embedder": helper or self._embedder,
                                   # visual search grows while documents are read, not after all of them
                                   "interim_work": self._encode_images, "stopping": self._put_file_down}
         if self._store_option is not _REGISTRY:
@@ -3822,11 +3831,17 @@ class SessionCoordinator:
                 logger.warning("Updating the scanned folders failed (%s); retried next cycle.", type(error).__name__)
             exclusions.apply_recorded_rules(self.db_path)  # rules an earlier version saved, before any reading
             lane = self._lane
-            result = scheduler.run_cycle(checkpoint, will_yield=getattr(lane, "will_yield", None))
+            try:
+                result = scheduler.run_cycle(checkpoint, will_yield=getattr(lane, "will_yield", None))
+                if not result.get("stopped"):
+                    self._encode_images(lambda: checkpoint("images"))
+            finally:
+                if helper is not None:
+                    helper.close()  # its memory is free again until there is something to read
             if result.get("stopped") == "maintain" and lane is not None and not self._stopping.is_set():
                 lane.trigger()  # an index build put a file down for a change: it goes on right after
-            if not result.get("stopped"):
-                self._encode_images(lambda: checkpoint("images"))
+            elif self.pending_work() == 0:
+                pace.boost(False)  # "Speed up now" was for this reading
             return result
 
         return cycle

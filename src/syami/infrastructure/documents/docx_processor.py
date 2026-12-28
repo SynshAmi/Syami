@@ -8,7 +8,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from syami.application.documents.processor import DocumentProcessor
-from syami.domain.document import FORMAT_FAMILIES, ContentUnit, ProcessedDocument
+from syami.domain.document import FORMAT_FAMILIES, ContentUnit, NoIndexableText, ProcessedDocument
 from syami.infrastructure.documents.containers import check_ooxml
 
 # Macro-enabled documents and templates have the same structure as a .docx; only the main part's
@@ -25,7 +25,10 @@ for _content_type in WORD_MAIN_TYPES:
 
 
 def open_word(path: Path):
-    part = Package.open(str(path)).main_document_part
+    try:
+        part = Package.open(str(path)).main_document_part
+    except KeyError:  # a ZIP without a Word document in it: trying again gives the same
+        raise NoIndexableText("damaged") from None
     if part.content_type not in WORD_MAIN_TYPES or not isinstance(part, DocumentPart):
         raise ValueError(f"not a Word document: {path} ({part.content_type})")
     return part.document

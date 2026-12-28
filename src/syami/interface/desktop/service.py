@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+import hashlib
 import logging
 import os
 import re
@@ -33,6 +34,7 @@ from typing import Any
 from syami.application import overview as files
 from syami.application import themes as grouping
 from syami.application import updates
+from syami.application.documents import activity
 from syami.application.models.installer import components, missing_bytes
 from syami.application.overview import FileRef
 from syami.application.session.coordinator import (
@@ -44,6 +46,7 @@ from syami.application.tasks.syntax import OtherCount, about_files
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
 from syami.domain.tasks import TaskType
+from syami.infrastructure.runtime import pace
 from syami.interface import copy, render
 from syami.interface.console import safe_text
 from syami.interface.background import continue_in_background
@@ -75,6 +78,9 @@ _EXAMPLES = (("files modified this week", "files modified this month", "files mo
              ("PDFs in {folder}", "Word documents in {folder}", "presentations in {folder}"),
              ("images in {folder}", "spreadsheets in {folder}", "markdown files in {folder}"),
              ("files larger than 10 MB",))
+# How fast files are being read and why; said beside the progress, so a slower scan is never a riddle
+_PACE = {"in_use": "Reading gently while you use the computer", "away": "Speeding up while you’re away", "fast": "Reading at full speed",
+         "battery": "Reading slowly to save the battery", "memory": "Reading slowly, because little memory is free"}
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
 _MODELS = {"language": "language model", "visual": "picture model", "search": "search model"}
 
@@ -349,7 +355,7 @@ class DesktopSession:
         data["active"] = {
             "id": start.workspace.id, "name": safe_text(start.workspace.name), "files": start.progress.files,
             "searchable": coverage.get("content", 0), "waiting": coverage.get("waiting", 0),
-            "unread": coverage.get("failed", 0), "examples": self._example_searches(start),
+            "unread": coverage.get("failed", 0), "skipped": len(files.skipped_files(self._db, start.workspace)), "examples": self._example_searches(start),
             "folders": [{"path": safe_text(f.path), "name": safe_text(os.path.basename(f.path.rstrip("\\/")) or f.path)}
                         for f in start.progress.folders],
             "groups": [{"key": g.key, "title": g.title, "files": g.files}
@@ -378,11 +384,58 @@ class DesktopSession:
         total = progress.files if progress is not None else 0
         if stage == "ready":
             line = None  # the bar's own count says it
+        elif stage == "first_look" and not total and start is not None and activity.current() is not None:
+            line = f"Waiting to look through {start.workspace.name}. Finishing one file first"
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
                 "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
                 "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
                 "indexing": self.coordinator.closing_state() == "indexing", "update": self._update, "model": self._model,
+                "reading": self._reading(stage),
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
+
+    def _reading(self, stage: str) -> dict[str, Any] | None:
+        """How fast this window reads files, why, and the file that takes long. None: it isn't reading."""
+        if stage not in ("first_look", "looking", "reading") or self.coordinator.observing or not self.coordinator.indexing:
+            return None
+        slow = [{"id": r.document_id, "name": safe_text(r.filename), "size": render._size(r.size)}
+                for r in activity.slow_files() if r.document_id is not None]
+        return {"text": _PACE[pace.now().reason], "speed": pace.chosen_speed(), "boosted": pace.boosted(), "slow": slow[:1]}
+
+    def speed(self, do: str = "") -> dict[str, Any]:
+        """`now`: full speed until this reading is done; `gently`: no longer; `gentle` or `fast`: the choice in Settings."""
+        if do in ("now", "gently"):
+            pace.boost(do == "now")
+        elif do:
+            pace.boost(False)
+            if pace.choose_speed(do) is not None:
+                raise DesktopError("That couldn't be saved. Details are in Syami's log.")
+        return {"speed": pace.chosen_speed(), "boosted": pace.boosted()}
+
+    def skip_file(self, document_id: int) -> None:
+        """Don't wait for this slow file any longer: it is found by its name until it is read after all."""
+        activity.skip(int(document_id))
+
+    def read_skipped(self) -> int:
+        """Read the skipped files of this workspace after all."""
+        workspace = self.coordinator.active_workspace()
+        skipped = files.skipped_files(self._db, workspace) if workspace is not None else ()
+        for document_id in skipped:
+            activity.skip(document_id, False)
+        files.read_again(self._db, skipped)
+        if skipped and self.coordinator.lane is not None:
+            self.coordinator.lane.trigger()
+        return len(skipped)
+
+    def large_folders(self, keep: str = "") -> list[dict[str, Any]]:
+        """Folders that hold unusually many of the workspace's files. `keep`: this one is fine, don't point it out again."""
+        workspace = self.coordinator.active_workspace()
+        if workspace is None:
+            return []
+        kept = settings.load()["large_kept"]
+        if keep:
+            kept = settings.save({"large_kept": [*kept, _short(keep)][-500:]})["large_kept"]
+        return [{"path": f.path, "name": safe_text(os.path.basename(f.path)), "files": f.files, "mostly": f.mostly, "program": f.program}
+                for f in files.large_folders(self._db, workspace) if _short(f.path) not in kept]
 
     def settings(self, changes: dict[str, Any] | None = None) -> dict[str, Any]:
         return settings.save(changes) if changes else settings.load()
@@ -1149,6 +1202,10 @@ def _no_themes(found: grouping.Found) -> str:
                 f"{found.compared or 'none'}.")
     return (f"Syami compared the text of {found.compared:,} different files or code folders and found no groups that "
             "stand out clearly, so it shows none.")
+
+
+def _short(path: str) -> str:
+    return hashlib.sha256(os.path.normcase(path).encode()).hexdigest()[:16]
 
 
 def _alike(files_now: Sequence[int], hidden: Sequence[int]) -> bool:
