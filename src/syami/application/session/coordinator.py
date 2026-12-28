@@ -1086,7 +1086,22 @@ class SessionCoordinator:
             with self._lock:
                 self._confirm = self._task_question = None
             return Message("cant_do", {"text": request.text})
-        return None if self._search_kept(request) else self._off_topic_reply(request.text, None)
+        if reason == "unclear_delete" and (rest := self._exact_files(request.text)) is not None:
+            return self._task_from_text(f"delete all {rest}")  # "delete files older than a year": which ones is no guess
+        if self._search_kept(request):
+            return None
+        return Message("unclear_delete") if reason == "unclear_delete" else self._off_topic_reply(request.text, None)
+
+    def _exact_files(self, text: str) -> str | None:
+        """What a deletion names after its verb, when that is details only (type, date, size): nothing in it is a subject."""
+        from syami.domain.query_plan import QueryMode
+
+        words = re.match(r"\W*(?:please\s+)?(?:delete|remove|erase|trash|get\s+rid\s+of)\s+(?:(?:the|my|any)\s+)?(?P<rest>.+?)[\s.!]*$", text, re.I)
+        if words is None:
+            return None
+        plan = self._searcher(self._scope(False)).details(words.group("rest"))
+        exact = plan.mode is QueryMode.METADATA_ONLY and plan.constraints and plan.sort is None and not any(c.vague for c in plan.constraints)
+        return words.group("rest") if exact else None
 
     def _search_kept(self, request: Request) -> bool:
         """The D-123 guard's evidence for a search line the model read as chat or off-topic: never for a line that
@@ -1608,7 +1623,8 @@ class SessionCoordinator:
         if scope is None:
             return Message("no_folders")
         tail = re.sub(r"^\s*(?:(?:please\s+|can you\s+|could you\s+)*(?:find|show|list)\s+(?:me\s+|all\s+|my\s+|the\s+)*"
-                      r"duplicates?(?:\s+files)?|duplicate\s+files|(?:please\s+)?(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
+                      r"duplicates?(?:\s+files)?|(?:please\s+)?(?:delete|remove|clear|clean\s+up|get\s+rid\s+of)\s+(?:all\s+|my\s+|the\s+)*"
+                      r"(?:duplicates?(?:\s+files)?|extra\s+copies)|duplicate\s+files|(?:please\s+)?(?:clean|tidy)\s*(?:up|out)?|declutter)\b",
                       "", _TAIL.sub("", text), flags=re.I).strip()
         tail = re.sub(r"^(?:in|from|inside|under|of)\s+", "", tail, flags=re.I).strip().rstrip(".?!")
         if not tail or re.fullmatch(r"(?:my\s+)?(?:files|everything|all|workspace|this workspace)", tail, re.I):

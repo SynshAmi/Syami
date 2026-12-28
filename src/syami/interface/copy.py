@@ -172,6 +172,8 @@ MESSAGES = {
     "cant_do": ("I can't do that. Syami finds and lists your files and organises them: move, copy, rename, sort, "
                 "create folders and send to the Recycle Bin, each with a preview and your yes. It doesn't convert, edit, "
                 "send or share files."),
+    "unclear_delete": ("I can't tell which files that means, so nothing is planned. Say it by type, folder, size or date, for example "
+                       "\"delete all txt files in Notes\" or \"files older than a year\", then pick from the list."),
     "results_left_out": "{items} of {handle} is now left out by an exclusion, so Syami no longer shows or acts on it. Search again for the current results, or /exclusions why <path> to see the rule.",
     "page_left_out": "Some of the next files in {handle} are now left out by an exclusion. Search again for the current results.",
     "folder_left_out": "{folder} is on disk, but an exclusion leaves it out, so Syami doesn't list or search its files. /exclusions why <path> names the rule.",

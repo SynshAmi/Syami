@@ -112,7 +112,8 @@ def has_task_structure(text: str) -> bool:
     return _IMPERATIVE.search(body) is not None
 
 
-_DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b", re.I)
+_DUPLICATES = re.compile(r"\b(?:find|show|list)\s+(?:all\s+|my\s+|the\s+)*duplicates?\b|\bduplicate files\b|"
+                         r"^\W*(?:please\s+)?(?:delete|remove|clear|clean\s+up|get\s+rid\s+of)\s+(?:all\s+|my\s+|the\s+)*(?:duplicates?|extra\s+copies)\W*$", re.I)
 _GREETING = re.compile(r"^(?:hi|hello|hey|yo|hola|namaste|good (?:morning|afternoon|evening))\b[\s!.,]*(?:syami)?[\s!.]*$", re.I)
 _THANKS = re.compile(r"^(?:thanks|thank you|thx|ty|shukriya|dhanyavaad)\b[\s!.,a-z'’]*$", re.I)
 # Acknowledgements (D-131): "good work", "nice one, thanks", "ok", "perfect". Whole lines only; a reply, never a search.
@@ -474,17 +475,22 @@ _FILE_ACTION_VERBS = frozenset({
 _FILE_WORDS = re.compile(r"\b(?:files?|folders?|documents?|docs?|workspace|director(?:y|ies)|pdfs?|notes?|reports?|decks?|"
                          r"slides?|images?|photos?|pictures?|spreadsheets?|sheets?|presentations?|markdown|md|txt|"
                          r"word|excel|results?)\b|\S\.[A-Za-z0-9]{1,5}\b", re.I)
+# "delete old files", "empty the Notes folder": a deletion that doesn't say which files. A search would be a strange answer
+_UNCLEAR_DELETE = re.compile(r"^(?:(?:delete|remove|erase|trash|get\s+rid\s+of)\s+(?:[\w-]+\s+){0,3}(?:files|folders|documents|things|stuff)\b|"
+                             r"(?:empty|clear)\s+(?:out\s+)?(?:the\s+|my\s+|this\s+)?(?:[\w-]+\s+){0,3}folder$)", re.I)
 _OPEN_QUESTION = re.compile(r"^(?:what|what's|whats|how(?!\s+to\b)|when|who|why)\b", re.I)
 
 
 def not_a_search(text: str) -> str | None:
-    """"unsupported" (an action Syami cannot do, on files), "off_topic" (a question or an action about something
-    else), or None (the line may be a search)."""
+    """"unsupported" (an action Syami cannot do, on files), "unclear_delete" (a deletion of files it can't tell),
+    "off_topic" (a question or an action about something else), or None (the line may be a search)."""
     body = _POLITE.sub("", text.strip()).strip().rstrip(".!? ")
     if _CREATE_FILE.match(body) and not re.search(r"\bfolders?\b", body, re.I):
         return "unsupported"
     if _MAKE_FROM.match(body) or _MERGE_FOLDERS.match(body) or re.match(r"empty\s+(?:out\s+)?(?:the\s+|my\s+)?(?:recycle\s+bin|trash)$", body, re.I):
         return "unsupported"
+    if _UNCLEAR_DELETE.match(body):
+        return "unclear_delete"
     if match := _UNSUPPORTED.match(body):
         if _FILE_WORDS.search(body):
             return "unsupported"

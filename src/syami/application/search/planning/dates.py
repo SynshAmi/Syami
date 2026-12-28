@@ -5,8 +5,10 @@ cues out. Ranges are inclusive calendar dates in the reference time zone.
   (the most recent March not in the future), "in March 2025", "in 2024", ISO dates and months.
 - Trailing windows only for explicit phrases: "last 7 days", "in the past week", "in the last week"
   (D-029: the trailing seven days). A window covers [reference − N units, reference] in whole dates.
+- An open side: "older than a year", "more than 2 weeks ago", "newer than a month", "files before 2024", "modified after March"
+  (a year or month only right after a file word or a date word: "europe after 1945" is a topic).
 - Recency words ("recently", "latest files") are a soft signal with no window.
-- Vague periods ("a while ago", "last semester") make no constraint.
+- Vague periods ("a while ago", "last semester", and "over a year ago", which is how people remember a file) make no constraint.
 - A bare year ("2024 election") is reported separately: it is ambiguous, never a constraint.
 """
 from calendar import monthrange
@@ -16,6 +18,9 @@ import re
 
 from syami.application.search.planning.vocabulary import MONTHS, NUMBER_WORDS, VAGUE_PERIODS
 from syami.domain.query_plan import DateRange
+
+
+EARLIEST = date(1601, 1, 1)  # the Windows file-time epoch: an open start
 
 
 @dataclass(frozen=True)
@@ -33,7 +38,17 @@ _COUNT = r"(\d{1,3}|" + "|".join(k for k in NUMBER_WORDS if k not in ("a", "an")
 _ISO_DAY = r"(\d{4})-(\d{1,2})-(\d{1,2})"
 _ISO_MONTH = r"(\d{4})-(\d{1,2})"
 
+_AGE_COUNT = _COUNT[:-1] + "|an?)"
+_PERIOD = (rf"(?:(?:this|last)\s+(?:week|month|year)|yesterday|today|{_ISO_DAY}|{_ISO_MONTH}|(?:19|20)\d{{2}}|(?:{_MONTH})(?:\s*,?\s*(?:19|20)\d{{2}})?)"
+           r"(?![\w-])")
+_DATED = (r"(?:files?|folders?|documents?|docs?|pdfs?|photos?|pictures?|images?|videos?|screenshots?|spreadsheets?|presentations?|slides?|notes?|"
+          r"everything|anything|modified|changed|edited|updated|created|made|saved|added|taken|dated|from|are|is)")
+
 _PATTERNS: list[tuple[str, str]] = [
+    ("age", rf"\b(?P<than>older|newer)\s+than\s+{_AGE_COUNT}\s+{_UNIT}(?:\s+(?:ago|old))?\b|"
+            rf"(?:^\s*|\b{_DATED}\s+)(?P<more>more\s+than|less\s+than|(?:over|under)(?=.*?\sold\b))\s+{_AGE_COUNT}\s+{_UNIT}\s+(?:ago|old)\b"),
+    ("side", rf"(?:^\s*|\b{_DATED}\s+)(?P<side>before|prior\s+to|after)\s+(?P<period>{_PERIOD})|"
+             rf"\b(?P<side2>older\s+than|newer\s+than)\s+(?P<period2>{_PERIOD})"),
     ("iso_range", rf"\b(\d{{4}}-\d{{1,2}}(?:-\d{{1,2}})?)\s*\.\.\s*(\d{{4}}-\d{{1,2}}(?:-\d{{1,2}})?)\b"),
     ("month", rf"\b(in|during|from|since|of|on)\s+(?:the\s+month\s+of\s+)?({_MONTH})\b"
               rf"(?:\s+(?:of\s+)?(this|last)\s+year|\s*,?\s*((?:19|20)\d{{2}})\b)?"),
@@ -63,7 +78,7 @@ def find_dates(text: str, reference: datetime, taken: list[tuple[int, int]]) -> 
     cues: list[DateCue] = []
     for name, pattern in _COMPILED:
         for match in pattern.finditer(text):
-            span = (match.start(), match.end())
+            span = (_start(name, match), match.end())
             if any(span[0] < end and start < span[1] for start, end in occupied):
                 continue
             cue = _interpret(name, match, reference, today)
@@ -86,7 +101,7 @@ def parse_date_value(value: str, reference: datetime) -> DateRange | None:
         op, day = bound.group(1), timedelta(days=1)
         if op.startswith("<"):
             end = inner.end if op == "<=" else inner.start - day
-            return DateRange(date(1601, 1, 1), end)  # the Windows file-time epoch: an open start
+            return DateRange(EARLIEST, end)
         start = inner.start if op == ">=" else inner.end + day
         return DateRange(start, reference.date()) if start <= reference.date() else None
     value = value.strip().replace("_", " ").replace("-", " ") if not re.match(r"^\d", value.strip()) else value.strip()
@@ -99,12 +114,33 @@ def parse_date_value(value: str, reference: datetime) -> DateRange | None:
     return None
 
 
+def _start(name: str, match: re.Match) -> int:
+    """Where the date itself starts: the word it follows ("files before 2024") is not part of it."""
+    lead = {"age": "more", "side": "side"}.get(name)
+    return match.start(lead) if lead and match.group(lead) else match.start()
+
+
 def _interpret(name: str, m: re.Match, reference: datetime, today: date) -> DateCue | None:
     def cue(value: DateRange | None, kind: str = "range") -> DateCue | None:
         if kind == "range" and value is None:
             return None
-        return DateCue(m.start(), m.end(), kind, _clip(value, today) if value else None, name)
+        rule = "age" if name == "side" and m.group("side2") else name
+        return DateCue(_start(name, m), m.end(), kind, _clip(value, today) if value else None, rule)
 
+    if name == "age":
+        words = (m.group("than") or m.group("more")).lower()
+        count, unit = (m.group(2), m.group(3)) if m.group("than") else (m.group(5), m.group(6))
+        window = _trailing(1 if count.lower() in ("a", "an") else _count(count) or 1, unit.lower(), reference)
+        return cue(window if words.startswith(("newer", "less", "under")) else DateRange(EARLIEST, window.start - timedelta(days=1)))
+    if name == "side":
+        side, period = (m.group("side") or m.group("side2")).lower(), m.group("period") or m.group("period2")
+        inner = parse_date_value(period, reference) or parse_date_value(f"in {period}", reference)
+        if inner is None:
+            return None
+        if side in ("after", "newer than"):
+            start = inner.end + timedelta(days=1)
+            return cue(DateRange(start, today)) if start <= today else None
+        return cue(DateRange(EARLIEST, inner.start - timedelta(days=1)))
     if name == "iso_range":
         first, last = _iso(m.group(1)), _iso(m.group(2))
         if first is None or last is None or first.start > last.end:

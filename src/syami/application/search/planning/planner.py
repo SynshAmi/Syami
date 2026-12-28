@@ -636,7 +636,8 @@ class _Planning:
                                                       "topic", "a year without a date frame"))
                     continue
                 cue = replace(cue, value=parse_date_value(year.group(0), self.reference), kind="range")
-            if self._not_since(cue):
+            open_start = cue.rule in ("age", "side") and cue.value is not None and cue.value.start == EARLIEST_DATE
+            if not open_start and self._not_since(cue):
                 continue
             if self.negated(cue.start):
                 self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
@@ -654,6 +655,8 @@ class _Planning:
             answered = self.readings.get(cue.start)
             if not stated and answered in ("created", "modified"):
                 field, stated = Field(answered), True
+            if not stated and cue.rule == "age":  # how old a file is: by its last change, the date the lists show
+                field, stated = Field.MODIFIED, True
             field = field or Field.CREATED  # D-011: created is the default date
             interpretation = Interpretation.VAGUE if cue.kind == "recency" else Interpretation.EXPLICIT
             constraint = Constraint(field, cue.value, interpretation, self.restrictiveness(cue.start, cue.end),

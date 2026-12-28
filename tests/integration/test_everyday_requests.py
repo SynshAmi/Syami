@@ -1,6 +1,7 @@
 """Everyday requests in the window's chat, in the words people use (1.0.1, items 30, 37, 38 and 39 of the 1.0.0 feedback). Every question
 is asked once, every option leads on, and nothing changes without the yes."""
 import os
+import time
 
 import pytest
 
@@ -196,3 +197,28 @@ def test_an_exception_survives_the_question_in_between(desktop, one_folder, text
     assert asked.get("choices") is not None, asked["text"]
     moved = [os.path.relpath(o["from"], one_folder.root) for o in desktop.ask(answer)["open"]["operations"] if o["from"]]
     assert moved and not any(path.startswith("Notes") if "Notes" in text else path.endswith(".md") for path in moved)
+
+
+def test_a_deletion_that_names_no_files_is_not_searched_for(desktop, one_folder):  # noqa: F811
+    for text in ("delete old files", "delete big files", "empty the Notes folder"):
+        reply = desktop.ask(text)
+        assert "nothing is planned" in reply["text"] and "open" not in reply, text
+
+
+def test_files_are_deleted_by_age_only_with_a_plan_of_exactly_those(desktop, one_folder):  # noqa: F811
+    old = one_folder.write("Notes/ancient.txt", "written long ago")
+    os.utime(old, (time.time() - 3 * 365 * 86400,) * 2)
+    one_folder.index()
+    assert names(desktop.ask("files older than a year")["open"]) == ["ancient.txt"]
+    plan = desktop.ask("delete files older than a year")["open"]
+    assert plan["kind"] == "preview" and [os.path.basename(o["from"]) for o in plan["operations"]] == ["ancient.txt"]
+    assert desktop.ask("files older than 30 years")["text"] == "No files match that."
+
+
+def test_deleting_the_duplicates_opens_them_side_by_side(desktop, one_folder):  # noqa: F811
+    one_folder.write("Notes/a copy.txt", "the very same words")
+    one_folder.write("Notes/the other.txt", "the very same words")
+    one_folder.index()
+    for text in ("delete the duplicates", "remove duplicates", "get rid of the extra copies"):
+        reply = desktop.ask(text)
+        assert len(reply["open"]["same"][0]["files"]) == 2 and "identical" in reply["text"], text

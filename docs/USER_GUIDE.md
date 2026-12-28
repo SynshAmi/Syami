@@ -148,6 +148,8 @@ Type whatever you remember. There is no special syntax to learn.
 | text in a screenshot or scan | `invoice 4471` |
 | what a photo shows (visual model) | `photos of the sea`, `/visual mountains and snow`, `similar to 3`; when no picture clearly shows it, Syami says so |
 
+**Age and dates** in plain words: `files older than a year`, `pdfs newer than 2 weeks`, `files modified before 2024`. How old a file is goes by its last change.
+
 **Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf` (or `type:docx,pptx`), `in:Downloads`, `empty files` (0 bytes), `modified:<2024`, `created:2024-05`, `size:>10mb`. They work alone, with words (`type:pdf in:Inbox raft`), and in `/list`. `/help` lists them.
 
 **Exact phrases** in double quotes: `"budget for the robotics club"` finds only files containing those words in that order (case and punctuation don't matter). Everything inside the quotes is part of the phrase, `name:` and `type:` included. Quote a part that sits within one line or paragraph: a phrase that runs across a break can be missed.

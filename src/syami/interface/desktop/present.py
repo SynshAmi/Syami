@@ -92,7 +92,8 @@ def found(made: ResultSet, count: int) -> str:
     where = "" if made.within is None else f"In {safe_text(made.within_label)} ({len(made.within):,} file{'' if len(made.within) == 1 else 's'}): "
     if not count or best is None:
         if made.within is None:
-            return "I found nothing that backs that up."
+            exact = made.kind == "complete" or plan.constraints and not plan.topic.lexical_text
+            return "No files match that." if exact else "I found nothing that backs that up."
         kinds = [c for c in plan.constraints if c.field is Field.TYPE]
         these = "The file you mean isn’t" if len(made.within) == 1 else f"None of these {len(made.within):,} files is"
         if len(plan.constraints) == 1 and kinds and not plan.topic.lexical_text:
