@@ -225,3 +225,4 @@ body{user-select:none}:is(input,textarea,pre,blockquote,.msg p,.op .mono,.note,.
 .ops+.hint+.note,.ops+.hint+.hint{margin-top:10px}
 .copies{margin:16px 0 22px}
 .best{margin-top:16px}
+@container (max-width:560px){.best{grid-template-columns:minmax(0,1fr)}.same .one{grid-template-columns:66px minmax(0,1fr) auto}.same .one>.soft{display:none}.same .nm{display:block}}

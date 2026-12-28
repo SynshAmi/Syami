@@ -77,7 +77,7 @@ function sheet(ext) {
 const extOf = name => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i).toLowerCase() : ""; };
 const fileName = (name, tag) => h("div", { class: "nm", title: name }, sheet(extOf(name)), h(tag || "span", null, name));
 const num = n => n.toLocaleString("en-US");
-const size = bytes => { let n = bytes, u = 0; while (n >= 1024 && u < 3) { n /= 1024; u++; } return (u ? n.toFixed(1) : n) + " " + ["bytes", "KB", "MB", "GB"][u]; };  // as Windows counts
+const size = bytes => { let n = bytes, u = 0; while (n >= 1024 && u < 3) { n /= 1024; u++; } return (u ? n.toFixed(1) : n) + " " + [n === 1 ? "byte" : "bytes", "KB", "MB", "GB"][u]; };  // as Windows counts
 const files = n => n === 1 ? "1 file" : num(n) + " files";
 const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 let toastTimer;
