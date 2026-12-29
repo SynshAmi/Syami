@@ -31,7 +31,7 @@ import os
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from syami.application import overview as files
 from syami.application import saved_themes
@@ -186,7 +186,7 @@ class DesktopSession:
         self._model_thread: threading.Thread | None = None
         self.updating = False  # prepared: the update is finished once this process has ended
         self._cleared: dict[int | None, int] = {}  # by workspace: lists up to this handle number are from before its chat was last cleared
-        self._talking: int | None = None  # the workspace whose conversation the engine has now
+        self._talking: int | None | Literal["unknown"] = "unknown"  # the workspace whose conversation this is
         self._talks: dict[int | None, _Talk] = {}  # the others'
         self._removing: int | None = None  # the workspace the question on screen is about
 
@@ -368,6 +368,8 @@ class DesktopSession:
         """Each workspace has its own conversation: go on with that of the one open now, and keep the other as it is."""
         here = self._active_id()
         with self._lock:
+            if self._talking == "unknown":
+                self._talking = here
             if here == self._talking:
                 return
             mine = self._talks.pop(here, None) or _Talk()
@@ -779,6 +781,7 @@ class DesktopSession:
 
     def attach(self, view_id: str, document_ids: Sequence[int], whole: bool = False) -> dict[str, Any]:
         """Fix these files of a tab as a set. Only files the tab lists, and none that are left out, can be attached."""
+        self._follow()  # the workspace may be newer than the last message: made in a terminal just now
         return self._set_data(self._fix(self._view(view_id), document_ids, whole))
 
     def _fix(self, view: View, document_ids: Sequence[int], whole: bool) -> FileSet:

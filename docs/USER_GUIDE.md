@@ -152,6 +152,10 @@ Type whatever you remember. There is no special syntax to learn.
 
 In the window, the box and buttons above a list (Type, Size, Modified) narrow what it shows. "These" then means the files still shown. An answer in the chat shows its first files there; click it to open the whole list in a tab. The line above the message box says which files "these" are.
 
+**Workspaces in the window:** each workspace has its own overview, tabs and chat. Opening another one leaves them as they are, and only you close a tab. A plan waits in its workspace, and its yes counts only there.
+
+**Themes** are kept, so they show at once the next time. New and changed files join the theme they fit; **Refresh themes** groups everything again.
+
 **Exact operators** when you want them: `name:telemetry` (part of a file name, including files Syami can't read), `type:pdf` (or `type:docx,pptx`), `in:Downloads`, `empty files` (0 bytes), `modified:<2024`, `created:2024-05`, `size:>10mb`. They work alone, with words (`type:pdf in:Inbox raft`), and in `/list`. `/help` lists them.
 
 **Exact phrases** in double quotes: `"budget for the robotics club"` finds only files containing those words in that order (case and punctuation don't matter). Everything inside the quotes is part of the phrase, `name:` and `type:` included. Quote a part that sits within one line or paragraph: a phrase that runs across a break can be missed.
@@ -214,13 +218,13 @@ The optional language model warms up in the background once indexing finishes (o
 |---|---|
 | Move | `move 1-3 to D:\Archive`, `move R2.4 to Documents` |
 | Copy | `copy them to Pictures` (on a complete list) |
-| Every matching file, not only results | `move all PDFs in Inbox to temp`, `copy all images to the archive`, `delete empty files in the workspace` |
+| Every matching file, not only results | `move all PDFs in Inbox to temp`, `move python and java files to Projects`, `delete the screenshots`, `move the 3 largest files to D:\Archive`, `copy all images to the archive`, `delete empty files in the workspace` |
 | Find and act in one go | `find all Java files and move them into Projects`, `put all PDFs together in a folder called Papers` |
 | Folder first, then its files | `create a folder called Java Files and move these into it` |
 | Rename | `rename 2 to notes-2024` (the file keeps its extension; type one to change it) |
 | Create a folder | `create folder D:\Projects\Thesis` (or `/mkdir <path>`) |
 | All but some | `move everything except md files to Archive`, `delete all images but the Holiday folder`; the preview says how many stay |
-| Files about a subject | `move all java related files to Projects`: Syami lists the matches with boxes to tick, the strong ones ticked, and previews what you ticked |
+| Files about a subject | `move all java related files to Projects`: Syami lists the matches with boxes to tick, the strong ones ticked, and previews what you ticked. The same for `my java notes` or `everything about physics` |
 | Delete (to the Recycle Bin) | `delete 2`, `delete all of R5` |
 | Sort a folder | `sort C:\Users\you\Downloads by type` (or by extension, year, month, size), `sort this workspace`. Only the files directly in the folder; its subfolders stay as they are |
 | Organise, letting Syami ask how | `organise my Downloads folder` |
@@ -232,6 +236,10 @@ The optional language model warms up in the background once indexing finishes (o
 Items can be given as `2`, `1-3`, `1, 4 and 7`, `file one`, `R2.4`, `the first three from R1`, `them` (only on a complete list) or full paths in quotes. A file or folder can also be named: `delete "old plan.txt"` finds it anywhere in your workspace, and only there. `it` or `this file` means the one file you last looked at or changed (`details 2`, `open 2`, a question about it); if there isn't one, Syami asks which.
 
 **Program folders** (an installed or unpacked program: its `.exe` with its libraries) stay whole. `move all .exe files` or `find duplicates` leaves their files out and says how many; `including program folders`, or **Include them** in the window, takes them in. **Saved web pages** (`Trip.html` with its folder `Trip_files`) move together or not at all. When you sort by extension and four or more types have a single file each, those files go together into a folder called Other.
+
+**One plan at a time for the same files:** a new plan for files that already wait in one takes its place. In the window, a list whose plan waits says so; **Edit selection** changes the ticks, and the plan with them.
+
+**Screenshots** are the pictures with "screenshot" in their name.
 
 **All matching files or the results?** `all PDFs`, `all empty files` and the like mean every such file in the workspace, or in the folder you name, from a fresh complete list; the preview shows all of them. Words that point at results (`these`, `them`, `R3`, `the first two`) mean those results. Right after a complete list, `all the PDFs` without a place means that list. Files described by topic (`find the notes about raft and move them to Archive`) are only searched: which of the matches you mean is yours to say, so Syami waits for `move 1-3 to Archive`.
 

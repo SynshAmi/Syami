@@ -63,11 +63,13 @@ def test_the_lists_of_a_workspace_wait_for_it(desktop, two):  # noqa: F811
     first, second = two
     view = desktop.search("kalman")
     plan = desktop.ask('move "tool.py" to Archive')["open"]
-    moved = desktop.use_workspace(second)
-    assert plan["id"] in moved["closed"], "a preview never waits behind another workspace"
+    desktop.use_workspace(second)
+    with pytest.raises(DesktopError, match="belongs to another workspace"):
+        desktop.approve(plan["id"], plan["token"])  # a yes counts only where the plan can be seen
     desktop.use_workspace(first)
-    again = desktop.show(view["id"])
-    assert names(again) == names(view) and again["apart"], "still there; only the conversation it was part of is over"
+    waiting, again = desktop.show(plan["id"]), desktop.show(view["id"])
+    assert waiting["approvable"] and not waiting.get("ended"), "a plan waits in its own workspace"
+    assert names(again) == names(view), "and so does a list"
     whole = desktop.attach(view["id"], [r["id"] for r in again["rows"]][:2])
     assert "open" in desktop.ask("move these to Archive", attached=[whole["id"]])
 
@@ -116,3 +118,13 @@ def test_the_switch_turns_it_off_and_on(desktop, monkeypatch):  # noqa: F811
     assert set(desktop.language("off")) == {"installed", "on", "words"}
     desktop.language("on")
     assert said == [False, True]
+
+
+def test_files_attached_after_the_workspace_changed_elsewhere_are_kept(desktop, two):  # noqa: F811
+    """A workspace opened outside the window (a terminal, a typed command) before anything was asked here."""
+    _, second = two
+    desktop.use_workspace(second)
+    desktop.coordinator.open_workspace(two[0])
+    view = desktop.search("kalman")
+    made = desktop.attach(view["id"], [view["rows"][0]["id"]])
+    assert desktop.ask("move this to Archive", attached=[made["id"]], active=view["id"])["open"]["kind"] == "preview"
