@@ -229,6 +229,7 @@ _WHERE_QUESTION = re.compile(
     r")(?:\s+(?:now|right\s+now))?[\s?!.]*$", re.I)
 # What Syami just did (D-135): the task history, never a search for the words.
 _HISTORY_QUESTION = re.compile(r"^(?:so\s+)?(?:what\s+(?:did|have)\s+you\s+(?:just\s+)?(?:do|done|change|changed|move|moved)"
+                               r"|(?:show|open|see|view)\s+(?:me\s+)?(?:the\s+|my\s+|your\s+)?(?:history|(?:recent|last|past)\s+changes)(?=[\s?.!]*$)"
                                r"|what\s+(?:just\s+)?happened|what\s+was\s+(?:just\s+)?(?:done|changed))\b[\s\w]*[?.!]*$", re.I)
 # "how many PDF files do I have" (D-135): the complete list of those files, whose count the reply states.
 _HOW_MANY = re.compile(r"^(?:how\s+many|(?P<count>count(?:\s+up)?|(?:what(?:'s|\s+is)\s+)?the\s+number\s+of|number\s+of))"
@@ -593,8 +594,10 @@ def task_word(text: str) -> str | None:
     if word == "clean" and not re.match(r"clean\s*(?:up|out)?\b", body, re.I):
         return None
     if word in ("add", "prefix", "suffix", "replace", "number", "date"):
-        from syami.application.tasks.syntax import parse_task
+        from syami.application.tasks.syntax import parse_task, renames_a_set
 
+        if renames_a_set(body) is not None:  # "add suffix _v2 to the java files"
+            return "rename"
         parsed = parse_task(body)  # a batch rename only when it reads exactly as one ("number of pages" is a search)
         return "rename" if parsed is not None and getattr(parsed, "rename_rule", None) is not None else None
     if word in ("group", "arrange"):

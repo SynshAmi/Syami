@@ -53,12 +53,11 @@ def test_a_set_of_files_is_exactly_what_its_words_say(desktop, text, wanted):
 
 def test_everything_about_a_subject_is_for_the_user_to_tick(desktop):
     view = desktop.ask("move everything about physics to Backup")["open"]
-    ticked = {row["name"] for row in view["rows"] if row["id"] in view["then"]["ticked"]}
-    assert ticked == {"physics notes 1.txt", "physics notes 2.txt"}
+    assert {o["from"].rpartition("\\")[2] for o in view["operations"] if o["from"]} == {"physics notes 1.txt", "physics notes 2.txt"}
 
 
 def test_a_new_request_is_never_taken_for_the_answer_to_a_question(desktop):
-    assert "older" in desktop.ask("move all java files into java dump")["text"]  # which folder: it isn't there yet
+    assert desktop.ask("sort this workspace")["choices"]  # how to sort it
     reply = desktop.ask("delete the screenshots")
     assert files_of(reply) == PICTURES[:2] and "folder called" not in reply["text"]
 

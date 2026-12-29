@@ -23,7 +23,7 @@ only read and may be called meanwhile.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 from contextlib import nullcontext
 import logging
@@ -48,10 +48,10 @@ from syami.application.session.coordinator import (
     TaskReportOutcome, match_count, moved_file)
 from syami.application.session.pointing import points_here, whole_workspace
 from syami.application.session.router import not_a_search, refers_back, route
-from syami.application.tasks.syntax import OtherCount, about_files
+from syami.application.tasks.syntax import OtherCount, about_files, one_step
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
-from syami.domain.tasks import OperationKind, OpState, TaskType
+from syami.domain.tasks import ItemRef, OperationKind, OpState, TaskType
 from syami.infrastructure.runtime import pace
 from syami.interface import copy, render
 from syami.interface.console import safe_text
@@ -90,6 +90,8 @@ _EXAMPLES = (("files modified this week", "files modified this month", "files mo
 # How fast files are being read and why; said beside the progress, so a slower scan is never a riddle
 _PACE = {"in_use": "Slower while you use the computer", "away": "Faster while the computer is idle", "fast": "Full speed",
          "battery": "Slower to save battery", "memory": "Slower because free memory is low"}
+# What a plan's page or card keeps when the plan is worked out again (other ticks, or the disk changed)
+_KEPT = ("group", "parts", "same", "read_as", "default_note", "programs", "with_programs", "left_in", "using")
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
 _MODELS = {"language": "language model", "visual": "picture model", "search": "search model"}
 
@@ -111,6 +113,7 @@ class View:
     pending: Any = None  # tasks.service.PendingTask
     plan: Any = None  # the preview shown, approvable or not: what leaving files out starts from
     source: tuple[str, ...] = ()  # the tabs this plan's files were picked in
+    before: dict[str, Any] | None = None  # the finished change an undo waits in the place of: shown again after a "no"
     about: str | None = None  # where the one file a finished change moved is: "now rename it" is that file
 
     @property
@@ -134,6 +137,7 @@ class _Bound:
     sets: tuple[FileSet, ...]
     result_set: ResultSet
     how: str  # attached | selected | open
+    parts: tuple[dict[str, Any], ...] = ()  # a search's files to tick, by how sure they are: {label, paths, ticked, more}
 
 
 @dataclass(frozen=True)
@@ -552,7 +556,7 @@ class DesktopSession:
         """A tab's contents as they may be shown now."""
         view = self._view(view_id)
         out: dict[str, Any] = {"id": view.id, "kind": view.kind, "title": safe_text(view.title), **view.data, "space": view.workspace_id}
-        if view.result_set is not None:
+        if view.result_set is not None and not view.data.get("same"):
             own = self.coordinator.workspace_with(view.workspace_id)  # its own, whichever is open
             roots = tuple(r.path for r in own.roots) if own is not None else ()
             left_out = self._left_out(view.result_set)
@@ -560,11 +564,6 @@ class DesktopSession:
             out |= {"handle": "" if apart else view.result_set.handle, "apart": apart,
                     "rows": present.rows(view.result_set, roots, left_out,
                                          files.reading_states(self._db, [r.document_id for r in view.result_set.items]))}
-            if view.data.get("same"):  # a file left out or gone since is not shown, and one file alone is no duplicate
-                now = files.file_refs(self._db, [f["id"] for g in view.data["same"] for f in g["files"]], own)
-                same = [{**g, "files": [{**f, "folder": safe_text(folder_label(f["path"], roots))} for f in g["files"] if f["id"] in now]}
-                        for g in view.data["same"]]
-                out["same"] = [g for g in same if len(g["files"]) > 1]
             if view.kind == "search":
                 hidden = sum(1 for number in left_out if number <= out["matches"])
                 out["matches"] -= hidden  # the matches come first
@@ -842,8 +841,8 @@ class DesktopSession:
     # --- the assistant ------------------------------------------------------------------------------------------------
 
     def ask(self, text: str, attached: Sequence[str] = (), selected: Sequence[int] = (), active: str | None = None,
-            lists: Sequence[str] = (), showing: Sequence[int] = ()) -> dict[str, Any]:
-        """One message. `attached`: set ids; `selected`: files picked in the open tab; `active`: the open tab;
+            lists: Sequence[str] = (), showing: Sequence[int] = (), card: str | None = None) -> dict[str, Any]:
+        """One message. `card`: the change the chat's last answer shows; a yes or a correction is about it. `attached`: set ids; `selected`: files picked in the open tab; `active`: the open tab;
         `lists`: the list tabs open, in order; `showing`: the files a filter leaves in the open tab, in the order shown."""
         text = text.strip()
         if not text:
@@ -854,7 +853,8 @@ class DesktopSession:
             self._drop_confirmation()
         with self._lock:
             tab = self._views.get(active) if active else None
-        reply = self._yes_or_no(text, tab)
+            last = (self._views.get(card) if card else None) or tab
+        reply = self._yes_or_no(text, last)
         if reply is not None:
             return reply
         if self._asking and not attached:
@@ -869,17 +869,23 @@ class DesktopSession:
         request = self.coordinator.route(text)
         if request is None:
             raise DesktopError("Type a question or an instruction.")
+        if request.kind is RequestKind.SEARCH and request.task and not attached and not selected \
+                and (one := one_step(text)) and self.coordinator.route(one).kind is RequestKind.TASK:
+            text, request = one, self.coordinator.route(one)  # "find the notes on raft and move them to X": move the notes on raft to X
         named = _HANDLE.search(text) is not None
         if showing and tab is not None and tab.is_list and not named and not self._apart(tab) \
                 and not re.search(r"\d", re.sub(r"\b(?:first|last|top)\s+\d+\b", "", _DESTINATION.sub("", text), flags=re.I)) \
                 and (refers_back(text) or request.kind is RequestKind.SEARCH and not request.everywhere and points_here(text)
                      or request.kind is RequestKind.TASK and self.coordinator.needs_files(text)):
             return self._send(text, self._bind([self._fix(tab, showing, False)], "selected"))  # "these" are the ones on screen, not the hidden ones
-        if tab is not None and tab.pending is not None and tab.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
+        if last is not None and last.pending is not None and last.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
                 and self.coordinator.corrects_preview(text):
-            return self._send(text, None, tab, lists, over=tab)
-        if tab is not None and tab.about and self.coordinator.about_one_file(text) and os.path.lexists(tab.about):
-            return self._send(self.coordinator.about_path(text, tab.about), None, tab, lists)
+            return self._send(text, None, last, lists, over=last)
+        if last is not None and last.about and self.coordinator.about_one_file(text) and os.path.lexists(last.about):
+            return self._send(self.coordinator.about_path(text, last.about), None, last, lists)
+        if tab is not None and tab.pending is not None and tab.data.get("same") and request.kind is RequestKind.TASK and not named \
+                and refers_back(text):  # "delete them", said beside the identical files
+            return {**_reply("They are on this page. Tick the copies that can go, then press the button. Nothing has changed yet."), "open": self.show(tab.id)}
         if request.kind is RequestKind.TASK and not named:
             showing_files = any(self._shown_ids(v) for v in self._lists(lists))  # a search that found nothing is no list to mean
             with nullcontext() if showing_files else self.coordinator.without_results():  # "everything", with no list open
@@ -994,6 +1000,10 @@ class DesktopSession:
             outcome = self._handle(request)
         if limit is not None and request.kind is RequestKind.TASK and isinstance(outcome, Message):
             outcome = self._handle(request)  # not among them: the words may name another file, which `_checked` judges
+        if isinstance(outcome, TaskQuestionOutcome) and outcome.question.slot.makes:  # the plan shows the new folder, and waits for its yes
+            outcome = self._handle(self.coordinator.route(outcome.question.slot.options[0][1]))
+            if isinstance(outcome, TaskPreviewOutcome):
+                outcome = replace(outcome, read_as=None)
         if not self._checked(outcome, text, bound, tab, before):
             self._drop_confirmation()
             if bound is not None and bound.sets:
@@ -1060,8 +1070,9 @@ class DesktopSession:
             made = outcome.result_set
             count = view.data["matches"] if view.kind == "search" else view.data["total"]
             if outcome.then:
-                return self._choose_from(outcome, view, count)
-            reply = _reply(present.found(made, count))
+                self.close_view(view.id)
+                return self._choose_from(outcome, count)
+            reply = _reply(present.found(made, count, view.data["total"] - count if view.kind == "search" else 0))
             if made.within is not None:
                 if not count:  # nothing to show: the list asked about stays in front
                     self.close_view(view.id)
@@ -1089,7 +1100,8 @@ class DesktopSession:
         if isinstance(outcome, HistoryOutcome):
             return {**_reply("Here is what Syami changed."), "history": present.history(outcome.entries)}
         if isinstance(outcome, OpenOutcome):
-            return {**_reply(present.words(outcome) if not outcome.confirm else ""), **self._opened(outcome)}
+            opened = self._opened(outcome)
+            return {**_reply("" if outcome.confirm else f"{'Opened' if outcome.action == 'open' else 'Showing in File Explorer:'} {opened['opened']}"), **opened}
         if isinstance(outcome, Quit):
             return _reply("Close the window to leave Syami.")
         if isinstance(outcome, RemoveWorkspacePreview):
@@ -1109,25 +1121,36 @@ class DesktopSession:
             "WorkspacesOutcome", "FolderAdded", "FolderRemoved")
         return reply
 
-    def _choose_from(self, outcome: SearchOutcome, view: View, count: int) -> dict[str, Any]:
-        """"Move all java related files": the matches with boxes to tick, the strong ones ticked. What is ticked is then
-        previewed like any selection; the search alone never decides what "all" is (D-131)."""
+    def _choose_from(self, outcome: SearchOutcome, count: int) -> dict[str, Any]:
+        """"Move all java related files": their plan, with a tick beside each file. The strong matches are ticked, the others
+        are listed below; the search alone never decides what "all" is (D-131)."""
         made, subject = outcome.result_set, safe_text(outcome.subject)
-        programs = Programs(self.coordinator.places().roots)
-        ticked = [r.document_id for r in made.items[:count] if r.document is not None and render.relevance(r) in ("high", "exact")
-                  and programs.folder_of(r.document.path) is None]
-        task, _, place = outcome.then.partition(" these")
-        where = os.path.basename(place.removeprefix(" to ").strip('"').rstrip("\\/"))
-        fresh = bool(place) and not os.path.isdir(place.removeprefix(" to ").strip('"'))
-        label = "Delete" if task == "delete" else f"{task.capitalize()} to {'the new folder ' if fresh else ''}{safe_text(where)}"
-        view.data["then"] = {"text": outcome.then, "label": label, "ticked": ticked}
-        chosen = "The strongest matches are ticked" if ticked else "None is ticked, because no match is strong"
-        none = f"There are no {safe_text(outcome.none_of)} here, but " if outcome.none_of else ""
-        reply = _reply(f"{none}I found {count:,} file{'' if count == 1 else 's'} that look{'s' if count == 1 else ''} related to {subject}. {chosen}. "
-                       "Tick what belongs, then I show you the plan. Nothing has changed.")
+        programs, target = Programs(self.coordinator.places().roots), outcome.then.partition(" these")[2].removeprefix(" to ").strip('"')
+        parts: list[dict[str, Any]] = [{"label": f"Clearly about {subject}", "ticked": True, "paths": []},
+                                       {"label": f"Perhaps about {subject}", "ticked": False, "paths": []},
+                                       {"label": "Weaker matches", "ticked": False, "paths": [], "more": True}]
+        ids = []
+        for n, r in enumerate(made.items):
+            if r.document is None or target and _within(r.document.path, target) or not os.path.lexists(r.document.path):
+                continue  # already there, or gone
+            sure = n < count and render.relevance(r) in ("high", "exact") and programs.folder_of(r.document.path) is None
+            parts[0 if sure else 1 if n < count else 2]["paths"].append(r.document.path)
+            ids.append(r.document_id)
+        self.coordinator.release(made)
+        now = files.file_refs(self._db, ids)
+        chosen = FileSet(self._new_id("s"), f"files about {outcome.subject}", tuple(now[i] for i in ids if i in now))
+        if not chosen.files:
+            return _reply(f"The files about {subject} are already there, so there is nothing to do.")
+        bound = replace(self._bind([chosen], "selected"), parts=tuple(p for p in parts if p["paths"]))
+        reply = self._send(outcome.then, bound)
+        if "open" in reply:
+            none = f"There are no {safe_text(outcome.none_of)} here. " if outcome.none_of else ""
+            sure = "The clear matches are ticked." if parts[0]["paths"] else "None is ticked, because no match is strong."
+            reply["text"] = f"{none}These files look related to {subject}. {sure} Tick what belongs. Nothing has changed yet."
+        reply.pop("used", None)
         if outcome.exact:
             reply["again"] = {"label": f"Only files of the type {subject}", "text": outcome.exact}
-        return {**reply, "open": self.show(view.id)}
+        return reply
 
     def _used_folders(self) -> list[str]:
         """Up to three folders that files were moved or copied to lately: by name where that is clear, else the path."""
@@ -1138,52 +1161,58 @@ class DesktopSession:
         return found[:3]
 
     def _duplicates_reply(self, outcome: DuplicatesOutcome) -> dict[str, Any]:
-        """One short line and the tab: identical files side by side, one of each marked to keep."""
+        """Identical files side by side, all of them: which stay, and which go to the Recycle Bin after a yes."""
         left = present.programs_left_out(outcome.in_programs)
         if outcome.result_set is None:
             reply = _reply(" ".join(p for p in (f"No two files in {safe_text(outcome.where)} are the same.", left) if p))
         else:
-            view = self._list_view(SearchOutcome(outcome.result_set), "Identical files", "duplicates")
-            view.data.update(same=[present.same_files(group) for group in outcome.report.groups], programs=left,
-                             left_in=present.left_in_programs(outcome.left_in_programs), with_programs=outcome.with_programs)
-            reply = {**_reply(present.duplicates_line(outcome.report, left)), "open": self.show(view.id)}
+            own = self.coordinator.workspace_with(self._active_id())
+            roots = tuple(r.path for r in own.roots) if own is not None else ()
+            same = [present.same_files(group) for group in outcome.report.groups]
+            for group in same:
+                group["files"] = [{**f, "folder": safe_text(folder_label(f["path"], roots))} for f in group["files"]]
+            everything = self.coordinator.fixed_set("Identical files", tuple(f["id"] for g in same for f in g["files"]))
+            if isinstance(everything, Message):
+                raise DesktopError(present.words(everything))
+            plan = self.coordinator.recycle_plan(everything, [g["files"][0]["path"] for g in same])
+            here = self._active_id()
+            with self._lock:
+                view = next((v for v in self._views.values() if v.data.get("same") and v.kind == "preview" and not v.data.get("ended")
+                             and v.workspace_id == here), None)
+            view = view or self._add(View(self._new_id("v"), "preview", "", "", here))
+            view.result_set = outcome.result_set
+            view.data = {"group": True, "same": same, "programs": left, "left_in": present.left_in_programs(outcome.left_in_programs),
+                         "with_programs": outcome.with_programs}
+            reply = {**self._preview_reply(plan, view=view), **_reply(present.duplicates_line(outcome.report, left))}
         return {**reply, "again": {"label": "Include program folders", "text": outcome.with_programs}} if outcome.with_programs else reply
 
-    def recycle_copies(self, view_id: str, document_ids: Sequence[int]) -> dict[str, Any]:
-        """The plan to move these copies to the Recycle Bin. One file of every group stays, whatever the page sends, and
-        each file must still be as it was when it was compared."""
-        view = self._view(view_id)
-        wanted = {int(i) for i in document_ids}
-        groups = [g for g in view.data.get("same", []) if wanted & {f["id"] for f in g["files"]}]
-        if not wanted or wanted - {f["id"] for g in groups for f in g["files"]}:
-            raise DesktopError("Those files are no longer in this list. Find duplicates again.")
-        for group in groups:
-            going = [f for f in group["files"] if f["id"] in wanted]
-            staying = [f for f in group["files"] if f["id"] not in wanted]
-            if not any(_unchanged(f, group["bytes"]) for f in staying):
+    def _one_stays(self, view: View, without: Sequence[str]) -> None:
+        """One file of every set stays, whatever the page sends, and each file must still be as it was when it was compared."""
+        stay = {os.path.normcase(p) for p in without}
+        for group in view.data["same"]:
+            going = [f for f in group["files"] if os.path.normcase(f["path"]) not in stay]
+            if not going:
+                continue
+            if not any(_unchanged(f, group["bytes"]) for f in group["files"] if f not in going):
                 raise DesktopError(f"Nothing would be left of {going[0]['name']}: keep at least one. Nothing has changed.")
             if changed := next((f for f in going if not _unchanged(f, group["bytes"])), None):
                 raise DesktopError(f"{changed['name']} changed or went away since it was compared. Find duplicates again. Nothing has changed.")
-        now = files.file_refs(self._db, wanted)
-        if set(now) != wanted:
+        if len(files.file_refs(self._db, wanted := {f["id"] for g in view.data["same"] for f in g["files"]
+                                                    if os.path.normcase(f["path"]) not in stay})) != len(wanted):
             raise DesktopError("Some of those files are left out or gone by now. Find duplicates again. Nothing has changed.")
-        made = FileSet(self._new_id("s"), f"{len(wanted)} extra cop{'y' if len(wanted) == 1 else 'ies'}", tuple(now.values()), view.id)
-        with self._lock:
-            self._sets[made.id] = made
-        return self._send("delete these", self._bind([made], "selected"))
 
     def _with_lists(self, outcome: Any, lists: Sequence[tuple[str, ResultSet | None]]) -> dict[str, Any]:
         opened = [self._list_view(SearchOutcome(s), title) for title, s in lists if s is not None and s.items]
         words = present.cleanup(outcome) if isinstance(outcome, CleanupOutcome) else _COMMANDS_SAID.split(present.words(outcome))[0].strip()
         if opened:
-            words += "\n\n" + ("They are in their own tabs" if len(opened) > 1 else "The list is in its own tab") + ". Attach the ones you want to move or delete, then tell me. Nothing changes without a preview and your yes."
+            words += "\n\nTo change some of them, open " + ("a list" if len(opened) > 1 else "the list") + ", select files and tell me what to do."
         return {**_reply(words),
                 "tabs": [{"id": v.id, "title": safe_text(v.title), "count": v.data["total"]} for v in opened]}
 
     # --- changes: preview, approval, undo -------------------------------------------------------------------------------
 
     def _instead_of(self, plan: Any, source: Sequence[str], able: bool) -> tuple[list[View], View | None]:
-        """One choice has one open plan. (The plans this one takes the place of: from the same ticked list, or the same kind
+        """One choice has one open plan. (The plans this one takes the place of: the same kind
         of change to the same files; the plan that has it already: "make a folder X" while a move into the new X waits.)"""
         def touched(of: Any) -> set[str]:
             copying = of.spec.task_type is TaskType.COPY  # to another place it is another copy
@@ -1198,24 +1227,67 @@ class DesktopSession:
 
         mine, new, here = touched(plan), created(plan), self._active_id()
         with self._lock:
-            lists = {i for i in source if (v := self._views.get(i)) is not None and (v.data.get("then") or v.data.get("same"))}
             waiting = [v for v in self._views.values() if v.kind == "preview" and v.plan is not None and v.workspace_id == here
                        and not v.data.get("ended") and not v.data.get("failed")]
         if new and not mine and (holds := next((v for v in waiting if v.pending is not None and touched(v.plan) and new <= created(v.plan)), None)):
             return [], holds
-        old = [v for v in waiting if lists & set(v.source) or v.plan.spec.task_type is plan.spec.task_type and touched(v.plan) & mine
+        old = [v for v in waiting if v.plan.spec.task_type is plan.spec.task_type and touched(v.plan) & mine
                or (theirs := created(v.plan)) and not touched(v.plan) and theirs <= new
                # one that can't be done waits for nothing: the same kind of change to the same files takes its tab
                or v.pending is None and v.plan.spec.task_type is plan.spec.task_type and asked(v.plan) & asked(plan)]
         return [v for v in old if able or v.pending is None], None  # what can't be done never takes a good plan away
 
+    @staticmethod
+    def _is_group(outcome: TaskPreviewOutcome, bound: _Bound | None) -> bool:
+        """What was asked decides where a change is answered, never how many files it has: a set of files has a tab with
+        ticks, one named thing stays in the chat."""
+        spec = outcome.pending.spec
+        if spec.task_type is TaskType.SORT:
+            return True
+        if spec.selection is None or spec.selection.source != "handle":
+            return False
+        return len(bound.result_set.items) > 1 if bound is not None and bound.sets else outcome.every or len(spec.selection.items) > 1
+
+    def _with_others(self, outcome: TaskPreviewOutcome) -> tuple[TaskPreviewOutcome, list[dict[str, Any]]]:
+        """"All Java files": the .java files are ticked, and other files about Java are listed below them, not ticked."""
+        spec, programs = outcome.pending.spec, Programs(self.coordinator.places().roots)
+        mine = [item.path for item in spec.selection.items]
+        have = {os.path.normcase(p) for p in mine}
+        others = [p for p in self.coordinator.also_about(outcome.about) if os.path.normcase(p) not in have and programs.folder_of(p) is None
+                  and not (spec.destination and _within(p, spec.destination))]
+        if not others:
+            return outcome, []
+        whole = replace(spec, selection=replace(spec.selection, items=(*spec.selection.items, *(ItemRef(p) for p in others))))
+        name = safe_text(outcome.about.capitalize() if len(outcome.about) > 3 else outcome.about.upper())
+        made = self.coordinator.leave_out(replace(outcome.pending, spec=whole), (*spec.without, *others))
+        return replace(outcome, pending=made.pending), [{"label": f"{name} files", "paths": mine}, {"label": f"Other files about {name}", "paths": others}]
+
     def _preview_reply(self, outcome: TaskPreviewOutcome, bound: _Bound | None = None, view: View | None = None,
                        over: View | None = None) -> dict[str, Any]:
+        kept: dict[str, Any] = {}
+        if view is not None or over is not None:
+            kept = {k: v for k, v in (view or over).data.items() if k in (_KEPT if view is not None else ("group", "parts"))}
+            if over is not None and over.plan is not None and over.plan.spec.without:  # "copy them instead": of the ticked ones
+                outcome = replace(outcome, pending=self.coordinator.leave_out(outcome.pending, over.plan.spec.without).pending)
+        elif bound is not None and bound.parts:
+            kept["parts"] = [{k: p[k] for k in ("label", "paths", "more") if k in p} for p in bound.parts]
+            if out := [path for p in bound.parts if not p["ticked"] for path in p["paths"]]:
+                outcome = replace(outcome, pending=self.coordinator.leave_out(outcome.pending, out).pending)
+        elif outcome.about and outcome.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY, TaskType.RECYCLE):
+            outcome, kept["parts"] = self._with_others(outcome)
+        undoes = outcome.preview.plan.undo_of_task or outcome.pending.spec.undo_task
+        if undoes is not None and view is None and outcome.preview.approvable:  # in the place of the change it undoes
+            with self._lock:
+                done = next((v for v in self._views.values() if (v.before["data"] if v.before is not None else v.data if v.kind == "report" else {}).get("task") == undoes and v.workspace_id == self._active_id()), None)
+            if done is not None:
+                done.before = done.before or {"title": done.title, "data": done.data, "about": done.about}
+                kept, view = {k: v for k, v in done.before["data"].items() if k in ("group", "same")}, done
         data, gone, same = present.preview(outcome), [], False
-        if bound is not None and bound.sets:
+        data["group"] = self._is_group(outcome, bound)
+        if bound is not None and bound.sets and not bound.parts:
             data["using"] = [{"label": safe_text(s.label), "count": len(s.files)} for s in bound.sets]
         source = tuple(s.view for s in bound.sets if s.view) if bound is not None else view.source if view is not None else ()
-        count = len(data["operations"])
+        data |= {k: v for k, v in kept.items() if v or k == "group"}
         if view is None:
             old, holds = self._instead_of(outcome.pending, source, data["approvable"])
             if holds is not None:
@@ -1230,49 +1302,56 @@ class DesktopSession:
             replaced = bool(old) and view.pending is not None and not same
         else:
             replaced = False
-            data.setdefault("using", view.data.get("using", []))
         view.kind, view.key, view.title = "preview", data["token"], data["title"]
-        data["source"] = list(source)
+        if undoes is not None and view.before is not None:
+            view.title = f"Undo: {_plain_title(view.before['title'])}"
+        elif data.get("same"):
+            view.title = "Identical files"
+        else:
+            named = [o["from"] for o in data["operations"] if o["from"]]
+            if len(named) == 1 and not data["group"]:  # one named thing goes by its name
+                view.title = re.sub(r"\b1 (?:file|folder|item)\b", lambda _: os.path.basename(named[0]), view.title, count=1)
+            view.title = re.sub(r"^Recycle (.+)$", r"Move \1 to the Recycle Bin", view.title)  # the same words as its button
+        data |= {"source": list(source), "title": safe_text(view.title)}
         view.data, view.pending = data, outcome.pending if data["approvable"] else None
         view.plan, view.source = outcome.pending, source
-        steps = f"{count:,} step{'' if count == 1 else 's'}"
-        text = f"This plan already waits for your yes: {steps}. Nothing has changed yet." if same else \
-            f"Here's the new plan: {steps}. It replaces the one that was waiting. Nothing has changed yet." if replaced else \
-            f"Here's the plan: {steps}. Nothing has changed yet." if data["approvable"] else \
-            "This can't be done as it stands. The preview says why. Nothing has changed."
+        here = "It's in its tab. Tick what belongs. " if data["group"] and undoes is None else "Here's the plan. "
+        text = "This plan already waits for your yes. Nothing has changed yet." if same else \
+            "Here's the new plan. It replaces the one that was waiting. Nothing has changed yet." if replaced else \
+            f"{here}Nothing has changed yet." if data["approvable"] or data["none"] else \
+            "This can't be done as it stands. The plan says why. Nothing has changed."
         if data["stale"]:
-            text = f"Not done: {data['stale']}. Check the new preview."
+            text = f"Not done: {data['stale']}. Check the new plan."
         return {**_reply(text), "open": self.show(view.id), **({"gone": gone} if gone else {})}
 
     def _report_reply(self, outcome: TaskReportOutcome, view: View | None = None) -> dict[str, Any]:
         data = present.report(outcome.report)
         view = view or self._add(View(self._new_id("v"), "report", "", "", self._active_id()))
         answered = self._answered(view, outcome.report)
-        data["using"] = view.data.get("using", [])
-        view.title = f"{data['heading']}: {view.title}" if view.title else data["heading"]
+        data |= {"using": view.data.get("using", []), **{k: view.data[k] for k in ("group", "same") if k in view.data}}
+        back = view.before is not None and data["ok"]
+        view.title = f"Undone: {_plain_title(view.title)}" if back else f"{data['heading']}: {view.title}" if view.title else data["heading"]
+        view.before = None
         view.kind, view.data, view.pending = "report", data, None
         done, total = data["done"], len(data["operations"])
         text = f"{data['heading']}: {done:,} of {total:,} steps." if done != total else \
-            f"{data['heading']}. {done:,} step{'' if done == 1 else 's'}."
+            "Done. Everything is back where it was." if back else f"{data['heading']}."
         return {**_reply(text, not data["ok"]), "open": self.show(view.id), "changed": True, "updated": answered + self._reports_now(view)}
 
     def _answered(self, view: View, report: Any) -> list[dict[str, Any]]:
-        """The other tabs this finished change answers too. The list its files were ticked in asks no longer and says what
-        was done; a second plan about the same files, still waiting, can't be run any more and says why."""
+        """The other plans this finished change answers too: one about the same files, still waiting, can't be run any more
+        and says why."""
         moved = {os.path.normcase(path) for r in report.results if r.state is OpState.DONE and r.kind is not OperationKind.CREATE_FOLDER
                  for path in (r.destination, r.source if r.kind is not OperationKind.COPY else None) if path}
         if not moved:
             return []
         with self._lock:
-            asked = [v for v in self._views.values() if v.id in view.source and v.data.get("then")]
             waiting = [v for v in self._views.values() if v is not view and v.kind == "preview" and v.pending is not None and v.plan is not None
                        and any(path and os.path.normcase(path) in moved for op in v.plan.preview.plan.operations for path in (op.source, op.destination))]
-            for v in asked:
-                v.data = {**{k: x for k, x in v.data.items() if k != "then"}, "used": {"text": view.title, "view": view.id}}
             for v in waiting:
                 v.pending = None
                 v.data = {**v.data, "approvable": False, "ended": "Another change to these files was made since. Nothing was done from here."}
-        return [self.show(v.id) for v in (*asked, *waiting)]
+        return [self.show(v.id) for v in waiting]
 
     def _reports_now(self, latest: View) -> list[dict[str, Any]]:
         """The tabs of earlier changes that this one, an undo, altered: each says how its change stands now."""
@@ -1283,7 +1362,7 @@ class DesktopSession:
             now = self.coordinator.tasks.report(view.data["task"])
             if now is None:
                 continue
-            data = {**present.report(now), "using": view.data["using"], "undo_note": view.data["undo_note"]}
+            data = {**present.report(now), **{k: view.data[k] for k in ("using", "undo_note", "group", "same") if k in view.data}}
             if (data["state"], data["done"]) != (view.data["state"], view.data["done"]):
                 was = view.data["heading"]
                 view.title, view.data = data["heading"] + view.title.removeprefix(was), data
@@ -1305,7 +1384,7 @@ class DesktopSession:
         if tab in waiting and tab is not None:
             token = tab.data["token"]
             return self.approve(tab.id, token) if read.kind is RequestKind.APPROVE else self.reject(tab.id, token)
-        return {**_reply("Check this preview first, then say yes or no."), "open": self.show(waiting[-1].id)}
+        return {**_reply("Check this plan first, then say yes or no."), "open": self.show(waiting[-1].id)}
 
     def _waiting(self, view_id: str, token: str) -> View:
         view = self._view(view_id)
@@ -1319,6 +1398,8 @@ class DesktopSession:
         """Run exactly the plan with this token. If the disk no longer matches it, nothing runs and the tab shows the
         new plan, which needs its own yes."""
         view = self._waiting(view_id, token)
+        if view.data.get("same") and view.before is None:
+            self._one_stays(view, view.plan.spec.without)
         pending, view.pending = view.pending, None  # one yes, one run
         self._risky = None
         try:
@@ -1350,18 +1431,34 @@ class DesktopSession:
                                                *(i.item for i in view.plan.preview.issues if i.item))}
         if {os.path.normcase(p) for p in paths} - known:
             raise DesktopError("Those files are not part of this plan.")
+        if view.data.get("same"):
+            self._one_stays(view, paths)
         self._risky = None
-        said = {key: view.data.get(key) for key in ("read_as", "default_note", "programs", "with_programs", "left_in", "using")}
         self._preview_reply(self.coordinator.leave_out(view.plan, list(paths)), view=view)
-        view.data |= {key: value for key, value in said.items() if value is not None}
+        return self.show(view.id)
+
+    def send_to(self, view_id: str, token: str, folder: str) -> dict[str, Any]:
+        """The same plan into another folder, in the same place. It waits for its own yes."""
+        view = self._view(view_id)
+        if view.kind != "preview" or view.plan is None or view.data.get("token") != token or view.plan.spec.task_type not in (TaskType.MOVE, TaskType.COPY):
+            raise DesktopError("This plan is no longer current. Give the instruction again.")
+        path, reason = self.coordinator.check_folder(folder)
+        if path is None:
+            raise DesktopError(reason or "Syami can’t use that folder.")
+        spec = replace(view.plan.spec, destination=path)
+        self._preview_reply(self.coordinator.leave_out(replace(view.plan, spec=spec), spec.without), view=view)
         return self.show(view.id)
 
     def reject(self, view_id: str, token: str) -> dict[str, Any]:
-        self._waiting(view_id, token)
-        self.close_view(view_id)
+        view = self._waiting(view_id, token)
+        if view.before is not None:  # the undo is not wanted: the change is shown as it was
+            view.kind, view.title, view.data, view.about = "report", view.before["title"], view.before["data"], view.before["about"]
+            view.pending = view.plan = view.before = None
+        else:
+            self.close_view(view_id)
         if self.coordinator.pending_confirmation() == "task":
             self._handle(Request(RequestKind.REJECT, Source.COMMAND, "no"))
-        return {**_reply("Okay. Nothing changed."), "closed": view_id}
+        return {**_reply("Okay. Nothing changed."), **({"open": self.show(view_id)} if view.kind == "report" else {"closed": view_id})}
 
     def undo(self, task: int, finish: bool = False) -> dict[str, Any]:
         """An undo is a change like any other: a preview first."""
@@ -1616,6 +1713,15 @@ def _unchanged(file: dict[str, Any], size: int) -> bool:
     except OSError:
         return False
     return now.st_size == size and abs(now.st_mtime - file["modified"]) < 0.01
+
+
+def _plain_title(title: str) -> str:
+    """A change's title without how it went."""
+    return re.sub(r"^(?:Done|Partly done|Undo|Undone|Partly undone|Interrupted|Needs your choice): ", "", title)
+
+
+def _within(path: str, folder: str) -> bool:
+    return os.path.normcase(path).startswith(os.path.normcase(folder.rstrip("\\/")) + os.sep)
 
 
 def _reply(text: str, error: bool = False) -> dict[str, Any]:

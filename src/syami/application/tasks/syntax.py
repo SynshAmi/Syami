@@ -202,7 +202,7 @@ def names_a_kind(phrase: str) -> bool:
     if _says_one(words):
         return False  # which one is asked
     words = [w for w in words if w not in ("the", "my", "our", "and", "files", "documents")]
-    return bool(words) and all(type_family(w) is not None for w in words)
+    return bool(words) and all(type_family(w) is not None or re.fullmatch(r"\.[a-z][a-z0-9]{0,9}", w) for w in words)
 
 
 _FILES_SAID = frozenset("file files document documents doc docs item items stuff things all everything".split())
@@ -227,6 +227,13 @@ def describes_several(phrase: str) -> bool:
         return False
     last = words[-1]
     return last in ("stuff", "things") or len(last) > 3 and last.endswith("s") and not last.endswith(("ss", "us", "is")) and last not in _NOT_PLURAL
+
+
+def one_step(text: str) -> str | None:
+    """"find the notes on raft and move them to X" as one change, "move the notes on raft to X"; None for anything else."""
+    body = _LEAD_IN.sub("", _TAIL.sub("", _POLITE.sub("", _spaced(text)).strip().rstrip(".!? ")))
+    match = _FIND_THEN.match(body)
+    return None if match is None else f"{match.group('verb').lower()} {match.group('items').strip()}{match.group('rest')}"
 
 
 def _points_or_sets(phrase: str) -> bool:
@@ -922,6 +929,33 @@ _AFFIX_WITH = re.compile(rf"^(?P<kind>prefix|suffix)\s+(?P<items>.+?)\s+with\s+(
 _REPLACE = re.compile(rf"^replace\s+(?P<old>{_TEXT})\s+with\s+(?P<new>{_TEXT})\s+in\s+(?P<items>.+)$", re.I)
 _NUMBER = re.compile(rf"^number\s+(?P<items>.+?)(?:\s+as\s+(?P<text>{_TEXT}|.+))?$", re.I)
 _DATE = re.compile(r"^(?:add\s+(?:the\s+)?(?:modified\s+)?dates?\s+to|date[- ]?stamp)\s+(?P<items>.+)$", re.I)
+
+
+_RENAME_WITH = re.compile(rf"^rename\s+(?P<items>.+?)\s+(?:with|by\s+adding|using)\s+(?:an?\s+|the\s+)?(?P<kind>prefix|suffix)\s+(?P<text>{_TEXT})$", re.I)
+
+
+_ADD_AT = re.compile(rf"^(?:add|put)\s+(?P<text>{_TEXT})\s+(?:(?P<front>before|in\s+front\s+of|(?:at|to)\s+the\s+(?:start|beginning|front)\s+of)|"
+                     rf"after|(?:at|to)\s+the\s+end\s+of)\s+(?:the\s+names?\s+of\s+)?(?P<items>.+)$", re.I)
+
+
+def renames_a_set(text: str) -> tuple[str, str, str] | None:
+    """"add prefix old- to all java files": (the files' words, what stands before them, what stands after), when they are said
+    by kind or with "all". None for files pointed at ("these", "3-5") or named."""
+    body = task_body(text)
+    for pattern in (_AFFIX, _AFFIX_WITH, _REPLACE, _DATE, _RENAME_WITH, _ADD_AT, _NUMBER):
+        if (match := pattern.match(body)) is None:
+            continue
+        items = match.group("items").strip()
+        every = re.match(r"^(?:all|every|each)\s+(?:of\s+)?(?:(?:the|my|our)\s+)?", items, re.I)
+        what = re.sub(r"(?<=\S)\s+file$", " files", items[every.end():], flags=re.I) if every else items  # "every java file"
+        if _RESULT_WORDS.search(what) or re.fullmatch(r"(?:files?|items?|documents?)?", what, re.I) or not (every and pattern is not _ADD_AT) and not names_a_kind(what):
+            return None
+        if pattern is _RENAME_WITH:
+            return what, f"add {match.group('kind')} {match.group('text')} to ", ""
+        if pattern is _ADD_AT:  # "add old- before all java files"
+            return what, f"add {'prefix' if match.group('front') else 'suffix'} {match.group('text')} to ", ""
+        return what, body[:match.start("items")], body[match.end("items"):]
+    return None
 
 
 def is_sort_form(text: str) -> bool:

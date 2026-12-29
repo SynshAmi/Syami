@@ -129,6 +129,8 @@ class TaskPreviewOutcome:
     in_programs: int = 0  # files that fit the words but lie inside a program's folder, and were left out
     with_programs: str = ""  # the same request with them
     left_in_programs: tuple[tuple[str, str], ...] = ()  # those files: (path, the program's folder)
+    every: bool = False  # the words described a set ("all PDFs"), however many files it has now
+    about: str = ""  # that set's type is a subject too ("java"): other files may be about it (`also_about`)
 
     @property
     def preview(self):
@@ -853,6 +855,7 @@ class SessionCoordinator:
         """Execute one request. Interactive work comes first: the background lane yields meanwhile."""
         context = self._lane.interactive() if self._lane is not None else nullcontext()
         with context:
+            request = self._about_a_named_file(request) or request
             self.events.publish(self._activity(request))
             with self._lock:  # M6: whether this turn began with something waiting (no tease then)
                 self._turn_had_pending = self._confirm is not None or self._task_question is not None
@@ -873,6 +876,29 @@ class SessionCoordinator:
             self._record_turn(request.text, outcome)
             self.events.publish(Activity.IDLE)
             return outcome
+
+    _BY_NAME = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:the\s+)?(?P<details>details?|info(?:rmation)?)\s+(?:of|for|about|on)\s+(?P<a>.+?)[\s?.!]*$"
+                          r"|^(?:show|reveal|open|locate)\s+(?P<explorer>.+?)\s+in\s+(?:the\s+)?(?:file\s+)?explorer[\s?.!]*$"
+                          r"|^(?:please\s+)?(?:open|launch)\s+(?:up\s+)?(?P<open>.+?)[\s?!]*$", re.I)
+
+    def _about_a_named_file(self, request: Request) -> Request | None:
+        """"open resume.md", "details of my resume": the one file of that name in the workspace, as if it had been picked from a
+        list. None when no file, or more than one, is called that: then the words are searched for."""
+        if request.kind is not RequestKind.SEARCH or request.everywhere or self._only is not None \
+                or (match := self._BY_NAME.match(request.text.strip())) is None:
+            return None
+        name = (match.group("a") or match.group("explorer") or match.group("open")).strip("\"'“”‘’ ")
+        names = {name.casefold(), re.sub(r"^(?:my|the)\s+(?:file\s+)?", "", name, flags=re.I).casefold()}
+        scope = self._scope(False)
+        if scope is None:
+            return None
+        ids = [c.document_id for c in self._candidates(scope, None)
+               if names & {os.path.basename(c.path).casefold(), os.path.splitext(os.path.basename(c.path))[0].casefold()}]
+        made = self.fixed_set(name, ids) if len(ids) == 1 else None
+        if not isinstance(made, ResultSet):
+            return None
+        action = "details" if match.group("details") else "explorer" if match.group("explorer") else "open"
+        return Request(RequestKind.REFERENCE_ACTION, Source.FAST_PATH, request.text, args=(action, f"{made.handle}.1"))
 
     def _record_turn(self, text: str, outcome: Outcome) -> None:
         summary = type(outcome).__name__
@@ -2232,7 +2258,28 @@ class SessionCoordinator:
         """`text` with "this workspace" and the like written out (tasks/everyday.py)."""
         from syami.application.tasks.everyday import plain
 
-        return plain(text, self._places(), among)
+        return self._written_with_a_dot(plain(text, self._places(), among))
+
+    def _written_with_a_dot(self, text: str) -> str:
+        """"All log files" as "all .log files", when files here end in .log and the word is no type Syami knows already: any
+        ending can be said in plain words, and it is that type, not a subject."""
+        from syami.application.search.planning.vocabulary import type_family
+        from syami.infrastructure.database.db import get_connection
+
+        said = [m for m in re.finditer(r"(?<![\w.:\"'-])(?P<ending>[a-z][a-z0-9]{1,9})(?=\s+files?\b)", text, re.I) if type_family(m["ending"]) is None]
+        scope = self._scope(False) if said else None
+        if scope is None:
+            return text
+        connection = get_connection(self.db_path)
+        try:
+            predicate = ws.workspace_predicate(connection, scope)
+            for match in reversed(said):
+                if connection.execute("SELECT 1 FROM documents WHERE deleted_at IS NULL AND extension = ? "
+                                      f"AND ({predicate.sql}) LIMIT 1", ("." + match["ending"].lower(), *predicate.params)).fetchone():
+                    text = f"{text[:match.start()]}.{text[match.start():]}"
+        finally:
+            connection.close()
+        return text
 
     _PRONOUN = re.compile(r"^(?P<verb>(?:please\s+)?(?:move|copy|rename|delete|remove|recycle|trash))\s+"
                           r"(?P<it>it|this\s+file|that\s+file|this\s+one|that\s+one|"
@@ -2426,6 +2473,10 @@ class SessionCoordinator:
             with self._lock:
                 self._task_question, self._pending = replace(made, text=text), None
             return TaskQuestionOutcome(self._task_question)
+        from syami.application.tasks.syntax import renames_a_set
+
+        if made is None and (kind := renames_a_set(text)) is not None and (renamed := self._rename_set(*kind)) is not None:
+            return renamed
         if made is not None:
             text = made
         else:
@@ -2462,6 +2513,25 @@ class SessionCoordinator:
                 return asked
             return Message("task_help", {"message": parsed.message})
         return self._task_preview(parsed, text)
+
+    def _rename_set(self, what: str, before: str, after: str) -> Outcome | None:
+        """"Add prefix old- to all java files": every such file from a complete list, as a move or a deletion of them gets it.
+        None when the words are no file details."""
+        from syami.application.tasks.syntax import ParsedTask, parse_task
+
+        listed = self._list(what, for_change=True)
+        if not isinstance(listed, SearchOutcome):
+            return None if isinstance(listed, Message) and listed.code == "list_not_complete" else listed
+        made = listed.result_set
+        if made.response.clarification is not None:
+            return listed
+        inside, left_in = self._outside_programs(list(range(1, len(made.items) + 1)), lambda n: made.items[n - 1].document.path, None)
+        if not inside:
+            return Message("task_help", {"message": f'No files match "{what}" in your workspace, so there is nothing to rename.'})
+        these = "these" if len(inside) == len(made.items) else f"{', '.join(map(str, inside))} from {made.handle}"
+        parsed = parse_task(f"{before}{these}{after}", self._places())
+        outcome = self._task_preview(parsed, f"{before}{what}{after}") if isinstance(parsed, ParsedTask) else None
+        return replace(outcome, every=True, in_programs=len(left_in), left_in_programs=left_in) if isinstance(outcome, TaskPreviewOutcome) else outcome
 
     def _files_first(self, text: str, error) -> Outcome | None:
         """Before Syami asks about a place that isn't there: whether there are files for it at all (2026-12-29). What
@@ -2500,7 +2570,8 @@ class SessionCoordinator:
             shown = parse_task(text, self._places())
             if isinstance(shown, ParsedTask) and shown.reference is not None \
                     and not isinstance(self._resolve_items_phrase(shown.reference), Message):
-                return self._task_preview(shown, text)
+                outcome = self._task_preview(shown, text)
+                return replace(outcome, every=not scoped.one, about=self._subject_too(scoped)) if isinstance(outcome, TaskPreviewOutcome) else outcome
         stays = self._stays(scoped.but)
         if isinstance(stays, Message):
             return stays
@@ -2571,7 +2642,7 @@ class SessionCoordinator:
                     _key(os.path.dirname(result_set.items[n - 1].document.path)) not in {_key(root) for root in roots} for n in inside):
                 left += "; files in subfolders come too, without their folders"
             outcome = replace(outcome, in_programs=in_programs, with_programs=f"{text.rstrip(' .!')} {INCLUDING}" if in_programs else "",
-                              left_in_programs=left_in)
+                              left_in_programs=left_in, every=not scoped.one, about=self._subject_too(scoped))
             return replace(outcome, read_as=f"{verb} {count} file{'s' if count != 1 else ''}: every match for "
                                             f"{scoped.criteria or 'everything'} (complete list {result_set.handle}{left})")
         return outcome
@@ -2589,13 +2660,37 @@ class SessionCoordinator:
     def _about_it_instead(self, scoped) -> SearchOutcome | None:
         """"move all java files to X" with no .java file here: a search for the same words finds the notes and books
         about Java, so these are offered to tick (2026-12-29)."""
+        about = self._subject_too(scoped)
+        found = self._subject_task(replace(scoped, criteria=about)) if about else None
+        return None if found is None else replace(found, exact="", none_of=re.sub(r"^(?:all|every)\s+(?:of\s+)?(?:(?:the|my)\s+)?", "", scoped.words, flags=re.I))
+
+    @staticmethod
+    def _subject_too(scoped) -> str:
+        """"java files": .java is a type and Java a subject. The subject, or "" when the words are only a type."""
         from syami.application.search.planning.vocabulary import SUBJECT_TOO
 
         words = [w for w in re.findall(r"[^\s,]+", scoped.criteria.lower()) if w not in ("files", "file", "documents", "the", "my", "and")]
-        if not words or not set(words) <= SUBJECT_TOO:
-            return None
-        found = self._subject_task(replace(scoped, criteria=" ".join(words)))
-        return None if found is None else replace(found, exact="", none_of=re.sub(r"^(?:all|every)\s+(?:of\s+)?(?:(?:the|my)\s+)?", "", scoped.words, flags=re.I))
+        return " ".join(words) if words and set(words) <= SUBJECT_TOO and scoped.folder is None and not scoped.but else ""
+
+    def also_about(self, subject: str) -> list[str]:
+        """The paths of the files a search finds about `subject`: to offer beside a set, never part of it by themselves."""
+        found = self._run_search(subject, {}, False, None)
+        if not isinstance(found, SearchOutcome):
+            return []
+        self.release(found.result_set)  # nobody saw it: "these" never means it
+        made = found.result_set
+        return [r.document.path for r in made.items[:match_count(made.response)] if r.document is not None]
+
+    def recycle_plan(self, made: ResultSet, without: Sequence[str]) -> Outcome:
+        """The plan to move these files to the Recycle Bin except `without`: identical files, of which one of each stays."""
+        from syami.domain.tasks import ItemRef, Selection, TaskSpec, TaskType
+
+        items = tuple(ItemRef(r.document.path) for r in made.items if r.document is not None)
+        preview = self.tasks.preview(TaskSpec(TaskType.RECYCLE, Selection(items, "handle", made.handle, "complete"), without=tuple(without)))
+        with self._lock:
+            self._task_question = None
+            self._confirm = ("task", preview) if preview.preview.approvable else None
+        return TaskPreviewOutcome(preview)
 
     def _subject_task(self, scoped) -> SearchOutcome | None:
         """"move all java related files to X": what belongs to a subject is a guess, so the search's matches are shown to
@@ -2604,6 +2699,8 @@ class SessionCoordinator:
                          r"^(?:files?|documents?|stuff|things|everything|anything)\s+(?:about|on|related\s+to|regarding)\s+", "", scoped.criteria.strip(), flags=re.I)
         if scoped.folder is not None or scoped.but:
             return None  # with a folder or an exception, the details of the search would say something else than the words
+        if subject:
+            self._rescan_scope(self._scope(False))  # as before a complete list: a file that has left is never offered for a change
         found = self._run_search(subject, {}, False, None) if subject else None
         if not isinstance(found, SearchOutcome) or match_count(found.result_set.response) < (2 if scoped.described else 1):
             if isinstance(found, SearchOutcome):
@@ -3371,9 +3468,13 @@ class SessionCoordinator:
         from syami.application.session.router import refers_back
         from syami.application.tasks.syntax import ParsedTask, ScopedTask, parse_scoped, parse_task, task_body
 
+        from syami.application.tasks.syntax import renames_a_set
+
         text = self.plain(text)
         if self._PRONOUN.match(task_body(text)):
             return True
+        if renames_a_set(text) is not None:
+            return False
         places = self._places()
         if parse_scoped(text, places) is not None or places.roots and isinstance(parse_scoped(f'{task_body(text)} to "{places.roots[0]}"', places), ScopedTask):
             return False  # it says which files, or what is wrong with it does not depend on them

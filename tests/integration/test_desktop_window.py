@@ -94,8 +94,8 @@ def test_from_a_search_to_an_approved_move(app):
     app.until("tab().kind === 'preview' && !S.busy")
     assert app.js("S.attached.length") == 0  # an attachment is used once
     assert not (root / "Research").exists()
-    assert app.js("[...document.querySelectorAll('.op .to')].map(e => e.textContent)") == [
-        str(root / "Research"), *(str(root / "Research" / f"kalman_{i}.md") for i in range(3))]
+    assert app.js("document.querySelector('.goal').textContent") == f"New folder: {root / 'Research'}"
+    assert app.js("[...document.querySelectorAll('.ticks li.on')].map(e => e.textContent)") == [f"kalman_{i}.md" for i in range(3)]
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
     assert sorted(p.name for p in (root / "Research").iterdir()) == [f"kalman_{i}.md" for i in range(3)]
@@ -224,6 +224,7 @@ def test_the_clear_button_starts_a_new_conversation(app):
     app.js("openList('group', {key: 'markdown'})")
     app.until("tab().kind === 'list'")
     app.js("choose(tab(), 0, 'one')")
+    app.js("choose(tab(), 1, 'toggle')")
     app.js("send('move these to " + json.dumps(str(root / "Research"))[1:-1].replace("\\", "\\\\") + "')")
     app.until("tab().kind === 'preview' && !S.busy")
     app.js("document.getElementById('fresh').click()")
@@ -667,7 +668,7 @@ def tabs(app):
 
 
 @pytest.mark.parametrize("on,choice,left,then", [
-    (1, "Close tab", (0, 2, 3, 4), 2), (2, "Close tab", (0, 1, 3, 4), 3), (0, "Close tab", (1, 2, 3, 4), 2), (1, "Close other tabs", (1,), 1),
+    (1, "Close tab", (0, 2, 3, 4), 2), (2, "Close tab", (0, 1, 3, 4), 4), (0, "Close tab", (1, 2, 3, 4), 2), (1, "Close other tabs", (1,), 1),
     (3, "Close tabs to the left", (3, 4), 3), (1, "Close tabs to the right", (0, 1), 1), (2, "Close all tabs", (), None)])
 def test_the_menu_of_a_tab_closes_what_it_says(tabs, on, choice, left, then):
     names = tabs.names
@@ -714,7 +715,7 @@ def test_a_waiting_preview_may_be_closed_but_not_a_change_that_is_running(tabs, 
     going.set()
     tabs.until("tab().kind === 'report' && !S.busy && !tab().working")
     assert (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
-    tabs.js("undo(tab().task)")
+    tabs.js("undo(tab().task, false, S.on)")
     tabs.until("tab().kind === 'preview' && !S.busy")
     assert tabs.menu(preview, "Close all tabs") == ([], "den")  # the undo was only a preview
     assert "Nothing was changed" in tabs.js("$('toast').textContent") and (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
@@ -734,12 +735,12 @@ def test_nothing_says_working_once_a_change_its_undo_or_a_failure_is_over(app, m
     app.until("tab().kind === 'report' && " + quiet)
     done = app.js("S.on")
     assert app.js("tab().title").startswith("Done: ")
-    app.js("[...document.querySelectorAll('.vw button')].find(b => b.textContent === 'Undo…').click()")
-    app.until("tab().kind === 'preview' && S.on !== '%s' && %s" % (done, quiet))
+    app.js("[...document.querySelectorAll('.vw button')].find(b => b.textContent === 'Undo').click()")
+    app.until("tab().kind === 'preview' && S.on === '%s' && %s" % (done, quiet))
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && " + quiet)
-    app.js(f"go('{done}')")  # the first change's own tab knows it was undone
-    assert app.js("tab().title").startswith("Undone: ") and "Undo…" not in app.js("$('view').textContent")
+    assert app.js("S.on") == done and app.js("tab().title").startswith("Undone: ")
+    assert not app.js("[...document.querySelectorAll('.vw button, #log button')].some(b => b.textContent === 'Undo')")
     app.js("local('history', 'History')")
     app.until("S.history && S.history.length === 2")
     assert "Undone" in app.js("$('view').textContent")
@@ -845,10 +846,11 @@ def test_no_goes_back_to_the_list_the_change_was_asked_for_in(app):
     app.until("isList(tab())")
     here = app.js("S.on")
     app.js("t = tab(); t.sel = new Set([t.rows[0].id]); draw(); send('move this to a folder called New')")
-    app.until("tab().kind === 'preview' && !S.busy")
+    app.until("document.querySelector('#log .cd .go') && !S.busy")
+    assert app.js("S.on") == here  # one file: it is answered in the chat
     app.js("send('no')")
     app.until("!S.busy && !S.tabs.some(t => t.kind === 'preview')")
-    assert app.js("S.on") == here
+    assert app.js("S.on") == here and "Okay" in app.js("S.log.at(-1).text")
 
 
 def test_a_folder_clicked_open_keeps_the_keyboard(app):

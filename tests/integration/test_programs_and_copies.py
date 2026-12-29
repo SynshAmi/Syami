@@ -66,33 +66,39 @@ def test_identical_files_are_shown_together_with_one_to_keep(desktop, program): 
     assert any(len(g["files"]) == 4 for g in everything["open"]["same"])
 
 
+def keeping(desktop, view, names):  # noqa: F811
+    """The plan of "find duplicates" with the ticks moved: in the set of third.txt only the files called `names` stay."""
+    group = next(g for g in view["same"] if any(f["name"] == "third.txt" for f in g["files"]))
+    others = [f["path"] for g in view["same"] if g is not group for f in g["files"][:1]]
+    return desktop.leave_out(view["id"], view["token"], others + [f["path"] for f in group["files"] if f["name"] in names])
+
+
 def test_the_file_the_user_keeps_is_the_one_that_stays(desktop, program):  # noqa: F811
     view = desktop.ask("find duplicates")["open"]
-    group = next(g for g in view["same"] if any(f["name"] == "third.txt" for f in g["files"]))
-    going = [f["id"] for f in group["files"] if f["name"] != "third.txt"]
-    plan = desktop.recycle_copies(view["id"], going)
-    assert sources(plan) == ["photo list copy.txt", "photo list.txt"] and plan["open"]["task"] == "recycle"
+    assert view["group"] and view["task"] == "recycle" and len(view["without"]) == len(view["same"])  # one of each stays
+    plan = keeping(desktop, view, ["third.txt"])
+    assert {"photo list copy.txt", "photo list.txt"} <= set(sources({"open": plan})) and "third.txt" not in sources({"open": plan})
+    done = desktop.approve(plan["id"], plan["token"])["open"]
+    assert done["id"] == view["id"] and done["same"] == view["same"] and (program.root / "c" / "third.txt").exists()  # both copies are still shown
 
 
 def test_all_of_a_group_can_never_go(desktop, program):  # noqa: F811
     view = desktop.ask("find duplicates")["open"]
     group = next(g for g in view["same"] if any(f["name"] == "third.txt" for f in g["files"]))
-    everyone = [f["id"] for f in group["files"]]
     with pytest.raises(DesktopError, match="keep at least one"):
-        desktop.recycle_copies(view["id"], everyone)
-    os.remove(group["files"][0]["path"])  # the one marked to stay is gone by now
+        keeping(desktop, view, [])
+    os.remove(group["files"][0]["path"])  # the one to stay is gone by now
     with pytest.raises(DesktopError, match="keep at least one"):
-        desktop.recycle_copies(view["id"], everyone[1:])
-    with pytest.raises(DesktopError, match="no longer in this list"):
-        desktop.recycle_copies(view["id"], [999999])
+        desktop.approve(view["id"], view["token"])
+    assert all(os.path.exists(f["path"]) for f in group["files"][1:])
 
 
 def test_a_copy_that_changed_since_is_not_deleted(desktop, program):  # noqa: F811
     view = desktop.ask("find duplicates")["open"]
-    group = next(g for g in view["same"] if any(f["name"] == "third.txt" for f in g["files"]))
     (program.root / "c" / "third.txt").write_text("now something else entirely")
     with pytest.raises(DesktopError, match="changed or went away|keep at least one"):
-        desktop.recycle_copies(view["id"], [f["id"] for f in group["files"] if f["name"] == "third.txt"])
+        desktop.approve(view["id"], view["token"])
+    assert (program.root / "c" / "third.txt").exists()
 
 
 def test_the_installed_app_is_protected(monkeypatch, tmp_path):

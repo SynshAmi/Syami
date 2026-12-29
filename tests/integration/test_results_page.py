@@ -87,7 +87,7 @@ def test_files_are_left_out_of_a_plan_and_put_back(desktop, mixed):  # noqa: F81
 def test_a_plan_with_everything_left_out_cannot_be_approved(desktop, mixed):  # noqa: F811
     open_ = desktop.ask(f'move all md files to "{mixed.root / "Archive"}"')["open"]
     none = desktop.leave_out(open_["id"], open_["token"], [o["from"] for o in open_["operations"] if o["from"]])
-    assert not none["approvable"] and any("Everything is left out" in b["text"] for b in none["blocking"])
+    assert not none["approvable"] and none["none"]
     back = desktop.leave_out(none["id"], none["token"], [])
     assert back["approvable"] and len(back["operations"]) == len(open_["operations"])
 

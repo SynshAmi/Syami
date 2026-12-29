@@ -56,11 +56,12 @@ def test_a_big_plan_is_gathered_by_folder_and_one_is_left_out(app):
     app.env.index()
     app.js(f"send({json.dumps(f'sort {chr(34)}{root / chr(68)}own{chr(34)} by extension')})")
     app.until("tab().kind === 'preview' && !S.busy")
-    assert app.js("[...document.querySelectorAll('.gh')].map(e => e.textContent)") == ["Down\\MDnew folder9 filesLeave out", "Down\\TXTnew folder9 filesLeave out"]
-    app.js("document.querySelector('.gh button').click()")
-    assert app.js("document.querySelectorAll('.grp li').length") == 9
-    app.js("document.querySelector('.gh .lk').click()")
-    app.until("(tab().without || []).length === 9 && document.querySelectorAll('.gh').length === 1")
+    assert app.js("[...document.querySelectorAll('.th')].map(e => e.textContent)") == ["Down\\MDnew folder, 9 files", "Down\\TXTnew folder, 9 files"]
+    app.js("document.querySelector('.th button').click()")
+    assert app.js("document.querySelectorAll('.ticks li').length") == 9
+    app.js("document.querySelector('.th input').click()")
+    assert app.js("document.querySelector('.acts .go').disabled") and app.js("document.querySelector('.acts .go').textContent") == "Sort 9 files"
+    app.until("(tab().without || []).length === 9 && !tab().out && document.querySelectorAll('.ticks li:not(.on)').length === 9")
     app.until("!document.querySelector('.acts .go').disabled")
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
@@ -69,8 +70,8 @@ def test_a_big_plan_is_gathered_by_folder_and_one_is_left_out(app):
 
 def test_the_strong_matches_of_a_subject_come_ticked(app):
     app.js("send('move all kalman related files to Archive')")
-    app.until("tab().then && !S.busy")
-    assert app.js("document.querySelectorAll('.tick.on').length") >= 1
+    app.until("tab().group && !S.busy")
+    assert app.js("document.querySelectorAll('.ticks li.on').length") >= 1
 
 
 def test_tabs_and_chats_belong_to_their_workspace(app):
@@ -115,7 +116,7 @@ def test_an_answer_goes_to_the_chat_it_was_asked_in(app):
     app.until("!S.going")
     app.js("document.querySelectorAll('.acts button')[1].click()")
     app.until("!S.busy && !S.tabs.some(t => t.kind === 'preview')")
-    assert app.js("S.log.length") == 3 and app.js("active().id") == first
+    assert app.js("S.log.length === 2 && S.log[1].text") == "Okay. Nothing changed." and app.js("active().id") == first
 
 
 def _choose_only(app, by, label):
@@ -170,7 +171,7 @@ def test_an_answer_stays_in_the_chat_until_its_list_is_opened(app):
     app.until("S.peek && !S.busy")
     assert app.js(STRIP) == before and app.js("S.on") == on, "the tab on screen stays"
     assert app.js("[...document.querySelectorAll('.few .nm')].map(e => e.textContent)") == ["b2.txt", "a.txt", "c.txt"]
-    assert app.js("document.querySelector('#log .ref small').textContent") == "Show all 4"
+    assert app.js("document.querySelector('#log .ref small').textContent") == "See all 4 in a tab"
     assert app.js("document.querySelector('#context b').textContent") == app.js("S.tabs.find(t => t.id === S.peek).title")
     app.js("document.querySelector('#log .ref').click()")
     assert app.js("tab().kind") == "list" and app.js(NAMES) == ["b2.txt", "a.txt", "c.txt", "b10.txt"] and len(app.js(STRIP)) == len(before) + 1
@@ -194,12 +195,12 @@ def test_these_after_an_answer_in_the_chat(app):
     app.js("tab().sel.add(tab().rows[0].id); draw()")  # files picked on screen are meant before the answer
     picked = app.js("tab().rows[0].name")
     assert app.js("document.querySelector('#context b').textContent") == picked
-    app.js("send('delete these')")
-    app.until("tab().kind === 'preview' && !S.busy")
-    assert app.js("tab().operations.map(o => o.from.split('\\\\').pop())") == [picked]
-    app.js("send('which files are above 2 kb')")  # a question while a preview waits, then its yes
-    app.until("!S.busy")
-    assert app.js("meant().kind") == "preview"
+    app.js("window.on = S.on; send('delete these')")
+    app.until("S.log.at(-1).card && !S.busy")
+    assert app.js("S.on === on && document.querySelector('#log .cd .step .nm').textContent") == picked  # one file: a card in the chat
+    app.js("send('yes')")
+    app.until("!S.busy && S.log.at(-1).text === 'Done.'")
+    assert app.js("[...document.querySelectorAll('#log .cd')].at(-1).textContent").endswith("Undo")
 
 
 def test_clearing_the_chat_forgets_the_lists_it_held(app):
@@ -240,33 +241,25 @@ def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
     app.until("active().counted && active().examples.length && document.querySelector('.egs .lk')", 30)
 
 
-def test_a_list_whose_plan_waits_is_changed_only_on_purpose(app):  # noqa: F811
+def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811
     env = app.env
     for i in range(3):
         env.write(f"Study/java notes {i}.txt", f"java threads collections part {i} " * 20)
     env.index()
-    app.js("""send('move java related files to Archive')""")
-    app.until("tab().then && !S.busy")
-    app.js("window.list = S.on")
-    app.js("[...document.querySelectorAll('#picked button')].at(-1).click()")
-    app.until("tab().kind === 'preview' && !S.busy")
-    app.js("window.plan = S.on; go(list)")
-    assert "is waiting for your yes" in app.js("$('picked').textContent")
-    ticked = app.js("tab().sel.size")
-    app.js("document.querySelector('.tr[data-at=\"0\"]').click()")
-    assert app.js("tab().sel.size") == ticked  # locked
-    app.js("[...document.querySelectorAll('#picked button')].find(b => b.textContent === 'Edit selection').click()")
-    app.js("document.querySelector('.tr[data-at=\"0\"]').click()")
-    assert app.js("tab().sel.size") == ticked - 1
-    app.js("[...document.querySelectorAll('#picked button')].find(b => b.textContent === 'Update the plan…').click()")
-    app.until("tab().kind === 'preview' && !S.busy")
-    assert app.js("S.on === plan && S.tabs.filter(t => t.kind === 'preview').length") == 1
-    assert app.js("tab().operations.filter(o => o.from).length") == ticked - 1
-    app.js("go(list)")
-    assert app.js("locked(tab())")
-    app.js("go(plan); [...document.querySelectorAll('.acts button')].at(-1).click()")
-    app.until("!S.tabs.some(t => t.kind === 'preview') && !S.busy")
-    assert app.js("S.on === list && !locked(tab())")  # after a no the list is open again
+    app.js("send('move java related files to Archive')")
+    app.until("tab().group && !S.busy")
+    app.js("window.plan = S.on; window.first = document.querySelector('.ticks li.on input').ariaLabel")
+    ticked = app.js("document.querySelectorAll('.ticks li.on').length")
+    app.js("document.querySelector('.ticks li.on input').click(); send('yes')")  # at once: before Syami worked the plan out anew
+    app.until("tab().kind === 'report' && !S.busy")
+    assert app.js("S.on === plan && tab().operations.filter(o => o.from).length") == ticked - 1
+    stayed = app.js("first").split(",")[0]
+    assert (env.root / "Study" / stayed).exists()
+    app.js("[...document.querySelectorAll('#view button')].find(b => b.textContent === 'Undo').click()")
+    app.until("tab().task === 'undo' && !S.busy")
+    app.js("[...document.querySelectorAll('.acts button')].at(-1).click()")  # no: the change is shown as it was
+    app.until("tab().kind === 'report' && !S.busy")
+    assert app.js("S.on === plan && tab().title").startswith("Done: ")
 
 
 def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
@@ -289,10 +282,9 @@ def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
     assert app.js("S.on === first && S.tabs.filter(t => t.kind === 'preview').length === 1")
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
-    app.js("[...document.querySelectorAll('#view button')].find(b => b.textContent === 'Undo…').click()")
+    app.js("[...document.querySelectorAll('#view button')].find(b => b.textContent === 'Undo').click()")
     app.until("tab().kind === 'preview' && tab().task === 'undo' && !S.busy")
-    groups = app.js("[...document.querySelectorAll('.gh button')].map(e => e.textContent)")
-    assert groups and all(g.strip() for g in groups) and any(g.startswith("java files") and g.endswith("to the Recycle Bin, folder removed") for g in groups), groups
+    assert app.js("S.on === first") and app.js("[...document.querySelectorAll('#view .op')].every(e => e.children[1].textContent.trim())")
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
     assert not (env.root / "java files").exists()

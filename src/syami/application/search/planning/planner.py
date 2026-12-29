@@ -835,8 +835,8 @@ class _Planning:
         prev = tokens[first - 1].lower if first and not self._clause_break_between(tokens[first - 1].end, start) else None
         nxt_token = tokens[last + 1] if last + 1 < len(tokens) else None
         nxt = nxt_token.lower if nxt_token and not self._clause_break_between(end, nxt_token.start) else None
-        if self._inside_topic_phrase(first):
-            return "topic"
+        if self._inside_topic_phrase(first) or nxt == "of" and tokens[last].lower in ("picture", "pictures"):
+            return "topic"  # "pictures of the eiffel tower"
         if prev is not None and any(s.role == "sort" and s.end == tokens[first - 1].end for s in self.taken):
             return "file"  # "the smallest images"
         if has_noun or (nxt_token is not None and nxt is not None and not self.free(nxt_token.start, nxt_token.end)):

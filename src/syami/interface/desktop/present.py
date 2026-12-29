@@ -84,8 +84,9 @@ def rows(result_set: ResultSet, roots: tuple[str, ...], left_out: Iterable[int] 
     return [item for item in made if item is not None]
 
 
-def found(made: ResultSet, count: int) -> str:
-    """A search's answer in one line: where it looked, how many, and the one file at the top when that was asked."""
+def found(made: ResultSet, count: int, weaker: int = 0) -> str:
+    """A search's answer in one line: where it looked, how many, and the one file at the top when that was asked.
+    `weaker`: how many files after the matches might be meant as well."""
     from syami.application.session.titles import kind_words
     from syami.domain.query_plan import Field
 
@@ -110,7 +111,10 @@ def found(made: ResultSet, count: int) -> str:
                 f"The {said} is {safe_text(best.filename)}, {fact}."
         return f"{where}{lead}{count:,} files, {said} first. The {said} is {safe_text(best.filename)}, {fact}."
     noun = ("file" if count == 1 else "files") if made.kind == "complete" else "match" if count == 1 else "matches"
-    return f"{where}{count:,} {noun}."
+    others = " Weaker matches are in its tab, in case you mean another file." if weaker else ""
+    if count == 1 and noun == "match":
+        return f"{where}The best match is {safe_text(best.filename)}.{others}"
+    return f"{where}{count:,} {noun}.{others}"
 
 
 def nothing(made: ResultSet) -> str:
@@ -308,7 +312,8 @@ def preview(outcome: Any) -> dict[str, Any]:
         "operations": [{**_operation(op.kind, op.source, op.destination), **({"folder": True} if op.is_dir and op.source else {})} for op in plan.operations],
         "size": human_size(plan.total_bytes), "picked": kind == "ranked",
         "warnings": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.warnings],
-        "blocking": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.blocking],
+        "blocking": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.blocking if i.code != "all_left_out"],
+        "none": [i.code for i in made.blocking] == ["all_left_out"],  # nothing is ticked: not a fault
         "stuck": list(dict.fromkeys(i.item for i in made.blocking if i.item)) if all(i.item for i in made.blocking) else [],
         "without": list(outcome.pending.spec.without),
         "undo_note": safe_text(made.undo_note)}

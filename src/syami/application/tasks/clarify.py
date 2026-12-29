@@ -86,6 +86,7 @@ class Slot:
     name: str
     prompt: str
     options: tuple[tuple[str, str, tuple[str, ...]], ...] = ()  # (value, label, accepted words); empty = free text
+    makes: bool = False  # the only answer is to make the missing folder: where the plan itself shows it, nothing is asked
 
 
 @dataclass(frozen=True)
@@ -246,7 +247,7 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
             return None
         return TaskQuestion(text, template, (Slot("place", f'There\'s no folder called "{name}" in your workspace. Make '
                                                           "a new one?", ((f'a new folder called "{name}"',
-                                                                          f"make a new folder called {name}", _MAKE_IT),)),))
+                                                                          f"make a new folder called {name}", _MAKE_IT),), makes=True),))
     options = []
     for path in error.candidates[:6]:
         root = next((r for r in roots if os.path.normcase(path).startswith(os.path.normcase(r.rstrip("\\/")) + os.sep)), "")

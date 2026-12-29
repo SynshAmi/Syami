@@ -113,7 +113,7 @@ const guard = job => Promise.resolve(job).catch(error => { toast(error.message);
 // ---------- state
 const DEN = { id: "den", kind: "den", title: "Syami" };  // the app's home: nothing of a workspace is shown there
 const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
-  opened: null, sides: new Map(), going: null, moves: 0, busy: 0, working: "", draft: null, small: false };
+  opened: null, trail: [], sides: new Map(), going: null, moves: 0, busy: 0, working: "", draft: null, small: false };
 const tab = () => S.tabs.find(t => t.id === S.on) || DEN;
 /* Every tab but Settings, History and the like belongs to a workspace (`space`), its overview first among them. The workspace
    of the tab on screen is the open one, and the chat is that workspace's own. */
@@ -133,7 +133,9 @@ function homeOf(space) {
 }
 const base = () => here() ? homeOf(here()) : "den";
 const isList = t => Array.isArray(t.rows) && !(t.questions && t.questions.length);
-const strip = () => S.tabs.filter(t => !t.quiet);  // the list of an answer in the chat is no tab until it is opened
+const strip = () => S.tabs.filter(t => !t.quiet);  // what the chat shows itself is no tab until it is opened
+/* Where a closed tab leaves the user: the tab used last, of the same workspace if there is one; else that workspace's own. */
+const lastUsed = () => { const back = S.trail.map(id => strip().find(t => t.id === id)).filter(Boolean).reverse(); return (back.find(own) || back[0] || S.tabs.find(t => t.id === base()) || DEN).id; };
 const lists = () => S.tabs.filter(t => own(t) && isList(t) && (!t.quiet || t.id === S.peek));
 /* What the next message is about: the files of the last answer, until files are picked or another tab is opened. */
 function meant() {
@@ -211,8 +213,7 @@ function put(view, after) {
   const made = { sel: new Set(), filter: "", weak: false, top: 0, ...(old || {}), ...view };
   if (old && old.token !== view.token) made.top = 0;
   if (made.rows) { const ids = new Set(made.rows.map(r => r.id)); made.sel = new Set([...made.sel].filter(id => ids.has(id))); }
-  made.then = view.then;
-  if (view.then && !(old && old.then && old.then.text === view.then.text)) made.sel = new Set(view.then.ticked);  // the strong matches
+  if (plans(made)) remember(made);
   if (old) S.tabs[S.tabs.indexOf(old)] = made;
   else if (after && S.tabs.some(t => t.id === after)) S.tabs[S.tabs.findIndex(t => t.id === after)] = made;
   else add(made);
@@ -242,17 +243,16 @@ async function refresh(t) {
 }
 const close = id => closeTabs([id]);
 /* Closes these tabs. A tab whose change is running stays until it is done. Of the tabs left, `then` is shown when the one on
-   screen is gone, or else its neighbour, of the same workspace if there is one; with none left, Syami's home. */
+   screen is gone, or else the one used last; with none left, the workspace's own. */
 function closeTabs(ids, then) {
-  const old = S.tabs, gone = old.filter(t => ids.includes(t.id) && !t.working), at = old.findIndex(t => t.id === S.on);
+  const old = S.tabs, gone = old.filter(t => ids.includes(t.id) && !t.working);
   if (old.some(t => ids.includes(t.id) && t.working)) toast("Syami is still making this change. Its tab can be closed when it is done.");
   if (!gone.length) return;
   S.tabs = old.filter(t => !gone.includes(t));
   for (const t of gone) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
-  const left = [...old.slice(at), ...old.slice(0, Math.max(0, at)).reverse()].filter(t => S.tabs.includes(t) && !t.quiet);
-  const next = gone.some(t => t.id === S.on) && (S.tabs.find(t => t.id === then) || left.find(own) || left[0] || DEN).id;
-  const waiting = gone.filter(t => t.kind === "preview" && t.approvable).length;
-  if (waiting) toast((waiting > 1 ? waiting + " previews" : "Preview") + " closed. Nothing was changed.");
+  const next = gone.some(t => t.id === S.on) && (S.tabs.some(t => t.id === then) ? then : lastUsed());
+  const waiting = gone.filter(live).length;
+  if (waiting) toast((waiting > 1 ? waiting + " plans" : "Plan") + " closed. Nothing was changed.");
   if (next) go(next); else draw();
 }
 /* The menu of a tab: right click, or the menu key on it. What would close nothing is shown, but can't be chosen. */
@@ -346,19 +346,22 @@ async function chooseFolder() {
 async function send(text) {
   text = text.trim();
   if (!text || S.busy) return;
+  if (S.tabs.some(t => t.out)) await Promise.all(S.tabs.filter(t => t.out).map(t => retick(t.id)));  // a "yes" typed right after a tick means the ticks on screen
+  if (S.busy) return;
   const t = meant(), sel = picked(t);
   const attached = S.attached.slice();
   const seen = attached.length ? null : sel.length || pointed(t) && shown(t).length ? { label: t.title } : null;
-  const mine = { me: true, text, sets: attached, seen };
+  const mine = { me: true, text, sets: attached, seen }, last = S.log[S.log.length - 1], asked = last && last.card || null;
   S.log.push(mine);
   S.attached = [];  // an old attachment never slips into the next instruction
   S.menu = false; S.opened = null;
   $("say").value = "";
   await turn(call("ask", { text, attached: attached.map(a => a.id), selected: attached.length ? [] : sel.map(r => r.id),
-    active: /^v\d/.test(t.id) ? t.id : null, lists: lists().map(x => x.id),
+    active: /^v\d/.test(t.id) ? t.id : null, card: asked, lists: lists().map(x => x.id),
     showing: attached.length || sel.length || !pointed(t) || !narrowed(t) ? [] : shown(t).map(r => r.id) }), mine);
 }
-async function turn(job, mine) {
+/* `at`: the change whose own button was pressed. Its card and its tab say what came of it, so nothing is added to the chat. */
+async function turn(job, mine, at) {
   const asked = here();  // an answer goes to the chat it was asked in, also when another workspace is on screen by then
   S.busy++;
   drawRight();
@@ -367,7 +370,7 @@ async function turn(job, mine) {
     within(asked, () => {
       if (mine && reply.keep && !S.attached.length) S.attached = mine.sets;  // refused, and still what "these" are
       if (mine && reply.used) mine.sets = reply.used.sets;
-      answer(reply);
+      answer(reply, at);
     });
     if (asked !== here() && reply.text) { const w = S.overview.workspaces.find(x => x.id === asked); if (w) toast(w.name + ": " + reply.text.split("\n")[0]); }
   } catch (error) {
@@ -399,28 +402,34 @@ function cleared(done) {
   for (const t of S.tabs) if (isList(t) && own(t)) { t.apart = true; t.handle = ""; t.sel = new Set(); }
   if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = base();
   Object.assign(S, { log: [], attached: [], menu: false, opened: null, peek: null });
-  if (waited) toast("The preview that was waiting is withdrawn. Nothing was changed.");
+  if (waited) toast("The plan that was waiting is withdrawn. Nothing was changed.");
 }
-/* A plain list is answered in the chat. What needs ticking or a yes, and duplicates, needs its own page. */
-const inChat = t => isList(t) && /^(search|list)$/.test(t.kind) && !t.then && !t.same;
-function answer(reply) {
+/* What was asked decides where the answer is, never how many files it has: a question is answered in the chat, a change to one
+   named thing has a card there from its yes to its undo, and a change to a set of files has one tab, with ticks. */
+const inChat = t => isList(t) && /^(search|list)$/.test(t.kind);
+const plans = t => t.kind === "preview" || t.kind === "report";
+function answer(reply, at) {
   if (reply.cleared) return cleared(reply.cleared);
   for (const m of S.log) { delete m.choices; delete m.which; delete m.tries; }  // an old question can't be answered twice
-  if (reply.closed) {  // after a "no", back to where the change was asked for
-    const { from } = S.tabs.find(t => t.id === reply.closed) || {};
+  const said = at && [...S.log].reverse().find(m => m.card === at);  // where the button's own change was last spoken of
+  if (reply.closed) {
+    for (const m of S.log) if (m.card === reply.closed) m.was = { ...m.was, no: true };
     S.tabs = S.tabs.filter(t => t.id !== reply.closed);
-    if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = S.tabs.some(t => t.id === from) ? from : base();
+    if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = lastUsed();
   }
   if (reply.gone) S.tabs = S.tabs.filter(t => !reply.gone.includes(t.id));  // plans this one takes the place of
+  let card = null;
   if (reply.open) {
     const from = S.on, there = strip().some(t => t.id === reply.open.id), made = put(reply.open);
-    S.peek = null;
-    if (inChat(made) && from !== made.id) { S.peek = made.id; made.quiet = !there; }  // the tab on screen stays
-    else { delete made.quiet; if (from !== made.id) made.from = from; S.on = made.id; }
+    if (plans(made)) card = made.id;
+    if (card && !made.group) { made.quiet = !there; if (!S.settings.right_open) setting({ right_open: true }); }  // its card is in the chat
+    else if (inChat(made) && from !== made.id) { S.peek = made.id; made.quiet = !there; }  // the tab on screen stays
+    else { S.peek = null; delete made.quiet; S.on = made.id; }
   }
-  if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { put(view); draw(); }, () => {});
+  if (reply.tabs) for (const t of reply.tabs) call("show", { view_id: t.id }).then(view => { const there = strip().some(x => x.id === view.id); put(view).quiet = !there; draw(); }, () => {});
   if (reply.warning) warn(reply.warning);
-  if (reply.text || reply.which || reply.choices) S.log.push({ where: reply.where, other: reply.other, cancel: reply.cancel, tries: reply.tries, text: reply.text, error: reply.error, open: reply.open && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind, ...sample(S.tabs.find(t => t.id === reply.open.id)) },
+  if (said && !reply.choices) Object.assign(said, { text: reply.text, error: reply.error });
+  else if (reply.text || reply.which || reply.choices) S.log.push({ where: reply.where, other: reply.other, cancel: reply.cancel, tries: reply.tries, text: reply.text, error: reply.error, card, open: reply.open && !card && { id: reply.open.id, title: reply.open.title, kind: reply.open.kind, ...sample(S.tabs.find(t => t.id === reply.open.id)) },
     tabs: reply.tabs, choices: reply.choices, which: reply.which, whole: reply.whole, again: reply.again });
   if (reply.history) { S.history = reply.history; if (!S.tabs.some(t => t.id === "history")) S.tabs.push({ id: "history", kind: "history", title: "History" }); S.on = "history"; }
   for (const view of reply.updated || []) if (S.tabs.some(t => t.id === view.id)) put(view);  // changes this one undid
@@ -558,17 +567,18 @@ function decide(t, yes) {
   t.working = true;
   draw();
   if (yes) follow(t);
-  return turn(call(yes ? "approve" : "reject", { view_id: t.id, token: t.token })).finally(() => { t.working = false; const now = S.tabs.find(x => x.id === t.id); if (now) now.working = false; draw(); });
+  return turn(call(yes ? "approve" : "reject", { view_id: t.id, token: t.token }), null, t.id).finally(() => { t.working = false; const now = S.tabs.find(x => x.id === t.id); if (now) now.working = false; draw(); });
 }
 /* How far a running change is, on its button and beside the chat; only a change that takes a while gets to show it. */
 async function follow(t) {
   await new Promise(done => setTimeout(done, 500));
   if (!t.working) return;
   const now = await call("changing").catch(() => null);
-  if (now && t.working) { t.far = num(now[0]) + " of " + num(now[1]); S.working = "Changing files… " + t.far; const el = $("far"); if (el) el.textContent = "Working… " + t.far; drawStatus(); }
+  if (now && t.working) { t.far = num(now[0]) + " of " + num(now[1]); S.working = "Changing files… " + t.far; for (const el of document.querySelectorAll(".share")) el.textContent = "Working… " + t.far; drawStatus(); }
   follow(t);
 }
-const undo = (task, finish) => turn(call("undo", { task, finish: !!finish }));
+/* `at`: the change on whose own card or tab the button was; elsewhere (History, the last line) the chat says it anew. */
+const undo = (task, finish, at) => turn(call("undo", { task, finish: !!finish }), null, at);
 async function setting(changes) {
   Object.assign(S.settings, changes);
   look();
@@ -958,29 +968,13 @@ function line(t, r, at, ranked, paint, depth) {
   const cells = ranked ? [h("div", { class: "e", title: r.path }, r.folder), h("div", { class: "d" }, day(r.modified)), h("div", null, r.level ? pips(r.level) : r.why.length < 14 ? r.why : "Yes"), h("div", { class: "w", title: r.why }, r.why)]
     : [t.tree ? null : h("div", { class: "e", title: r.path }, r.folder), h("div", null, day(r.modified)), h("div", { class: "d" }, r.size)];
   return h("div", { class: "tr", role: "row", tabindex: at === (t.at || 0) ? 0 : -1, "data-at": at, "aria-rowindex": at + 2, "aria-level": depth === undefined ? null : depth + 1, "aria-selected": String(t.sel.has(r.id)), draggable: "true", vars: { top: at * ROW + "px" },
-    onclick: e => { choose(t, at, e.ctrlKey || t.then && !e.shiftKey ? "toggle" : e.shiftKey ? "range" : "one"); },
+    onclick: e => { choose(t, at, e.ctrlKey ? "toggle" : e.shiftKey ? "range" : "one"); },
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
-    ondragstart: e => { if (locked(t)) return e.preventDefault(); if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
-    t.tree ? null : h("div", { class: "n", role: "gridcell" }, t.then ? h("i", { class: "tick" + (t.sel.has(r.id) ? " on" : ""), "aria-hidden": "true" }) : r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
-}
-/* One choice has one open plan: while it waits for its yes, the ticks it was made from are not changed, except on purpose. */
-const planOf = t => t.then || t.same ? S.tabs.find(p => p.kind === "preview" && p.approvable && !p.failed && !p.ended && (p.source || []).includes(t.id)) : null;
-const locked = t => !t.editing && !!planOf(t);
-function planBar(t) {
-  const plan = planOf(t), n = plan.operations.filter(o => o.from).length, all = t.same || n === picked(t).length;
-  return h("div", { id: "picked", class: "pick" }, h("b", { role: "status" }, all ? "A plan with " + (n === 1 ? "this file" : "these " + files(n)) + " is waiting for your yes." : "A plan with " + num(n) + " of these files is waiting for your yes."),
-    h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => { t.editing = true; t.before = t.same ? t.keep && new Set(t.keep) : new Set(t.sel); draw(); } }, "Edit selection"),
-    h("button", { class: "bt full", type: "button", onclick: () => go(plan.id) }, "Open the plan"));
-}
-async function replan(t, job) {
-  const was = (planOf(t) || {}).token;
-  await job();
-  const now = S.tabs.find(x => x.id === t.id), plan = now && planOf(now);
-  if (plan && plan.token !== was) { now.editing = false; draw(); }
+    ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
+    t.tree ? null : h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
 function choose(t, at, how) {
-  if (locked(t)) return toast("These files are in a plan. Press “Edit selection” to change them.");
   const rows = t.list, x = rows[at], ids = (x.dir ? x.all : [fileOf(x)]).map(r => r.id), id = ids[0];
   if (how === "toggle") { const on = ids.every(i => t.sel.has(i)); for (const i of ids) if (on) t.sel.delete(i); else t.sel.add(i); t.from = at; }
   else if (how === "range") { const a = t.from === undefined ? at : t.from; t.sel = new Set(filesIn(rows.slice(Math.min(a, at), Math.max(a, at) + 1)).map(r => r.id)); }
@@ -1007,18 +1001,12 @@ function keys(t, at, r, e) {
     const el = $("view").querySelector(`[data-at="${t.at || 0}"]`); if (el) el.focus();
   }
   else if (e.key === "Enter") { e.preventDefault(); if (r.dir) fold(t, r); else openFile(t, r); }
-  else if (locked(t)) return;
   else if (e.key === "Escape" && t.sel.size) { t.sel.clear(); draw(); }
   else if (e.key.toLowerCase() === "a" && e.ctrlKey) { e.preventDefault(); selectAll(t); }
 }
 function selectAll(t) { t.sel = new Set(shown(t).map(x => x.id)); t.paint(true); $("picked").replaceWith(pickBar(t)); drawRight(); }
 function pickBar(t) {
   const sel = picked(t);
-  if (locked(t)) return planBar(t);
-  if (t.then) return h("div", { id: "picked", class: "pick" }, h("b", null, sel.length ? files(sel.length) + " ticked" : "Tick the files that belong"),
-    h("button", { class: "bt", type: "button", onclick: () => { t.sel = sel.length === shown(t).length ? new Set() : new Set(shown(t).map(r => r.id)); draw(); } }, sel.length === shown(t).length ? "Untick all" : "Tick all"),
-    planOf(t) ? h("button", { class: "bt", type: "button", onclick: () => { t.editing = false; t.sel = t.before; draw(); } }, "Cancel") : null,
-    h("button", { class: "bt full", type: "button", disabled: !sel.length || S.busy > 0, onclick: () => replan(t, () => send(t.then.text)) }, planOf(t) ? "Update the plan…" : t.then.label + "…"));
   if (!sel.length) return h("div", { id: "picked" });
   return h("div", { id: "picked", class: "pick" }, h("b", null, num(sel.length) + " selected"),
     sel.length === 1 ? [h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0]) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0], true) }, "Show in Explorer")] : null,
@@ -1077,6 +1065,7 @@ function chips(t) {
   return !t.chips || !t.chips.length ? null : h("div", { class: "limits", role: "group", "aria-label": "This search is limited to" }, h("span", { class: "soft" }, "Limited to"),
     t.chips.map((c, at) => h("span", { class: "limit", title: "From your words: “" + c.said + "”" }, c.text, c.rest ? h("button", { type: "button", title: "Search without this", "aria-label": "Search without " + c.text, disabled: S.busy > 0, onclick: () => showInto(null, call("drop", { view_id: t.id, chip: at })) }, icon("x", 12)) : null)));
 }
+const nearby = (t, rows) => rows.map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)));
 function searchView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   const more = t.rows.length - t.matches;
@@ -1085,16 +1074,18 @@ function searchView(t) {
   if (!t.matches || !t.confident && !t.weak && !t.matches) return [searchBar(t.title), h("div", { class: "emp" }, h("h1", null, t.nothing || "No confident match"),
     t.nothing ? null : h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " backs that up. " + (/\s/.test(t.title.trim()) ? "Try fewer words, or something" : "Try another word for it, or something") + " you remember from inside the file."), notes(t),
     h("div", { class: "row" }, wider, S.overview.workspaces.length > 1 ? everywhere : null),
-    more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), t.rows.slice(0, 5).map(r => h("button", { class: "it", type: "button", title: r.path, onclick: () => openFile(t, r, true) }, sheet(r.ext), h("span", null, r.name), h("small", null, r.folder)))) : null)];
+    more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), nearby(t, t.rows.slice(0, 5))) : null)];
   const best = t.rows[0];
   return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."),
-    chips(t), used(t), notes(t),
+    chips(t), notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
     t.passage && !narrowed(t) ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
       h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
       h("blockquote", null, "“" + t.passage + "”")) : null,
     narrow(t), h("div", { id: "table" }, table(t)),
-    h("div", { class: "row", vars: { "margin-top": "16px" } }, more > 0 && !t.weak ? h("button", { class: "lk", type: "button", onclick: () => { t.weak = true; draw(); } }, "Show " + num(more) + " weaker " + (more === 1 ? "match" : "matches")) : null, wider),
+    more > 0 && !t.weak && !narrowed(t) ? h("div", { class: "near" }, h("h3", null, "Weaker matches, in case it is one of these"), nearby(t, t.rows.slice(t.matches, t.matches + 10)),
+      more > 10 ? h("button", { class: "lk", type: "button", onclick: () => { t.weak = true; draw(); } }, "Show all " + num(more)) : null) : null,
+    wider ? h("div", { class: "row", vars: { "margin-top": "16px" } }, wider) : null,
     pickBar(t)];
 }
 function questionView(t) {
@@ -1104,30 +1095,10 @@ function questionView(t) {
     h("div", { class: "row", vars: { "margin-top": "10px" } }, q.options.map((o, n) => h("button", { class: "bt", type: "button", onclick: e => { chosen[i] = n + 1; for (const b of e.target.parentNode.children) b.classList.toggle("full", b === e.target); if (chosen.every(Boolean)) reply(); } }, o)),
       q.options.length ? null : h("p", { class: "soft" }, "Reword the search above, or search without that part.")))))];
 }
-/* Identical files side by side. In each set one is kept, never none; the marks can be moved to other files. */
-const keeps = (t, g) => { const chosen = g.files.filter(f => t.keep && t.keep.has(f.id)); return new Set((chosen.length ? chosen : g.files.slice(0, 1)).map(f => f.id)); };
-function sameView(t) {
-  const going = t.same.flatMap(g => { const k = keeps(t, g); return g.files.filter(f => !k.has(f.id)).map(f => ({ ...f, bytes: g.bytes })); });
-  const keep = (g, f, on) => { const k = keeps(t, g); if (on) k.add(f.id); else if (k.size > 1) k.delete(f.id); else return toast("One of them has to stay."); t.keep = new Set([...(t.keep || [])].filter(id => !g.files.some(x => x.id === id))); for (const id of k) t.keep.add(id); draw(); };
-  const fixed = locked(t), changing = !fixed && planOf(t);
-  const act = fixed ? planBar(t) : h("div", { class: "row copies" }, h("button", { class: "go bad", type: "button", disabled: !going.length || S.busy > 0, onclick: () => replan(t, () => turn(call("recycle_copies", { view_id: t.id, document_ids: going.map(f => f.id) }))) },
-    changing ? "Update the plan: " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") : "Move " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") + " to the Recycle Bin (" + size(going.reduce((sum, f) => sum + f.bytes, 0)) + ")"), changing ? h("button", { class: "bt", type: "button", onclick: () => { t.editing = false; t.keep = t.before; draw(); } }, "Cancel") : null, h("span", { class: "soft" }, "You see the plan first."));
-  return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, "Each set holds the same file, byte for byte, whatever the names. One of each is kept: the oldest, unless you choose another."),
-    t.same.length ? act : h("p", { class: "hint" }, "None are left."),
-    t.programs ? h("p", { class: "hint" }, t.programs + " ", fixed ? null : h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them")) : null, leftIn(t),
-    t.same.slice(0, t.sets || 50).map(g => { const k = keeps(t, g), all = t.open && t.open.has(g.files[0].id), cut = all || g.files.length <= 8 ? g.files : g.files.slice(0, 6);
-      return h("section", { class: "same" }, h("h3", null, h("b", { title: g.files[0].name }, g.files[0].name), h("span", { class: "soft" }, g.files.length + " files, " + g.size + " each")),
-        cut.map(f => h("div", { class: "one" + (k.has(f.id) ? " kept" : "") }, h("label", null, h("input", { type: "checkbox", disabled: fixed, checked: k.has(f.id), onchange: e => { keep(g, f, e.target.checked); } }), "Keep"),
-          h("span", { class: "nm", title: f.path }, h("b", null, f.name), h("small", null, f.folder)), h("span", { class: "soft" }, day(f.modified)),
-          h("button", { class: "lk", type: "button", onclick: () => openFile(t, { n: f.id }, true) }, "Show in Explorer"))),
-        cut.length < g.files.length ? h("button", { class: "lk", type: "button", onclick: () => { t.open = (t.open || new Set()).add(g.files[0].id); draw(); } }, "Show " + num(g.files.length - cut.length) + " more") : null); }),
-    t.same.length > (t.sets || 50) ? h("button", { class: "bt", type: "button", onclick: () => { t.sets = (t.sets || 50) + 100; draw(); } }, "Show more sets (" + num(t.same.length - (t.sets || 50)) + ")") : null];
-}
 function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
-  if (t.same) return sameView(t);
   const n = t.rows.length;
-  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), used(t), notes(t), readingNotes(t),
+  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), notes(t), readingNotes(t),
     n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
@@ -1139,13 +1110,15 @@ function place(text, cls) {
   const cut = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/")) + 1;
   return h("div", { class: "mono " + (cls || "") }, text.slice(0, cut), h("b", null, text.slice(cut)));
 }
-function operations(list, state, extra) {
-  return h("div", { class: "ops", role: "list" }, list.map(o => h("div", { class: "op" + (state || extra ? " st" : ""), role: "listitem" }, h("div", null, o.verb), place(o.from || o.to, o.from ? "" : "to"), o.from && o.to ? icon("arr", 14) : h("span"), o.from && o.to ? place(o.to, "to") : h("span"),
-    state ? h("div", { class: o.ok ? "" : "no" }, o.state, o.detail ? h("div", { class: "hint", vars: { margin: "0" } }, o.detail) : null) : extra ? extra(o) || h("span") : null)));
+function operations(t, state) {
+  const list = t.wideops ? t.operations : t.operations.slice(0, SOME);
+  return h("div", { class: "ops", role: "list" }, list.map(o => h("div", { class: "op" + (state ? " st" : ""), role: "listitem" }, h("div", null, o.verb), place(o.from || o.to, o.from ? "" : "to"), o.from && o.to ? icon("arr", 14) : h("span"), o.from && o.to ? place(o.to, "to") : h("span"),
+    state ? h("div", { class: o.ok ? "" : "no" }, o.state, o.detail ? h("div", { class: "hint", vars: { margin: "0" } }, o.detail) : null) : null)),
+    list.length < t.operations.length ? h("button", { class: "lk", type: "button", onclick: () => { t.wideops = true; draw(); } }, "Show all " + num(t.operations.length)) : null);
 }
 const using = t => t.using && t.using.length ? h("div", { class: "scope" }, h("span", null, "Using"), t.using.map(u => h("i", null, u.label + (u.count === 1 ? "" : ", " + files(u.count))))) : null;
-/* A plan as a person checks it. A few steps are listed one by one with their whole paths; many are gathered by the folder they go to (or
-   come from, when they go to the Recycle Bin), and each can be opened, or left out as a whole. */
+/* A change to a set of files, in its one tab: a tick beside every file, those that fit the words already ticked. What is on
+   screen is always the plan itself: after a tick Syami works it out anew, and only then the button works again. */
 const MANY = 12, SOME = 200;
 const upOf = path => path.slice(0, Math.max(path.lastIndexOf("\\"), 0));
 const lastOf = path => path.slice(path.lastIndexOf("\\") + 1);
@@ -1158,43 +1131,113 @@ function shortPath(path) {
   }
   return path;
 }
-const BIN = "Recycle Bin";  // where a step goes that has no folder to show: such files are gathered by where they are
-function gathered(t) {
-  const bin = t.task === "recycle", made = new Set(t.operations.filter(o => !o.from).map(o => o.to.toLowerCase())), groups = new Map();
-  for (const o of t.operations) {
-    if (!o.from) continue;
-    const at = !o.to ? o.from : upOf(bin || o.to === BIN ? o.from : o.to), key = at.toLowerCase();
-    if (!groups.has(key)) groups.set(key, { at, key, fresh: !bin && made.has(key), steps: [] });
-    if (o.to) groups.get(key).steps.push(o); else groups.get(key).goes = true;  // the folder itself, once it is empty
+const BIN = "Recycle Bin";
+const live = t => t.kind === "preview" && !t.failed && !t.ended && (t.approvable || !!t.none);
+const undoes = t => t.task === "undo" || t.task === "finish";
+/* Every file the plan was ever about, in the order it first had: one that is unticked keeps its place. */
+function remember(t) {
+  if (t.kind !== "preview" || undoes(t)) return;
+  const now = new Map(t.operations.filter(o => o.from && o.to).map(o => [o.from, o])), out = new Set([...(t.without || []), ...(t.stuck || [])]), was = t.steps || new Map();
+  t.steps = new Map([...[...was].filter(([from]) => now.has(from) || out.has(from)).map(([from, o]) => [from, now.get(from) || o]), ...[...now].filter(([from]) => !was.has(from)),
+    ...[...out].filter(from => !was.has(from) && !now.has(from)).map(from => [from, { from, to: "" }])]);
+}
+const outOf = t => t.out || new Set(t.without || []);
+const tickedOf = t => [...t.steps.keys()].filter(from => !outOf(t).has(from));
+function tickFiles(t, paths, on) {
+  const out = new Set(outOf(t));
+  for (const path of paths) if (on) out.delete(path); else out.add(path);
+  t.out = out;
+  draw();
+  clearTimeout(S.ticking);
+  S.ticking = setTimeout(() => retick(t.id), 300);
+}
+async function retick(id) {
+  const find_ = () => S.tabs.find(t => t.id === id), t = find_();
+  if (!t || !t.out || t.asking) return t && t.asking;
+  const sent = t.out;
+  t.asking = call("leave_out", { view_id: id, token: t.token, paths: [...sent] }).then(view => {
+    const now = find_();
+    if (!now) return;
+    const more = now.out !== sent;
+    now.asking = null;
+    if (!more) now.out = null;
+    const top = $("view").scrollTop;
+    put(view);
+    draw();
+    $("view").scrollTop = top;
+    return more ? retick(id) : null;  // ticked again meanwhile
+  }, error => { const now = find_(); if (now) { now.asking = now.out = null; draw(); } toast(error.message); });
+  return t.asking;
+}
+/* The plan's files by what they are ("Clearly about physics"), or else by the folder they go to, or come from on their way to the
+   Recycle Bin. */
+function sections(t) {
+  const all = [...t.steps.values()], bin = t.task === "recycle";
+  if (t.parts && t.parts.length) return t.parts.map(p => ({ key: p.label, name: p.label, more: p.more, rows: p.paths.map(path => t.steps.get(path)).filter(Boolean) })).filter(s => s.rows.length);
+  const fresh = new Set(t.operations.filter(o => !o.from).map(o => o.to.toLowerCase())), groups = new Map();
+  for (const o of all) {
+    const at = upOf(bin || !o.to || o.to === BIN ? o.from : o.to), key = at.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { key, at, name: shortPath(at), note: !bin && fresh.has(key) ? "new folder" : "", rows: [] });
+    groups.get(key).rows.push(o);
   }
-  return [...groups.values()].sort((a, b) => byName.compare(a.at, b.at));
+  const made = [...groups.values()].sort((a, b) => byName.compare(a.at, b.at));
+  return made.length > 1 ? made.map(s => ({ ...s, folds: all.length > MANY })) : [{ key: "", rows: all }];
 }
-const canLeaveOut = t => !t.failed && ["move", "copy", "sort", "recycle", "batch_rename"].includes(t.task);
-async function leaveOut(t, paths) {
-  if (S.busy || t.working) return;
-  await guard(call("leave_out", { view_id: t.id, token: t.token, paths }).then(view => { const top = $("view").scrollTop; put(view); draw(); $("view").scrollTop = top; }));
+function tickBox(t, label, paths, props) {
+  const out = outOf(t), on = paths.filter(p => !out.has(p)).length;
+  const box = h("input", { type: "checkbox", "aria-label": label, checked: on === paths.length, disabled: !live(t) || !!t.working, onchange: e => tickFiles(t, paths, e.target.checked), ...props });
+  box.indeterminate = on > 0 && on < paths.length;
+  return box;
 }
-function steps(t) {
-  const some = t.operations.filter(o => o.from), without = t.without || [], out = paths => leaveOut(t, [...without, ...paths]);
-  const one = (paths, name) => canLeaveOut(t) && some.length > 1 ? h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.working, "aria-label": "Leave out " + name, onclick: () => out(paths) }, "Leave out") : null;
-  if (some.length > MANY) t.many = true;  // it stays gathered while files are left out
-  if (!t.many) return operations(t.operations, false, o => o.from ? one([o.from], lastOf(o.from)) : null);
-  const groups = gathered(t), open = t.unfolded || (t.unfolded = new Set()), bin = t.task === "recycle";
-  const homes = new Set(some.map(o => upOf(o.from).toLowerCase()));
-  return h("div", { class: "ops", role: "list" }, groups.map(g => {
-    const on = open.has(g.key), room = t.wide && t.wide.has(g.key) ? g.steps.length : SOME;
-    return h("div", { class: "grp", role: "listitem" }, h("div", { class: "gh" },
-      h("button", { type: "button", "aria-expanded": String(on), title: g.at, onclick: () => { if (on) open.delete(g.key); else open.add(g.key); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), icon("folder"), h("span", null, shortPath(g.at)), h("small", null, g.fresh ? "new folder" : !g.steps.length ? "empty folder, removed" : !bin && g.steps[0].to === BIN ? "to the Recycle Bin" + (g.goes ? ", folder removed" : "") : "")),
-      h("span", { class: "soft" }, g.steps.length ? files(g.steps.length) : ""), one(g.steps.map(o => o.from), shortPath(g.at)) || h("span")),
-      on ? h("ul", null, g.steps.slice(0, room).map(o => h("li", null, o.folder ? h("div", { class: "nm", title: lastOf(o.from) }, icon("folder"), h("span", null, lastOf(o.from))) : fileName(lastOf(o.from)),
-        h("span", { class: "soft", title: o.from + (bin ? "" : "\n→ " + o.to) }, lastOf(o.to) !== lastOf(o.from) && !bin && o.to !== BIN ? "→ " + lastOf(o.to) : homes.size > 1 && !bin && o.to !== BIN ? "from " + shortPath(upOf(o.from)) : ""), one([o.from], lastOf(o.from)) || h("span"))),
-        g.steps.length > room ? h("li", null, h("button", { class: "lk", type: "button", onclick: () => { (t.wide || (t.wide = new Set())).add(g.key); draw(); } }, "Show all " + num(g.steps.length))) : null) : null);
+function tickList(t) {
+  const open = t.unfolded || (t.unfolded = new Set()), wide = t.wide || (t.wide = new Set()), homes = new Set([...t.steps.keys()].map(p => upOf(p).toLowerCase())), out = outOf(t);
+  return h("div", { class: "ticks" }, sections(t).map(s => {
+    const shut_ = (s.folds || s.more) && !open.has(s.key), rows = wide.has(s.key) ? s.rows : s.rows.slice(0, SOME), on = s.rows.filter(o => !out.has(o.from)).length;
+    const turn_ = () => { if (open.has(s.key)) open.delete(s.key); else open.add(s.key); draw(); };
+    return h("section", null, s.name ? h("div", { class: "th" }, tickBox(t, "All of " + s.name, s.rows.map(o => o.from)),
+      s.folds || s.more ? h("button", { type: "button", "aria-expanded": String(!shut_), title: s.at || null, onclick: turn_ }, h("i", { class: "tw", "aria-hidden": "true" }), h("b", null, s.name)) : h("b", { title: s.at || null }, s.name),
+      h("small", null, (s.note ? s.note + ", " : "") + (on === s.rows.length ? files(on) : num(on) + " of " + files(s.rows.length)))) : null,
+      shut_ ? null : h("ul", null, rows.map(o => { const name = lastOf(o.from), home = shortPath(upOf(o.from)), renamed = o.to && o.to !== BIN && lastOf(o.to) !== name && !out.has(o.from);
+        return h("li", { class: out.has(o.from) ? "" : "on" }, h("label", { title: o.from + (o.to && o.to !== BIN && !out.has(o.from) ? "\n→ " + o.to : "") }, tickBox(t, name + ", in " + home, [o.from]), o.folder ? h("div", { class: "nm" }, icon("folder"), h("span", null, name)) : fileName(name)),
+          h("span", { class: "soft" }, renamed ? "→ " + lastOf(o.to) : homes.size > 1 || t.parts && t.parts.length ? home : "")); }),
+        s.rows.length > rows.length ? h("li", null, h("button", { class: "lk", type: "button", onclick: () => { wide.add(s.key); draw(); } }, "Show all " + num(s.rows.length))) : null));
   }));
 }
+/* Identical files side by side, before and after: every copy with its folder, which stays and which goes. One always stays. */
+function pairs(t) {
+  const out = outOf(t), can = live(t) && !undoes(t), after = t.kind === "report", back = after ? t.state !== "done" || !t.undoable : undoes(t);
+  const gone = t.stays || (t.stays = out);  // a finished change has no plan any more: what stayed is remembered
+  const stay = can ? out : gone;
+  if (can) t.stays = out;
+  return [t.same.slice(0, t.sets || 50).map(g => {
+    const left = g.files.filter(f => stay.has(f.path)).length, all = t.open && t.open.has(g.files[0].id), cut = all || g.files.length <= 8 ? g.files : g.files.slice(0, 6);
+    return h("section", { class: "same" }, h("h3", null, h("b", { title: g.files[0].name }, g.files[0].name), h("span", { class: "soft" }, g.files.length + " identical copies, " + g.size + " each. " + (back ? "All are there" : left + (left === 1 ? " stays" : " stay")))),
+      cut.map(f => { const stays = stay.has(f.path), last = stays && left === 1;
+        return h("div", { class: "one" + (stays || back ? " kept" : "") }, h("label", { title: can && last ? "One copy always stays" : f.path }, can ? h("input", { type: "checkbox", "aria-label": "Move to the Recycle Bin: " + f.name + ", in " + f.folder, checked: !stays, disabled: last || !!t.working, onchange: e => tickFiles(t, [f.path], !!e.target.checked) }) : null,
+          h("span", { class: "nm" }, h("b", null, f.name), h("small", null, f.folder))), h("span", { class: "soft" }, day(f.modified)),
+          h("em", { class: stays || back ? "ok" : after ? "" : "no" }, back && !stays ? after ? "Back in its place" : "Comes back" : stays ? "Stays" : after ? "In the Recycle Bin" : "Goes to the Recycle Bin"),
+          stays || back && after || can ? h("button", { class: "lk", type: "button", onclick: () => openFile(t, { n: f.id }, true) }, "Show in Explorer") : h("span")); }),
+      cut.length < g.files.length ? h("button", { class: "lk", type: "button", onclick: () => { t.open = (t.open || new Set()).add(g.files[0].id); draw(); } }, "Show " + num(g.files.length - cut.length) + " more") : null); }),
+    t.same.length > (t.sets || 50) ? h("button", { class: "bt", type: "button", onclick: () => { t.sets = (t.sets || 50) + 100; draw(); } }, "Show more sets (" + num(t.same.length - (t.sets || 50)) + ")") : null];
+}
+/* The words on the button say exactly what a click does. */
+function doing(t, n) {
+  if (undoes(t)) return t.task === "undo" ? "Yes, undo" : "Yes, finish";
+  const what = t.operations.some(o => o.folder && o.to) ? n === 1 ? "1 item" : num(n) + " items" : files(n), to = t.operations.find(o => o.from && o.to);
+  return t.task === "recycle" ? "Move " + what + " to the Recycle Bin" : t.task === "sort" ? "Sort " + what : t.task === "batch_rename" ? "Rename " + what : (t.task === "copy" ? "Copy " : "Move ") + what + (to ? " to " + lastOf(upOf(to.to)) : "");
+}
+const yesNo = (t, label, n) => [h("button", { class: "go" + (t.task === "recycle" ? " bad" : ""), type: "button", disabled: !t.approvable || !!t.working || !!t.out || !n || S.busy > 0, onclick: () => decide(t, true) }, t.working ? h("span", { class: "share" }, "Working…" + (t.far ? " " + t.far : "")) : label),
+  h("button", { class: "bt", type: "button", disabled: !!t.working || !!t.out || S.busy > 0, onclick: () => decide(t, false) }, "No")];
+const anotherFolder = t => /^(move|copy)$/.test(t.task) && live(t) ? h("button", { class: "lk", type: "button", disabled: !!t.working || S.busy > 0 || !!t.out, onclick: () => guard(call("pick_folder").then(f => f && call("send_to", { view_id: t.id, token: t.token, folder: f.path }).then(view => { put(view); draw(); }))) }, "Another folder…") : null;
+const madeBy = t => t.operations.filter(o => !o.from && o.to).map(o => shortPath(o.to));
+/* What limits a plan or has to be known before the yes; the same in the tab and on a card. */
+function cautions(t) {
+  return [t.stale ? h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.") : null,
+    t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : "")))];
+}
 function leftOutNote(t) {
-  const n = (t.without || []).length, stuck = canLeaveOut(t) ? t.stuck || [] : [];
-  return [n ? h("p", { class: "hint" }, files(n) + " left out and staying where " + (n === 1 ? "it is" : "they are") + ". ", h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.working, onclick: () => leaveOut(t, []) }, n === 1 ? "Put it back" : "Put them back")) : null,
-    stuck.length && t.operations.some(o => o.from) ? h("p", { class: "hint" }, h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => leaveOut(t, [...(t.without || []), ...stuck]) }, "Leave out what can’t be done (" + num(stuck.length) + ")")) : null];
+  const stuck = t.stuck || [];
+  return stuck.length && t.steps.size > stuck.length ? h("p", { class: "hint" }, h("button", { class: "lk", type: "button", disabled: S.busy > 0 || !!t.out, onclick: () => tickFiles(t, stuck, false) }, "Untick what can’t be done (" + num(stuck.length) + ")")) : null;
 }
 /* The files left out because they belong to a program, by that program's folder: to look at, not to change. */
 function leftIn(t) {
@@ -1209,29 +1252,50 @@ function leftIn(t) {
         g.count > g.files.length ? h("li", null, h("span", { class: "soft" }, "and " + num(g.count - g.files.length) + " more")) : null) : null);
   }));
 }
-/* A list whose files were ticked for a change that is done: it asks no more and leads to what was done. */
-const used = t => t.used ? h("p", { class: "hint" }, "Already used: " + t.used.text + ". ", S.tabs.some(x => x.id === t.used.view) ? h("button", { class: "lk", type: "button", onclick: () => go(t.used.view) }, "Show what was done") : "History has the details.") : null;
 function previewView(t) {
-  const bin = t.task === "recycle", n = t.operations.length;
-  const verb = { move: "move", copy: "copy", rename: "rename", recycle: "recycle", sort: "sort", batch_rename: "rename", undo: "undo it", create_folder: "create" }[t.task];
-  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, t.failed ? "This did not finish. History shows what was changed." : t.ended || "This is a preview. Nothing has changed yet."),
-    t.stale ? h("div", { class: "note", vars: { "margin-top": "14px" } }, h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.")) : null, using(t),
-    t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
-    t.programs ? h("p", { class: "hint" }, t.programs + " ", t.approvable ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null, leftIn(t),
-    n ? steps(t) : null, leftOutNote(t),
-    h("div", { class: "note" }, n ? h("p", null, num(n) + (n === 1 ? " step, " : " steps, ") + t.size + (t.picked ? ". Only the results you picked, not every matching file." : ".")) : null,
-      t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : ""))), t.undo_note && t.approvable ? h("p", null, t.undo_note) : null),
-    t.approvable && !t.failed ? h("div", { class: "acts row" }, h("button", { class: "go" + (bin ? " bad" : ""), type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, true) }, t.working ? h("span", { id: "far" }, "Working…" + (t.far ? " " + t.far : "")) : "Yes, " + (verb || "do this") + (n > 1 && verb && verb !== "undo it" ? " (" + num(n) + " steps)" : "")),
-      h("button", { class: "bt", type: "button", disabled: !!t.working || S.busy > 0, onclick: () => decide(t, false) }, "No, change nothing")) : null];
+  const back = undoes(t), n = back ? t.operations.length : tickedOf(t).length, all = back ? n : t.steps.size, news = madeBy(t), going = t.operations.filter(o => o.from && !o.to), to = t.operations.find(o => o.from && o.to && o.to !== BIN);
+  const lead = t.failed ? "This did not finish. History shows what was changed." : t.ended || (back ? "This puts every file back. Nothing has changed yet." : t.same ? "Each set holds the same file, whatever the names. Tick the copies that can go: one of each always stays. Nothing has changed yet." : "Tick what belongs. Nothing has changed yet.");
+  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, lead),
+    !back && /^(move|copy)$/.test(t.task) && to ? h("p", { class: "goal" }, news.length ? "New folder: " : "To: ", h("span", { class: "mono" }, upOf(to.to))) : null,
+    live(t) ? h("div", { class: "acts row" }, yesNo(t, doing(t, n), n), back || t.same || all < 2 ? null : h("button", { class: "lk", type: "button", disabled: !!t.working, onclick: () => tickFiles(t, [...t.steps.keys()], n < all) }, n < all ? "Tick all" : "Untick all"), back ? null : anotherFolder(t)) : null,
+    using(t), t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
+    t.programs ? h("p", { class: "hint" }, t.programs + " ", live(t) ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null, leftIn(t),
+    h("div", { class: "note" }, cautions(t), going.map(o => h("p", null, "Also removed, once it is empty: " + shortPath(o.from)))), back ? null : leftOutNote(t),
+    t.same ? pairs(t) : back ? operations(t) : tickList(t),
+    n ? h("div", { class: "note" }, h("p", null, t.size + "." + (t.undo_note && t.approvable && !back ? " " + t.undo_note : ""))) : null];
 }
 function reportView(t) {
-  return [h("h1", { class: "q" }, t.heading + ": " + num(t.done) + " of " + num(t.operations.length)), t.undoable ? h("p", { class: "soft", vars: { "margin-top": "6px" } }, "You can undo this from here or from History. " + t.undo_note) : null, using(t), operations(t.operations, true),
-    t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
-    h("div", { class: "row" }, t.undoable ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(t.task) }, "Undo…") : null, t.both_exist ? h("button", { class: "bt", type: "button", onclick: () => undo(t.task, true) }, "Finish…") : null)];
+  const done = t.done === t.operations.length;
+  return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, done ? t.undoable ? t.same ? "One copy of each file is still there. " + t.undo_note : "The change is made. " + t.undo_note : "Everything is back where it was." : num(t.done) + " of " + num(t.operations.length) + " steps were done."),
+    h("div", { class: "row", vars: { margin: "14px 0" } }, reportButtons(t)), t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
+    using(t), t.same && t.ok ? pairs(t) : operations(t, true)];
 }
+const reportButtons = t => [t.undoable ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(t.task, false, t.id) }, "Undo") : null, t.both_exist ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(t.task, true, t.id) }, "Finish…") : null];
+/* A change in the chat. The newest message about it has the buttons; an older one keeps only its name. */
+function card(m) {
+  const t = S.tabs.find(x => x.id === m.card), box = (title, ...rest) => h("div", { class: "cd" }, h("b", null, title), rest);
+  if (t) m.was = { title: t.title, live: live(t), task: t.kind === "report" && t.undoable ? t.task : null };
+  const was = m.was || { title: "" };
+  if (S.log.some((x, i) => x.card === m.card && i > S.log.indexOf(m))) return h("div", { class: "cd off" }, h("b", null, was.title));
+  if (!t) return h("div", { class: "cd off" }, h("b", null, was.title), was.no ? null : was.live ? h("p", null, "Its tab is closed. Nothing was changed.") : was.task ? h("div", { class: "row" }, h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(was.task) }, "Undo")) : null);
+  if (t.group) {
+    const on = S.on === t.id, go_ = on ? null : h("button", { class: "lk", type: "button", onclick: () => go(t.id) }, "Go to its tab");
+    if (t.kind === "report") return box(t.title, t.same && t.undoable && t.ok ? h("p", null, "One copy of each file is still there.") : null, h("div", { class: "row" }, reportButtons(t), go_));
+    return box(t.title, h("p", null, t.ended || (!live(t) ? "It can’t be done as it stands." : (on ? "On screen now." : "It waits for your yes.") + (undoes(t) ? "" : " " + files(tickedOf(t).length) + " ticked."))), go_ ? h("div", { class: "row" }, go_) : null);
+  }
+  if (t.kind === "report") return box(t.title, t.ok ? null : t.operations.filter(o => !o.ok).slice(0, 3).map(o => h("p", { class: "no" }, lastOf(o.from || o.to) + ": " + o.state + (o.detail ? ". " + o.detail : ""))), h("div", { class: "row" }, reportButtons(t)));
+  const steps = t.operations.filter(o => o.from), news = madeBy(t), shown_ = undoes(t) ? steps.slice(0, 3) : steps;
+  return box(t.title, t.ended ? h("p", null, t.ended) : null, t.read_as ? h("p", null, "Read as: " + t.read_as) : null,
+    shown_.map(o => h("div", { class: "step", title: o.from + (o.to ? "\n→ " + o.to : "") }, o.folder ? h("div", { class: "nm" }, icon("folder"), h("span", null, lastOf(o.from))) : fileName(lastOf(o.from === BIN ? o.to : o.from)),
+      h("small", null, o.from === BIN ? "back to " + shortPath(upOf(o.to)) : "in " + shortPath(upOf(o.from))), o.to && o.to !== BIN && o.from !== BIN ? h("small", { class: "to" }, "→ " + (upOf(o.to).toLowerCase() === upOf(o.from).toLowerCase() ? lastOf(o.to) : shortPath(o.to))) : null)),
+    steps.length > shown_.length ? h("p", null, "and " + num(steps.length - shown_.length) + " more") : null,
+    news.length ? h("p", null, (news.length === 1 ? "New folder: " : "New folders: ") + news.slice(0, 3).join(", ") + (news.length > 3 ? " and " + num(news.length - 3) + " more" : "")) : null, cautions(t),
+    live(t) ? h("div", { class: "row" }, yesNo(t, single(t, steps.length), 1), undoes(t) ? null : anotherFolder(t)) : null);
+}
+const single = (t, n) => undoes(t) ? doing(t) : ({ move: "Move", copy: "Copy", rename: "Rename", batch_rename: "Rename", create_folder: "Create", recycle: "Move to the Recycle Bin" }[t.task] || "Yes") + (n > 1 && t.task !== "recycle" ? " " + (t.operations.some(o => o.folder) ? num(n) + " items" : files(n)) : "");
 function historyView() {
   if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return h("p", { class: "soft" }, "Loading…"); }
-  return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows a preview first."),
+  return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows its plan first."),
     S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, "#" + e.task + "  " + new Date(e.at * 1000).toLocaleString() + "  " + e.state + " (" + e.done + " of " + e.total + ")")),
       e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
 }
@@ -1377,7 +1441,7 @@ function drawContext() {
       S.attached.length > 1 ? h("p", { class: "sum" }, files(all.size) + " in all" + (sum > all.size ? ", " + num(sum - all.size) + " counted once" : "")) : null, open ? names(open) : null];
   } else if (active()) {
     const one = isList(t) && shown(t).length ? (sel.length ? [sel.length === 1 ? sel[0].name : "Selected in " + t.title, sel.length, () => attach(t, sel, false)] : [t.title, shown(t).length, () => attachTab(t)]) : null;
-    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one && (sel.length || pointed(t)) ? one[0] : t.kind === "preview" ? "This preview" : "All of " + active().name), one && one[1] > 1 && (sel.length || pointed(t)) ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, sel.length || pointed(t) ? "Attach" : "Attach this list") : null);
+    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one && (sel.length || pointed(t)) ? one[0] : t.kind === "preview" ? "This plan" : "All of " + active().name), one && one[1] > 1 && (sel.length || pointed(t)) ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, sel.length || pointed(t) ? "Attach" : "Attach this list") : null);
   }
   $("context").replaceChildren(...(inside ? [h("div", { class: "cx" }, inside)] : []));
   $("attach").setAttribute("aria-expanded", String(S.menu));
@@ -1390,7 +1454,7 @@ function message(m) {
     m.open === s.id ? [names(s), h("button", { class: "lk", type: "button", onclick: () => addSet(s) }, "Attach again")] : null]), m.seen && !(m.sets || []).length ? h("div", { class: "use" }, icon("eye", 13), h("b", null, m.seen.label)) : null);
   const boxed = /\S {3,}\S/.test(m.text || "");
   return h("div", { class: "msg sy" + (m.error ? " err" : "") }, m.text ? h("p", { class: boxed ? "mono" : "" }, m.text) : null,
-    m.open && m.open.first && m.open.first.length ? few(m.open) : null, m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
+    m.card ? card(m) : null, m.open && m.open.first && m.open.first.length ? few(m.open) : null, m.open ? reference(m.open) : null, (m.tabs || []).map(reference),
     m.which ? m.which.options.map(o => h("button", { class: "ref", type: "button", disabled: S.busy > 0, onclick: () => { S.log.push({ me: true, text: "Use " + o.label, sets: [o] }); turn(call("choose", { which_id: m.which.id, set_id: o.id })); } }, icon("folder"), h("span", null, o.label), h("small", null, files(o.count)))) : null,
     m.again ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(m.again.text) }, m.again.label) : null,
     m.whole ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => find(m.whole) }, "Search the whole workspace instead") : null,
@@ -1400,18 +1464,19 @@ function message(m) {
       m.cancel ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send("cancel") }, "Cancel") : null) : null,
     m.tries && m.tries.length ? h("div", { class: "row", vars: { "margin-top": "9px" } }, m.tries.map(c => h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => send(c) }, c))) : null);
 }
-const reference = o => { const there = S.tabs.find(t => t.id === o.id), here = !!there; return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, !here ? "Closed" : there.quiet ? o.count > 3 ? "Show all " + num(o.count) : "Open in a tab" : o.count ? files(o.count) : "Open")); };
+const reference = o => { const there = S.tabs.find(t => t.id === o.id), here = !!there; return h("button", { class: "ref", type: "button", disabled: !here, onclick: () => go(o.id) }, icon(ICONS[o.kind] || "folder"), h("span", null, o.title), h("small", null, !here ? "Closed" : there.quiet ? o.found === 0 ? "See the closest files in a tab" : o.found < o.count ? "See all results in a tab" : o.count > 1 ? "See all " + num(o.count) + " in a tab" : "See it in a tab" : o.count ? files(o.count) : "Open")); };
 /* The first files of an answer, in the chat itself. */
 function sample(t) {
   if (!t || t.id !== S.peek) return {};
   const rows = shown(t);
-  return { count: rows.length, first: rows.slice(0, 3).map(r => ({ n: r.n, name: r.name, folder: r.folder, note: size(r.bytes) })) };
+  return { count: t.rows.length, found: rows.length, first: rows.slice(0, 3).map(r => ({ n: r.n, name: r.name, folder: r.folder, note: size(r.bytes) })) };
 }
 const few = o => h("ul", { class: "few" }, o.first.map(r => h("li", null, h("button", { type: "button", title: "Open " + r.name + "\n" + r.folder, onclick: () => openFile(o, r) }, fileName(r.name), h("small", null, r.note)))));
 const made = new WeakMap();
 function drawn(m) {
   const open = [m.open, ...(m.tabs || [])].map(o => { const t = o && S.tabs.find(x => x.id === o.id); return t ? t.quiet ? "chat" : "tab" : null; });
-  const now = JSON.stringify([m, open, (m.which || m.choices || m.tries) && S.busy > 0], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
+  const c = m.card && S.tabs.find(x => x.id === m.card);
+  const now = JSON.stringify([m, open, (m.card || m.which || m.choices || m.tries) && S.busy > 0, m.card && [S.log.filter(x => x.card === m.card).pop() === m, S.on === m.card, c && [c.kind, c.token, c.title, c.ended, c.failed, c.approvable, c.state, !!c.working, c.out && c.out.size]]], (key, value) => key === "ids" ? undefined : value), old = made.get(m);
   if (old && old.now === now) return old.el;
   const el = message(m);
   made.set(m, { now, el });
@@ -1420,7 +1485,7 @@ function drawn(m) {
 function drawRight(keep) {
   const log = $("log"), end = keep ? null : log.scrollHeight - log.scrollTop - log.clientHeight < 80, top = log.scrollTop;
   // only what changed is replaced, so a screen reader reads out the new answer and not the whole conversation again
-  const want = S.log.length ? S.log.map(drawn) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show a preview before anything changes." : "Create a workspace first. Then you can ask about your files here."))];
+  const want = S.log.length ? S.log.map(drawn) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show you the plan before anything changes." : "Create a workspace first. Then you can ask about your files here."))];
   for (const old of [...log.children]) if (!want.includes(old)) old.remove();
   want.forEach((el, i) => { if (log.children[i] !== el) log.insertBefore(el, log.children[i] || null); });
   log.scrollTop = end ? log.scrollHeight : top;
@@ -1445,10 +1510,11 @@ function drawStatus() {
   drawModel();
   const s = S.status, last = !s.text && s.last;  // what is going on now, else the last change
   settle($("bar"), [h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace, " : num(n) + " workspaces, ") + ready(o.ready) : files(a.files) + (s.checked && s.workspace === a.id && !s.text ? ", checked " + ago(s.checked) : "")),
-    h("span", null, s.text || (last ? last.text : "")), last && last.undo ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, title: "Shows a preview first", onclick: () => undo(last.task) }, "Undo") : null]);
+    h("span", null, s.text || (last ? last.text : "")), last && last.undo ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, title: "Shows its plan first", onclick: () => undo(last.task) }, "Undo") : null]);
   if ($("progress")) settle($("progress"), progress());
 }
 function draw() {
+  if (S.trail[S.trail.length - 1] !== S.on) S.trail = [...S.trail.filter(id => id !== S.on), S.on];
   const t = tab(), view = $("view"), top = view.scrollTop;
   look();
   drawTabs();

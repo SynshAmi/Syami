@@ -58,10 +58,8 @@ def test_an_exception_not_understood_plans_nothing(desktop, one_folder):  # noqa
     assert "open" not in reply and "couldn't tell" in reply["text"] and "Form:" not in reply["text"]
 
 
-def test_a_missing_folder_is_asked_about_once(desktop, one_folder):  # noqa: F811
-    asked = desktop.ask("move everything except md files to Old Stuff")
-    assert asked["choices"] == ["make a new folder called Old Stuff"]
-    plan = desktop.ask(asked["choices"][0])
+def test_a_missing_folder_is_part_of_the_plan(desktop, one_folder):  # noqa: F811
+    plan = desktop.ask("move everything except md files to Old Stuff")
     assert "open" in plan, plan["text"]
     assert places(plan) >= {"Old Stuff"} and not [n for n in sources(plan) if n.endswith(".md")]
 
@@ -122,11 +120,8 @@ def test_a_move_without_a_place_offers_the_folders_used_lately(desktop, one_fold
 def test_a_subject_is_chosen_from_and_then_moved(desktop, one_folder):  # noqa: F811
     reply = desktop.ask("move all kalman related files to Archive")
     view = reply["open"]
-    assert view["then"]["label"] == "Move to Archive" and "Nothing has changed" in reply["text"]
-    assert "kalman_0.txt" in names(view) and set(view["then"]["ticked"]) == {r["id"] for r in view["rows"][:view["matches"]] if r["level"] == 3} != set()
-    chosen = [r["id"] for r in view["rows"] if r["name"].startswith("kalman_")][:2]
-    plan = desktop.ask(view["then"]["text"], selected=chosen, active=view["id"], lists=[view["id"]])
-    assert len(sources(plan)) == 2 and places(plan) == {"Archive"}
+    assert view["parts"][0]["label"] == "Clearly about kalman" and "Nothing has changed" in reply["text"]
+    assert {"kalman_0.txt"} <= set(sources(reply)) and places(reply) == {"Archive"}
 
 
 def test_a_programming_language_is_a_subject_with_its_type_beside_it(desktop, one_folder):  # noqa: F811
@@ -134,8 +129,9 @@ def test_a_programming_language_is_a_subject_with_its_type_beside_it(desktop, on
     one_folder.write("interview.txt", "python interview questions about lists and generators")
     one_folder.index()
     reply = desktop.ask("move all python related files to Archive")
-    assert "interview.txt" in names(reply["open"]) and reply["again"]["text"].startswith("move all python files")
-    assert sources(desktop.ask(reply["again"]["text"])) == ["script.py", "tool.py"]
+    assert any(p.endswith("interview.txt") for part in reply["open"]["parts"] for p in part["paths"]) and reply["again"]["text"].startswith("move all python files")
+    plan = desktop.ask(reply["again"]["text"])  # the type is ticked, what is only about it is not
+    assert sources(plan) == ["script.py", "tool.py"] and [p["label"] for p in plan["open"]["parts"]] == ["Python files", "Other files about Python"]
 
 
 # --- what it can't do, and what works (37) ------------------------------------------------------------------------------
@@ -162,13 +158,13 @@ EVERYDAY = [  # words, what must come back: a plan, a list, tabs, a question to 
     ("move everything to Archive", "plan"), ("move all text files to a new folder called Texts", "plan"), ("create a folder called Taxes", "plan"),
     ("make a new folder", "ask"), ("sort this workspace by type", "plan"), ("organise my files by type", "plan"), ("group by type", "plan"),
     ("sort Notes by extension", "plan"), ("sort everything in this folder by year", "plan"), ("clean up", "tabs"), ("clean up this workspace", "tabs"),
-    ("tidy up Notes", "tabs"), ("free up space", "tabs"), ("what takes the most space", "tabs"), ("find duplicates", "list"), ("show me duplicate files", "list"),
-    ("find duplicates in Notes", "list"), ("largest files", "list"), ("largest file here", "list"), ("show all text files", "list"), ("all markdown files", "list"),
+    ("tidy up Notes", "tabs"), ("free up space", "tabs"), ("what takes the most space", "tabs"), ("find duplicates", "plan"), ("show me duplicate files", "plan"),
+    ("find duplicates in Notes", "plan"), ("largest files", "list"), ("largest file here", "list"), ("show all text files", "list"), ("all markdown files", "list"),
     ("files modified this week", "list"), ("files in Notes", "list"), ("text files in Archive", "list"), ("find raft", "list"),
     ("where is my file about paxos", "list"), ("show me notes about the kalman filter", "list"), ("rename loose.txt", "ask"), ("move loose.txt", "ask"),
     ("sort", "ask"), ("back up my files", "ask"), ("move all text files", "ask"), ("undo", "none"), ("what can you do", "help"), ("help", "help"), ("move these to Archive", "none"), ("delete these", "none"),
     ("move all files except the csv files to Archive", "plan"), ("delete all text files except loose.txt", "plan"), ("copy everything to Archive", "plan"),
-    ("move all kalman related files to Archive", "list"), ("move files about paxos to Notes", "plan"),
+    ("move all kalman related files to Archive", "plan"), ("move files about paxos to Notes", "plan"),
 ]
 
 

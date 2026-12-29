@@ -68,10 +68,11 @@ WEAK_FORMAT_WORDS: dict[str, tuple[tuple[str, ...], str]] = {
     "slide": (PRESENTATION, "descriptive"), "spreadsheet": (SPREADSHEET, "descriptive"),
     "notebook": (NOTEBOOK, "explicit"), "notebooks": (NOTEBOOK, "explicit"),
     # M3 (D-098): image words are weak (a file frame is needed: "my photos", "screenshots from last week"), so
-    # "image processing notes" and "parsing scanned images" stay topics. "picture(s)" is not listed: it is
-    # also the known folder Pictures.
+    # "image processing notes" and "parsing scanned images" stay topics. "in Pictures" is the folder,
+    # read before these.
     "image": (IMAGE, "descriptive"), "images": (IMAGE, "descriptive"), "photo": (IMAGE, "descriptive"),
-    "photos": (IMAGE, "descriptive"), "screenshot": (IMAGE, "descriptive"), "screenshots": (IMAGE, "descriptive"),
+    "photos": (IMAGE, "descriptive"), "picture": (IMAGE, "descriptive"), "pictures": (IMAGE, "descriptive"),
+    "screenshot": (IMAGE, "descriptive"), "screenshots": (IMAGE, "descriptive"),
     "pic": (IMAGE, "descriptive"), "pics": (IMAGE, "descriptive"),
 }
 

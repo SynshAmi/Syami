@@ -29,7 +29,7 @@ def constraints(text: str) -> list[tuple[str, object, str]]:
 # --- image vocabulary -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", ["photos from last week", "screenshots in Downloads", "my images", "only images",
-                                  "type:image"])
+                                  "type:image", "all pictures", "my pics", "pictures from last week", "pictures in Downloads"])
 def test_image_words_in_a_file_frame_name_the_image_family(text):
     types = [value for name, value, _ in constraints(text) if name == "type"]
     assert types and isinstance(types[0], tuple) and ".png" in types[0] and ".jpg" in types[0]

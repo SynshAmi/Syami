@@ -1,4 +1,6 @@
 """A plan is answered once: afterwards no tab offers it any more, and a running change says how far it is (2026-12-29)."""
+import os
+
 import pytest
 
 from syami.domain.tasks import OpState
@@ -30,31 +32,22 @@ def test_a_change_that_did_nothing_to_them_ends_no_other_plan(desktop, env):  # 
     assert done["open"]["ok"]
 
 
-def test_the_list_the_files_were_ticked_in_asks_no_more(desktop, env):  # noqa: F811
-    asked = desktop.ask(f'move all kalman related files to "{env.root / "Kept"}"')["open"]
-    assert asked["then"]
-    chosen = [r["id"] for r in asked["rows"] if r["id"] in asked["then"]["ticked"]]
-    preview = desktop.ask(asked["then"]["text"], selected=chosen, active=asked["id"], lists=[asked["id"]])["open"]
-    assert desktop.show(asked["id"])["then"]  # nothing is done yet
-    done = desktop.approve(preview["id"], preview["token"])
-    now = next(v for v in done["updated"] if v["id"] == asked["id"])
-    assert "then" not in now and now["used"]["view"] == preview["id"] and now["used"]["text"].startswith("Move ")
-
-
 def waiting(desktop):  # noqa: F811
     return [v.id for v in desktop._views.values() if v.kind == "preview" and v.pending is not None]
 
 
-def test_ticks_changed_update_the_one_plan_made_from_the_list(desktop, env):  # noqa: F811
+def test_the_ticks_of_a_subject_are_the_one_plan(desktop, env):  # noqa: F811
     asked = desktop.ask(f'move all kalman related files to "{env.root / "Kept"}"')["open"]
-    ids = [r["id"] for r in asked["rows"]]
-
-    def press(chosen):
-        return desktop.ask(asked["then"]["text"], selected=chosen, active=asked["id"], lists=[asked["id"]])
-    first, second = press(ids[:1]), press(ids[1:2])
-    assert first["open"]["id"] == second["open"]["id"] and first["open"]["token"] != second["open"]["token"]
-    assert "replaces the one" in second["text"] and "already waits" in press(ids[1:2])["text"]
-    assert waiting(desktop) == [first["open"]["id"]] and second["open"]["source"] == [asked["id"]]
+    paths = [p for part in asked["parts"] for p in part["paths"]]
+    assert waiting(desktop) == [asked["id"]] and sorted(paths) == sorted({o["from"] for o in asked["operations"] if o["from"]} | set(asked["without"]))
+    none = desktop.leave_out(asked["id"], asked["token"], paths)
+    assert none["none"] and not none["approvable"] and not none["blocking"]
+    one = desktop.leave_out(asked["id"], none["token"], paths[1:])
+    assert one["id"] == asked["id"] and [o["from"] for o in one["operations"] if o["from"]] == paths[:1] and one["parts"] == asked["parts"]
+    other = desktop.send_to(one["id"], one["token"], str(env.root / "Archive"))
+    assert other["without"] == paths[1:] and other["operations"][-1]["to"].startswith(str(env.root / "Archive"))
+    done = desktop.approve(other["id"], other["token"])["open"]
+    assert done["ok"] and done["id"] == asked["id"] and done["group"] and not os.path.exists(paths[0]) and all(map(os.path.exists, paths[1:]))
 
 
 def test_the_same_change_asked_twice_is_one_plan(desktop, env):  # noqa: F811
@@ -75,8 +68,7 @@ def test_everything_is_the_workspace_whatever_was_asked_before(desktop, env, ear
     for text in earlier:
         said = desktop.ask(text)
     open_ = [said["open"]["id"]] if earlier == ("zzqx vvkj",) else []  # a search that found nothing, still open
-    asked = desktop.ask("move everything except md files to Kept Here", lists=open_, active=open_[0] if open_ else None)
-    planned = desktop.ask(asked["choices"][0], lists=open_)
+    planned = desktop.ask("move everything except md files to Kept Here", lists=open_, active=open_[0] if open_ else None)
     assert "open" in planned and planned["open"]["kind"] == "preview", planned["text"]
     assert sources(planned) and not any(name.endswith(".md") for name in sources(planned))
 
@@ -108,7 +100,7 @@ def test_files_are_looked_for_before_the_folder_is_asked_about(desktop, env, tex
     said = desktop.ask(text)
     assert not said.get("choices"), said["text"]
     if ticks:
-        assert said["open"]["then"] and len(said["open"]["rows"]) >= 3 and not waiting(desktop)
+        assert said["open"]["group"] and sum(len(p["paths"]) for p in said["open"]["parts"]) >= 3
         assert ("There are no kotlin files here" in said["text"]) == ("all kotlin files" in text)
     else:
         assert "open" not in said and "nothing to move" in said["text"]

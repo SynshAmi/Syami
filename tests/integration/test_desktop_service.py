@@ -775,12 +775,12 @@ def test_a_change_that_was_undone_says_so_in_its_own_tab_too(desktop, env):
     done = desktop.approve(plan["id"], plan["token"])
     assert done["updated"] == [] and done["open"]["undoable"] and done["open"]["title"].startswith("Done: Copy")
     back = desktop.undo(done["open"]["task"])["open"]
-    assert desktop.show(done["open"]["id"])["undoable"]  # only shown so far
-    undone = desktop.approve(back["id"], back["token"])
-    [now] = undone["updated"]
-    assert now == desktop.show(done["open"]["id"])
-    assert now["heading"] == "Undone" and now["title"].startswith("Undone: Copy") and not now["undoable"]
-    assert now["done"] == len(now["operations"]) and {o["state"] for o in now["operations"]} == {"Undone"}
+    assert back["id"] == done["open"]["id"] and back["title"].startswith("Undo: Copy")  # in the same place
+    kept = desktop.reject(back["id"], back["token"])["open"]
+    assert kept["title"] == done["open"]["title"] and kept["undoable"]  # a "no" shows the change as it was
+    back = desktop.undo(done["open"]["task"])["open"]
+    now = desktop.approve(back["id"], back["token"])["open"]
+    assert now["id"] == back["id"] and now["title"].startswith("Undone: Copy") and not now["undoable"] and now["group"] == kept["group"]
     assert desktop.history()[1]["state"] == "Undone" and not desktop.history()[1]["undo"]
 
 
