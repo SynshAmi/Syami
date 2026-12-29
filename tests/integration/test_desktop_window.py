@@ -94,7 +94,7 @@ def test_from_a_search_to_an_approved_move(app):
     app.until("tab().kind === 'preview' && !S.busy")
     assert app.js("S.attached.length") == 0  # an attachment is used once
     assert not (root / "Research").exists()
-    assert app.js("document.querySelector('.goal').textContent") == f"New folder: {root / 'Research'}"
+    assert app.js("document.querySelector('.to-row input').value") == "Research" and app.js("document.querySelector('.name small').textContent") == "new folder"
     assert app.js("[...document.querySelectorAll('.ticks li.on')].map(e => e.textContent)") == [f"kalman_{i}.md" for i in range(3)]
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
@@ -537,6 +537,7 @@ def test_the_bar_counts_what_can_be_searched_and_the_unreadable_number_looks_lik
     app.js("poll()")
     app.until("S.overview.ready === 4 && S.overview.workspaces.length === 2")
     app.js("go('den')")
+    assert "Getting ready" not in app.js("document.querySelector('#bar').textContent")  # said only until the page is there
     assert app.js(bar) == "2 workspaces, 4 files ready to search"
     app.js("go('home')")
     assert app.js(bar).startswith("5 files, checked ")  # the number the overview gives

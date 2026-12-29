@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import queue
 import sqlite3
 import sys
+import threading
 import traceback
 from typing import Any
 
@@ -38,7 +40,7 @@ def _pick_left_out(kind: str, start: str) -> list[str]:
 def main() -> int:
     """Started without a terminal, anything that goes wrong before the window shows must still be said."""
     try:
-        return _run()
+        return _run("--ready" in sys.argv[1:])
     except Exception as error:
         logger.error("Syami Desktop could not start (%s).\n%s", type(error).__name__,
                      "".join(traceback.format_tb(error.__traceback__)))  # not the error's own words: they may name a file
@@ -97,49 +99,182 @@ def _may_leave(session: Any) -> bool:
     return answer in (6, 7)
 
 
-def _run() -> int:
-    from syami.application.session.coordinator import SessionCoordinator
+class _Opening:
+    """The window, opened while the rest of Syami still loads: it is on screen a second or two earlier. `now` False: only
+    when it is asked for."""
+
+    def __init__(self, now: bool = True) -> None:
+        self._made: list[Any] = []
+        self._thread = threading.Thread(target=self._open if now else lambda: None, name="desktop-opening", daemon=True)
+        self._thread.start()
+
+    def _open(self) -> None:
+        try:
+            self._made.append(_window())
+        except Exception as error:
+            self._made.append(error)
+
+    def take(self) -> Any:
+        """The window, once: a later one is opened anew. Raises what went wrong while it opened."""
+        self._thread.join()
+        made = self._made.pop() if self._made else _window()
+        if isinstance(made, Exception):
+            raise made
+        return made
+
+    def drop(self) -> None:
+        """Syami can't start: no empty window stays behind the message that says why."""
+        self._thread.join()
+        if self._made and not isinstance(made := self._made.pop(), Exception):
+            made.close()
+
+
+def _window() -> Any:
+    from syami.interface.desktop import settings
+    from syami.interface.desktop.window import Window
+
+    saved = settings.load()
+    return Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"], mode=saved["mode"])
+
+
+class _Ready:
+    """The shortcut key and its quick search, and Syami without a window: what is waited for then."""
+
+    def __init__(self, session: Any) -> None:
+        from syami.interface.desktop.hotkey import Calls
+        from syami.interface.desktop.quick import Finder, Quick
+
+        self._session, self._asked = session, queue.Queue()
+        self._quick = Quick(Finder(session.places, session.look_up, session.open_found, _look))
+        self._calls = Calls(self._quick.press, lambda: self._asked.put("open"), lambda: self._asked.put("quit"))
+        self._keys: str | None = None
+        self._works = self._starts = False
+        session.shortcut = self.use
+        self.use(settings_now())
+
+    def use(self, wanted: dict[str, Any]) -> bool:
+        from syami.interface.desktop.hotkey import start_with_windows
+
+        keys = wanted["quick_keys"] if wanted["quick"] != "off" else None
+        if keys != self._keys or not self._works:
+            self._keys, self._works = keys, self._calls.use(keys)
+        always = wanted["quick"] == "always"
+        if always != self._starts:
+            try:
+                start_with_windows(always)
+                self._starts = always
+            except OSError as error:
+                logger.warning("Starting with Windows could not be changed (%s).", type(error).__name__)
+        return self._works
+
+    def wait(self) -> bool:
+        """No window: until one is asked for (True), or Syami is to end."""
+        from syami.interface.desktop.hotkey import Doorbell
+
+        while not self._asked.empty():
+            self._asked.get_nowait()
+        bell = Doorbell(lambda: self._asked.put("open"))
+        self._calls.show_icon(True)
+        try:
+            return self._asked.get() == "open"
+        finally:
+            self._calls.show_icon(False)
+            bell.close()
+
+    def close(self) -> None:
+        self._session.shortcut = None
+        self._calls.close()
+        self._quick.close()
+
+
+def settings_now() -> dict[str, Any]:
+    from syami.interface.desktop import settings
+
+    return settings.load()
+
+
+def _look() -> str:
+    """Dark or light, as the window would be."""
+    import winreg
+
+    if (mode := settings_now()["mode"]) != "system":
+        return mode
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+    except OSError:
+        return "light"
+
+
+def _run(hidden: bool = False) -> int:
     from syami.application import updates
     from syami.infrastructure.runtime.logging_setup import configure_logging
-    from syami.infrastructure.runtime.owner_lock import SchemaUpgradeBlocked
     from syami.infrastructure.runtime.paths import CODE_ROOT
-    from syami.interface.cli import _quiet_libraries
-    from syami.interface.desktop import settings
-    from syami.interface.desktop.bridge import Bridge
-    from syami.interface.desktop.service import DesktopSession
-    from syami.interface.desktop.window import Window, WindowUnavailable
+    from syami.interface.desktop.hotkey import ring
 
-    _quiet_libraries()
     if updates.interrupted():  # put back what an update left half done; that opens Syami again
         updates.start_finishing(CODE_ROOT, "-Recover", "-Relaunch", "-Wait", "60")
         return 0
+    if not hidden and ring():  # one is ready without a window: it opens it
+        return 0
     configure_logging()
+    opening = _Opening(not hidden)
+    try:
+        return _show(opening, hidden)
+    finally:
+        opening.drop()
+
+
+def _show(opening: _Opening, hidden: bool = False) -> int:
+    from syami.application import updates
+    from syami.application.session.coordinator import SessionCoordinator
+    from syami.infrastructure.runtime.owner_lock import SchemaUpgradeBlocked
+    from syami.infrastructure.runtime.paths import CODE_ROOT
+    from syami.interface.cli import _quiet_libraries
+    from syami.interface.desktop.bridge import Bridge
+    from syami.interface.desktop.hotkey import start_with_windows
+    from syami.interface.desktop.service import DesktopSession
+    from syami.interface.desktop.window import WindowUnavailable
+
+    _quiet_libraries()
     try:
         session = DesktopSession(SessionCoordinator(), pick_folder=_pick, pick_left_out=_pick_left_out)
-        session.start()  # before the window: an index another version is using is said here, not in an empty window
+        session.begin()
     except SchemaUpgradeBlocked as error:
-        _say(str(error))
+        opening.drop()
+        if not hidden:
+            _say(str(error))
         return 1
+    ready = _Ready(session)
     try:
+        if hidden and not session.stays():  # turned off, but Windows still starts it
+            start_with_windows(False)
+            return 0
         while True:
-            saved = settings.load()
-            window = Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"])
-            session.on_leave = window.end
-            bridge = Bridge(session, window.send)
-            try:
-                window.load(bridge.receive)
-                known = window.shape()
-                while not window.closed.wait(LOOK):
-                    known = _remember(window.shape(), known)
-            finally:
-                bridge.close()
-                window.close()
-            if _may_leave(session):
+            if not hidden:
+                window = opening.take()
+                session.on_leave = window.end
+                bridge = Bridge(session, window.send)
+                try:
+                    window.load(bridge.receive)
+                    known = window.shape()
+                    while not window.closed.wait(LOOK):
+                        known = _remember(window.shape(), known)
+                finally:
+                    bridge.close()
+                    window.close()
+            hidden = False
+            if session.updating:
+                return 0
+            if session.stays() and ready.wait():
+                session.left = False
+            elif _may_leave(session):
                 return 0
     except WindowUnavailable as error:
         _say(str(error))
         return 1
     finally:
+        ready.close()
         session.close()
         if session.updating:
             updates.start_finishing(CODE_ROOT, "-Relaunch", "-Wait", "60")

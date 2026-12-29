@@ -58,7 +58,7 @@ function Install-Program {
         }
         foreach ($process in Get-Process) {
             $file = try { $process.Path } catch { $null }
-            if ($file -and $file.StartsWith("$Target\", 'OrdinalIgnoreCase')) { throw 'Syami is open. Close its window and try again.' }
+            if ($file -and $file.StartsWith("$Target\", 'OrdinalIgnoreCase')) { throw 'Syami is open. Close its window (or, if its icon is by the clock, click that with the right button and choose Quit) and try again.' }
         }
         Write-Host 'Copying the program'
         Copy-Program

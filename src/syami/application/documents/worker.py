@@ -237,8 +237,8 @@ class DocumentProcessingWorker:
         while waiting:
             long = []
             for position, document_id in enumerate(waiting):
-                if ready(document_id) or activity.skipped(document_id):
-                    if not patient and not activity.skipped(document_id) and document_id not in self._due and self._is_long(document_id):
+                if ready(document_id):
+                    if not patient and document_id not in self._due and self._is_long(document_id):
                         long.append(document_id)
                         continue
                     activity.back(document_id)
@@ -449,7 +449,7 @@ class DocumentProcessingWorker:
 
         service = self._processing_service
         # Slow files of earlier batches first, once their text is there.
-        back = [i for i in self._aside if patient or service.ready(i) or activity.skipped(i)]
+        back = [i for i in self._aside if patient or service.ready(i)]
         self._aside = [i for i in self._aside if i not in back]
         prefetch = getattr(service, "prefetch", None)
         discard = getattr(service, "discard_prefetched", None)

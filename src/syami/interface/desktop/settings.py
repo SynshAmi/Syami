@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from syami.infrastructure.runtime.paths import resolve_home
+from syami.interface.desktop.hotkey import parse
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "themes": True, "t
                             "left_open": True, "right_open": True, "window_width": 1280, "window_height": 820, "maximized": False,
                             "model_asked": False,  # whether the first start's question about the language model was answered
                             "speed_asked": False,  # whether the notice about reading gently was answered
+                            "quick": "open", "quick_keys": "Ctrl+Shift+Space",  # the quick search: off, while Syami is open, or always
                             "large_kept": []}  # large folders the user wants read, as short hashes: this file holds no names
 WIDTHS = {"left_width": (180, 360), "right_width": (320, 560), "window_width": (640, 10_000), "window_height": (400, 10_000)}
 
@@ -44,6 +46,10 @@ def hidden_themes(changed: list[list[int]] | None = None) -> list[list[int]]:
 def _valid(key: str, value: Any) -> bool:
     if key == "mode":
         return value in MODES
+    if key == "quick":
+        return value in ("off", "open", "always")
+    if key == "quick_keys":
+        return isinstance(value, str) and parse(value) is not None
     if key in WIDTHS:
         low, high = WIDTHS[key]
         return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high

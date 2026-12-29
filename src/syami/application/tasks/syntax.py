@@ -354,7 +354,7 @@ class Places:
         return found
 
 
-def _safe_name(name: str) -> bool:
+def usable_name(name: str) -> bool:
     """A single folder name: no path separators, no drive, nothing that walks up (D-129: "a folder called ..")."""
     name = name.strip()
     return bool(name) and not re.search(r"[\\/:*?\"<>|]", name) and name not in (".", "..")
@@ -400,7 +400,7 @@ def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
             if isinstance(parent, str):
                 name, base = _unquote(inner.group("name")), parent
         name = _unquote(_HERE_TAIL.sub("", name))
-        if not _safe_name(name):
+        if not usable_name(name):
             return TaskParseError(f"\"{name}\" isn't a folder name Syami can use. Use letters, numbers and spaces.")
         base = base or one_root("a new folder")
         return base if isinstance(base, TaskParseError) else os.path.join(base, name)
@@ -410,12 +410,15 @@ def _place(phrase: str, places: Places | None) -> str | TaskParseError | None:
     bare = re.sub(r"\s+folder$", "", bare, flags=re.I).strip()
     if _unquote(phrase) == phrase.strip() and not _ABSOLUTE.match(text) and not places.folders_named(bare):
         either = tuple(_unquote(part) for part in re.split(r"\s*,?\s+or\s+", bare, flags=re.I))
-        if len(either) > 1 and all(map(_safe_name, either)):  # "to Archive or Projects": the user's choice, never ours
+        if len(either) > 1 and all(map(usable_name, either)):  # "to Archive or Projects": the user's choice, never ours
             return TaskParseError(f"Which folder: {' or '.join(either)}?", phrase, either=either, settled=True)
-    if bare.lower() in KNOWN or not _safe_name(folder_name(bare)) or re.match(r"^[A-Za-z]:", text):
+    if bare.lower() in KNOWN or not usable_name(folder_name(bare)) or re.match(r"^[A-Za-z]:", text):
         return None  # a known folder (your real Downloads ...) or a path: the usual rules
-    matches = places.folders_named(bare)
-    if not matches and (named := folder_name(bare)) != bare:  # unless a folder really is called "folder AP"
+    # "into Java Folder" says a name, "into the Java folder" what Java is: so either is looked for first, and then the other
+    whole = re.sub(r"^(?:the|my)\s+", "", text, flags=re.I)
+    plain = whole == text
+    matches = (plain and places.folders_named(whole)) or places.folders_named(bare) or places.folders_named(whole)
+    if not matches and (named := folder_name(text if plain else bare)) != bare:  # unless a folder really is called "folder AP"
         bare, matches = named, places.folders_named(named)
     if len(matches) == 1:
         return matches[0]
@@ -477,12 +480,14 @@ def _unquote(text: str) -> str:
 def resolve_known(path: str) -> str | None:
     """A full path for a destination: absolute paths as given, known folders through Windows."""
     text = _unquote(path).strip()
+    quoted = text != path.strip()
     text = re.sub(r"^(?:my|the)\s+", "", text, flags=re.I)
-    text = re.sub(r"\s+folder(?=$|[\\/])", "", text, flags=re.I)
     if text.startswith("~"):
         text = os.path.expanduser(text)
     if os.path.isabs(text) and re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", text):
-        return os.path.normpath(text)
+        shorter = re.sub(r"\s+folder$", "", text, flags=re.I)  # "to D:\\Archive folder"; "Java Folder" is a name like any other
+        return os.path.normpath(shorter if not quoted and not os.path.isdir(text) and os.path.isdir(shorter) else text)
+    text = re.sub(r"\s+folder(?=$|[\\/])", "", text, count=1, flags=re.I)
     head = re.split(r"[\\/]", text, maxsplit=1)[0]
     tail = text[len(head):]
     if head.lower() in KNOWN:
@@ -508,7 +513,7 @@ def _named(text: str, places: Places | None) -> tuple[None, tuple[str, ...]] | T
         tail = re.search(r"\s+(folder|directory|file)$", name, re.I)
         name = name[:tail.start()].strip() if tail else name.strip()
         said = (lead.group(1) or (tail.group(1) if tail else "")).lower()  # "the java file" is never the folder Java
-        if not _safe_name(name):
+        if not usable_name(name):
             return None
         found = [path for path in places.folders_named(name, files=True)
                  if not said or os.path.isdir(path) == (said != "file")]
@@ -529,7 +534,7 @@ def _file_in(text: str, places: Places) -> list[str]:
     """The files "plan.txt in Archive" names: one file by its exact name, directly in a folder of the workspace."""
     split = re.match(r"^(?:(?:the\s+)?file\s+)?(?P<name>\S.*?)\s+(?:in|inside|from)\s+(?:the\s+|my\s+)?(?P<folder>\S.*?)"
                      r"(?:\s+(?:folder|directory))?$", text, re.I)
-    if split is None or not _safe_name(split.group("name")):
+    if split is None or not usable_name(split.group("name")):
         return []
     return [path for folder in places.folders_named(split.group("folder"))
             if os.path.isfile(path := os.path.join(folder, split.group("name")))]
@@ -539,7 +544,7 @@ def _inside(name: str, places: Places | None) -> list[str]:
     """What is called `name`, or lies at the relative path `name`, in the workspace."""
     if places is None:
         return []
-    if _safe_name(name):
+    if usable_name(name):
         return places.folders_named(name, files=True)
     if any(part.strip() in ("", ".", "..") for part in re.split(r"[\\/]", name)) or re.search(r'[:*?"<>|]', name):
         return []  # only ever something inside: never the workspace itself, and nothing that walks out of it
@@ -856,8 +861,8 @@ def _parse_create(rest: str, plural: bool, places: Places | None = None) -> Pars
     rest = _name_first(rest)
     if places is not None and not plural and not re.search(r"\s(?:in|inside|under|at)\s", rest, re.I) and (steps := re.fullmatch(r"[^\\/:]+(?:[\\/][^\\/:]+)+", _unquote(rest))):
         parts = [part.strip() for part in re.split(r"[\\/]", steps.group(0))]  # "create folder Projects\\Notes"
-        found = places.folders_named(parts[0]) if _safe_name(parts[0]) else []
-        if all(map(_safe_name, parts)) and parts[0].lower() not in KNOWN and (found or "/" not in rest):  # not "AC/DC"
+        found = places.folders_named(parts[0]) if usable_name(parts[0]) else []
+        if all(map(usable_name, parts)) and parts[0].lower() not in KNOWN and (found or "/" not in rest):  # not "AC/DC"
             base = found[0] if len(found) == 1 else _place("here", places)
             if isinstance(base, TaskParseError):
                 return base
@@ -872,7 +877,7 @@ def _parse_create(rest: str, plural: bool, places: Places | None = None) -> Pars
             name = re.sub(r"\s+(?:folder|directory)$", "", rest[:tail.start()] if tail else rest, flags=re.I)
             name = re.sub(r"^(?:called|named)\s+", "", name, flags=re.I).strip()
             names = [_unquote(n) for n in (re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", name) if plural else [name])]
-            if (bad := next((n for n in names if not _safe_name(n)), None)) is not None:
+            if (bad := next((n for n in names if not usable_name(n)), None)) is not None:
                 return TaskParseError(f'"{bad}" isn\'t a folder name Syami can use. Use letters, numbers and spaces.')
             base = _place("here", places)
             return base if isinstance(base, TaskParseError) else ParsedTask(
@@ -894,7 +899,7 @@ def _parse_create(rest: str, plural: bool, places: Places | None = None) -> Pars
         return TaskParseError(f"I couldn't find the folder \"{_unquote(match.group('parent'))}\". Use a full path.")
     names = [n.strip() for n in re.split(r",|\band\b", _unquote(match.group("names"))) if n.strip()]
     names = [_unquote(re.sub(r"^(?:called|named)\s+", "", n, flags=re.I)) for n in names]
-    if places is not None and any(not _safe_name(n) for n in names):
+    if places is not None and any(not usable_name(n) for n in names):
         return TaskParseError("A folder name can't contain \\, /, : or other special characters, or be \"..\".")
     if not names:
         return TaskParseError(f"Name the folder. Form: {USAGE[TaskType.CREATE_FOLDER]}.")

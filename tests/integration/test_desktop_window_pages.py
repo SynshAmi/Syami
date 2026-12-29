@@ -290,31 +290,56 @@ def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
     assert not (env.root / "java files").exists()
 
 
-def test_the_last_line_says_the_last_change_and_undoes_it(app):  # noqa: F811
+def test_the_bottom_line_is_silent_about_changes_and_undo_is_where_the_change_is(app):  # noqa: F811
     env = app.env
     for i in range(3):
         env.write(f"Study/java {i}.txt", f"java threads part {i}")
     env.index()
-    bar = "[...document.querySelectorAll('#bar > *')].map(e => e.textContent)"
-    app.js(f"send({json.dumps(f'copy all text files in Study to {chr(34)}{env.root / chr(74)}{chr(34)}')})")
+    app.js("send('copy all text files in Study to Java Folder')")
     app.until("tab().kind === 'preview' && !S.busy")
     assert app.js("tab().title").startswith("Copy 3 files to")  # files, not "items", when all of them are
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
     app.js("poll()")
-    app.until("S.status.last")
     env.index()
     app.js("poll()")
-    app.until("!S.status.text && document.querySelector('#bar .lk')")
-    assert app.js(bar)[1:] == ["Copied 3 files", "Undo"]
-    app.js("document.querySelector('#bar .lk').click()")
+    app.until("!S.status.text")
+    assert app.js("[...document.querySelectorAll('#bar > *')].slice(1).map(e => e.textContent).join('')") == ""
+    assert app.js("document.querySelector('#view h1').textContent").startswith("Copied 3 files to") and app.js("!!document.querySelector('#view .un') && !!document.querySelector('#log .un')")
+    app.js("document.querySelector('#log .un').click()")
     app.until("tab().kind === 'preview' && tab().task === 'undo' && !S.busy")  # a preview first, as always
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
+    assert not (env.root / "Java Folder").exists()
+
+
+def test_the_new_folder_gets_another_name_on_the_plan(app):  # noqa: F811
+    env = app.env
+    for i in range(3):
+        env.write(f"Study/java {i}.txt", f"java threads part {i}")
+    (env.root / "Taken").mkdir()
     env.index()
-    app.js("poll()")
-    app.until("!S.status.text && S.status.last && !S.status.last.undo")
-    assert app.js(bar)[1:] == ["Undid the last change"] and not (env.root / "J").exists()
+    app.js("field = () => document.querySelector('#view .to-row input'); type = v => { field().focus(); field().value = v; field().dispatchEvent(new Event('input')); }")
+    app.js("send('copy all text files in Study to Java Folder')")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("[field().value, document.querySelector('.selall span').textContent]") == ["Java Folder", "3 of 3 selected"]
+    app.js("type('No:Name'); field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))")
+    app.until("document.querySelector('#toast').textContent.includes('can’t be a folder name')")
+    app.js("type('Java Notes'); field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))")
+    app.until("tab().to.name === 'Java Notes'")
+    app.js("document.querySelector('.selall input').click()")
+    app.until("tab().without.length === 3 && !tab().out")
+    assert app.js("document.querySelector('.acts .go').disabled") and app.js("tab().to.new")
+    app.js("document.querySelector('.selall input').click()")
+    app.until("tab().without.length === 0 && !tab().out && tab().approvable")
+    app.js("type('Taken'); document.querySelector('.acts .go').click()")  # there already: the plan says so and waits
+    app.until("!tab().to.new && document.querySelector('#toast').textContent.includes('already there')")
+    assert not list((env.root / "Taken").iterdir()) and app.js("!field()")
+    app.js("send('copy all text files in Study to Java Folder')")
+    app.until("tab().to && tab().to.new && !S.busy")
+    app.js("type('Best Java'); document.querySelector('.acts .go').click()")  # still being typed: taken with the yes
+    app.until("tab().kind === 'report' && !S.busy")
+    assert len(list((env.root / "Best Java").iterdir())) == 3 and not (env.root / "Java Folder").exists()
 
 
 def test_files_of_programs_left_out_of_duplicates_can_be_seen(app):  # noqa: F811
@@ -366,3 +391,37 @@ def test_a_folder_answers_the_click_at_once_and_opens_only_once(app):
     app.js(f"{row}.click()")
     assert app.js("tab().kind") == "list"  # known already: shown at once
     assert app.js("S.tabs.filter(t => t.kind === 'load' || t.kind === 'list').length") == 1
+
+
+def test_every_open_question_is_shown_and_an_answer_takes_it_away_at_once(app):  # noqa: F811
+    app.env.index()
+    app.js("poll = async () => {}; go('home'); 0")
+    app.until("document.querySelector('#progress')")
+    app.js("sent = []; call = (m, a) => { sent.push([m, a]); return new Promise(() => {}); };"
+           "S.settings.speed_asked = false; S.status = { ...S.status, stage: 'reading', text: 'Reading', files: 90, ready: 9, reading: { speed: 'gentle', text: 'Slower', later: { count: 0, names: [] } } };"
+           "S.large = { of: active().id, list: [{ path: 'C:\\\\a\\\\build', name: 'build', files: 400, mostly: 'code', program: false }, { path: 'C:\\\\a\\\\game', name: 'game', files: 900, mostly: 'other', program: true }] }; draw(); 0")
+    asked = "document.querySelectorAll('.tell').length + document.querySelectorAll('.heavy > div').length"
+    assert app.js(asked) == 4
+    app.js("[...document.querySelectorAll('.heavy button')].find(b => b.ariaLabel === 'Search in build').click()")  # Syami never answers here
+    assert app.js(asked) == 3 and app.js("sent.at(-1)") == ["keep_folder", {"path": "C:\\a\\build"}]
+    app.js("[...document.querySelectorAll('.heavy button')].find(b => b.ariaLabel === 'Leave out game').click()")
+    app.js("[...document.querySelectorAll('.tell button')].find(b => b.textContent === 'Speed up now').click()")
+    assert app.js(asked) == 0 and app.js("S.settings.speed_asked")
+
+
+def test_the_shortcut_key_is_chosen_by_pressing_it(app):
+    app.session.shortcut = lambda s: s["quick_keys"] != "Alt+F9"
+    keys = "(document.querySelector('.keys') || {textContent: ''}).textContent"
+    press = "document.querySelector('.keys').dispatchEvent(new KeyboardEvent('keydown', %s))"
+    app.js("local('settings', 'Settings')")
+    app.until(f"{keys} === 'CtrlShiftSpace'")
+    app.js("document.querySelector('.keys').click()")
+    assert "Press the new keys" in app.js(keys)
+    app.js(press % "{code: 'KeyS', key: 's', ctrlKey: true, altKey: true, bubbles: true}")
+    app.until(f"{keys} === 'CtrlAltS'")
+    app.js("document.querySelector('.keys').click()")
+    app.js(press % "{code: 'F9', key: 'F9', altKey: true, bubbles: true}")
+    app.until("document.body.textContent.includes('Another program already uses Alt+F9')")
+    app.until(f"{keys} === 'CtrlAltS'")
+    app.js("[...document.querySelectorAll('.seg button')].find(b => b.textContent === 'Off').click()")
+    app.until("!document.querySelector('.keys')")

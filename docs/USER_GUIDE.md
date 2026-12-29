@@ -60,7 +60,7 @@ Windows may show the files without their endings: **setup** installs Syami and i
 
 If you leave while this window is preparing files, Syami asks: "Would you like to continue indexing in the background?"
 
-- **yes** closes Syami, and the preparing goes on without a window until it is done; then that ends by itself too. Nothing starts with Windows and nothing stays running. Open Syami again at any time: it shows the progress, and you can search meanwhile.
+- **yes** closes Syami, and the preparing goes on without a window until it is done; then that ends by itself too. Nothing starts with Windows and nothing stays running (unless you chose **Always** for the [quick search](#searching-from-any-program)). Open Syami again at any time: it shows the progress, and you can search meanwhile.
 - **no** keeps Syami open, and the preparing goes on.
 
 If the computer sleeps or its lid is closed, preparing pauses with it and continues when it wakes. If the computer shuts down, the rest is prepared the next time you open Syami.
@@ -70,6 +70,18 @@ To stop preparing instead, type `/pause` first, or press Ctrl+C at the question:
 **In the Desktop window**, closing asks the same with three buttons: **Keep Syami open**, **Continue indexing in the background and exit**, or **Stop indexing and exit**. After a stop, the rest is prepared from where it left off when you open Syami again.
 
 It doesn't ask when nothing is being prepared, when you paused it with `/pause`, or when another Syami window, or the background, is doing it.
+
+### Searching from any program
+
+With Syami Desktop open, press **Ctrl+Shift+Space** in any program. A small search opens on top of it: type what you remember, press Enter, and the file opens. Ctrl+Enter shows it in File Explorer, Tab searches another workspace, Esc closes it. It only searches and opens; files are moved, renamed or deleted in Syami's window.
+
+**Settings > Search from anywhere** says when the key works:
+
+- **While Syami is open** (as it is set at first).
+- **Always**: Syami starts with Windows, without its window, and stays ready when you close the window. Its icon is by the clock: a click opens Syami, and a right click has **Quit Syami**. Indexing goes on too, so closing the window doesn't ask about it.
+- **Off**.
+
+There you can also press other keys: Ctrl, Alt or the Windows key together with a letter, a digit, Space or F1 to F12. If another program already uses them, Syami says so.
 
 The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 2 s on a laptop).
 
@@ -123,7 +135,7 @@ What `/status` means:
 - **Progress**: files still to prepare (found by their exact name meanwhile); files that couldn't be read yet, which Syami tries again later; files that couldn't be read after 5 tries, which are not tried again unless the file changes; and files whose names are still being added to search. Files Syami couldn't read are found by their name, never by their contents. A file that disappears from your folders leaves search results at once, but Syami keeps what it learned about it for about a day: if it was moved to another of your folders, or comes back, it is found again without being read again.
 - **Time left** (beside the files still to prepare, and in the line under the input): measured from how fast each kind of file has been read recently (pictures go fast, large text and data files slowly) and updated as Syami goes. Until it has measured enough, it shows only how many files are ready. A large folder can take hours the first time.
 - **Activity**: what the background work is doing. When one large file takes a while (10 seconds or more), it names the file, its size, the step (taking out its text, or preparing its passages for search) and how long it has taken so far; there is no percentage, because only the step is known.
-- **Speed**: Syami indexes slower while you use the computer, and faster once it has been idle for a few minutes. On battery or with little free memory it stays slow. In the Desktop app the line above the results always says which it is; "Speed up now" there uses full speed until this indexing is finished, and Settings has a permanent choice (**Balanced** or **Fast**). A file that takes long doesn't hold up the others: a very long one, such as a 600-page book, is read last, and one that ran out of time gets a second try with far more time (15 minutes) once the others are done. The window names the ones kept for last. You can also skip a slow file: it is then found by its name, and "Read it after all" on that line reads it later.
+- **Speed**: Syami indexes slower while you use the computer, and faster once it has been idle for a few minutes. On battery or with little free memory it stays slow. In the Desktop app the line above the results always says which it is; "Speed up now" there uses full speed until this indexing is finished, and Settings has a permanent choice (**Balanced** or **Fast**). A file that takes long doesn't hold up the others: a very long one, such as a 600-page book, is read last, and one that ran out of time gets a second try with far more time (15 minutes) once the others are done. The window names the ones kept for last; nothing is asked of you.
 - **Search by meaning**: whether finding files by what they're about is ready. Without it, Syami still finds files by name, words and dates.
 - **Storage**: how much space Syami's own data takes (search data, the list of your files and task history, models), measured from the files on disk.
 - **Free space**: free space on the drive, and the reserve Syami always leaves free (10 GB unless you change it).
@@ -156,7 +168,7 @@ In the window, the box and buttons above a list (Type, Size, Modified) narrow wh
 
 - **A question** (`find my resume`, `show all pictures`, `how many PDFs do I have`) is answered in the chat, with the first files. One button opens all results in a tab.
 - **One thing you name** (`move resume.pdf to Archive`, a rename, a new folder) is a card in the chat with its plan, its yes or no, and Undo. No tab opens.
-- **A group of files** (`move all Java files to Projects`, `delete the invoices`, sorting, duplicates) opens one tab with a tick beside each file, and stays there until Undo. Untick what should stay; files that may belong are listed below, not ticked. A folder that doesn't exist yet is part of the plan ("New folder"), and **Another folder…** changes where they go.
+- **A group of files** (`move all Java files to Projects`, `delete the invoices`, sorting, duplicates) opens one tab with a tick beside each file, and stays there until Undo. Untick what should stay; files that may belong are listed below, not ticked. A folder that doesn't exist yet is part of the plan (marked "new folder"). Its name is as you said it: `into Java Folder` makes "Java Folder", `into the Java folder` or `into a folder named Java` makes "Java", and a folder that is already there is used. On the plan you can type another name, and **Browse…** chooses another folder.
 
 Closing a tab brings you back to the one you used last.
 
@@ -274,6 +286,7 @@ Only the results you picked, not every matching file.
 Type yes to do exactly this, or no. Anything else cancels it.
 ```
 
+- In the window, **Select all** above the list ticks or unticks every file, and **Cancel** answers no.
 - Type `yes` to do exactly what is shown. `no`, or anything else, cancels it.
 - If something changed on disk between the preview and your `yes` (a file edited, a name taken, the bin filled), Syami doesn't run the old plan; it shows a fresh preview to approve.
 - The report afterwards lists each step as done or not done.
@@ -288,6 +301,8 @@ Type yes to do exactly this, or no. Anything else cancels it.
 | `/history` | the tasks of the last 30 days and their results |
 | `/history clear` | clear the visible history |
 | `/finish 3` | finish a move to another drive that was interrupted |
+
+In the window, **Undo** is on the report of the change itself, beside **Show in Explorer**.
 
 Undo moves items back, removes folders it created (while empty), recycles copies it made, and restores deleted items from the Recycle Bin, provided nothing has taken their places. An undo can't itself be undone. If Syami was closed or crashed in the middle of a task, it works out what happened at the next start, before accepting requests.
 

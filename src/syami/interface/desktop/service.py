@@ -30,7 +30,6 @@ import logging
 import os
 import re
 import threading
-import time
 from typing import Any, Literal
 
 from syami.application import overview as files
@@ -48,7 +47,7 @@ from syami.application.session.coordinator import (
     TaskReportOutcome, match_count, moved_file)
 from syami.application.session.pointing import points_here, whole_workspace
 from syami.application.session.router import not_a_search, refers_back, route
-from syami.application.tasks.syntax import OtherCount, about_files, one_step
+from syami.application.tasks.syntax import OtherCount, about_files, one_step, usable_name
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
 from syami.domain.tasks import ItemRef, OperationKind, OpState, TaskType
@@ -59,6 +58,7 @@ from syami.interface.render import folder_label
 from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
 from syami.interface.desktop.condition import condition
+from syami.interface.desktop.quick import Found
 from syami.interface.progress import describe
 
 logger = logging.getLogger(__name__)
@@ -174,8 +174,6 @@ class DesktopSession:
         self._asking = False  # Syami asked for one missing part of a change ("where to?")
         self._question: _Bound | None = None  # and the files that change is about
         self._alone = False  # it named its files itself: no earlier result is meant, by the answer either
-        self._last: tuple[Any, dict[str, Any] | None] | None = None  # the newest change, and how it is said
-        self._window_since = time.time()
         self._saved = saved_themes.SavedThemes(settings.settings_path().with_name("desktop-themes-found.json"))
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
         self._examples: dict[int, tuple[Any, list[str]]] = {}  # by workspace: what they were counted in, and them
@@ -189,6 +187,7 @@ class DesktopSession:
         self._model: dict[str, Any] = {}  # the model being installed and how far it is, or how that ended
         self._model_stop = threading.Event()
         self._model_thread: threading.Thread | None = None
+        self.shortcut: Callable[[dict[str, Any]], bool] | None = None  # puts the quick search's settings to work; whether the key is ours
         self.updating = False  # prepared: the update is finished once this process has ended
         self._cleared: dict[int | None, int] = {}  # by workspace: lists up to this handle number are from before its chat was last cleared
         self._talking: int | None | Literal["unknown"] = "unknown"  # the workspace whose conversation this is
@@ -197,13 +196,17 @@ class DesktopSession:
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
 
-    def start(self) -> dict[str, Any]:
-        """The first view of everything. Called again when the page loads (again): its tabs start empty then."""
+    def begin(self) -> None:
+        """Take the index and start the work behind the window, once."""
         if not self._started:
             self._started = True
             self.coordinator.start()
             self._after_update()
             updates.watch(self._found, self._stop, self._here)
+
+    def start(self) -> dict[str, Any]:
+        """The first view of everything. Called again when the page loads (again): its tabs start empty then."""
+        self.begin()
         self._talking, self._talks = self._active_id(), {}
         self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
@@ -218,6 +221,10 @@ class DesktopSession:
             self.install_model(do="stop")  # what is downloaded is kept
             self._model_thread.join(5)
         return self.coordinator.shutdown(timeout)
+
+    def stays(self) -> bool:
+        """Whether Syami stays ready without its window, and so goes on indexing too."""
+        return self.shortcut is not None and not self.updating and settings.load()["quick"] == "always"
 
     def leave(self, keep_indexing: bool = False) -> None:
         """The user closes the window. With `keep_indexing`, only once a hidden process waits to go on with it."""
@@ -457,34 +464,19 @@ class DesktopSession:
         elif stage == "first_look" and not total and start is not None and activity.current() is not None:
             line = f"Waiting to look through {start.workspace.name}. Finishing one file first"
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
-                "text": _without_bar(line or ""), "last": self._last_change(), "checked": _checked(progress), "files": total, "ready": max(0, total - waiting),
+                "text": _without_bar(line or ""), "checked": _checked(progress), "files": total, "ready": max(0, total - waiting),
                 "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
-                "indexing": self.coordinator.closing_state() == "indexing", "update": self._update, "model": self._model,
+                "indexing": self.coordinator.closing_state() == "indexing" and not self.stays(), "update": self._update, "model": self._model,
                 "reading": self._reading(stage),
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
 
-    def _last_change(self) -> dict[str, Any] | None:
-        """The newest change made since this window opened (earlier ones are in History); what it was made of is read once.
-        One that offers no Undo is only news, so it is said for a minute."""
-        newest = self.coordinator.tasks.history(1)
-        if not newest:
-            return None
-        entry, at = newest[0], newest[0].finished_at or newest[0].created_at
-        if at < self._window_since or (entry.task_type.value in ("undo", "finish") and time.time() - at > 60):
-            return None
-        if self._last is None or self._last[0] != (entry.task_id, entry.state):
-            self._last = (entry.task_id, entry.state), present.last_change(entry, self.coordinator.tasks.journal.operations(entry.task_id))
-        return self._last[1]
-
     def _reading(self, stage: str) -> dict[str, Any] | None:
-        """How fast this window reads files, why, and the file that takes long. None: it isn't reading."""
+        """How fast this window reads files, why, and the long files it keeps for last. None: it isn't reading."""
         if stage not in ("first_look", "looking", "reading") or self.coordinator.observing or not self.coordinator.indexing:
             return None
-        slow = [{"id": r.document_id, "name": safe_text(r.filename), "size": render._size(r.size)}
-                for r in activity.slow_files() if r.document_id is not None]
         later = activity.kept_for_last()
         later = [safe_text(later[i]) for i in files.still_listed(self._db, later)] if later else []
-        return {"text": _PACE[pace.now().reason], "speed": pace.chosen_speed(), "boosted": pace.boosted(), "slow": slow[:1],
+        return {"text": _PACE[pace.now().reason], "speed": pace.chosen_speed(), "boosted": pace.boosted(),
                 "later": {"count": len(later), "names": later[:3]}}
 
     def speed(self, do: str = "") -> dict[str, Any]:
@@ -497,29 +489,25 @@ class DesktopSession:
                 raise DesktopError("That couldn't be saved. Details are in Syami's log.")
         return {"speed": pace.chosen_speed(), "boosted": pace.boosted()}
 
-    def skip_file(self, document_id: int) -> None:
-        """Don't wait for this slow file any longer: it is found by its name until it is read after all."""
-        activity.skip(int(document_id))
-
     def read_skipped(self) -> int:
-        """Read the skipped files of this workspace after all."""
+        """Read the files of this workspace after all that were skipped in 1.0.0, which asked about slow ones."""
         workspace = self.coordinator.active_workspace()
         skipped = files.skipped_files(self._db, workspace) if workspace is not None else ()
-        for document_id in skipped:
-            activity.skip(document_id, False)
         files.read_again(self._db, skipped)
         if skipped and self.coordinator.lane is not None:
             self.coordinator.lane.trigger()
         return len(skipped)
 
-    def large_folders(self, keep: str = "") -> list[dict[str, Any]]:
-        """Folders that hold unusually many of the workspace's files. `keep`: this one is fine, don't point it out again."""
+    def keep_folder(self, path: str) -> None:
+        """This large folder is fine: it isn't pointed out again."""
+        settings.save({"large_kept": [*settings.load()["large_kept"], _short(path)][-500:]})
+
+    def large_folders(self) -> list[dict[str, Any]]:
+        """Folders that hold unusually many of the workspace's files."""
         workspace = self.coordinator.active_workspace()
         if workspace is None:
             return []
         kept = settings.load()["large_kept"]
-        if keep:
-            kept = settings.save({"large_kept": [*kept, _short(keep)][-500:]})["large_kept"]
         return [{"path": f.path, "name": safe_text(os.path.basename(f.path)), "files": f.files, "mostly": f.mostly, "program": f.program}
                 for f in files.large_folders(self._db, workspace) if _short(f.path) not in kept]
 
@@ -672,10 +660,9 @@ class DesktopSession:
         return self._complete(title, f"group:{key}", files.files_in_group(self._db, workspace, key))
 
     def folder(self, path: str) -> dict[str, Any]:
-        """Every file in one of the workspace's folders."""
+        """Every file in one of the workspace's folders, or in a folder inside one."""
         workspace = self.coordinator.active_workspace()
-        root = next((r for r in workspace.roots if r.path == path), None) if workspace is not None else None
-        if workspace is None or root is None:
+        if workspace is None or not any(os.path.normcase(os.path.normpath(path) + os.sep).startswith(os.path.normcase(r.path.rstrip("\\/") + os.sep)) for r in workspace.roots):
             raise DesktopError("That folder is not in this workspace.")
         title = os.path.basename(path.rstrip("\\/")) or path
         return self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path),
@@ -1445,12 +1432,29 @@ class DesktopSession:
 
     def send_to(self, view_id: str, token: str, folder: str) -> dict[str, Any]:
         """The same plan into another folder, in the same place. It waits for its own yes."""
-        view = self._view(view_id)
-        if view.kind != "preview" or view.plan is None or view.data.get("token") != token or view.plan.spec.task_type not in (TaskType.MOVE, TaskType.COPY):
-            raise DesktopError("This plan is no longer current. Give the instruction again.")
+        view = self._going_somewhere(view_id, token)
         path, reason = self.coordinator.check_folder(folder)
         if path is None:
             raise DesktopError(reason or "Syami can’t use that folder.")
+        return self._send_there(view, path)
+
+    def name_folder(self, view_id: str, token: str, name: str) -> dict[str, Any]:
+        """Another name for the folder this plan makes. A folder that is already there by that name is used, and shown so."""
+        view, name = self._going_somewhere(view_id, token), name.strip().rstrip(". ")
+        there = view.plan.spec.destination
+        if os.path.isdir(there):
+            raise DesktopError("That folder is already there, so the plan can’t give it another name.")
+        if not usable_name(name):
+            raise DesktopError(f"“{safe_text(name)}” can’t be a folder name. Leave out \\ / : * ? \" < > |" if name else "The folder needs a name.")
+        return self._send_there(view, os.path.join(os.path.dirname(there), name))
+
+    def _going_somewhere(self, view_id: str, token: str) -> View:
+        view = self._view(view_id)
+        if view.kind != "preview" or view.plan is None or view.data.get("token") != token or view.plan.spec.task_type not in (TaskType.MOVE, TaskType.COPY):
+            raise DesktopError("This plan is no longer current. Give the instruction again.")
+        return view
+
+    def _send_there(self, view: View, path: str) -> dict[str, Any]:
         spec = replace(view.plan.spec, destination=path)
         self._preview_reply(self.coordinator.leave_out(replace(view.plan, spec=spec), spec.without), view=view)
         return self.show(view.id)
@@ -1473,6 +1477,56 @@ class DesktopSession:
 
     def history(self) -> list[dict[str, Any]]:
         return present.history(self.coordinator.tasks.history(100))
+
+    def show_change(self, view_id: str) -> dict[str, Any]:
+        """The first thing a finished change moved or made, in File Explorer."""
+        view = self._view(view_id)
+        there = next((o["to"] for o in view.data.get("operations", ()) if o["from"] and o.get("ok") and o["to"] and os.path.lexists(o["to"])), None)
+        if view.kind != "report" or there is None:
+            raise DesktopError("Those files are not there any more.")
+        if failed := self.coordinator.show_place(there):
+            raise DesktopError(present.words(failed))
+        return {"opened": safe_text(os.path.basename(os.path.dirname(there)))}
+
+    # --- the quick search -----------------------------------------------------------------------------------------------
+
+    def places(self) -> tuple[list[tuple[int | None, str]], int]:
+        """The workspaces the quick search can look in, the open one chosen; with several, all of them together too."""
+        listed: list[tuple[int | None, str]] = [(s.workspace.id, safe_text(s.workspace.name)) for s in self.coordinator.workspace_summaries()]
+        at = next((i for i, (one, _) in enumerate(listed) if one == self._active_id()), 0)
+        return ([*listed, (None, "all workspaces")] if len(listed) > 1 else listed), at
+
+    def look_up(self, text: str, workspace_id: int | None) -> list[Found]:
+        roots = tuple(r.path for s in self.coordinator.workspace_summaries() for r in s.workspace.roots if workspace_id in (None, s.workspace.id))
+        return [Found(r.document_id, safe_text(r.document.filename), folder_label(r.document.path, roots), files.group_of(r.document.extension))
+                for r in self.coordinator.look_up(text, workspace_id) if r.document is not None]
+
+    def open_found(self, document_id: int, explorer: bool = False) -> str:
+        """What went wrong, or nothing."""
+        outcome = self.coordinator.open_document(document_id, explorer)
+        if outcome.done:
+            return ""
+        if outcome.confirm:
+            return f"A {outcome.extension or 'risky'} file can change things on your computer, so it isn’t opened from here. Ctrl Enter shows it in its folder."
+        return f"Not opened: {outcome.reason}."
+
+    def quick(self, mode: str | None = None, keys: str | None = None) -> dict[str, Any]:
+        """When the shortcut key works (`off`, `open`: while Syami is open, `always`) and which it is. `works`: Windows gave it to us."""
+        if self.shortcut is None:
+            return {"can": False}
+        if mode is not None or keys is not None:
+            changes = {**({"quick": mode} if mode is not None else {}), **({"quick_keys": keys} if keys is not None else {})}
+            before = settings.load()
+            try:
+                after = settings.save(changes)
+            except ValueError as error:
+                raise DesktopError("Use Ctrl, Alt or the Windows key together with a letter, a digit, Space or F1 to F12.") from error
+            if not self.shortcut(after) and keys is not None and after["quick"] != "off":
+                settings.save({"quick_keys": before["quick_keys"]})
+                self.shortcut(before)
+                raise DesktopError(f"Another program already uses {keys}. Choose other keys.")
+        now = settings.load()
+        return {"can": True, "mode": now["quick"], "keys": now["quick_keys"], "works": now["quick"] == "off" or self.shortcut(now)}
 
     # --- opening files ---------------------------------------------------------------------------------------------------
 
@@ -1529,11 +1583,11 @@ class DesktopSession:
             raise DesktopError(present.words(outcome))
         return self.overview()
 
-    def pick_folders(self) -> dict[str, Any] | None:
+    def pick_folders(self, title: str = "Choose one or more folders for Syami") -> dict[str, Any] | None:
         """The Windows folder window, for one or several folders; they are only checked, nothing is added."""
         if self._pick is None:
             raise DesktopError("The folder window isn't available here.")
-        chosen = self._pick("Choose one or more folders for Syami")
+        chosen = self._pick(title)
         if not chosen:
             return None
         good, not_done = [], []
@@ -1549,7 +1603,7 @@ class DesktopSession:
 
     def pick_folder(self) -> dict[str, Any] | None:
         """One folder: where files should go."""
-        found = self.pick_folders()
+        found = self.pick_folders("Choose where the files should go")
         return found["folders"][0] if found else None
 
     def pick_left_out(self, kind: str, paths: Sequence[str], left_out: Sequence[str] = ()) -> list[str] | None:

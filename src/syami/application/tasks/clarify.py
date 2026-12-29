@@ -243,7 +243,7 @@ def unsettled(text: str, error: syntax.TaskParseError, roots: tuple[str, ...]) -
         return None  # files described but none found: the parser's explanation stands
     if not error.candidates:
         name = syntax.folder_name(name)
-        if not syntax._safe_name(name) or not roots:
+        if not syntax.usable_name(name) or not roots:
             return None
         return TaskQuestion(text, template, (Slot("place", f'There\'s no folder called "{name}" in your workspace. Make '
                                                           "a new one?", ((f'a new folder called "{name}"',

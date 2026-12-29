@@ -170,6 +170,7 @@ class LargeFolder:
 LARGE_FOLDER_FILES = 150
 LARGE_FOLDER_SHARE = 0.06  # of the workspace's files
 MOST_LARGE_FOLDERS = 5
+NEARLY_ALL = 0.5  # a folder with more of the files than this is what the workspace is for: only the heavy parts inside it are named
 
 
 def large_folders(db_path, workspace: Workspace) -> tuple[LargeFolder, ...]:
@@ -203,6 +204,8 @@ def large_folders(db_path, workspace: Workspace) -> tuple[LargeFolder, ...]:
             continue
         program = programs.is_program(names[key])
         inner = [k for k in large if k.startswith(key + os.sep)]
+        if inner and large[key] > NEARLY_ALL * len(rows):
+            continue
         if not program and inner and max(large[k] for k in inner) >= 0.6 * large[key]:
             continue  # nearly all of it is in one folder further in: that one is the one to look at
         most, count = max(held[key].items(), key=lambda item: item[1])

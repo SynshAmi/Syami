@@ -29,7 +29,6 @@ _lock = threading.Lock()
 _current: Reading | None = None
 _aside: dict[int, Reading] = {}  # slow files whose text is still being read while others go on
 _for_last: dict[int, str] = {}   # long files that wait until the others are done: document id -> name
-_skipped: set[int] = set()       # files the user chose not to wait for
 
 
 def begin(path: str, size: int | None, document_id: int | None = None) -> None:
@@ -97,23 +96,3 @@ def its_turn(document_id: int) -> None:
 def kept_for_last() -> dict[int, str]:
     with _lock:
         return dict(_for_last)
-
-
-def skip(document_id: int, on: bool = True) -> None:
-    """The user doesn't want to wait for this file: it is found by its name only."""
-    with _lock:
-        (_skipped.add if on else _skipped.discard)(document_id)
-
-
-def skipped(document_id: int) -> bool:
-    return document_id in _skipped
-
-
-def slow_files(now: float | None = None) -> list[Reading]:
-    """Every file that has taken LONG_READ_SECONDS so far, the one being prepared first."""
-    with _lock:
-        found = [_current] if _current is not None else []
-        found += [r for i, r in _aside.items() if _current is None or i != _current.document_id]
-        found = [r for r in found if r.document_id not in _skipped]
-    now = time.time() if now is None else now
-    return [r for r in found if now - r.started_at >= LONG_READ_SECONDS]

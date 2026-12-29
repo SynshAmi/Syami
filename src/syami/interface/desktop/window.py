@@ -16,6 +16,7 @@ import logging
 import msvcrt
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -69,7 +70,7 @@ def edge_path() -> Path:
 
 def _same(url: str, page: str) -> bool:
     """Whether the window shows this page. The browser writes the drive's letter its own way ("c:" becomes "C:")."""
-    return url.split("#")[0].casefold() == page.casefold()
+    return re.split("[?#]", url)[0].casefold() == re.split("[?#]", page)[0].casefold()
 
 
 def _fitting(size: tuple[int, int]) -> tuple[int, int]:
@@ -98,9 +99,9 @@ def _profile() -> Path:
 
 class Window:
     def __init__(self, *, page: Path = PAGE, size: tuple[int, int] = (1280, 820), maximized: bool = False,
-                 flags: tuple[str, ...] = ()):
+                 flags: tuple[str, ...] = (), mode: str = "system"):
         self._on_message: Callable[[str], None] | None = None
-        self._home = page.as_uri()
+        self._home = f"{page.as_uri()}?{mode}"  # light or dark: known before Syami can answer the page
         self._profile = _profile()
         self._waiting: dict[int, tuple[threading.Event, list]] = {}
         self._count = 0

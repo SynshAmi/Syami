@@ -759,6 +759,14 @@ class SessionCoordinator:
         except Exception as error:  # the lease and the reconciler remain the fallback
             logger.warning("Index recovery failed (%s).", type(error).__name__)
 
+    def show_place(self, path: str) -> Message | None:
+        """`path` selected in File Explorer, or why that did not work."""
+        try:
+            self._launch().show_in_explorer(path)
+        except OSError as error:
+            return Message("task_help", {"message": f"File Explorer could not show it ({error.strerror or error})."}, error=True)
+        return None
+
     def _launch(self):
         if self._launcher is None:
             from syami.infrastructure.filesystem.launch import WindowsLauncher
@@ -1263,7 +1271,22 @@ class SessionCoordinator:
 
     # --- search ---------------------------------------------------------------------------------
 
-    def _searcher(self, workspace: Any = None):
+    def look_up(self, text: str, workspace_id: int | None) -> tuple[SearchResult, ...]:
+        """The files a search finds, beside the conversation: it makes no list there and changes nothing, so it may run while
+        something else does. In one workspace, or (None) in all of them."""
+        scope = self._scope(workspace_id is None, workspace_id)
+        searcher = self._searcher(scope, alone=True)
+        response = searcher.search(text)
+        if response.state is ResponseState.CLARIFICATION_REQUIRED:
+            response = searcher.search(text, broader=True)  # nobody is asked here
+        response = confident_first(response)
+        return tuple(response.results[:match_count(response) or PAGE_SIZE])
+
+    def open_document(self, document_id: int, explorer: bool = False) -> OpenOutcome:
+        """A file found by `look_up`, by the same rules as any other. A risky one is not opened, and nothing is asked."""
+        return self._opening("explorer" if explorer else "open", "", self._current_document(document_id), "")
+
+    def _searcher(self, workspace: Any = None, alone: bool = False):
         from syami.application.search.execution import SearchCoordinator
         from syami.application.search.planning import QueryPlanner
 
@@ -1271,7 +1294,7 @@ class SessionCoordinator:
         if self._embedder is None:
             self._embedder = _default_embedder()
         kwargs: dict[str, Any] = {"embedder": self._embedder, "workspace": workspace}
-        if self._only is not None:
+        if self._only is not None and not alone:  # the files picked for one question
             kwargs["within"] = self._only[0]
         if self._store_option is not _REGISTRY:
             kwargs["store"] = self._store_option
@@ -2390,9 +2413,17 @@ class SessionCoordinator:
             if (now := self._documents([result.document_id]).get(result.document_id)) is not None:
                 result = replace(result, document=now)  # read, renamed or changed since the list was made
             return DetailsOutcome(target.handle, number, result, bool(path) and os.path.exists(path or ""))
+        outcome = self._opening(action, reference, current, indexed_path or "")
+        if outcome.confirm and current is not None:
+            with self._lock:
+                self._confirm = ("open_risky", (reference, outcome.path, current["file_id"]))
+        return outcome
+
+    def _opening(self, action: str, reference: str, current: dict | None, indexed_path: str) -> OpenOutcome:
+        """Open one file or show it in its folder. `confirm`: it is of a risky kind, and not opened yet."""
         identity = self._identity(current["path"], current["file_id"]) if current else "changed"
         if current is None or identity == "changed":
-            return OpenOutcome(action, reference, current["path"] if current else (indexed_path or ""), "blocked",
+            return OpenOutcome(action, reference, current["path"] if current else indexed_path, "blocked",
                                reason="it is no longer at that path (moved or deleted since it was found)")
         path = current["path"]
         if identity == "unknown" and action == "open":  # D-099: no recorded identity, no launch
@@ -2411,8 +2442,6 @@ class SessionCoordinator:
         if decision.category == "blocked":
             return OpenOutcome("open", reference, path, "blocked", reason=decision.reason, extension=decision.extension)
         if decision.category == "risky":
-            with self._lock:
-                self._confirm = ("open_risky", (reference, path, current["file_id"]))
             return OpenOutcome("open", reference, path, "risky", reason=decision.reason, confirm=True,
                                extension=decision.extension)
         return self._open_now(reference, path, "normal", decision.extension)
@@ -2964,7 +2993,7 @@ class SessionCoordinator:
     def _renamed_destination(self, text: str) -> Outcome | None:
         """A correction of the name in the preview waiting for a yes (D-136): the new folder it would create
         ("no wait, name it Selected_Files") or a rename's new name ("actually call it notes.md")."""
-        from syami.application.tasks.syntax import _safe_name, _unquote
+        from syami.application.tasks.syntax import usable_name, _unquote
         from syami.domain.tasks import TaskType
 
         with self._lock:
@@ -2982,7 +3011,7 @@ class SessionCoordinator:
             if spec.destination is None or _key(spec.destination) not in created:
                 return None  # only a folder this plan would make can be renamed here
             destination = os.path.join(os.path.dirname(spec.destination), name)
-        if not _safe_name(name):
+        if not usable_name(name):
             return Message("task_help", {"message": f'"{name}" isn\'t a name Syami can use. Use letters, numbers and '
                                                     "spaces."})
         fresh = self.tasks.preview(replace(spec, destination=destination, text=text))

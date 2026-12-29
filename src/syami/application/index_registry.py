@@ -10,17 +10,29 @@ SQLite file), layout version, embedding model and state:
 On first use the existing `lancedb` folder is registered: as `active` when its layout is current
 (or it does not exist yet), otherwise as `previous`, so it is kept and a new index gets built.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 import logging
 from pathlib import Path
 import shutil
 import time
+from typing import TYPE_CHECKING
 
 from syami.infrastructure.database.db import get_connection, init_db
 from syami.infrastructure.runtime.paths import LANCEDB_DIRNAME, default_sqlite_path
 from syami.infrastructure.vector.errors import VectorSchemaMismatch
-from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
 from syami.infrastructure.vector.schema import EMBEDDING_MODEL_ID, VECTOR_SCHEMA_VERSION
+
+if TYPE_CHECKING:
+    from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+
+
+def _store(**options) -> LanceDBVectorStore:
+    """LanceDB's library takes a second or two to load, so it is loaded with the first store and not with Syami (2026-12-30)."""
+    from syami.infrastructure.vector.lancedb_store import LanceDBVectorStore
+
+    return LanceDBVectorStore(**options)
 
 CURRENT_SPEC = (VECTOR_SCHEMA_VERSION, EMBEDDING_MODEL_ID)
 
@@ -64,7 +76,7 @@ FTS_REPAIR_KEY = "fts_repair_requested"
 def _layout_is_current(directory: Path) -> bool:
     """True when the folder's tables (if any) have the current layout. Raises if unreadable. Read-only: a
     missing full-text index is left for the owner to create (G1.2), so this makes no commit."""
-    store = LanceDBVectorStore(db_path=directory, read_only=True)
+    store = _store(db_path=directory, read_only=True)
     try:
         for table in ("chunks", "documents"):
             store._get_table(table)
@@ -113,7 +125,7 @@ def list_indexes(db_path=None) -> list[IndexRecord]:
 
 
 def open_store(record: IndexRecord, **options) -> LanceDBVectorStore:
-    store = LanceDBVectorStore(db_path=record.directory, model_id=record.model_id, **options)
+    store = _store(db_path=record.directory, model_id=record.model_id, **options)
     store.index_id = record.id  # publication checks this index is still the active one (G1.3)
     return store
 
@@ -158,7 +170,7 @@ def reader_store(db_path=None) -> LanceDBVectorStore | None:
         connection.close()
     options = {"read_only": True, "on_fts_missing": lambda table: request_fts_repair(db_path, table)}
     if not registered:
-        return LanceDBVectorStore(db_path=base_dir(db_path) / LANCEDB_DIRNAME, **options)
+        return _store(db_path=base_dir(db_path) / LANCEDB_DIRNAME, **options)
     record = index_in_state(db_path, "active")
     return open_store(record, **options) if record else None
 

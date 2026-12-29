@@ -12,7 +12,7 @@ from typing import Any
 from syami.application.overview import group_of, group_title
 from syami.application.session.coordinator import ResultSet, match_count
 from syami.domain.search import SearchResult
-from syami.domain.tasks import OperationKind, OpState, TaskReport, TaskState
+from syami.domain.tasks import OperationKind, OpState, TaskReport, TaskState, TaskType
 from syami.interface import copy
 from syami.interface.console import make_console, safe_text
 from syami.interface.render import _strength_text, folder_label, human_size, incomplete_words, relevance, render
@@ -310,6 +310,7 @@ def preview(outcome: Any) -> dict[str, Any]:
         "programs": programs_left_out(outcome.in_programs), "with_programs": safe_text(outcome.with_programs),
         "left_in": left_in_programs(outcome.left_in_programs),
         "operations": [{**_operation(op.kind, op.source, op.destination), **({"folder": True} if op.is_dir and op.source else {})} for op in plan.operations],
+        "to": _goes_to(outcome.pending.spec),
         "size": human_size(plan.total_bytes), "picked": kind == "ranked",
         "warnings": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.warnings],
         "blocking": [{"text": safe_text(i.message), "path": safe_text(i.path or "")} for i in made.blocking if i.code != "all_left_out"],
@@ -317,6 +318,13 @@ def preview(outcome: Any) -> dict[str, Any]:
         "stuck": list(dict.fromkeys(i.item for i in made.blocking if i.item)) if all(i.item for i in made.blocking) else [],
         "without": list(outcome.pending.spec.without),
         "undo_note": safe_text(made.undo_note)}
+
+
+def _goes_to(spec: Any) -> dict[str, Any] | None:
+    """The folder files are moved or copied to. A new one can still be given another name on the plan."""
+    if spec.task_type not in (TaskType.MOVE, TaskType.COPY) or not spec.destination:
+        return None
+    return {"path": safe_text(spec.destination), "name": safe_text(os.path.basename(spec.destination) or spec.destination), "new": not os.path.isdir(spec.destination)}
 
 
 def report(done: TaskReport) -> dict[str, Any]:
@@ -333,25 +341,6 @@ def report(done: TaskReport) -> dict[str, Any]:
                            for r in done.results]}
 
 
-_DONE = {"copy": "Copied", "move": "Moved", "rename": "Renamed", "batch_rename": "Renamed", "sort": "Sorted",
-         "recycle": "Moved to the Recycle Bin:", "create_folder": "Created", "undo": "Undid the last change", "finish": "Finished the last change"}
-
-
-def last_change(entry: Any, operations: Iterable[Any]) -> dict[str, Any] | None:
-    """The newest change in a few words, for the line at the bottom of the window. None: nothing was changed."""
-    kind = entry.task_type.value
-    if not entry.done or entry.state is TaskState.RUNNING:
-        return None
-    if kind in ("undo", "finish"):
-        return {"task": entry.task_id, "text": _DONE[kind], "undo": False}
-    if entry.state is TaskState.UNDONE:
-        return None
-    done = [op for op in operations if op.state is OpState.DONE]
-    folders = sum(op.kind is OperationKind.CREATE_FOLDER for op in done)
-    count, thing = (folders, "folder") if kind == "create_folder" else (len(done) - folders, "item" if any(op.is_dir for op in done if op.kind is not OperationKind.CREATE_FOLDER) else "file")
-    if not count:
-        return None
-    return {"task": entry.task_id, "text": f"{_DONE[kind]} {count:,} {thing}{'' if count == 1 else 's'}", "undo": True}
 
 
 def history(entries: Iterable[Any]) -> list[dict[str, Any]]:

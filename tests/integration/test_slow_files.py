@@ -51,7 +51,7 @@ def reading(tmp_path, monkeypatch):
                 connection.close()
 
     yield Reading()
-    activity._aside.clear(), activity._skipped.clear(), activity._for_last.clear(), activity.end()
+    activity._aside.clear(), activity._for_last.clear(), activity.end()
     service.stop_when(lambda: True)  # no waiting for a file that hangs
     pool.close()
 
@@ -97,27 +97,6 @@ def test_a_slow_file_that_is_all_there_is_left_is_named_and_put_down_at_once(rea
     assert rows["x1.txt"]["processing_status"] == "completed"
     assert (rows["hang.txt"]["processing_status"], rows["hang.txt"]["attempt_count"]) == ("pending", 0)
     assert activity.current() is None and not activity._aside
-
-
-def test_a_skipped_file_is_found_by_name_and_read_after_all_when_asked(reading, monkeypatch):
-    monkeypatch.setattr(activity, "LONG_READ_SECONDS", 0.5)
-    reading.files("hang.txt", "x1.txt")
-    runner = threading.Thread(target=drain, args=(reading,), daemon=True)
-    runner.start()
-    deadline = time.monotonic() + 20
-    slow = activity.slow_files()
-    while [r.filename for r in slow] != ["hang.txt"]:  # on a busy computer x1 is slow for a moment, too
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
-        slow = activity.slow_files()
-    activity.skip(slow[0].document_id)  # listed once, though it is both waited for and set aside
-    runner.join(10)
-    assert not runner.is_alive() and not activity.slow_files()
-    row = reading.rows()["hang.txt"]
-    assert (row["processing_status"], row["content_state_reason"]) == ("completed", "skipped")
-    activity.skip(row["id"], False)
-    assert overview.read_again(reading.db, [row["id"], reading.rows()["x1.txt"]["id"]]) and \
-        [n for n, r in reading.rows().items() if r["processing_status"] == "pending"] == ["hang.txt"]
 
 
 def test_a_long_file_comes_after_all_the_others(reading, monkeypatch):

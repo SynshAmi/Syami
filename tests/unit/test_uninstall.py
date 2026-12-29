@@ -54,12 +54,12 @@ class Install:
         env = {k: v for k, v in os.environ.items() if k != "SYAMI_HOME"}
         return {**env, "LOCALAPPDATA": str(self.local), **extra}
 
-    def run(self, *answers: str, key: str = r"Software\SyamiNoSuchKey", apps: str = r"Software\SyamiNoSuchKey", **extra: str) -> tuple[int, str]:
+    def run(self, *answers: str, key: str = r"Software\SyamiNoSuchKey", apps: str = r"Software\SyamiNoSuchKey", run: str = r"Software\SyamiNoSuchKey", **extra: str) -> tuple[int, str]:
         """Invoke-Main with the user PATH read from `key` instead of the real one."""
         script = str(self.root / "tools" / "uninstall.ps1").replace("'", "''")
         harness = self.local.parent / "harness.ps1"
         harness.write_text(f". '{script}'\n$EnvironmentKey = '{key}'\n"
-                           f"$StartMenu = '{self.menu}'\n$DesktopIcons = '{self.icons}'\n$AppsKey = '{apps}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
+                           f"$StartMenu = '{self.menu}'\n$DesktopIcons = '{self.icons}'\n$AppsKey = '{apps}'\n$RunKey = '{run}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
         done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
                               input="".join(a + "\n" for a in answers), env=self.env(**extra), cwd=self.local.parent,
                               capture_output=True, text=True, timeout=120)
@@ -249,6 +249,25 @@ def test_only_this_copys_start_menu_shortcut_is_removed(installed):
     code, out = installed.run("yes", "")
     assert code == 0 and "shortcut: removed" in out
     assert [p.name for p in installed.menu.iterdir()] == ["Other.lnk"]
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_starting_with_windows_ends_with_its_own_copy(installed, own):
+    import winreg
+
+    key = rf"Software\SyamiTestRun{os.getpid()}"
+    folder = installed.root if own else installed.root.parent / "another"
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as made:
+            winreg.SetValueEx(made, "Syami", 0, winreg.REG_SZ, f'"{folder}\\.venv\\Scripts\\pythonw.exe" -m syami.interface.desktop --ready')
+            winreg.SetValueEx(made, "Other", 0, winreg.REG_SZ, "stays")
+        code, text = installed.run("yes", "", run=key)
+        assert code == 0 and ("starting with Windows: removed" in text) is own
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as left:
+            names = {winreg.EnumValue(left, i)[0] for i in range(winreg.QueryInfoKey(left)[1])}
+        assert names == ({"Other"} if own else {"Other", "Syami"})
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
 
 
 def test_the_desktop_icon_and_the_entry_in_settings_go_only_with_their_own_copy(installed):

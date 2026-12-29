@@ -22,6 +22,8 @@ $StartMenu = [Environment]::GetFolderPath('Programs')  # the user's own
 $DesktopIcons = [Environment]::GetFolderPath('Desktop')
 $AppsKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Syami Desktop'  # written by tools\setup_desktop.py
 
+$RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run'  # written by Syami (hotkey.py)
+
 # Matches INCLUDE in tools\build_release.py, plus what setup.cmd creates. $LastItems go last, so an uninstall that
 # was interrupted can be run again.
 $ProgramItems = '.venv', 'src\syami', 'src\syami.egg-info', 'models\all-minilm-l6-v2', 'tools\__pycache__',
@@ -83,6 +85,18 @@ function Test-Shortcut([string]$Folder = $StartMenu) {
         $link = (New-Object -ComObject Shell.Application).NameSpace($Folder).ParseName('Syami.lnk').GetLink
         return $link.Path -eq (Join-Path $Root '.venv\Scripts\pythonw.exe')
     } catch { return $false }
+}
+
+# --- starting with Windows, when that was chosen in Settings -----------------------------------------------------
+function Test-StartsWithWindows {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RunKey)
+    if (-not $key) { return $false }
+    try { return ([string]$key.GetValue('Syami')).StartsWith('"' + (Join-Path $Root '.venv') + '\', 'OrdinalIgnoreCase') } finally { $key.Close() }
+}
+
+function Remove-StartsWithWindows {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RunKey, $true)
+    try { $key.DeleteValue('Syami', $false) } finally { $key.Close() }
 }
 
 function Test-AppsEntry {
@@ -216,12 +230,14 @@ function Invoke-Main {
     }
     if (Get-RunningSyami) {
         Say 'Syami is running. Close every Syami window (type /quit in it), then run uninstall.cmd again.'
+        Say 'If its icon is by the clock, click that with the right button and choose Quit.'
         Say 'Nothing was changed.'
         return 1
     }
     $hasCommand = Test-Command
     $hasShortcut = Test-Shortcut
     $hasIcon = Test-Shortcut $DesktopIcons
+    $hasStart = Test-StartsWithWindows
     $hasEntry = Test-AppsEntry
     $dataIsLink = (Test-Path -LiteralPath $DataFolder) -and (Test-Link $DataFolder)
     $data = if ($dataIsLink) { @() } else { @(Get-Present $DataFolder $DataItems) }
@@ -231,6 +247,7 @@ function Invoke-Main {
     if ($hasCommand) { Say '  - the syami command from your terminals (one entry in your user PATH)' }
     if ($hasShortcut) { Say '  - Syami from your Start menu' }
     if ($hasIcon) { Say '  - the Syami icon from your desktop' }
+    if ($hasStart) { Say '  - starting Syami with Windows' }
     Say
     Say 'Your own files are not touched, and neither are the folders you added to Syami.'
     Say 'Files you added to the Syami folder stay there, except inside the folders Syami made (such as .venv).'
@@ -266,6 +283,7 @@ function Invoke-Main {
     }
     Say
     Say 'Removing Syami (this can take a minute)...'
+    if ($hasStart) { Remove-StartsWithWindows; Say '  starting with Windows: removed' }
     if ($hasCommand) { Remove-Command; Say '  the syami command: removed' }
     if ($hasShortcut) { Remove-Tree "\\?\$(Join-Path $StartMenu 'Syami.lnk')"; if (-not $script:Failed.Count) { Say '  the Start menu shortcut: removed' } }
     if ($hasIcon) { Remove-Tree "\\?\$(Join-Path $DesktopIcons 'Syami.lnk')"; if (-not $script:Failed.Count) { Say '  the desktop icon: removed' } }
