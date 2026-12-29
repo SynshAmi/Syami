@@ -228,9 +228,9 @@ def test_the_clear_button_starts_a_new_conversation(app):
     app.until("tab().kind === 'preview' && !S.busy")
     app.js("document.getElementById('fresh').click()")
     app.until("!S.busy && !S.log.length")
-    assert app.js("S.tabs.map(t => t.kind).join()") == "list" and app.js("S.on") == "home"
+    assert app.js("S.tabs.map(t => t.kind).join()") == "home,list" and app.js("tab().kind") == "home"
     assert "withdrawn" in app.js("document.getElementById('toast').textContent")
-    app.js("go(S.tabs[0].id)")
+    app.js("go(S.tabs[1].id)")
     assert app.js("picked(tab()).length") == 0 and "R1" not in app.js("document.getElementById('view').textContent")
     assert "All of " in app.js("document.getElementById('context').textContent")
     app.js("send('yes')")
@@ -274,8 +274,9 @@ def test_the_keyboard_never_loses_its_place(app):
     app.until("tab().kind === 'list'")
     assert app.js(FOCUS) == app.js("'tab-' + S.on")
     _press(app, "Delete")
-    app.until("S.tabs.map(t => t.kind).join() === 'settings'")
+    app.until("S.tabs.map(t => t.kind).join() === 'home,settings'")
     assert app.js(FOCUS) == "tab-settings"
+
 
 
 def test_a_closed_list_stays_closed_when_its_late_answer_arrives(app, monkeypatch):
@@ -291,7 +292,7 @@ def test_a_closed_list_stays_closed_when_its_late_answer_arrives(app, monkeypatc
         return show(view_id)
     monkeypatch.setattr(app.session, "show", slowly)
     app.js("go(window.list); window.asked = refresh(tab()); close(window.list); window.asked")  # until it was answered
-    assert answered and app.js("S.tabs.map(t => t.kind).join()") == "settings"
+    assert answered and app.js("S.tabs.map(t => t.kind).join()") == "home,settings"
 
 
 def test_text_being_typed_survives_a_redraw_but_stays_in_its_tab(app):
@@ -517,11 +518,11 @@ def test_the_window_opens_on_syamis_home_and_a_workspace_is_entered_by_choice(ap
     assert app.js("document.querySelector('.den .word').textContent") == "syami"
     assert app.js("getComputedStyle(document.getElementById('right')).display") == "none"  # nothing to ask about yet
     app.js("document.querySelector('.doors button').click()")
-    assert app.js("tab().title") == "Overview" and app.js("!!document.querySelector('.stats')")
+    assert app.js("tab().title") == "My folders" and app.js("!!document.querySelector('.stats')")
     app.js("local('history', 'History'); go('den'); poll()")
     time.sleep(.3)
     assert app.js("S.on") == "den"  # nothing in the background leads away from it
-    assert app.js("S.tabs.map(t => t.kind).join()") == "history"  # and the workspace's tabs are kept
+    assert app.js("S.tabs.map(t => t.kind).join()") == "home,history"  # and the workspace's tabs are kept
 
 
 def test_the_bar_counts_what_can_be_searched_and_the_unreadable_number_looks_like_the_others(app, tmp_path):
@@ -648,13 +649,13 @@ CHOOSE = "[...document.querySelectorAll('#tabmenu button')].find(b => b.textCont
 
 @pytest.fixture
 def tabs(app):
-    """Four tabs behind the overview; `menu(tab, choice)` as a right click and a click do, giving the tabs left."""
+    """The overview, a list and a search, History and Settings; `menu(tab, choice)` as a right click and a click do, giving the tabs left."""
     for wait, job in (("tab().kind === 'list'", "openList('group', {key: 'text'})"), ("S.on === 'history'", "local('history', 'History')"),
                       ("S.on === 'settings'", "local('settings', 'Settings')"), ("tab().kind === 'search'", "find('kalman filter')")):
         app.js(job)
         app.until(wait)
     names = app.js("S.tabs.map(t => t.id)")
-    assert len(names) == 4 and names[1:3] == ["history", "settings"]
+    assert len(names) == 5 and names[0].startswith("home") and names[3:] == ["history", "settings"]  # a workspace's tabs stay together
 
     def menu(tab, choice):
         app.js(OPEN_MENU % tab)
@@ -666,24 +667,23 @@ def tabs(app):
 
 
 @pytest.mark.parametrize("on,choice,left,then", [
-    (1, "Close tab", (0, 2, 3), 3), (3, "Close tab", (0, 1, 2), 2), (1, "Close other tabs", (1,), 1),
-    (2, "Close tabs to the left", (2, 3), 3), (1, "Close tabs to the right", (0, 1), 1), (2, "Close all tabs", (), "home")])
+    (1, "Close tab", (0, 2, 3, 4), 2), (2, "Close tab", (0, 1, 3, 4), 3), (0, "Close tab", (1, 2, 3, 4), 2), (1, "Close other tabs", (1,), 1),
+    (3, "Close tabs to the left", (3, 4), 3), (1, "Close tabs to the right", (0, 1), 1), (2, "Close all tabs", (), None)])
 def test_the_menu_of_a_tab_closes_what_it_says(tabs, on, choice, left, then):
     names = tabs.names
     now, shown = tabs.menu(names[on], choice)
-    assert now == [names[i] for i in left] and shown == (then if then == "home" else names[then])
-    assert tabs.js("document.querySelectorAll('.tab.home').length") == 1  # the overview is always there
-    assert tabs.js("document.activeElement.id") == "tab-" + shown
+    assert now == [names[i] for i in left] and shown == ("den" if then is None else names[then])
+    assert tabs.js("document.activeElement.id") == ("view" if then is None else "tab-" + shown)
     assert sorted(v for v in tabs.session._views) == sorted(n for n in now if n.startswith("v"))  # none is left behind
 
 
-def test_the_overview_has_the_menu_but_can_not_be_closed(tabs):
-    tabs.js(OPEN_MENU % "home")
-    assert tabs.js("[...document.querySelectorAll('#tabmenu button:disabled')].map(b => b.textContent)") == ["Close tab", "Close tabs to the left"]
-    tabs.js("$('tabmenu').remove()")
-    assert tabs.menu("home", "Close other tabs") == ([], "home")
-    tabs.js(OPEN_MENU % "home")
-    assert tabs.js("document.querySelectorAll('#tabmenu button:enabled').length") == 0  # nothing left to close
+def test_only_the_user_closes_an_overview_and_its_workspace_opens_it_again(tabs):
+    home = tabs.names[0]
+    assert tabs.menu(home, "Close other tabs") == ([home], home)
+    tabs.js("close(S.on)")
+    assert tabs.js("S.tabs.length") == 0 and tabs.js("S.on") == "den"
+    tabs.js("document.querySelector('#left .it').click()")
+    assert tabs.js("S.on") == home and tabs.js("tab().title") == "My folders"
 
 
 def test_the_tab_menu_works_with_the_keyboard_and_goes_away(tabs):
@@ -693,10 +693,10 @@ def test_the_tab_menu_works_with_the_keyboard_and_goes_away(tabs):
     tabs.js(key % "ArrowUp")
     assert tabs.js("document.activeElement.textContent") == "Close all tabs"
     tabs.js(key % "Escape")
-    assert not tabs.js("!!$('tabmenu')") and tabs.js("document.activeElement.id") == "tab-" + tabs.names[3]
+    assert not tabs.js("!!$('tabmenu')") and tabs.js("document.activeElement.id") == "tab-" + tabs.names[2]
     tabs.js(OPEN_MENU % "history")
     tabs.js("$('view').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
-    assert not tabs.js("!!$('tabmenu')") and tabs.js("S.tabs.length") == 4
+    assert not tabs.js("!!$('tabmenu')") and tabs.js("S.tabs.length") == 5
 
 
 def test_a_waiting_preview_may_be_closed_but_not_a_change_that_is_running(tabs, monkeypatch):
@@ -716,7 +716,7 @@ def test_a_waiting_preview_may_be_closed_but_not_a_change_that_is_running(tabs, 
     assert (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
     tabs.js("undo(tab().task)")
     tabs.until("tab().kind === 'preview' && !S.busy")
-    assert tabs.menu(preview, "Close all tabs") == ([], "home")  # the undo was only a preview
+    assert tabs.menu(preview, "Close all tabs") == ([], "den")  # the undo was only a preview
     assert "Nothing was changed" in tabs.js("$('toast').textContent") and (tabs.env.root / "Notes" / "old_kalman_0.md").exists()
 
 
@@ -824,7 +824,7 @@ def test_the_page_only_moves_up_and_down(app):
     wide = """[document.documentElement, document.body, $('app'), $('view'), $('log')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.id || e.tagName)"""
     for width in (1536, 1100, 700):
         app.window.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 700, "deviceScaleFactor": 1.25, "mobile": False})
-        for job, there in (("go('home')", "S.on === 'home'"), ("local('settings', 'Settings')", "S.on === 'settings' && S.about"),
+        for job, there in (("go('home')", "tab().kind === 'home'"), ("local('settings', 'Settings')", "S.on === 'settings' && S.about"),
                            ("local('history', 'History')", "S.on === 'history' && S.history"), ("local('create', 'New workspace')", "S.on === 'create'"),
                            ("find('kalman filter')", "tab().kind === 'search'")):
             app.js(job)

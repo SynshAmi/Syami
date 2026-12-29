@@ -142,6 +142,17 @@ class _Which:
     options: tuple[FileSet, ...]
 
 
+@dataclass
+class _Talk:
+    """The conversation of a workspace that is not open now: what the session and the engine remember of it."""
+    which: _Which | None = None
+    asking: bool = False
+    question: _Bound | None = None
+    alone: bool = False
+    sets: dict[str, FileSet] = field(default_factory=dict)
+    engine: dict[str, Any] | None = None
+
+
 class DesktopSession:
     def __init__(self, coordinator: SessionCoordinator, *, pick_folder: Callable[[str], str | Sequence[str] | None] | None = None,
                  pick_left_out: Callable[[str, str], str | Sequence[str] | None] | None = None):
@@ -172,7 +183,10 @@ class DesktopSession:
         self._model_stop = threading.Event()
         self._model_thread: threading.Thread | None = None
         self.updating = False  # prepared: the update is finished once this process has ended
-        self._cleared = 0  # lists up to this handle number are from before the conversation was last cleared
+        self._cleared: dict[int | None, int] = {}  # by workspace: lists up to this handle number are from before its chat was last cleared
+        self._talking: int | None = None  # the workspace whose conversation the engine has now
+        self._talks: dict[int | None, _Talk] = {}  # the others'
+        self._removing: int | None = None  # the workspace the question on screen is about
 
     # --- lifecycle ------------------------------------------------------------------------------------------------
 
@@ -183,6 +197,7 @@ class DesktopSession:
             self.coordinator.start()
             self._after_update()
             updates.watch(self._found, self._stop, self._here)
+        self._talking, self._talks = self._active_id(), {}
         self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
             self._views.clear()
@@ -329,23 +344,38 @@ class DesktopSession:
         return "done", "It is ready to use."
 
     def clear(self) -> dict[str, Any]:
-        """A new conversation. Everything still waiting for an answer is withdrawn, never answered; tabs that held only
-        that are closed. Files, workspaces, settings and history are untouched."""
+        """A new conversation in the open workspace. Everything still waiting there for an answer is withdrawn, never answered;
+        tabs that held only that are closed. Other workspaces' chats, files, settings and history are untouched."""
+        self._follow()
+        here = self._active_id()
         self.coordinator.forget_conversation()
         self._which = self._question = self._risky = None
         self._asking = False
-        self._cleared = self.coordinator.last_handle_number
+        self._cleared[here] = self.coordinator.last_handle_number
         with self._lock:
             self._sets.clear()
-            waiting = [v.id for v in self._views.values() if v.pending is not None or v.data.get("questions")]
+            mine = [v for v in self._views.values() if v.workspace_id == here]
+            waiting = [v.id for v in mine if v.pending is not None or v.data.get("questions")]
             for view_id in waiting:
                 del self._views[view_id]
-            for view in self._views.values():
+            for view in mine:
                 view.about = None  # "it" was part of the conversation
         return {"closed": waiting}
 
+    def _follow(self) -> None:
+        """Each workspace has its own conversation: go on with that of the one open now, and keep the other as it is."""
+        here = self._active_id()
+        with self._lock:
+            if here == self._talking:
+                return
+            mine = self._talks.pop(here, None) or _Talk()
+            self._talks[self._talking] = _Talk(self._which, self._asking, self._question, self._alone, self._sets,
+                                               self.coordinator.change_conversation(mine.engine))
+            self._talking, self._risky = here, None
+            self._which, self._asking, self._question, self._alone, self._sets = mine.which, mine.asking, mine.question, mine.alone, mine.sets
+
     def _apart(self, view: View) -> bool:
-        return view.result_set is not None and int(view.result_set.handle[1:]) <= self._cleared
+        return view.result_set is not None and int(view.result_set.handle[1:]) <= self._cleared.get(view.workspace_id, 0)
 
     # --- reading: safe during a turn --------------------------------------------------------------------------------
 
@@ -360,10 +390,16 @@ class DesktopSession:
                                                 "folders": [safe_text(r.path) for r in s.workspace.roots]} for s in summaries],
                                 "ready": files.ready_files(self._db, [s.workspace for s in summaries]), "active": None}
         start = self.coordinator.workspace_start(True)
-        if start is None:
-            return data
+        return data if start is None else {**data, "active": self._glance(start)}
+
+    def glance(self, workspace_id: int) -> dict[str, Any] | None:
+        """What the overview of a workspace that is not open shows, so that opening it doesn't wait. None: it is gone."""
+        found = self.coordinator.workspace_with(workspace_id)
+        return self._glance(self.coordinator.workspace_start(True, found)) if found is not None else None
+
+    def _glance(self, start: Any) -> dict[str, Any]:
         coverage = start.progress.coverage
-        data["active"] = {
+        return {
             "id": start.workspace.id, "name": safe_text(start.workspace.name), "files": start.progress.files,
             "searchable": coverage.get("content", 0), "waiting": coverage.get("waiting", 0),
             "unread": coverage.get("failed", 0), "skipped": len(files.skipped_files(self._db, start.workspace)), **self._known_examples(start),
@@ -371,7 +407,6 @@ class DesktopSession:
                         for f in start.progress.folders],
             "groups": [{"key": g.key, "title": g.title, "files": g.files}
                        for g in files.type_groups(self._db, start.workspace)]}
-        return data
 
     @staticmethod
     def _example_state(start: Any) -> Any:
@@ -502,17 +537,17 @@ class DesktopSession:
     def show(self, view_id: str) -> dict[str, Any]:
         """A tab's contents as they may be shown now."""
         view = self._view(view_id)
-        out: dict[str, Any] = {"id": view.id, "kind": view.kind, "title": safe_text(view.title), **view.data}
+        out: dict[str, Any] = {"id": view.id, "kind": view.kind, "title": safe_text(view.title), **view.data, "space": view.workspace_id}
         if view.result_set is not None:
-            start = self.coordinator.workspace_start(True)
-            roots = tuple(f.path for f in start.progress.folders) if start is not None else ()
+            own = self.coordinator.workspace_with(view.workspace_id)  # its own, whichever is open
+            roots = tuple(r.path for r in own.roots) if own is not None else ()
             left_out = self._left_out(view.result_set)
             apart = self._apart(view)  # its number means nothing in the conversation any more
             out |= {"handle": "" if apart else view.result_set.handle, "apart": apart,
                     "rows": present.rows(view.result_set, roots, left_out,
                                          files.reading_states(self._db, [r.document_id for r in view.result_set.items]))}
             if view.data.get("same"):  # a file left out or gone since is not shown, and one file alone is no duplicate
-                now = files.file_refs(self._db, [f["id"] for g in view.data["same"] for f in g["files"]], self.coordinator.active_workspace())
+                now = files.file_refs(self._db, [f["id"] for g in view.data["same"] for f in g["files"]], own)
                 same = [{**g, "files": [{**f, "folder": safe_text(folder_label(f["path"], roots))} for f in g["files"] if f["id"] in now]}
                         for g in view.data["same"]]
                 out["same"] = [g for g in same if len(g["files"]) > 1]
@@ -770,6 +805,7 @@ class DesktopSession:
         text = text.strip()
         if not text:
             raise DesktopError("Type a question or an instruction.")
+        self._follow()
         self._which = None
         if self._risky is not None:  # the warning's own buttons answer it; a "yes" typed later is about something else
             self._drop_confirmation()
@@ -1226,6 +1262,8 @@ class DesktopSession:
         view = self._view(view_id)
         if view.pending is None or view.data.get("token") != token:
             raise DesktopError("That preview is no longer waiting for an answer. Nothing was done.")
+        if view.workspace_id != self._active_id():  # the page opens it first: a yes never comes from another workspace
+            raise DesktopError("That plan belongs to another workspace. Open it first. Nothing was done.")
         return view
 
     def approve(self, view_id: str, token: str) -> dict[str, Any]:
@@ -1384,11 +1422,11 @@ class DesktopSession:
         return self._moved(self.coordinator.create_workspace(name.strip(), list(paths), list(left_out)))
 
     def use_workspace(self, workspace_id: int) -> dict[str, Any]:
-        number, found = self._numbered(workspace_id)
-        overview = self._moved(self._command("workspaces", "use", number))
-        if (active := self.coordinator.active_workspace()) is None or active.key != found.key:
-            raise DesktopError("The workspaces changed in another window. Choose again.")
-        return overview
+        """Open this workspace: its conversation goes on where it was, and so do the previews waiting there."""
+        if self.coordinator.open_workspace(workspace_id) is None:
+            raise DesktopError("That workspace no longer exists.")
+        self._follow()
+        return self.overview()
 
     def _numbered(self, workspace_id: int) -> tuple[str, Any]:
         """A workspace by its place in the list: a name can be a number itself ("2")."""
@@ -1413,20 +1451,23 @@ class DesktopSession:
         outcome = self._command("workspaces", "remove", self._numbered(active.id)[0])
         if not isinstance(outcome, RemoveWorkspacePreview) or outcome.workspace.key != active.key:
             raise DesktopError(present.words(outcome))
-        self._risky = (self._new_id("o"), "remove_workspace")
+        self._risky, self._removing = (self._new_id("o"), "remove_workspace"), active.id
         return {"token": self._risky[0], "name": safe_text(active.name), "files": outcome.documents,
                 "rules": copy.gone_rules(outcome.rules).strip()}
 
     def remove_workspace_now(self, token: str) -> dict[str, Any]:
-        before = self._active_id()
         outcome = self._go_ahead(token, "remove_workspace", "That question is no longer current. Nothing was removed.")
-        return self._changed(outcome) if self._active_id() == before else self._moved(outcome)  # another one is still open
+        self._follow()
+        if self.coordinator.workspace_with(self._removing) is None:  # with its tabs and its conversation
+            with self._lock:
+                self._talks.pop(self._removing, None)
+                self._views = {i: v for i, v in self._views.items() if v.workspace_id != self._removing}
+        return self._changed(outcome)
 
     def _moved(self, outcome: Any) -> dict[str, Any]:
-        """Nothing said or asked in one workspace is meant or answered in another. Its lists stay, for when it is open
-        again; previews that waited are `closed`."""
-        overview = self._changed(outcome)
-        return {**overview, **self.clear()}
+        """Nothing said or asked in one workspace is meant or answered in another: each has its own conversation."""
+        self._follow()
+        return self._changed(outcome)
 
     def workspace(self, workspace_id: int) -> dict[str, Any]:
         """One workspace's own settings page, whichever is open: its folders and what only it leaves out."""

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "folder", "theme", "ask", "choose", "approve", "recycle_copies",
                    "reject", "leave_out", "drop", "undo", "history", "open_file", "open_anyway", "pick_folder", "pick_folders", "pick_left_out", "create_workspace", "use_workspace", "add_folders",
                    "remove_folders", "language", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about"})
-READS = frozenset({"overview", "status", "settings", "show", "close_view", "attach", "files_of", "workspace", "hide_theme",
+READS = frozenset({"overview", "glance", "status", "settings", "show", "close_view", "attach", "files_of", "workspace", "hide_theme",
                    "restore_theme", "leave", "install_model", "speed", "skip_file", "read_skipped"})
 SLOW = frozenset({"themes", "large_folders"})
 LANES = {**dict.fromkeys(TURNS, "turns"), **dict.fromkeys(READS, "reads"), **dict.fromkeys(SLOW, "slow"),

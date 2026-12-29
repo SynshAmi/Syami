@@ -644,8 +644,10 @@ def test_a_reloaded_page_starts_a_new_conversation(desktop, coordinator):
     assert _memory(coordinator) == {}
 
 
-def test_another_workspace_starts_a_new_conversation(desktop, coordinator, env, tmp_path):
+def test_each_workspace_has_its_own_conversation(desktop, coordinator, env, tmp_path):
+    """The owner's choice of 2026-12-29: a chat for each. What waits in one goes on waiting, and is never meant in another."""
     (tmp_path / "Other").mkdir()
+    (tmp_path / "Other" / "tax.txt").write_text("tax return", encoding="utf-8")
     preview, first = _preview(desktop, env), coordinator.active_workspace()
     with pytest.raises(DesktopError):
         desktop.create_workspace(first.name, [str(tmp_path / "Other")])  # refused: nothing is lost
@@ -654,9 +656,24 @@ def test_another_workspace_starts_a_new_conversation(desktop, coordinator, env, 
     assert _memory(coordinator) == {}
     with pytest.raises(DesktopError):
         desktop.approve(preview["id"], preview["token"])
-    ask(desktop, "find duplicates")
+    said = ask(desktop, "delete these")
+    assert "open" not in said and "which" not in said  # nothing was shown here
+    other = coordinator.active_workspace().id
     desktop.use_workspace(first.id)
+    assert coordinator.latest() is not None and desktop.show(preview["id"])["approvable"]
+    assert desktop.clear()["closed"] == [preview["id"]]
+    desktop.use_workspace(other)
     assert _memory(coordinator) == {}
+
+
+def test_a_workspace_is_looked_at_without_opening_it(desktop, coordinator, tmp_path):
+    (tmp_path / "Other").mkdir()
+    first = coordinator.active_workspace()
+    other = desktop.create_workspace("Other", [str(tmp_path / "Other")])["active"]
+    seen = desktop.glance(first.id)
+    assert coordinator.active_workspace().id == other["id"] and desktop.glance(10**6) is None
+    now = desktop.use_workspace(first.id)["active"]
+    assert {k: v for k, v in now.items() if k not in ("examples", "counted")} == {k: v for k, v in seen.items() if k not in ("examples", "counted")}
 
 
 def test_the_command_lines_clear_still_only_clears_the_screen(desktop, coordinator):

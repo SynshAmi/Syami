@@ -73,22 +73,49 @@ def test_the_strong_matches_of_a_subject_come_ticked(app):
     assert app.js("document.querySelectorAll('.tick.on').length") >= 1
 
 
-def test_each_workspace_keeps_its_tabs(app):
+def test_tabs_and_chats_belong_to_their_workspace(app):
     first = app.js("active().id")
     folder = app.env.root / "Archive"
-    app.js(f"call('create_workspace', {{name: 'Second', paths: [{json.dumps(str(folder))}]}}).then(o => {{ S.overview = o; draw(); }})")
-    app.until("S.overview.workspaces.length === 2")
+    app.js(f"call('create_workspace', {{name: 'Second', paths: [{json.dumps(str(folder))}]}}).then(() => reload())")
+    app.until("S.overview.workspaces.length === 2 && !S.going")
+    second = app.js("active().id")
+    assert second != first and app.js("S.tabs.map(t => t.title).join()") == "My folders,Second"
     app.js(f"enter(S.overview.workspaces.find(w => w.id === {first}))")
+    assert app.js("active().id") == first and app.js("document.querySelectorAll('.pile').length") >= 2  # at once, from memory
     app.until(f"!S.going && active().id === {first}")
     app.js("find('kalman')")
     app.until("tab().kind === 'search'")
-    app.js(f"enter(S.overview.workspaces.find(w => w.id !== {first}))")
-    app.until(f"!S.going && active().id !== {first}")
-    assert not app.js("S.tabs.some(t => t.kind === 'search')")
-    app.js(f"enter(S.overview.workspaces.find(w => w.id === {first}))")
-    app.until(f"!S.going && active().id === {first}")
-    app.until("tab().kind === 'search' && tab().title === 'kalman'")
+    app.js("window.found = S.on; send('largest files')")
+    app.until("S.log.length === 2 && !S.busy")
+    app.js(f"enter(S.overview.workspaces.find(w => w.id === {second}))")
+    app.until("!S.going")
+    assert app.js("tab().title") == "Second" and app.js("S.log.length") == 0  # its own chat
+    assert app.js("S.tabs.filter(t => !t.quiet).map(t => t.title).join()") == "My folders,kalman,Second"  # no tab went away
+    assert app.js("[...document.querySelectorAll('.tab small')].map(e => e.textContent).join()") == "My folders"
+    app.js("send('delete these')")
+    app.until("S.log.length === 2 && !S.busy")
+    assert app.js("tab().kind") == "home" and not app.js("S.log[1].which")  # the other workspace's files are never meant
+    app.js("go(found)")
+    assert app.js("tab().title") == "kalman" and app.js("S.log.length") == 2 and app.js("S.log[0].text") == "largest files"
+    app.until("!S.going")
     assert app.session.coordinator.active_workspace().id == first and app.js("document.querySelectorAll('.body .tr').length") >= 3
+
+
+def test_an_answer_goes_to_the_chat_it_was_asked_in(app):
+    first, folder = app.js("active().id"), app.env.root / "Archive"
+    app.js(f"call('create_workspace', {{name: 'Second', paths: [{json.dumps(str(folder))}]}}).then(() => reload())")
+    app.until("S.overview.workspaces.length === 2 && !S.going")
+    app.js(f"enter(S.overview.workspaces.find(w => w.id === {first}))")
+    app.until("!S.going")
+    app.js("send('delete all markdown files'); enter(S.overview.workspaces.find(w => !w.active))")
+    app.until("!S.going && !S.busy")
+    assert app.js("tab().title") == "Second" and app.js("S.log.length") == 0  # the page on screen stays
+    assert app.js("S.tabs.find(t => t.kind === 'preview').space") == first and "My folders: " in app.js("$('toast').textContent")
+    app.js("go(S.tabs.find(t => t.kind === 'preview').id)")
+    app.until("!S.going")
+    app.js("document.querySelectorAll('.acts button')[1].click()")
+    app.until("!S.busy && !S.tabs.some(t => t.kind === 'preview')")
+    assert app.js("S.log.length") == 3 and app.js("active().id") == first
 
 
 def _choose_only(app, by, label):
@@ -103,7 +130,7 @@ def test_filter_buttons_narrow_a_list_and_what_these_means(app):
     os.utime(old, (time.time() - 3 * 365 * 86400,) * 2)
     app.env.index()
     app.js("send('files above 2 kb')")
-    app.until("S.peek && !S.busy && S.tabs.length === 1")
+    app.until("S.peek && !S.busy && S.tabs.filter(t => t.kind !== 'home').length === 1")
     app.js("go(S.peek)")
     assert sorted(app.js(NAMES)) == ["old.md", "one.txt", "three.md", "two.txt"]
     app.js("document.querySelector('[data-only=type]').click()")
@@ -182,7 +209,7 @@ def test_clearing_the_chat_forgets_the_lists_it_held(app):
     view = app.js("S.peek")
     app.js("clearChat()")
     app.until("!S.busy && !S.peek")
-    assert app.js("S.tabs.length") == 0
+    assert app.js("S.tabs.map(t => t.kind).join()") == "home"
     app.until("true")
     assert view not in app.session._views or app.js("new Promise(r => setTimeout(() => r(true), 500))") and view not in app.session._views
 
@@ -198,7 +225,7 @@ def test_from_the_settings_a_workspace_opens_on_its_overview(app):
         app.js(page)
         app.js(f"enter(S.overview.workspaces.find(w => w.id === {other}))")
         app.until(f"active().id === {other} && !S.going")
-        assert app.js("S.on") == "home", page
+        assert app.js("tab().kind") == "home", page
     assert first
 
 

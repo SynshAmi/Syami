@@ -3306,6 +3306,29 @@ class SessionCoordinator:
             self._last_item = self._last_folder = self._last_moved = None
             self._turn_log, self._off_topic = [], 0
 
+    _CONVERSATION = {"_result_sets": list, "_pending": lambda: None, "_shown": dict, "_task_question": lambda: None, "_paused_question": lambda: None,
+                     "_confirm": lambda: None, "_paused_confirm": lambda: None, "_last_item": lambda: None, "_last_folder": lambda: None,
+                     "_last_moved": lambda: None, "_turn_log": list, "_off_topic": int}
+
+    def change_conversation(self, other: dict[str, Any] | None) -> dict[str, Any]:
+        """Go on with another conversation (None: a new one) and return the one so far. Each workspace of the desktop has
+        its own, so "these" never means the files of another."""
+        with self._lock:
+            now = {name: getattr(self, name) for name in self._CONVERSATION}
+            for name, fresh in self._CONVERSATION.items():
+                setattr(self, name, other[name] if other is not None else fresh())
+        return now
+
+    def open_workspace(self, workspace_id: int) -> Any:
+        """Open this workspace in this session, or None when there is none with this id. Indexing goes on untouched."""
+        found = self.workspace_with(workspace_id)
+        if found is not None:
+            self._open_workspace(found)
+        return found
+
+    def workspace_with(self, workspace_id: int | None) -> Any:
+        return next((w for w in ws.list_workspaces(self.db_path) if w.id == workspace_id), None)
+
     @property
     def last_handle_number(self) -> int:
         """The number of the newest handle ("R7" -> 7), 0 before the first."""
@@ -3600,15 +3623,12 @@ class SessionCoordinator:
             return None
         return status.queued
 
-    def workspace_start(self, restored: bool) -> WorkspaceStart | None:
-        """What the session's start-up lines say about the active workspace (D-121), or None without one."""
+    def workspace_start(self, restored: bool, workspace: Any = None) -> WorkspaceStart | None:
+        """What the session's start-up lines say about the active workspace (D-121) or this one, or None without one."""
         from syami.application.status import workspace_progress
 
-        summary = self.active_summary()
-        if summary is None:
-            return None
-        return WorkspaceStart(summary.workspace, restored, workspace_progress(self.db_path, summary.workspace),
-                              self.observing)
+        found = workspace or self.active_workspace()
+        return WorkspaceStart(found, restored, workspace_progress(self.db_path, found), self.observing) if found is not None else None
 
     @property
     def indexing(self) -> bool:
