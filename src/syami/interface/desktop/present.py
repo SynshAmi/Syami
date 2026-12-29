@@ -328,6 +328,27 @@ def report(done: TaskReport) -> dict[str, Any]:
                            for r in done.results]}
 
 
+_DONE = {"copy": "Copied", "move": "Moved", "rename": "Renamed", "batch_rename": "Renamed", "sort": "Sorted",
+         "recycle": "Moved to the Recycle Bin:", "create_folder": "Created", "undo": "Undid the last change", "finish": "Finished the last change"}
+
+
+def last_change(entry: Any, operations: Iterable[Any]) -> dict[str, Any] | None:
+    """The newest change in a few words, for the line at the bottom of the window. None: nothing was changed."""
+    kind = entry.task_type.value
+    if not entry.done or entry.state is TaskState.RUNNING:
+        return None
+    if kind in ("undo", "finish"):
+        return {"task": entry.task_id, "text": _DONE[kind], "undo": False}
+    if entry.state is TaskState.UNDONE:
+        return None
+    done = [op for op in operations if op.state is OpState.DONE]
+    folders = sum(op.kind is OperationKind.CREATE_FOLDER for op in done)
+    count, thing = (folders, "folder") if kind == "create_folder" else (len(done) - folders, "item" if any(op.is_dir for op in done if op.kind is not OperationKind.CREATE_FOLDER) else "file")
+    if not count:
+        return None
+    return {"task": entry.task_id, "text": f"{_DONE[kind]} {count:,} {thing}{'' if count == 1 else 's'}", "undo": True}
+
+
 def history(entries: Iterable[Any]) -> list[dict[str, Any]]:
     return [{"task": e.task_id, "text": safe_text(e.description), "at": e.created_at,
              "state": _TASK_STATE.get(e.state, e.state.value), "done": e.done, "total": e.operations,

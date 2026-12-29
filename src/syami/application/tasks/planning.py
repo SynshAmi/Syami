@@ -658,10 +658,12 @@ def undo_note(plan: TaskPlan, allow_recycle: bool = True) -> str:
 
 
 def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
-    count = sum(1 for op in operations if op.kind is not OperationKind.CREATE_FOLDER)
+    changed = [op for op in operations if op.kind is not OperationKind.CREATE_FOLDER]
+    count, kinds = len(changed), {op.is_dir for op in changed}
+    thing = "item" if len(kinds) != 1 else "folder" if True in kinds else "file"
     if not count and spec.selection is not None:
         count = len(spec.selection.items)  # nothing could be planned: describe what was asked
-    noun = f"{count} item{'s' if count != 1 else ''}"
+    noun = f"{count} {thing}{'s' if count != 1 else ''}"
     if spec.task_type is TaskType.CREATE_FOLDER:
         made = [op.destination for op in operations if op.kind is OperationKind.CREATE_FOLDER]
         return f"Create folder {made[-1]}" if len(made) == 1 else f"Create {len(made)} folders"

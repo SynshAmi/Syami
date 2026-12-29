@@ -296,3 +296,67 @@ def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
     assert not (env.root / "java files").exists()
+
+
+def test_the_last_line_says_the_last_change_and_undoes_it(app):  # noqa: F811
+    env = app.env
+    for i in range(3):
+        env.write(f"Study/java {i}.txt", f"java threads part {i}")
+    env.index()
+    bar = "[...document.querySelectorAll('#bar > *')].map(e => e.textContent)"
+    app.js(f"send({json.dumps(f'copy all text files in Study to {chr(34)}{env.root / chr(74)}{chr(34)}')})")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("tab().title").startswith("Copy 3 files to")  # files, not "items", when all of them are
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && !S.busy")
+    app.js("poll()")
+    app.until("S.status.last")
+    env.index()
+    app.js("poll()")
+    app.until("!S.status.text && document.querySelector('#bar .lk')")
+    assert app.js(bar)[1:] == ["Copied 3 files", "Undo"]
+    app.js("document.querySelector('#bar .lk').click()")
+    app.until("tab().kind === 'preview' && tab().task === 'undo' && !S.busy")  # a preview first, as always
+    app.js("document.querySelector('.acts .go').click()")
+    app.until("tab().kind === 'report' && !S.busy")
+    env.index()
+    app.js("poll()")
+    app.until("!S.status.text && S.status.last && !S.status.last.undo")
+    assert app.js(bar)[1:] == ["Undid the last change"] and not (env.root / "J").exists()
+
+
+def test_files_of_programs_left_out_of_duplicates_can_be_seen(app):  # noqa: F811
+    env = app.env
+    for name in ("one/copy.txt", "two/copy.txt"):
+        env.write(name, "the same words")
+    for name in ("setup.exe", "core.dll", "ui.dll", "a.txt", "b.txt"):
+        env.write(f"Installer/{name}", "part")
+    env.index()
+    app.js("send('find duplicates')")
+    app.until("tab().same && !S.busy")
+    app.js("document.querySelector('.ops.left .gh button').click()")
+    assert app.js("[...document.querySelectorAll('.ops.left li .nm')].map(e => e.textContent)") == ["a.txt", "b.txt", "core.dll", "setup.exe", "ui.dll"]
+
+
+def test_explanations_in_the_settings_wait_behind_an_i(app):  # noqa: F811
+    app.js("local('settings', 'Settings')")
+    app.until("document.querySelectorAll('.inf').length > 3")
+    shown = "[...document.querySelectorAll('.inf span')].filter(e => e.offsetParent).length"
+    assert app.js(shown) == 0 and "(" not in app.js("document.querySelector('.set').innerText")
+    assert app.js("[...document.querySelectorAll('.inf button')].every(b => b.getAttribute('aria-label').length > 10)")
+    app.js("document.querySelector('.inf button').focus({ focusVisible: true })")
+    assert app.js(shown) == 1
+
+
+def test_no_type_stands_alone_in_a_second_row(app):  # noqa: F811
+    types = "txt md pdf png docx pptx xlsx mp4 zip py".split()
+    for ending in types:
+        app.env.write(f"kinds/one.{ending}", f"words {ending}")
+    app.env.index()
+    app.js("reload()")
+    app.until("document.querySelectorAll('.pile').length === 10")
+    rows = "Object.values(Object.groupBy([...document.querySelectorAll('.pile')], p => p.offsetTop)).map(r => r.length)"
+    for width, count in ((1720, [10]), (1320, [5, 5])):
+        app.window.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        app.until(f"innerWidth === {width}")
+        assert app.js(rows) == count, width

@@ -49,6 +49,8 @@ function h(tag, props, ...children) {
   el.append(...children.flat(3).filter(c => c !== null && c !== undefined && c !== false));
   return el;
 }
+/* What a setting means, behind a small i: shown while it is pointed at or has the keyboard. */
+const info = text => text ? h("span", { class: "inf" }, h("button", { type: "button", "aria-label": text, onkeydown: e => { if (e.key === "Escape") e.target.blur(); } }, "i"), h("span", { "aria-hidden": "true" }, text)) : null;
 const SVG = "http://www.w3.org/2000/svg";
 function svg(attrs, ...paths) {
   const el = document.createElementNS(SVG, "svg");
@@ -742,9 +744,9 @@ function homeView() {
       a.unread ? h("button", { type: "button", title: "Found by name only. Opens the list.", onclick: () => openList("group", { key: "unread" }) }, h("b", null, num(a.unread)), "not readable", icon("arr", 12)) : null,
       a.folders.length ? h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders") : null),
     h("div", { id: "progress" }),
-    a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles" }, a.groups.map(g =>
+    a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles", vars: { "--c": a.groups.length } }, a.groups.map(g =>
       h("button", { class: "pile", type: "button", "data-k": g.key, "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
-        h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files)))))] :
+        h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, (_, i) => h("i", { vars: { "--n": Math.max(1, Math.round(g.files / per)) - 1 - i } }))), h("b", null, g.title), h("span", null, num(g.files)))))] :
       a.searchable === null ? null : h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
     themeSection()];
 }
@@ -761,7 +763,7 @@ function themeSection() {
     h("button", { type: "button", onclick: () => openList("theme", { key: x.key }) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
     h("button", { class: away ? "lk back" : "ic", type: "button", title: away ? "Show this theme again" : "Hide this theme", "aria-label": (away ? "Restore the theme " : "Hide the theme ") + x.name, onclick: () => move(x, away) }, away ? "Restore" : icon("x", 12)));
   const none = !t || !t.themes.length && !t.hidden.length;
-  return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes"), open && !none && S.status.stage === "ready" ? h("button", { class: "lk", type: "button", disabled: finding, title: "Group the files anew now", onclick: () => { findThemes(true); draw(); } }, finding ? "Looking…" : "Refresh themes") : null),
+  return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes"), open && !none && S.status.stage === "ready" ? h("button", { class: "lk", type: "button", disabled: !!S.regrouping, title: "Group the files anew now", onclick: () => { S.regrouping = true; draw(); findThemes(true); } }, S.regrouping ? "Looking…" : "Refresh themes") : null),
     !open ? null : none ? h("p", { class: "hint" }, t && t.why || (S.status.stage === "ready" ? "Looking for files whose text is alike…" : "Themes appear once Syami has finished reading your files."))
       : [t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => card(x))) : null,
         t.hidden.length ? h("div", { class: "away" }, h("button", { class: "lk", type: "button", "aria-expanded": String(!!S.away), onclick: () => { S.away = !S.away; draw(); } }, (S.away ? "Close hidden themes" : "Hidden themes (" + t.hidden.length + ")")), S.away ? h("div", { class: "lnks" }, t.hidden.map(x => card(x, true))) : null) : null]);
@@ -791,7 +793,8 @@ async function findThemes(refresh) {
     for (let named = false, turns = 0, found; !turns || found.more && turns < 24; named = true, turns++) {
       found = await call("themes", { named, refresh: !!refresh && !turns });
       if (here() !== place) { if (S.sides.has(place)) side(place).themes = found; break; }
-      const changed = shownThemes(found) !== shownThemes(S.themes);
+      const changed = shownThemes(found) !== shownThemes(S.themes) || refresh && !turns;
+      if (refresh) S.regrouping = false;
       S.themes = found;
       if (changed && tab().kind === "home") draw();
     }
@@ -800,8 +803,8 @@ async function findThemes(refresh) {
     if (tab().kind === "home") draw();
   }
   finding = false;
-  if (refresh && here() === place && tab().kind === "home") draw();
-  if (active() && active().id !== place) findThemes();  // another workspace was opened meanwhile
+  if (refresh || here() !== place) S.regrouping = false;
+  if (S.regrouping) findThemes(true); else if (active() && active().id !== place) findThemes();  // another workspace was opened meanwhile
 }
 const shownThemes = t => t ? JSON.stringify([t.themes, t.hidden, t.why]) : "";
 /* What is being read, how fast and why, and at most one thing to decide about it. Nothing here waits for an answer. */
@@ -1111,6 +1114,7 @@ function sameView(t) {
     changing ? "Update the plan: " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") : "Move " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") + " to the Recycle Bin (" + size(going.reduce((sum, f) => sum + f.bytes, 0)) + ")"), changing ? h("button", { class: "bt", type: "button", onclick: () => { t.editing = false; t.keep = t.before; draw(); } }, "Cancel") : null, h("span", { class: "soft" }, "You see the plan first."));
   return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, "Each set holds the same file, byte for byte, whatever the names. One of each is kept: the oldest, unless you choose another."),
     t.same.length ? act : h("p", { class: "hint" }, "None are left."),
+    t.programs ? h("p", { class: "hint" }, t.programs + " ", fixed ? null : h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them")) : null, leftIn(t),
     t.same.slice(0, t.sets || 50).map(g => { const k = keeps(t, g), all = t.open && t.open.has(g.files[0].id), cut = all || g.files.length <= 8 ? g.files : g.files.slice(0, 6);
       return h("section", { class: "same" }, h("h3", null, h("b", { title: g.files[0].name }, g.files[0].name), h("span", { class: "soft" }, g.files.length + " files, " + g.size + " each")),
         cut.map(f => h("div", { class: "one" + (k.has(f.id) ? " kept" : "") }, h("label", null, h("input", { type: "checkbox", disabled: fixed, checked: k.has(f.id), onchange: e => { keep(g, f, e.target.checked); } }), "Keep"),
@@ -1238,7 +1242,7 @@ function leftOut(title, hint, id, roots, rules) {
   const changed = r => { S.rules = r.rules; if (S.draft) S.draft.everywhere = null; for (const t of S.tabs) if (t.kind === "workspace") t.data = null; reload(); draw(); };
   const leave = patterns => guard(call("exclude", { patterns, here: id !== null, workspace_id: id }).then(changed));
   const pick = kind => () => guard(call("pick_left_out", { kind, paths: roots }).then(out => out && leave(out)));
-  return h("div", { class: "sec", id: id === null ? null : "out" }, h("h2", null, title), h("p", { class: "hint", vars: { "margin-top": "6px" } }, hint),
+  return h("div", { class: "sec", id: id === null ? null : "out" }, h("h2", null, title, info(hint)),
     h("div", { class: "set" }, rules.map(r => h("div", null, h("span", { class: "mono" }, r.text), h("button", { class: "bt", type: "button", onclick: () => guard(call("include_again", { rule_id: r.id }).then(changed)) }, "Include again"))),
       roots.length ? h("div", null, h("span", { class: "soft" }, rules.length ? "" : "Nothing is left out."), h("span", { class: "row" }, h("button", { class: "bt", type: "button", onclick: pick("folder") }, "Leave out folders…"), h("button", { class: "bt", type: "button", onclick: pick("file") }, "Leave out files…"))) : null,
       h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); if (pattern.value.trim()) leave([pattern.value.trim()]); } }, h("label", { class: "fl" }, pattern), h("button", { class: "bt" }, "Leave out")))));
@@ -1277,20 +1281,20 @@ function settingsView() {
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
       h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
-      h("div", null, h("span", null, "Themes on the overview ", h("span", { class: "soft" }, "(groups of files with similar text)")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
-    h("div", { class: "sec" }, h("h2", null, "Workspaces"), h("div", { class: "set" }, all.map(w => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
+      h("div", null, h("span", null, "Themes on the overview", info("Groups of files with similar text.")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
+    h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Right-click a workspace here or at the left for the same settings.") : null), h("div", { class: "set" }, all.map(w => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
         h("button", { class: "bt", type: "button", "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, "Folders, name and more…"))),
-      h("div", null, h("span", { class: "soft" }, all.length ? "Right-click a workspace here or at the left for the same." : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
+      h("div", null, h("span", { class: "soft" }, all.length ? "" : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
     leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
-    model ? h("div", { class: "sec" }, h("h2", null, "Language model"), h("div", { class: "set" }, h("div", null, h("span", null, "Understand everyday language ", h("span", { class: "soft" }, model.words)),
-      model.installed ? segment([["on", "On"], ["off", "Off"]], model.on ? "on" : "off", v => guard(call("language", { do: v }).then(x => { S.language = x; draw(); lookAgain(); }))) : null))) : null,
+    model ? h("div", { class: "sec" }, h("h2", null, "Language model"), h("div", { class: "set" }, h("div", null, h("span", null, "Understand everyday language", info(model.words)),
+      model.installed ? segment([["on", "On"], ["off", "Off"]], model.on ? "on" : "off", v => guard(call("language", { do: v }).then(x => { S.language = x; draw(); lookAgain(); }))) : h("span", { class: "soft" }, "Not installed")))) : null,
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
     h("div", { class: "sec" }, h("h2", null, "Indexing"), h("div", { class: "set" },
-      h("div", null, h("span", null, "Indexing speed ", h("span", { class: "soft" }, S.speed === "fast" ? "Always full speed. Other apps may slow down." : "Slower while you work or on battery, faster when idle.")),
+      h("div", null, h("span", null, "Indexing speed", info("Balanced is slower while you work or on battery, and faster when the computer is idle. Fast is always full speed; other apps may slow down.")),
         segment([["gentle", "Balanced"], ["fast", "Fast"]], S.speed, v => guard(call("speed", { do: v }).then(x => { S.speed = x.speed; setting({ speed_asked: true }); draw(); poll(); })))))),
     S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
       h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
-      h("div", null, h("span", null, "Look for a newer version ", h("span", { class: "soft" }, "(asks GitHub; sends nothing about you or your files)")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
+      h("div", null, h("span", null, "Look for a newer version", info("Asks GitHub. Nothing about you or your files is sent.")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
     h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
 const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
@@ -1424,18 +1428,25 @@ function drawRight(keep) {
   drawContext();
   drawStatus();
 }
+/* Only what changed, so a button keeps the keyboard's focus and a click is never lost. */
+function settle(box, parts) {
+  const now = parts.filter(Boolean);
+  now.forEach((el, i) => { const old = box.children[i]; if (!old) box.append(el); else if (old.outerHTML !== el.outerHTML) old.replaceWith(el); });
+  while (box.children.length > now.length) box.lastChild.remove();
+}
+function ago(at) {
+  const s = Date.now() / 1000 - at;
+  return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : day(at);
+}
 function drawStatus() {
   $("doing").textContent = S.working || (S.busy ? "Working on it…" : "");
   const o = S.overview, a = active(), n = o ? o.workspaces.length : 0, ready = count => files(count) + " ready to search";
   drawUpdate();
   drawModel();
-  $("bar").replaceChildren(h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace · " : num(n) + " workspaces · ") + ready(o.ready) : a.name + " · " + ready(a.files - a.waiting - a.unread)), h("span", null, S.status.text || ""));
-  const p = $("progress");
-  if (p) {  // only what changed, so a button keeps the keyboard's focus and a click is never lost
-    const now = progress().filter(Boolean);
-    now.forEach((el, i) => { const old = p.children[i]; if (!old) p.append(el); else if (old.outerHTML !== el.outerHTML) old.replaceWith(el); });
-    while (p.children.length > now.length) p.lastChild.remove();
-  }
+  const s = S.status, last = !s.text && s.last;  // what is going on now, else the last change
+  settle($("bar"), [h("span", null, !n ? "No workspace yet" : S.on === "den" || !a ? (n === 1 ? "1 workspace, " : num(n) + " workspaces, ") + ready(o.ready) : files(a.files) + (s.checked && s.workspace === a.id && !s.text ? ", checked " + ago(s.checked) : "")),
+    h("span", null, s.text || (last ? last.text : "")), last && last.undo ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, title: "Shows a preview first", onclick: () => undo(last.task) }, "Undo") : null]);
+  if ($("progress")) settle($("progress"), progress());
 }
 function draw() {
   const t = tab(), view = $("view"), top = view.scrollTop;

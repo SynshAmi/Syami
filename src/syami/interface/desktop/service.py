@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Any
 
 from syami.application import overview as files
@@ -169,6 +170,7 @@ class DesktopSession:
         self._asking = False  # Syami asked for one missing part of a change ("where to?")
         self._question: _Bound | None = None  # and the files that change is about
         self._alone = False  # it named its files itself: no earlier result is meant, by the answer either
+        self._last: tuple[Any, dict[str, Any] | None] | None = None  # the newest change, and how it is said
         self._saved = saved_themes.SavedThemes(settings.settings_path().with_name("desktop-themes-found.json"))
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
         self._examples: dict[int, tuple[Any, list[str]]] = {}  # by workspace: what they were counted in, and them
@@ -448,11 +450,21 @@ class DesktopSession:
         elif stage == "first_look" and not total and start is not None and activity.current() is not None:
             line = f"Waiting to look through {start.workspace.name}. Finishing one file first"
         return {"stage": stage, "mark": files.shared_mark(self._db), "workspace": start.workspace.id if start else None,
-                "text": _without_bar(line or ""), "files": total, "ready": max(0, total - waiting),
+                "text": _without_bar(line or ""), "last": self._last_change(), "checked": _checked(progress), "files": total, "ready": max(0, total - waiting),
                 "all_ready": files.ready_files(self._db, [s.workspace for s in self.coordinator.workspace_summaries()]),
                 "indexing": self.coordinator.closing_state() == "indexing", "update": self._update, "model": self._model,
                 "reading": self._reading(stage),
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
+
+    def _last_change(self) -> dict[str, Any] | None:
+        """The newest change, for a day; what it was made of is read once."""
+        newest = self.coordinator.tasks.history(1)
+        if not newest or time.time() - newest[0].created_at > 86_400:
+            return None
+        entry = newest[0]
+        if self._last is None or self._last[0] != (entry.task_id, entry.state):
+            self._last = (entry.task_id, entry.state), present.last_change(entry, self.coordinator.tasks.journal.operations(entry.task_id))
+        return self._last[1]
 
     def _reading(self, stage: str) -> dict[str, Any] | None:
         """How fast this window reads files, why, and the file that takes long. None: it isn't reading."""
@@ -1129,7 +1141,8 @@ class DesktopSession:
             reply = _reply(" ".join(p for p in (f"No two files in {safe_text(outcome.where)} are the same.", left) if p))
         else:
             view = self._list_view(SearchOutcome(outcome.result_set), "Identical files", "duplicates")
-            view.data["same"] = [present.same_files(group) for group in outcome.report.groups]
+            view.data.update(same=[present.same_files(group) for group in outcome.report.groups], programs=left,
+                             left_in=present.left_in_programs(outcome.left_in_programs), with_programs=outcome.with_programs)
             reply = {**_reply(present.duplicates_line(outcome.report, left)), "open": self.show(view.id)}
         return {**reply, "again": {"label": "Include program folders", "text": outcome.with_programs}} if outcome.with_programs else reply
 
@@ -1562,6 +1575,12 @@ class DesktopSession:
     def about(self) -> dict[str, Any]:
         """What the Status page shows."""
         return condition(self._command("status"), self._command("models"), self.coordinator.workspace_start(True))
+
+
+def _checked(progress: Any) -> float | None:
+    """When all folders of the workspace were last looked through to the end. None: one of them never was."""
+    ends = [folder.last_full_check_at for folder in progress.folders] if progress is not None else []
+    return min(ends) if ends and None not in ends else None
 
 
 def theme_title(words: str, samples: Sequence[str]) -> str:

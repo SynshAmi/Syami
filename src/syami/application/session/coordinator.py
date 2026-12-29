@@ -177,6 +177,7 @@ class DuplicatesOutcome:
     where: str
     in_programs: int = 0  # files inside programs, not compared
     with_programs: str = ""
+    left_in_programs: tuple[tuple[str, str], ...] = ()  # those files: (path, the program's folder)
 
 
 @dataclass(frozen=True)
@@ -574,7 +575,7 @@ class SessionCoordinator:
         self._turn_log: list[str] = []  # compact recent turn summaries (no file contents)
         self._meant: Any = None
         self._with_programs = False  # "... including program folders": described files may lie inside programs
-        self._in_programs = 0
+        self._left_in: tuple[tuple[str, str], ...] = ()
         self._only: tuple[tuple[int, ...], str] | None = None  # the files this message is about, and nothing else (`only`)
         self._last_item: tuple[str, int] | None = None  # the one result last looked at ("it", "this file"; D-129)
         # the one file a change just moved or renamed, by its new path (the index learns it a little later), and the
@@ -1734,7 +1735,7 @@ class SessionCoordinator:
         policy = exclusions.ExclusionPolicy(self.db_path, workspace_id=scope.id)  # before the list is read
         listed_under = policy.generation
         candidates, left = self._outside_programs(self._candidates(scope, folder), lambda c: c.path, folder)
-        self._in_programs = len(left)
+        self._left_in = left
         connection = get_connection(self.db_path)
         try:
             def current() -> bool:
@@ -1768,9 +1769,9 @@ class SessionCoordinator:
         if (problem := self._rescan_scope(scope)) is not None:
             return self._not_rescanned(problem)
         candidates, report = self._find_duplicates(scope, folder)
-        left_out = self._in_programs
+        left_out = len(self._left_in)
         result_set = self._complete_set(f"duplicates in {label}: the extra copies", report.copies, scope) if report.groups else None
-        return DuplicatesOutcome(report, result_set, label, left_out, f"{text} {INCLUDING}" if left_out else "")
+        return DuplicatesOutcome(report, result_set, label, left_out, f"{text} {INCLUDING}" if left_out else "", self._left_in)
 
     def _cleanup(self, text: str) -> Outcome:
         import time

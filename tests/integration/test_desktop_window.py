@@ -536,10 +536,10 @@ def test_the_bar_counts_what_can_be_searched_and_the_unreadable_number_looks_lik
     app.js("poll()")
     app.until("S.overview.ready === 4 && S.overview.workspaces.length === 2")
     app.js("go('den')")
-    assert app.js(bar) == "2 workspaces · 4 files ready to search"
+    assert app.js(bar) == "2 workspaces, 4 files ready to search"
     app.js("go('home')")
-    assert app.js(bar) == app.js("S.overview.active.name") + " · 4 files ready to search"
-    assert "read" not in app.js("document.querySelector('#bar').textContent").replace("ready", "")
+    assert app.js(bar).startswith("5 files, checked ")  # the number the overview gives
+    assert "read" not in app.js("document.querySelector('#bar').textContent")
     look = ("(s => ['fontSize', 'fontWeight', 'color', 'fontFamily', 'textDecorationLine'].map(k => getComputedStyle(s)[k]).join())"
             "(document.querySelector('.stats %s'))")
     assert app.js(look % "button") == app.js(look % "div") and app.js(look % "button b") == app.js(look % "div b")
