@@ -65,3 +65,21 @@ def test_a_folder_of_program_files_is_pointed_out_and_documents_are_not(desktop,
     assert desktop.large_folders(keep=found[0]["path"]) == []
     assert desktop.large_folders() == [] and len(settings.load()["large_kept"]) == 1
     assert found[0]["path"] not in str(settings.load()["large_kept"])  # no folder of the user's in the settings file
+
+
+def test_the_last_line_is_quiet_about_changes_from_before_and_old_news(desktop, env, monkeypatch):  # noqa: F811
+    import time
+    from types import SimpleNamespace
+
+    from syami.interface.desktop import present
+    entry = SimpleNamespace(task_id=1, state="done", task_type=SimpleNamespace(value="copy"), created_at=time.time() - 5, finished_at=time.time())
+    monkeypatch.setattr(desktop.coordinator.tasks, "history", lambda n: [entry])
+    monkeypatch.setattr(desktop.coordinator.tasks.journal, "operations", lambda task: [])
+    monkeypatch.setattr(present, "last_change", lambda entry, operations: {"text": entry.task_type.value})
+    assert desktop.status()["last"] == {"text": "copy"}
+    desktop._window_since = time.time() + 1  # Syami was closed and opened again
+    assert desktop.status()["last"] is None
+    desktop._window_since, desktop._last, entry.finished_at = 0, None, time.time() - 90
+    assert desktop.status()["last"] == {"text": "copy"}  # it can still be undone
+    desktop._last, entry.task_type.value = None, "undo"
+    assert desktop.status()["last"] is None

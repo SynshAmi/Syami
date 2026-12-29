@@ -352,3 +352,17 @@ def test_no_type_stands_alone_in_a_second_row(app):  # noqa: F811
         app.window.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": False})
         app.until(f"innerWidth === {width}")
         assert app.js(rows) == count, width
+
+
+def test_a_folder_answers_the_click_at_once_and_opens_only_once(app):
+    """2026-12-30: a folder of thousands of files showed nothing for a second, so it was clicked again."""
+    app.js("window.kept = call; call = (m, a) => m === 'folder' ? new Promise(done => { window.answer = () => done(kept(m, a)); }) : kept(m, a); 0")
+    row = "document.querySelector('#left .it.sub')"
+    assert app.js(f"{row}.click(); {row}.click(); JSON.stringify([tab().kind, tab().title === S.overview.active.folders[0].name, "
+                  "S.tabs.filter(t => t.kind === 'load').length, document.getElementById('view').textContent.includes('Opening the list')])") == '["load",true,1,true]'
+    app.js("answer(); 0")
+    app.until("tab().kind === 'list'")
+    app.js("call = kept; go('home')")
+    app.js(f"{row}.click()")
+    assert app.js("tab().kind") == "list"  # known already: shown at once
+    assert app.js("S.tabs.filter(t => t.kind === 'load' || t.kind === 'list').length") == 1

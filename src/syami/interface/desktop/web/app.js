@@ -220,7 +220,7 @@ function put(view, after) {
   if (old && after && after !== view.id) S.tabs = S.tabs.filter(t => t.id !== after);
   return made;
 }
-function go(id) {
+function go(id, asked) {
   if (id === "home") id = base();
   const to = S.tabs.find(t => t.id === id), w = to && !own(to) && S.overview.workspaces.find(x => x.id === to.space);
   if (w) return enter(w, id);
@@ -231,7 +231,7 @@ function go(id) {
   draw();
   $("view").scrollTop = tab().top || 0;
   const t = tab();
-  if (isList(t)) refresh(t);  // files left out or gone since are not shown
+  if (isList(t) && !asked) refresh(t);  // files left out or gone since are not shown
 }
 async function refresh(t) {
   try {
@@ -272,8 +272,8 @@ function menuAt(e, label, ways, back) {
   e.preventDefault();
   e.stopPropagation();
   shut();
-  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": label }, ways.map(([name, job]) =>
-    h("button", { class: "it", type: "button", role: "menuitem", tabindex: "-1", disabled: !job, onclick: () => { shut(); job(); } }, name)));
+  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": label }, ways.map(([name, job, chosen]) =>  // `chosen` is given where one of them holds now
+    h("button", { class: "it", type: "button", role: chosen === undefined ? "menuitem" : "menuitemradio", "aria-checked": chosen === undefined ? null : String(chosen), tabindex: "-1", disabled: !job, onclick: () => { shut(); job(); } }, h("span", null, name), chosen ? icon("task", 14) : null)));
   box.addEventListener("keydown", key => {
     const all = [...box.querySelectorAll("button:enabled")], here = all.indexOf(document.activeElement);
     const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: all.length - 1 }[key.key];
@@ -295,28 +295,41 @@ function local(id, title) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id
 
 // ---------- doing things
 let loads = 0;
-async function find(text, everywhere) {
+async function find(text, everywhere, ready) {  // `ready`: its workspace is being opened
   text = text.trim();
   if (!text) return focusSearch();
   const id = "load" + (++loads);
   add({ id, kind: "load", title: text, space: here() });
   go(id);
-  await showInto(id, call("search", { text, everywhere: !!everywhere }));
+  await showInto(id, Promise.resolve(ready).then(() => call("search", { text, everywhere: !!everywhere })));
 }
-async function showInto(placeholder, job) {
+async function showInto(placeholder, job, stays) {
   try {
     const view = await job, here = S.on === placeholder || S.on === view.id;
     if (!S.tabs.some(t => t.id === placeholder) && placeholder) { call("close_view", { view_id: view.id }); return; } // closed while it ran
     put(view, placeholder);
-    if (here) { S.on = view.id; draw(); $("view").scrollTop = 0; } else draw();
+    if (here) { S.on = view.id; draw(); if (!stays) $("view").scrollTop = 0; } else draw();
+    return view;
   } catch (error) {
-    S.tabs = S.tabs.filter(t => t.id !== placeholder);
-    if (S.on === placeholder) S.on = base();
+    if (!stays) S.tabs = S.tabs.filter(t => t.id !== placeholder);
+    if (S.on === placeholder && !stays) S.on = base();
     draw();
     toast(error.message);
   }
 }
-async function openList(method, args) { await guard(call(method, args).then(view => { put(view); if (view.space === here()) go(view.id); else draw(); })); }
+/* Opens a list of files. Its tab is there with the click, the files follow: a folder of thousands takes a moment, and without
+   an answer one clicks again. The same list, open or on its way, is shown and not opened twice. */
+const opened = new Map();  // workspace, method and what of -> the tab it is in
+async function openList(method, args, title) {
+  const key = JSON.stringify([here(), method, args]), known = S.tabs.find(t => t.id === opened.get(key));
+  if (known && known.kind === "load") return go(known.id);
+  const id = known ? known.id : "load" + (++loads);
+  opened.set(key, id);
+  if (!known) add({ id, kind: "load", title, list: true, space: here() });
+  go(id, true);
+  const view = await showInto(id, call(method, args), !!known);
+  if (view) opened.set(key, view.id);
+}
 
 async function attach(t, rows, whole) {
   if (!rows.length) return;
@@ -597,39 +610,86 @@ function look() {
 }
 
 // ---------- the centre
-function searchBar(text, big) {
-  const input = h("input", { id: "q", "aria-label": "Describe the file you are looking for", placeholder: "Describe what you’re looking for", value: text || "", autocomplete: "off", spellcheck: "false", maxlength: 1000 });
-  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); tab().edit = false; find(input.value, false); } },
-    icon("find", 18), input, big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
+/* `at`: on the start page, which belongs to no workspace: where to search, shown in the box, and what searching does. */
+function searchBar(text, big, at) {
+  const input = h("input", { id: "q", "aria-label": "Describe the file you are looking for", placeholder: "Describe what you’re looking for", value: text || "", autocomplete: "off", spellcheck: "false", maxlength: 1000, oninput: at ? e => { S.typed = e.target.value; } : null });
+  return h("form", { class: "fs" + (big ? " big" : ""), role: "search", onsubmit: e => { e.preventDefault(); if (at) return at.go(input.value); tab().edit = false; find(input.value, false); } },
+    icon("find", 18), input, at ? at.chip : big && h("kbd", null, "Ctrl K"), h("button", { class: "bt full" }, "Search"));
 }
 function focusSearch() { const t = tab(); if (!$("q")) { if (t.kind === "search" && isList(t)) { t.edit = true; draw(); } else go(active() ? "home" : "den"); } const q = $("q"); if (q) { q.focus(); q.select(); } }
 
+/* The round window of the first page. One element, kept for as long as Syami is open, so going back to it costs nothing. */
 let den = null;
-/* The painted den: one element kept for as long as the window is open, so going back to it costs nothing. */
 function Den() {
-  const back = h("canvas", { class: "rock" }), front = h("canvas", { class: "rock" }), seat = h("div", { class: "dragon", "aria-hidden": "true" });
-  const el = h("div", { class: "scene", "aria-hidden": "true" }, back, seat, front);
+  const back = h("canvas", { class: "rock" }), front = h("canvas", { class: "rock" }), seat = h("div", { class: "dragon" });
+  const el = h("div", { class: "globe", "aria-hidden": "true" }, back, seat, front);
   const pet = SyamiDragon(seat, () => pet.set("idle"));
   const at = () => {  // whole screen pixels for every pixel of the drawing
-    const w = el.clientWidth, height = el.clientHeight, wide = w > 720, n = Math.max(1, Math.round(Math.min(2, Math.max(.75, Math.min(w / (wide ? 640 : 460), height / 480))) * devicePixelRatio)), scale = n / devicePixelRatio;
-    const x = Math.round(w * (wide ? .7 : .5)), y = Math.round(height * (wide ? .84 : .9));
-    for (const [k, v] of Object.entries({ "--px": scale + "px", "--x": x + "px", "--y": y + "px" })) el.style.setProperty(k, v);
-    return { x, y, scale };
+    const scale = Math.max(1, Math.round(.8 * devicePixelRatio)) / devicePixelRatio;
+    el.style.setProperty("--px", scale + "px");
+    return { x: Math.round(187 * scale), y: Math.round(296 * scale), scale, day: document.documentElement.dataset.mode === "light" };
   };
-  const cave = SyamiDen(back, front, at);
+  at();
+  const picture = SyamiDen(back, front, at);
   let lit = false;
-  return { el, show(seen) { if (seen && !lit) { lit = true; setTimeout(() => cave.light(1, 1200), 250); } } };
+  return { el, show() { picture.build(); if (!lit) { lit = true; setTimeout(() => picture.light(1, 1200), 250); } } };
 }
-/* The first thing the window shows: Syami in its den, and the way into each workspace. */
+/* Syami on the search box, for the same reason one element. */
+let perch = null;
+function Perch() {
+  const el = h("div", { class: "dragon perch", "aria-hidden": "true" }), pet = SyamiDragon(el, () => pet.set("idle"));
+  return el;
+}
+const WORDS = {
+  late: [["Still up?", "Let’s find it quickly."], ["Working late?", "Tell me what you remember about the file."]],
+  early: [["Early start", "Which file are we looking for?"], ["Good morning", "Up before most of your files."]],
+  morning: [["Good morning", "Which file are we looking for?"], ["Good morning", "What do you need today?"]],
+  afternoon: [["Good afternoon", "What went missing?"], ["Good afternoon", "Which file are we looking for?"]],
+  evening: [["Good evening", "Which file are we looking for?"], ["Good evening", "One more file for today?"]],
+};
+let greeted = null;  // the same words until that part of the day is over
+function greeting() {
+  const hour = new Date().getHours(), part = hour < 4 || hour > 22 ? "late" : hour < 8 ? "early" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  if (!greeted || greeted.part !== part) greeted = { part, words: WORDS[part][Math.floor(Math.random() * WORDS[part].length)] };
+  return greeted.words;
+}
+/* The workspace the start page searches: the one picked there, else the one used last. */
+const target = () => { const all = S.overview.workspaces; return all.find(w => w.id === S.place) || all.find(w => w.id === (active() || {}).id) || all[0]; };
+function findIn(w, text) {
+  if (!text.trim()) return focusSearch();
+  S.typed = "";
+  const ready = w.id === here() ? S.going ? S.arriving : null : (enter(w), S.arriving);
+  find(text, false, ready);
+}
+function hints(w) {
+  const known = w.id === here() ? active() : (S.sides.get(w.id) || {}).overview, some = known ? known.examples : [];
+  return h("div", { class: "egs" }, some.length ? [h("span", null, "For example"), some.slice(0, 3).map(x => h("button", { class: "lk", type: "button", onclick: () => findIn(w, x) }, x))] : null);
+}
+/* The first thing the window shows: a search box and the way into each workspace, or how to begin where there is none yet. */
 function denView() {
   const o = S.overview, some = o && o.workspaces.length;
+  if (o && !some) return firstView();
+  const [hello, ask] = greeting(), top = [h("h1", null, hello), h("p", { class: "sub" }, o ? ask : "Getting ready…")];
+  if (!o) return h("div", { class: "start" }, h("div", { class: "col" }, top));
+  const w = target(), choose = e => menuAt(e, "Search in", o.workspaces.map(x => [x.name, () => { S.place = x.id; draw(); focusSearch(); }, x === w]), () => $("view").querySelector(".where").focus());
+  if (active() && w.id === active().id && !active().counted) findExamples();
+  perch = perch || Perch();
+  const place = ["in ", h("b", null, w.name)];
+  return h("div", { class: "start" }, h("div", { class: "col" }, h("div", { class: "greet" }, top, perch),
+    searchBar(S.typed, true, { go: text => findIn(w, text), chip: o.workspaces.length > 1 ? h("button", { class: "where", type: "button", title: "Searches " + w.name + ". Choose another workspace.", "aria-haspopup": "menu", onclick: choose }, place, h("i")) : h("span", { class: "where", title: w.name }, place) }),
+    hints(w),
+    h("h2", null, "Workspaces"),
+    h("div", { class: "doors", role: "group", "aria-label": "Workspaces" }, o.workspaces.map(x => h("button", { type: "button", title: x.name, onclick: () => enter(x), oncontextmenu: e => workspaceMenu(e, x) }, icon("folder", 18), h("b", null, x.name), h("small", null, files(x.files)), icon("arr"))),
+      h("button", { class: "new", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 18), h("b", null, "New workspace")))));
+}
+function firstView() {
   den = den || Den();
-  return h("div", { class: "den" }, den.el,
-    h("div", { class: "pitch" }, h("p", { class: "word", "aria-hidden": "true" }, "syami"),
-      h("h1", { class: "q" }, "Every file you forgot, remembered."),
-      h("p", null, o ? some ? "Choose a workspace. Everything stays on this computer." : "Choose a folder and Syami reads it where it is. Everything stays on this computer." : "Getting ready…"),
-      some ? h("div", { class: "doors", role: "group", "aria-label": "Workspaces" }, o.workspaces.map(w => h("button", { type: "button", title: w.name, onclick: () => enter(w) }, icon("folder", 18), h("b", null, w.name), h("small", null, files(w.files)), icon("arr")))) : null,
-      o ? h("button", { class: some ? "lk" : "go", type: "button", onclick: () => local("create", "New workspace") }, some ? "New workspace" : "Set up a workspace") : null));
+  const step = (title, more) => h("li", null, h("b", null, title), h("span", null, more));
+  const begin = () => pickFolders().then(got => { if (got) local("create", "New workspace"); });
+  return h("div", { class: "start" }, h("div", { class: "col" },
+    h("div", { class: "hello" }, h("div", null, h("h1", null, "Welcome to Syami"), h("p", { class: "sub" }, "Every file you forgot, remembered. Show me your folders to begin."), h("button", { class: "go", type: "button", onclick: begin }, "Choose folders")), den.el),
+    h("h2", null, "How it works"),
+    h("ol", { class: "doors" }, step("Choose your folders", "They become your first workspace"), step("Syami reads them", "Files stay where they are, on this computer"), step("Ask in your own words", "Like “the physics notes from March”"))));
 }
 /* Opens a workspace, in the tab `id` or its overview. What is known of it is on screen at once; the session follows and what
    it says then is put right quietly. Of several quick clicks, the last one counts. */
@@ -637,6 +697,7 @@ async function enter(w, id) {
   if (w.id === here()) { const from = S.on; go(id || "home"); if (from !== S.on && tab().kind === "home") build(); return; }
   tab().top = $("view").scrollTop;
   S.moves++;
+  S.place = null;
   S.going = w.id;
   const peek = (S.sides.get(w.id) || {}).on === id ? null : false;
   swap(w);
@@ -751,11 +812,11 @@ function homeView() {
     h("h1", null, a.name),
     h("div", { class: "stats" }, h("div", null, h("b", null, num(a.files)), a.files === 1 ? "file" : "files"), a.searchable === null ? null : h("div", null, h("b", null, num(a.searchable)), "searchable by contents"),
       a.waiting ? h("div", null, h("b", null, num(a.waiting)), "still to read") : null, by > 0 ? h("div", null, h("b", null, num(by)), "found by name and details") : null,
-      a.unread ? h("button", { type: "button", title: "Found by name only. Opens the list.", onclick: () => openList("group", { key: "unread" }) }, h("b", null, num(a.unread)), "not readable", icon("arr", 12)) : null,
+      a.unread ? h("button", { type: "button", title: "Found by name only. Opens the list.", onclick: () => openList("group", { key: "unread" }, "Files Syami couldn’t read") }, h("b", null, num(a.unread)), "not readable", icon("arr", 12)) : null,
       a.folders.length ? h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders") : null),
     h("div", { id: "progress" }),
     a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles", vars: { "--c": a.groups.length } }, a.groups.map(g =>
-      h("button", { class: "pile", type: "button", "data-k": g.key, "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
+      h("button", { class: "pile", type: "button", "data-k": g.key, "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }, g.title) },
         h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, (_, i) => h("i", { vars: { "--n": Math.max(1, Math.round(g.files / per)) - 1 - i } }))), h("b", null, g.title), h("span", null, num(g.files)))))] :
       a.searchable === null ? null : h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
     themeSection()];
@@ -770,7 +831,7 @@ function themeSection() {
     guard(call(back ? "restore_theme" : "hide_theme", { key: x.key }).finally(() => findThemes()));
   };
   const card = (x, away) => h("div", { class: "th1" },
-    h("button", { type: "button", onclick: () => openList("theme", { key: x.key }) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
+    h("button", { type: "button", onclick: () => openList("theme", { key: x.key }, x.name) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
     h("button", { class: away ? "lk back" : "ic", type: "button", title: away ? "Show this theme again" : "Hide this theme", "aria-label": (away ? "Restore the theme " : "Hide the theme ") + x.name, onclick: () => move(x, away) }, away ? "Restore" : icon("x", 12)));
   const none = !t || !t.themes.length && !t.hidden.length;
   return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes"), open && !none && S.status.stage === "ready" ? h("button", { class: "lk", type: "button", disabled: !!S.regrouping, title: "Group the files anew now", onclick: () => { S.regrouping = true; draw(); findThemes(true); } }, S.regrouping ? "Looking…" : "Refresh themes") : null),
@@ -789,9 +850,10 @@ async function findExamples() {
   if (now.id !== place && found && found.workspace === place && side(place).overview) Object.assign(side(place).overview, { examples: found.examples, counted: true });
   if (now.id === place && (!found || found.workspace === place)) {
     Object.assign(now, { examples: found ? found.examples : now.examples, counted: true });
-    if (tab().kind === "home") draw();
+    if (tab().kind === "home") draw(); else if (S.on === "den") fillHints();
   } else if (now.id !== place && tab().kind === "home") findExamples();  // another workspace was opened meanwhile
 }
+const fillHints = () => { const row = $("view").querySelector(".start .egs"); if (row) row.replaceWith(hints(target())); };
 /* The kept themes are on screen at once. What there is to do about them, grouping after many changes and naming, goes on
    behind them a step at a time, for the workspace on screen. */
 let finding = false;
@@ -854,12 +916,22 @@ async function findLarge() {
   S.large = { of: a.id, list: [] };
   try { S.large.list = await call("large_folders"); drawStatus(); } catch { /* only a hint */ }
 }
+const draft = () => S.draft || (S.draft = { name: S.overview.workspaces.length ? "" : "My files", folders: [], out: [] });
+/* Windows' own folder window, for the workspace being set up. True when a folder was added to it. */
+async function pickFolders() {
+  const got = await guard(call("pick_folders")), d = draft();
+  if (!got) return false;
+  const fresh = got.folders.filter(f => !d.folders.some(x => x.path === f.path));
+  if (fresh.length && !d.folders.length && d.name === "My files") d.name = fresh[0].name;
+  d.folders.push(...fresh);
+  if (got.not_done.length) toast("Not added: " + got.not_done.join(" "));
+  return fresh.length > 0;
+}
 function startView() {
   const some = S.overview.workspaces.length > 0;
-  const d = S.draft || (S.draft = { name: some ? "" : "My files", folders: [], out: [] });
+  const d = draft();
   if (!d.everywhere) { d.everywhere = []; guard(call("exclusions").then(r => { d.everywhere = r.rules.filter(x => x.own && x.everywhere); if (d.everywhere.length && S.draft === d && d.folders.length) draw(); })); }
   const name = h("input", { type: "text", value: d.name, maxlength: 40, oninput: e => { d.name = e.target.value; } });
-  const pick = () => guard(call("pick_folders").then(got => { for (const f of got ? got.folders : []) if (!d.folders.some(x => x.path === f.path)) { d.folders.push(f); if (!some && d.folders.length === 1 && d.name === "My files") d.name = f.name; } if (got && got.not_done.length) toast("Not added: " + got.not_done.join(" ")); draw(); }));
   const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path), left_out: d.out }).then(o => {
     S.draft = null;
     S.moves++;
@@ -878,7 +950,7 @@ function startView() {
     h("p", { class: "hint" }, "Pick the folders to include. Your files stay exactly where they are, everything stays on this computer, and nothing is read until you create the workspace."),
     h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
       d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
-      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: pick }, d.folders.length ? "Add more folders" : "Choose folders")),
+      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: () => pickFolders().then(draw) }, d.folders.length ? "Add more folders" : "Choose folders")),
       d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out?"),
           h("p", { class: "hint" }, "This is optional: skip it to include everything. What you leave out is not read or searched in this workspace. It stays on your disk, and other workspaces are not affected."),
           d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
@@ -1103,7 +1175,7 @@ function listView(t) {
     n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
-  return [searchBar(t.title), h("div", { class: "rh" }, h("p", { class: "soft", role: "status" }, "Looking through " + (active() ? files(active().files) : "your files") + "…")), h("div", { "aria-hidden": "true" }, [72, 54, 80, 61, 47].map(w => h("div", { class: "sk", vars: { width: w + "%" } })))];
+  return [t.list ? h("h1", null, t.title) : searchBar(t.title), h("div", { class: "rh" }, h("p", { class: "soft", role: "status" }, t.list ? "Opening the list…" : "Looking through " + (active() ? files(active().files) : "your files") + "…")), h("div", { "aria-hidden": "true" }, [72, 54, 80, 61, 47].map(w => h("div", { class: "sk", vars: { width: w + "%" } })))];
 }
 
 // where a file goes, with its name picked out of the exact path
@@ -1421,7 +1493,7 @@ function drawLeft() {
     h("div", { class: "brand" }, h("button", { class: "logo", type: "button", title: "Syami’s home", "aria-label": "Syami’s home", "aria-current": S.on === "den" ? "true" : null, onclick: () => go("den") }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami")), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
     h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => local("create", "New workspace") }, icon("plus"))),
     ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active && S.on !== "den"), onclick: () => enter(w), oncontextmenu: e => workspaceMenu(e, w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
-      ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }) }, h("span", null, f.name))) : [])]) : []),
+      ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }, f.name) }, h("span", null, f.name))) : [])]) : []),
     h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History")),
       h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
   $("left").scrollTop = top;
@@ -1524,7 +1596,7 @@ function draw() {
   view.scrollTop = top;
   if (t.paint && isList(t) && view.querySelector(".body")) t.paint(true);
   S.drawn = S.on;
-  if (den) den.show(t === DEN);
+  if (den && den.el.isConnected) den.show();
   document.title = t === DEN ? "Syami" : t.title + " - Syami";
   drawRight();
 }
@@ -1594,7 +1666,7 @@ $("say").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey
 $("attach").addEventListener("click", () => { S.menu = !S.menu; drawContext(); });
 $("fresh").addEventListener("click", clearChat);
 addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isList(t)) t.paint(true); });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { look(); if (den && den.el.isConnected) den.show(); });
 $("attach").append(icon("plus", 14), "Attach");
 $("send").append(icon("send"));
 $("fresh").append(icon("broom"));

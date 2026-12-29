@@ -11,7 +11,9 @@ Rules this module implements:
 from __future__ import annotations
 
 from datetime import datetime
+from functools import lru_cache
 import logging
+import ntpath
 import os
 from pathlib import PureWindowsPath
 
@@ -224,7 +226,12 @@ def folder_label(path: str, roots: tuple[str, ...] = ()) -> str:
     """The containing folder for the results table, relative to the indexed folder it is in
     ("Documents › College › NLP"), with separators that wrap cleanly. Display only: `details`
     shows the exact path."""
-    parent = PureWindowsPath(path).parent
+    return _folder_label(ntpath.dirname(path), roots, os.path.expanduser("~"))
+
+
+@lru_cache(4096)  # a long list has few folders and thousands of files in them
+def _folder_label(folder: str, roots: tuple[str, ...], own: str) -> str:
+    parent = PureWindowsPath(folder)
     for root in sorted(roots, key=len, reverse=True):
         root_path = PureWindowsPath(root)
         try:
@@ -236,7 +243,7 @@ def folder_label(path: str, roots: tuple[str, ...] = ()) -> str:
                 continue
         parts = [root_path.name or str(root_path)] + [p for p in relative.parts if p not in (".", "")]
         return BREADCRUMB.join(parts)
-    home = PureWindowsPath(os.path.expanduser("~"))
+    home = PureWindowsPath(own)
     try:
         return BREADCRUMB.join(["~", *parent.relative_to(home).parts])
     except ValueError:

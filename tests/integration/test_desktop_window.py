@@ -334,7 +334,7 @@ def test_a_workspace_is_renamed_and_removed_in_the_settings(app):
     app.js("removeWorkspace()")
     app.until("document.getElementById('ask')")
     app.js("document.querySelectorAll('#ask button')[1].click()")
-    app.until("!S.overview.active && document.getElementById('view').textContent.includes('Set up a workspace')")
+    app.until("!S.overview.active && document.getElementById('view').textContent.includes('Choose folders')")
     assert len(list((app.env.root / "Notes").iterdir())) == 4
 
 
@@ -516,7 +516,7 @@ def test_closing_with_nothing_to_index_asks_nothing(app):
 def test_the_window_opens_on_syamis_home_and_a_workspace_is_entered_by_choice(app):
     assert app.opened_on == "den"
     app.js("go('den')")
-    assert app.js("document.querySelector('.den .word').textContent") == "syami"
+    assert app.js("document.querySelector('.start h1').textContent") in app.js("Object.values(WORDS).flat().map(w => w[0])")
     assert app.js("getComputedStyle(document.getElementById('right')).display") == "none"  # nothing to ask about yet
     app.js("document.querySelector('.doors button').click()")
     assert app.js("tab().title") == "My folders" and app.js("!!document.querySelector('.stats')")

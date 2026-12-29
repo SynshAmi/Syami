@@ -175,6 +175,7 @@ class DesktopSession:
         self._question: _Bound | None = None  # and the files that change is about
         self._alone = False  # it named its files itself: no earlier result is meant, by the answer either
         self._last: tuple[Any, dict[str, Any] | None] | None = None  # the newest change, and how it is said
+        self._window_since = time.time()
         self._saved = saved_themes.SavedThemes(settings.settings_path().with_name("desktop-themes-found.json"))
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
         self._examples: dict[int, tuple[Any, list[str]]] = {}  # by workspace: what they were counted in, and them
@@ -463,11 +464,14 @@ class DesktopSession:
                 "notices": [present.words(n) for n in self.coordinator.notices() if n.code not in _QUIET]}
 
     def _last_change(self) -> dict[str, Any] | None:
-        """The newest change, for a day; what it was made of is read once."""
+        """The newest change made since this window opened (earlier ones are in History); what it was made of is read once.
+        One that offers no Undo is only news, so it is said for a minute."""
         newest = self.coordinator.tasks.history(1)
-        if not newest or time.time() - newest[0].created_at > 86_400:
+        if not newest:
             return None
-        entry = newest[0]
+        entry, at = newest[0], newest[0].finished_at or newest[0].created_at
+        if at < self._window_since or (entry.task_type.value in ("undo", "finish") and time.time() - at > 60):
+            return None
         if self._last is None or self._last[0] != (entry.task_id, entry.state):
             self._last = (entry.task_id, entry.state), present.last_change(entry, self.coordinator.tasks.journal.operations(entry.task_id))
         return self._last[1]
@@ -674,15 +678,16 @@ class DesktopSession:
         if workspace is None or root is None:
             raise DesktopError("That folder is not in this workspace.")
         title = os.path.basename(path.rstrip("\\/")) or path
-        view = self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path))
-        self._view(view["id"]).data["tree"] = safe_text(path)  # shown as folders in folders, as on the disk
-        return self.show(view["id"])
+        return self._complete(title, f"folder:{path}", files.files_in_folder(self._db, workspace, path),
+                              tree=safe_text(path))  # shown as folders in folders, as on the disk
 
-    def _complete(self, title: str, key: str, document_ids: Sequence[int]) -> dict[str, Any]:
+    def _complete(self, title: str, key: str, document_ids: Sequence[int], **data: Any) -> dict[str, Any]:
         made = self.coordinator.fixed_set(title, document_ids)
         if isinstance(made, Message):
             raise DesktopError(present.words(made))
-        return self.show(self._list_view(SearchOutcome(made, checked=self.coordinator.last_checked()), title, key).id)
+        view = self._list_view(SearchOutcome(made, checked=self.coordinator.last_checked()), title, key)
+        view.data |= data
+        return self.show(view.id)
 
     # --- themes: a guess to look around with; nothing else reads them ----------------------------------------------------
 
@@ -767,9 +772,7 @@ class DesktopSession:
         assert workspace is not None
         now = files.file_refs(self._db, theme.documents, workspace)
         live = [i for i in theme.documents if i in now]
-        view = self._complete(theme.name or theme_title(", ".join(theme.words), [os.path.basename(now[i].path) for i in live]), f"theme:{key}", live)
-        self._view(view["id"]).data["theme"] = True
-        return self.show(view["id"])
+        return self._complete(theme.name or theme_title(", ".join(theme.words), [os.path.basename(now[i].path) for i in live]), f"theme:{key}", live, theme=True)
 
     def hide_theme(self, key: str) -> None:
         """Hidden until restored, also after its files change a little."""
