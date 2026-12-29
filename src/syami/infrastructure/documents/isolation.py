@@ -156,6 +156,7 @@ class IsolatedExtractor:
         self._child: _Child | None = None
         self._lock = threading.Lock()
         self.stopping: Callable[[], bool] = lambda: False  # Syami is closing: end the child, don't wait for it
+        self.limit_for: Callable[[int], float | None] = lambda document_id: None  # a file's own time limit
 
     def __call__(self, document_id: int, source_path: str) -> ProcessedDocument:
         with self._lock:
@@ -163,14 +164,15 @@ class IsolatedExtractor:
                 raise ProcessingStopped
             child = self._ensure_child()
             child.connection.send((document_id, source_path))
-            deadline = time.monotonic() + self._timeout
+            limit = self.limit_for(document_id) or self._timeout
+            deadline = time.monotonic() + limit
             while not child.connection.poll(max(0.0, min(STOP_CHECK_SECONDS, deadline - time.monotonic()))):
                 if self.stopping():
                     self._kill()  # it only reads the file, so nothing is left half-done
                     raise ProcessingStopped
                 if time.monotonic() >= deadline:
                     self._kill()
-                    raise ExtractionTimeout(f"extraction took longer than {self._timeout:g} s")
+                    raise ExtractionTimeout(f"extraction took longer than {limit:g} s")
             try:
                 status, payload, records = child.connection.recv()
             except (EOFError, OSError):
@@ -294,6 +296,21 @@ class ExtractorPool:
         self._lock = threading.Lock()
         self._since: dict[int, float] = {}  # document id -> when its reading began
         self._stopping: Callable[[], bool] = lambda: False
+        self._limits: dict[int, float] = {}  # files allowed more time than the others
+        for extractor in self._extractors:
+            extractor.limit_for = self._limits.get
+
+    def allow(self, document_id: int, seconds: float) -> None:
+        """This file, read when nothing else waits, may take this long the next time."""
+        self._limits[document_id] = seconds
+
+    def text_length(self, document_id: int) -> int:
+        """How many characters were read from this file; 0 while it is being read, or when it has no text."""
+        with self._lock:
+            future = next((f for key, f in self._futures.items() if key[0] == document_id), None)
+        if future is None or not future.done() or future.cancelled() or future.exception() is not None or future.result() is None:
+            return 0
+        return sum(len(unit.text) for unit in getattr(future.result(), "units", ()))
 
     def stop_when(self, stopping: Callable[[], bool]) -> None:
         """Once `stopping()` is true, running extractions are ended and no new one starts (ProcessingStopped)."""
@@ -312,6 +329,7 @@ class ExtractorPool:
             self._free.put(extractor)  # before its place is free, so the next file finds this process
             with self._lock:
                 self._since.pop(document_id, None)
+                self._limits.pop(document_id, None)
 
     def _wait_for_room(self, document_id: int) -> None:
         """While the computer is in use, fewer of the processes read at once (runtime/pace.py)."""

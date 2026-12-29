@@ -825,8 +825,9 @@ function progress() {
   const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
   const pace = r && S.settings.speed_asked && r.speed === "gentle" ? h("button", { class: "lk", type: "button", onclick: () => faster(!r.boosted) }, r.boosted ? "Back to balanced" : "Speed up now") : null;
   return [share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })),
-    h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now; results grow as it goes. " : "")), pace, decision(r), after];
+    h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now; results grow as it goes. " : "")), pace, forLast(r), decision(r), after];
 }
+const forLast = r => !r || !r.later || !r.later.count ? null : h("p", { class: "hint" }, (r.later.count === 1 ? "A long file is" : num(r.later.count) + " long files are") + " read last, so the others don’t wait: " + r.later.names.join(", ") + (r.later.count > r.later.names.length ? " and " + num(r.later.count - r.later.names.length) + " more" : "") + ".");
 const faster = on => guard(call("speed", { do: on ? "now" : "gently" }).then(poll));
 const tell = (title, text, ...buttons) => h("div", { class: "tell", role: "note" }, h("b", null, title), h("p", null, text), h("div", { class: "row" }, buttons));
 function decision(r) {

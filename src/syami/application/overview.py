@@ -206,10 +206,22 @@ def large_folders(db_path, workspace: Workspace) -> tuple[LargeFolder, ...]:
         if not program and inner and max(large[k] for k in inner) >= 0.6 * large[key]:
             continue  # nearly all of it is in one folder further in: that one is the one to look at
         most, count = max(held[key].items(), key=lambda item: item[1])
-        if not program and (most in ("pdf", "word", "slides", "spreadsheet") or count < 0.4 * large[key]):
+        if not program and (most in ("pdf", "word", "slides", "spreadsheet", "markdown") or count < 0.4 * large[key]):
             continue
         found.append(LargeFolder(names[key], large[key], group_title(most) or most, program))
     return tuple(sorted(found, key=lambda f: (not f.program, -f.files))[:MOST_LARGE_FOLDERS])
+
+
+def still_listed(db_path, document_ids) -> list[int]:
+    """Those of these files that are still in the index, in the same order."""
+    wanted = [int(i) for i in document_ids]
+    connection = get_connection(db_path)
+    try:
+        have = {row["id"] for start in range(0, len(wanted), 500) for row in connection.execute(
+            f"SELECT id FROM documents WHERE deleted_at IS NULL AND id IN ({','.join(map(str, wanted[start:start + 500]))})")}
+    finally:
+        connection.close()
+    return [i for i in wanted if i in have]
 
 
 def reading_states(db_path, document_ids) -> dict[int, str]:

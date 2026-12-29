@@ -598,6 +598,7 @@ _CONTENT_WORDS = {"content_indexed": "read: found by its contents",
                   "unsupported": "a type Syami can't read: found by name and details",
                   "stale_content": "changed since Syami last read it (it reads it again soon)"}
 _REASON_WORDS = {"extraction_failed": "it couldn't be read",
+                 "timeout": "it took too long to read",
                  "source_unavailable": "it couldn't be opened (a removed drive, or in use)",
                  "cloud_only": "it is only in the cloud (Syami never downloads files)",
                  "embedding_model_unavailable": "search by meaning wasn't set up when it was read"}

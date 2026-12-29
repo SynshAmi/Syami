@@ -50,6 +50,8 @@ MAX_EXTRACTED_CHARS = 3_000_000
 
 # Longest one file may take to extract when extraction runs isolated (P-012).
 EXTRACTION_TIMEOUT_SECONDS = 120.0
+# Its second and last try, once no other file waits. Shorter than a claim's lease (lifecycle.LEASE_SECONDS).
+LAST_TRY_SECONDS = 15 * 60.0
 
 
 def check_file_size(path: str, extension: str) -> int:

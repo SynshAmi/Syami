@@ -18,6 +18,8 @@ from syami.infrastructure.vector.errors import StoragePressure
 logger = logging.getLogger(__name__)
 
 MAX_ASIDE = 4  # slow files read alongside at most; a further one is waited for
+LONG_TEXT_CHARS = 300_000  # about 100 dense pages: preparing more than this holds the other files up, so it is done last
+WAIT_SECONDS = 2.0  # when only slow files are left: how long to wait before looking for new ones again
 
 # Claimable (S2.6): pending; abandoned by a crashed worker (lease expired); or failed with a retry due and attempts
 # remaining. The leading terms match the claimable-rows indexes' condition (migration 14), so SQLite can use them.
@@ -45,7 +47,7 @@ def _active_ranges(connection) -> list[tuple[str, str]]:
 CLAIM_WINDOW = 2000
 
 
-def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> list[int]:
+def _inside_claimable(connection, ranges, parameters: dict, batch_size: int, but: str = "") -> list[int]:
     """The ids of the first `batch_size` claimable files in the active workspace, in claim order: cost tier
     (migrations.CLAIM_TIER), then oldest first. First among the CLAIM_WINDOW first claimable rows (exact when they
     hold enough: no earlier workspace file can lie outside them); otherwise from each tier's range of each folder in
@@ -54,7 +56,7 @@ def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> 
     bounds = [bound for pair in ranges for bound in pair]
     window = [row["id"] for row in connection.execute(
         f"SELECT id FROM (SELECT id, path, {CLAIM_TIER} AS tier FROM documents INDEXED BY idx_documents_claim_tier "
-        f"WHERE {_CLAIMABLE_POSITIONAL} ORDER BY {CLAIM_TIER}, id LIMIT ?) WHERE {within} ORDER BY tier, id LIMIT ?",
+        f"WHERE {_CLAIMABLE_POSITIONAL}{but} ORDER BY {CLAIM_TIER}, id LIMIT ?) WHERE {within} ORDER BY tier, id LIMIT ?",
         (parameters["lease_cutoff"], parameters["max_attempts"], parameters["now"], CLAIM_WINDOW, *bounds,
          batch_size))]
     if len(window) == batch_size:
@@ -65,7 +67,7 @@ def _inside_claimable(connection, ranges, parameters: dict, batch_size: int) -> 
         for low, high in ranges:
             found.update(row["id"] for row in connection.execute(
                 f"SELECT id FROM documents INDEXED BY idx_documents_claim_tier_path WHERE {_CLAIMABLE} "
-                f"AND {CLAIM_TIER} = :tier AND path >= :low AND path < :high ORDER BY id LIMIT :batch_size",
+                f"{but} AND {CLAIM_TIER} = :tier AND path >= :low AND path < :high ORDER BY id LIMIT :batch_size",
                 {**parameters, "tier": tier, "low": low, "high": high}))
         chosen.extend(sorted(found)[:batch_size - len(chosen)])
         if len(chosen) >= batch_size:
@@ -102,6 +104,11 @@ class DocumentProcessingWorker:
     Claim order (D-094, S7): the active workspace's files first; every BACKGROUND_TURN-th claim takes the files
     outside it first (a guaranteed share for the others; the workspace's own fill any room left). Within each, by
     cost tier (migrations.CLAIM_TIER: documents and notes, then images, then larger code and documents, then bulk data), oldest first.
+
+    Files kept for last: a file's size says little about its text (600 pages fit in 2 MB). One that turns out to hold more
+    than LONG_TEXT_CHARS goes back to the queue and is read once the others are done, and so is one that ran out of time
+    before, then with far more time. The active workspace's come before other workspaces' files. Which ones is only
+    remembered here: after a restart they are pending like any other.
     """
 
     def __init__(
@@ -120,6 +127,10 @@ class DocumentProcessingWorker:
         self._space_guard = space_guard
         self._claims: dict[int, Claim] = {}
         self._claim_turns = 0
+        self._later: dict[int, str] = {}  # files kept for last: document id -> path
+        self._due: set[int] = set()  # those of them whose turn has come
+        self._timed_out: set[int] = set()  # claimed files that ran out of time before
+        self._more_here = False  # whether the active workspace had files to claim the last time
         self._aside: list[int] = []  # claimed files whose text takes long: read alongside, prepared when ready
         try:  # replacement services (tests, tools) may take only the document id
             self._passes_claim = "claim" in inspect.signature(self._processing_service.process_document).parameters
@@ -147,6 +158,7 @@ class DocumentProcessingWorker:
             _merge_flush(stats, self._publisher.flush(reason))
         if self._aside and reason in ("stop", "storage", "drained"):
             aside, self._aside = self._aside, []
+            activity.end()  # one of them may be the file waited for
             self._give_back(aside, stats)
         return stats
 
@@ -154,13 +166,66 @@ class DocumentProcessingWorker:
         discard = getattr(self._processing_service, "discard_prefetched", None)
         for document_id in rest:
             activity.back(document_id)
+            self._due.discard(document_id)
         if discard is not None:
             discard(rest)
         stats["released"] = stats.get("released", 0) + self.release_claimed(rest)
 
-    def _next(self, waiting: list[int], patient: bool) -> int | None:
+    def _keep_for_last(self, document_ids: list[int]) -> None:
+        """These go back to the queue unchanged and are read once nothing else waits."""
+        connection = get_connection(self._db_path)
+        try:
+            for row in connection.execute("SELECT id, path, COALESCE(display_path, path) AS shown FROM documents "
+                                          f"WHERE id IN ({', '.join(map(str, document_ids))})"):
+                self._later[row["id"]] = row["path"]
+                activity.keep_for_last(row["id"], row["shown"])
+        finally:
+            connection.close()
+        self._give_back(document_ids, {})
+
+    def _is_long(self, document_id: int) -> bool:
+        length = getattr(self._processing_service, "text_length", None)
+        return length is not None and length(document_id) > LONG_TEXT_CHARS
+
+    def _others_wait(self) -> bool:
+        """Whether files wait that a long one would hold up; not bulk data, which is as slow itself."""
+        connection = get_connection(self._db_path)
+        now = time.time()
+        try:
+            return any(connection.execute(
+                f"SELECT 1 FROM documents INDEXED BY idx_documents_claim_tier WHERE {_CLAIMABLE_POSITIONAL}{self._but()} "
+                f"AND {CLAIM_TIER} = ? LIMIT 1", (now - LEASE_SECONDS, MAX_ATTEMPTS, now, tier)).fetchone()
+                for tier in CLAIM_TIERS[:-1])
+        finally:
+            connection.close()
+
+    def _but(self) -> str:
+        return f" AND id NOT IN ({', '.join(str(int(i)) for i in self._later)})" if self._later else ""
+
+    def _claim_one_kept(self, here_only: bool) -> list[int]:
+        """The next file kept for last, the active workspace's first; with `here_only`, no other's."""
+        if self._later:
+            connection = get_connection(self._db_path)
+            try:
+                ranges = _active_ranges(connection)
+            finally:
+                connection.close()
+            here = [i for i, path in self._later.items() if any(low <= path < high for low, high in ranges)]
+            for document_id in here + ([] if here_only else [i for i in self._later if i not in here]):
+                del self._later[document_id]
+                activity.its_turn(document_id)
+                if claimed := self.claim_documents(1, only=document_id):  # not when it was removed or read meanwhile
+                    self._due.add(document_id)
+                    allow = getattr(self._processing_service, "allow_time", None)
+                    if allow is not None:
+                        allow(document_id)
+                    return [claimed[0].document_id]
+        return []
+
+    def _next(self, waiting: list[int], patient: bool, until: float | None = None) -> int | None:
         """The next file to prepare: the first whose text is ready. A file still being read after SLOW_FILE_SECONDS is
-        set aside, so the others don't wait for it (`patient`: there is nothing else to do). None: only slow ones are left.
+        set aside, so the others don't wait for it (`patient`: there is nothing else to do). One with a long text comes
+        after the others, also those not claimed yet. None: only slow ones are left, or it is `until`.
         ProcessingStopped: closing, or a change the user approved comes first; `waiting` still holds every file."""
         service = self._processing_service
         ready = getattr(service, "ready", None)
@@ -170,10 +235,21 @@ class DocumentProcessingWorker:
         named: int | None = None  # the file the status says is being read
         slow: set[int] = set()
         while waiting:
+            long = []
             for position, document_id in enumerate(waiting):
                 if ready(document_id) or activity.skipped(document_id):
+                    if not patient and not activity.skipped(document_id) and document_id not in self._due and self._is_long(document_id):
+                        long.append(document_id)
+                        continue
                     activity.back(document_id)
                     return waiting.pop(position)
+            if long and len(long) == len(waiting):
+                if self._others_wait():
+                    waiting.clear()
+                    self._keep_for_last(long)
+                    break
+                activity.back(long[0])
+                return waiting.pop(0)
             for document_id in list(waiting):
                 took = service.reading_for(document_id)
                 if took >= SLOW_FILE_SECONDS:
@@ -187,8 +263,11 @@ class DocumentProcessingWorker:
                 if stopped():
                     activity.end()
                     raise ProcessingStopped
-                if waiting[0] != named:
-                    named = waiting[0]
+                if until is not None and time.monotonic() >= until:
+                    return None
+                first = next(i for i in waiting if i not in long) if len(long) < len(waiting) else waiting[0]
+                if first != named:
+                    named = first
                     activity.waiting_for(named, *self._path_of(named), time.time() - service.reading_for(named))
                 if between is not None:
                     between()
@@ -236,7 +315,8 @@ class DocumentProcessingWorker:
         """Claim up to `batch_size` documents and return their ids; their claims are kept for processing."""
         return [claim.document_id for claim in self.claim_documents(batch_size)]
 
-    def claim_documents(self, batch_size: int = 10) -> list[Claim]:
+    def claim_documents(self, batch_size: int = 10, only: int | None = None) -> list[Claim]:
+        """`only`: this file and no other. Files kept for last are claimed in no other way."""
         if batch_size <= 0:
             return []
         if not self.space_guard.check("publish", PUBLISH_PEAK_BYTES).ok:
@@ -255,11 +335,13 @@ class DocumentProcessingWorker:
             ranges = _active_ranges(connection)
             # The active workspace's files (D-094), and the rest, each oldest first, from the claimable-rows
             # indexes (S8): a claim reads a few index entries, not the whole table.
-            inside = _inside_claimable(connection, ranges, parameters, batch_size) if ranges else []
+            but = self._but() if only is None else f" AND id = {int(only)}"
+            inside = _inside_claimable(connection, ranges, parameters, batch_size, but) if ranges else []
+            self._more_here = bool(inside) or not ranges
             elsewhere = " AND ".join("NOT (path >= ? AND path < ?)" for _ in ranges) or "1"
             outside = [row["id"] for row in connection.execute(
                 f"SELECT id FROM documents INDEXED BY idx_documents_claim_tier WHERE {_CLAIMABLE_POSITIONAL} "
-                f"AND {elsewhere} ORDER BY {CLAIM_TIER}, id LIMIT ?",
+                f"{but} AND {elsewhere} ORDER BY {CLAIM_TIER}, id LIMIT ?",
                 (now - LEASE_SECONDS, MAX_ATTEMPTS, now, *[bound for pair in ranges for bound in pair], batch_size))]
             # The workspace first; the other way round on a background turn (S7).
             first, second = (outside, inside) if background_turn else (inside, outside)
@@ -269,7 +351,8 @@ class DocumentProcessingWorker:
                 marks = ", ".join("?" * len(chosen))
                 rows = connection.execute(
                     f"UPDATE documents SET processing_status = 'processing', processing_started_at = ?, "
-                    f"claim_seq = claim_seq + 1 WHERE id IN ({marks}) RETURNING id, claim_seq, content_hash",
+                    f"claim_seq = claim_seq + 1 WHERE id IN ({marks}) RETURNING id, claim_seq, content_hash, "
+                    "attempt_count > 0 AND processing_error LIKE 'ExtractionTimeout%' AS timed_out",
                     (now, *chosen)).fetchall()
                 order = {document_id: position for position, document_id in enumerate(chosen)}
                 rows.sort(key=lambda row: order[row["id"]])
@@ -281,6 +364,7 @@ class DocumentProcessingWorker:
         claims = [Claim(row["id"], row["claim_seq"], row["content_hash"]) for row in rows]
         for claim in claims:
             self._claims[claim.document_id] = claim
+        self._timed_out = {row["id"] for row in rows if row["timed_out"]}
         if rows:
             test_barrier.barrier(test_barrier.CLAIMED)
         return claims
@@ -356,7 +440,7 @@ class DocumentProcessingWorker:
 
         return stats
 
-    def _process_batched(self, document_ids: list[int], will_yield, patient: bool = False) -> dict[str, Any]:
+    def _process_batched(self, document_ids: list[int], will_yield, patient: bool = False, until: float | None = None) -> dict[str, Any]:
         """Prepare each claimed document and hand it to the publisher (G1.5). Failures, rejections and outcomes
         without new rows are recorded per document, as with `single`; publication outcomes come from flushes."""
         publisher = self._publisher
@@ -380,13 +464,14 @@ class DocumentProcessingWorker:
         waiting = back + [i for i in document_ids if i not in back]
         while waiting:
             try:
-                document_id = self._next(waiting, patient)
+                document_id = self._next(waiting, patient, until)
             except ProcessingStopped:
                 give_back(waiting + self._aside)
                 self._aside = []
                 _merge_flush(stats, publisher.flush("stop"))
                 return stats
             if document_id is None:
+                self._aside += waiting  # still being read
                 break
             verdict = self.space_guard.check("publish", PUBLISH_PEAK_BYTES)
             if not verdict.ok:
@@ -394,6 +479,11 @@ class DocumentProcessingWorker:
                 _merge_flush(stats, publisher.flush("storage"))  # refused too: its claims go back as well
                 stats["storage"] = verdict
                 return stats
+            if self._is_long(document_id):  # what is ready can be searched now, not only after this one
+                _merge_flush(stats, publisher.flush("long_file"))
+                if "storage" in stats:
+                    give_back([document_id, *waiting])
+                    return stats
             claim = self._claims.pop(document_id, None)
             try:
                 if claim is None:  # not claimed through this worker: published on its own, as before
@@ -425,6 +515,7 @@ class DocumentProcessingWorker:
             finally:
                 if discard is not None:
                     discard([document_id])  # finished without using its extraction (unchanged, unsupported, failed)
+                self._due.discard(document_id)
             _merge_flush(stats, publisher.flush_if_due())
             if "storage" in stats:  # a flush was refused for space: its claims went back; so do the rest
                 give_back(waiting)
@@ -454,9 +545,15 @@ class DocumentProcessingWorker:
             # A claim never waits in the buffer longer than one batch (G1.5): claim only what fits.
             batch_size = max(1, min(batch_size, self._publisher.bounds.documents - self._publisher.buffered))
         claimed_ids = self.claim_pending_documents(batch_size=batch_size)
+        if self._publisher is not None:
+            if timed_out := [i for i in claimed_ids if i in self._timed_out]:
+                self._keep_for_last(timed_out)
+                claimed_ids = [i for i in claimed_ids if i not in timed_out]
+            if not self._aside and not (claimed_ids and self._more_here):  # one at a time: a new file never waits for several
+                claimed_ids += self._claim_one_kept(here_only=bool(claimed_ids))
 
         if not claimed_ids and self._aside:  # nothing else to do: now the slow ones are waited for
-            stats = self._process_batched([], will_yield, patient=True)
+            stats = self._process_batched([], will_yield, patient=True, until=time.monotonic() + WAIT_SECONDS)
             stats["claimed"] = 1  # still busy: the caller comes back
             return stats
         if not claimed_ids:

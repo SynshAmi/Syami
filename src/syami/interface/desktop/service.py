@@ -478,7 +478,10 @@ class DesktopSession:
             return None
         slow = [{"id": r.document_id, "name": safe_text(r.filename), "size": render._size(r.size)}
                 for r in activity.slow_files() if r.document_id is not None]
-        return {"text": _PACE[pace.now().reason], "speed": pace.chosen_speed(), "boosted": pace.boosted(), "slow": slow[:1]}
+        later = activity.kept_for_last()
+        later = [safe_text(later[i]) for i in files.still_listed(self._db, later)] if later else []
+        return {"text": _PACE[pace.now().reason], "speed": pace.chosen_speed(), "boosted": pace.boosted(), "slow": slow[:1],
+                "later": {"count": len(later), "names": later[:3]}}
 
     def speed(self, do: str = "") -> dict[str, Any]:
         """`now`: full speed until this reading is done; `gently`: no longer; `gentle` or `fast`: the choice in Settings."""

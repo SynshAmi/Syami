@@ -28,6 +28,7 @@ class Reading:
 _lock = threading.Lock()
 _current: Reading | None = None
 _aside: dict[int, Reading] = {}  # slow files whose text is still being read while others go on
+_for_last: dict[int, str] = {}   # long files that wait until the others are done: document id -> name
 _skipped: set[int] = set()       # files the user chose not to wait for
 
 
@@ -81,6 +82,21 @@ def set_aside(document_id: int, path: str, size: int | None, started_at: float) 
 def back(document_id: int) -> None:
     with _lock:
         _aside.pop(document_id, None)
+
+
+def keep_for_last(document_id: int, path: str) -> None:
+    with _lock:
+        _for_last[document_id] = os.path.basename(path)
+
+
+def its_turn(document_id: int) -> None:
+    with _lock:
+        _for_last.pop(document_id, None)
+
+
+def kept_for_last() -> dict[int, str]:
+    with _lock:
+        return dict(_for_last)
 
 
 def skip(document_id: int, on: bool = True) -> None:

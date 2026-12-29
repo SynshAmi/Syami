@@ -28,6 +28,7 @@ from syami.domain.document import (
 )
 from syami.infrastructure.database.db import get_connection, index_write
 from syami.infrastructure.documents.isolation import ExtractionTimeout, ProcessingStopped
+from syami.infrastructure.documents.limits import LAST_TRY_SECONDS
 from syami.infrastructure.documents.registry import build_processors, extract_with
 from syami.infrastructure.embedding.embedder import SentenceTransformerEmbedder
 from syami.infrastructure.filesystem.cloud import CloudOnlyFile, ensure_local
@@ -312,6 +313,17 @@ class DocumentProcessingService:
         """Seconds this file's text has been read so far (0: its turn has not come)."""
         since = getattr(self._isolated_extractor, "reading_for", None)
         return since(document_id) if since is not None else 0.0
+
+    def text_length(self, document_id: int) -> int:
+        """How many characters this file, read ahead, holds (0: not known)."""
+        length = getattr(self._isolated_extractor, "text_length", None)
+        return length(document_id) if length is not None else 0
+
+    def allow_time(self, document_id: int) -> None:
+        """Nothing else waits: this file may take far longer than the others."""
+        allow = getattr(self._isolated_extractor, "allow", None)
+        if allow is not None:
+            allow(document_id, LAST_TRY_SECONDS)
 
     def discard_prefetched(self, document_ids) -> None:
         """Forget extractions started ahead for documents that will not be prepared (given back, or finished

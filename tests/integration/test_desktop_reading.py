@@ -44,11 +44,19 @@ def test_a_file_that_takes_long_is_offered_to_skip_once(desktop, monkeypatch):  
     assert desktop._reading("reading")["slow"] == []
 
 
+def test_files_kept_for_last_are_named_while_they_are_in_the_index(desktop, env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(type(desktop.coordinator), "indexing", property(lambda self: True))
+    row = desktop.ask("raft.txt")["open"]["rows"][0]
+    monkeypatch.setattr(activity, "_for_last", {row["id"]: "A Big Book.pdf", 987654: "gone.pdf"})
+    assert desktop._reading("reading")["later"] == {"count": 1, "names": ["A Big Book.pdf"]}
+
+
 def test_a_folder_of_program_files_is_pointed_out_and_documents_are_not(desktop, env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(overview, "LARGE_FOLDER_FILES", 10)
     for i in range(12):
         env.write(f"Tool/lib/part{i}.dll", b"MZ")
         env.write(f"Papers/paper{i}.docx", b"x")
+        env.write(f"Notes/note{i}.md", f"lecture {i}")
     env.write("Tool/tool.exe", b"MZ")
     env.write("Tool/unins000.exe", b"MZ")
     env.index()

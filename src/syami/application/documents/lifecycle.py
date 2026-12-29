@@ -10,7 +10,8 @@ LEASE_SECONDS = 30 * 60
 # A failed document is retried at most this many times in total.
 MAX_ATTEMPTS = 5
 
-# A file that takes longer than the time limit is tried this often: the same bytes take as long the next time.
+# A file that takes longer than the time limit is tried this often: the second time after every other file and with
+# far more time (limits.LAST_TRY_SECONDS), then no more: the same bytes would take as long again.
 TIMEOUT_ATTEMPTS = 2
 
 # Delay before the next attempt: BASE * 2**(attempt - 1), capped at MAX.
