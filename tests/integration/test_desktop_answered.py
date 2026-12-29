@@ -1,4 +1,6 @@
 """A plan is answered once: afterwards no tab offers it any more, and a running change says how far it is (2026-12-29)."""
+import pytest
+
 from syami.domain.tasks import OpState
 from tests.integration.test_desktop_service import coordinator, desktop, env, sources  # noqa: F401  fixtures
 
@@ -38,6 +40,23 @@ def test_the_list_the_files_were_ticked_in_asks_no_more(desktop, env):  # noqa: 
     done = desktop.approve(preview["id"], preview["token"])
     now = next(v for v in done["updated"] if v["id"] == asked["id"])
     assert "then" not in now and now["used"]["view"] == preview["id"] and now["used"]["text"].startswith("Move ")
+
+
+@pytest.mark.parametrize("earlier", [("text files",), ("text files", "delete these"), ("zzqx vvkj",)])
+def test_everything_is_the_workspace_whatever_was_asked_before(desktop, env, earlier):  # noqa: F811
+    """Once the new folder was agreed to, "everything" was taken for an earlier list and Syami asked which files."""
+    for text in earlier:
+        said = desktop.ask(text)
+    open_ = [said["open"]["id"]] if earlier == ("zzqx vvkj",) else []  # a search that found nothing, still open
+    asked = desktop.ask("move everything except md files to Kept Here", lists=open_, active=open_[0] if open_ else None)
+    planned = desktop.ask(asked["choices"][0], lists=open_)
+    assert "open" in planned and planned["open"]["kind"] == "preview", planned["text"]
+    assert sources(planned) and not any(name.endswith(".md") for name in sources(planned))
+
+
+def test_files_that_were_not_understood_are_asked_for_without_result_numbers(desktop, env):  # noqa: F811
+    said = desktop.ask("empty the Notes folder")["text"] + desktop.ask("delete files i don't need")["text"]
+    assert "R2" not in said and "result numbers" not in said
 
 
 def test_a_running_change_says_how_far_it_is(desktop, env):  # noqa: F811

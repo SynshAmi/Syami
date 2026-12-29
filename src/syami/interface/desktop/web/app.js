@@ -63,14 +63,17 @@ const G = { home: "M2 7.5 8 2.5l6 5V14H2z", folder: "M1.5 3.5h5l1.5 2h6.5v8h-13z
   send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", broom: "M14 2 9.2 6.8M7 5l4 4M7 5C5.5 7.500 4 8.500 1.500 9l5.500 5.500C7.500 12 8.500 10.500 11 9M4.200 11.700 6 10", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
 const icon = (name, size) => svg({ width: size || 16, height: size || 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "square" }, path(G[name]));
 const PAGE = { pdf: "M3 5h5v1H3zM3 7h5v1H3zM3 9h3v1H3z", image: "M3 9l2-3 1 1 1-2 2 4zM3 4h1v1H3z", markdown: "M3 5h1v5H3zM5 6h1v1H5zM7 5h1v5H7z",
-  spreadsheet: "M3 4h2v2H3zM6 4h2v2H6zM3 7h2v2H3zM6 7h2v2H6z", code: "M3 7l2-2v1L4 7l1 1v1zM8 7L6 5v1l1 1-1 1v1z", doc: "M3 4h5v1H3zM3 6h3v1H3zM3 8h5v1H3zM3 10h5v1H3z", other: "M5 5h2v2H5zM5 9h2v1H5z" };
-const KIND = {};
+  spreadsheet: "M3 4h2v2H3zM6 4h2v2H6zM3 7h2v2H3zM6 7h2v2H6z", code: "M3 7l2-2v1L4 7l1 1v1zM8 7L6 5v1l1 1-1 1v1z", word: "M3 4h5v1H3zM3 6h3v1H3zM3 8h5v1H3zM3 10h5v1H3z", slides: "M3 5h5v4H3zM5 9h1v2H5z", media: "M4 4l4 3-4 3z", other: "M5 5h2v2H5zM5 9h2v1H5z" };
+PAGE.text = PAGE.word;
+const KIND = {};  // as the session groups them (overview.py): a list and the overview give a kind one colour
 for (const [kind, list] of Object.entries({ pdf: "pdf", image: "png jpg jpeg gif bmp webp tif tiff", markdown: "md markdown mdx", spreadsheet: "xlsx xls csv tsv ods xlsm",
-  code: "py js ts html css json java c cpp h cs go rs rb php sql ipynb sh ps1 bat yaml yml toml xml m r", doc: "docx doc txt rtf odt pptx ppt log tex" }))
+  code: "py js ts html css json java c cpp h cs go rs rb php sql ipynb sh ps1 bat yaml yml toml xml m r", word: "docx doc docm dotx", slides: "pptx ppt pptm odp", text: "txt log rst org tex bib rtf srt vtt odt",
+  media: "mp3 wav flac m4a mp4 mov avi mkv webm" }))
   for (const ext of list.split(" ")) KIND["." + ext] = kind;
 function sheet(ext) {
   const group = document.createElementNS(SVG, "g");
   group.setAttribute("class", "pgi");
+  group.dataset.k = KIND[ext] || "other";
   group.append(path("M1 0h6v1h1v1h1v1h1v10H1z"), path(PAGE[KIND[ext] || "other"]));
   return svg({ width: 15, height: 18, viewBox: "0 0 11 13", "shape-rendering": "crispEdges" }, group);
 }
@@ -555,7 +558,7 @@ function look() {
   app.classList.toggle("nr", !s.right_open || S.on === "den");
   app.classList.toggle("nodragon", !s.dragon);
   app.style.setProperty("--l", s.left_width + "px");
-  app.style.setProperty("--r", Math.min(s.right_width, Math.max(320, innerWidth - 52 - 420)) + "px");
+  app.style.setProperty("--r", Math.min(s.right_width, Math.max(Math.min(320, innerWidth * .42), innerWidth - 52 - 420)) + "px");
 }
 
 // ---------- the centre
@@ -614,7 +617,7 @@ async function enter(w) {
 function homeView() {
   const a = active();
   if (!a) return denView();
-  const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 28));
+  const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 12));
   const by = a.files - a.searchable - a.waiting - a.unread;
   if (!a.counted) findExamples();
   return [searchBar("", true),
@@ -626,7 +629,7 @@ function homeView() {
       h("div", null, h("b", null, num(a.folders.length)), a.folders.length === 1 ? "folder" : "folders")),
     h("div", { id: "progress" }),
     a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles" }, a.groups.map(g =>
-      h("button", { class: "pile", type: "button", "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
+      h("button", { class: "pile", type: "button", "data-k": g.key, "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }) },
         h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, () => h("i"))), h("b", null, g.title), h("span", null, num(g.files)))))] :
       h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
     themeSection()];

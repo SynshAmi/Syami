@@ -156,6 +156,7 @@ class DesktopSession:
         self._which: _Which | None = None
         self._asking = False  # Syami asked for one missing part of a change ("where to?")
         self._question: _Bound | None = None  # and the files that change is about
+        self._alone = False  # it named its files itself: no earlier result is meant, by the answer either
         self._themes: tuple[Any, grouping.Found] | None = None  # what they were found from, and them
         self._theme_names: dict[str, str] = {}
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
@@ -801,7 +802,8 @@ class DesktopSession:
         if tab is not None and tab.about and self.coordinator.about_one_file(text) and os.path.lexists(tab.about):
             return self._send(self.coordinator.about_path(text, tab.about), None, tab, lists)
         if request.kind is RequestKind.TASK and not named:
-            with nullcontext() if self._lists(lists) else self.coordinator.without_results():  # "everything", with no list open
+            showing_files = any(self._shown_ids(v) for v in self._lists(lists))  # a search that found nothing is no list to mean
+            with nullcontext() if showing_files else self.coordinator.without_results():  # "everything", with no list open
                 pointing = self.coordinator.needs_files(text)
             if pointing:
                 return self._unattached_change(text, tab, lists)
@@ -822,8 +824,7 @@ class DesktopSession:
             self.coordinator.focus(tab.result_set)  # a question follows the open tab; `_checked` guards changes
         if request.kind is RequestKind.TASK and not named:  # it says which files itself: "move all PDFs to ..."
             if tab is None or tab.result_set is None or tab.result_set.kind != "complete" or self._apart(tab):
-                with self.coordinator.without_results():
-                    return self._send(text, None, tab, lists)
+                return self._send_alone(text, tab, lists)
             if self._lists(lists) == [tab]:
                 return self._send(text, _Bound((), tab.result_set, "open"), tab, lists)
         return self._send(text, None, tab, lists)
@@ -875,7 +876,14 @@ class DesktopSession:
         if bound is not None:
             self._still_there(bound.sets)
             self.coordinator.focus(bound.result_set)  # "these" once more, under the handle the question names
-        return self._send(text, bound, answering=True)
+        return self._send(text, bound, answering=True) if bound is not None or not self._alone else self._send_alone(text)
+
+    def _send_alone(self, text: str, tab: View | None = None, lists: Sequence[str] = ()) -> dict[str, Any]:
+        """A change that names its files itself. When Syami asks for a missing part, the answer is read the same way."""
+        with self.coordinator.without_results():
+            reply = self._send(text, None, tab, lists)
+        self._alone = True
+        return reply
 
     def _send(self, text: str, bound: _Bound | None, tab: View | None = None, lists: Sequence[str] = (),
               answering: bool = False, limit: tuple[ResultSet, list[int], str] | None = None) -> dict[str, Any]:
@@ -985,7 +993,7 @@ class DesktopSession:
         if isinstance(outcome, TaskReportOutcome):
             return self._report_reply(outcome)
         if isinstance(outcome, TaskQuestionOutcome):
-            self._asking, self._question = True, bound
+            self._asking, self._question, self._alone = True, bound, False
             slot = outcome.question.slot
             text = present.plainly("\n".join(p for p in (outcome.question.problem, slot.prompt) if p))
             if slot.name == "dest":  # where to: folders used lately, a new one, or any other

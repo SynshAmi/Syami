@@ -22,7 +22,7 @@ _LEVEL = {"high": 3, "medium": 2, "low": 1}
 
 
 # What only the command line can use, and what the window says instead
-_TYPED = ((re.compile(r"\s*\bForms?: [^\n]*"), ""), (re.compile(r"\s*/folders tree lists them\."), ""), (re.compile(r"\bAdd it with /folders add(?: first)?"), "Add its folder first"),
+_TYPED = ((re.compile(r"\s*\bForms?: [^\n]*"), ""), (re.compile(r"\s*/folders tree lists them\."), ""), (re.compile(r"Use result numbers \([^)]*\) or full paths in quotes\."), "Say it by type, folder or name, or attach the files."), (re.compile(r"\bAdd it with /folders add(?: first)?"), "Add its folder first"),
           (re.compile(r"Pick the files from /list, or rename"), "Open the folder and select the files, or rename"),
           (re.compile(r",? or /memory forget organise_by to be asked"), ""), (re.compile(r"\s*\(see /history\)"), ""), (re.compile(r"\s*/history lists them\."), " History lists them."))
 
