@@ -229,6 +229,18 @@ def reading_states(db_path, document_ids) -> dict[int, str]:
     return found
 
 
+def readable_files(db_path, workspace: Workspace) -> dict[int, int]:
+    """The workspace's files Syami has read, each with the version of its text in the index."""
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        return dict(map(tuple, connection.execute(
+            "SELECT id, indexed_chunk_version FROM documents WHERE deleted_at IS NULL AND content_state = 'content_indexed' AND "
+            f"indexed_chunk_version IS NOT NULL AND ({predicate.sql})", predicate.params)))
+    finally:
+        connection.close()
+
+
 def content_state(db_path, workspace: Workspace) -> tuple[int, int, int]:
     """Changes whenever a readable file of the workspace is added, removed, left out or read again."""
     connection = get_connection(db_path)

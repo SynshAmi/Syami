@@ -3326,6 +3326,9 @@ class SessionCoordinator:
             self._open_workspace(found)
         return found
 
+    def workspaces(self) -> list[Any]:
+        return list(ws.list_workspaces(self.db_path))
+
     def workspace_with(self, workspace_id: int | None) -> Any:
         return next((w for w in ws.list_workspaces(self.db_path) if w.id == workspace_id), None)
 

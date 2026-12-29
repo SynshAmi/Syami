@@ -701,8 +701,15 @@ async function glances() {
   if (glancing) return;
   glancing = true;
   for (const w of S.overview.workspaces.map(x => x.id)) {
-    if (w === here() || side(w).overview) continue;
-    try { const seen = await call("glance", { workspace_id: w }); if (seen && w !== here()) S.sides.set(w, { ...side(w), overview: seen }); } catch { /* it is looked at when it is opened */ }
+    try {
+      if (w === here() ? !S.themes : !side(w).themes) {
+        const kept = await call("themes_kept", { workspace_id: w });
+        if (kept && w !== here()) S.sides.set(w, { ...side(w), themes: kept }); else if (kept && !S.themes) { S.themes = kept; if (tab().kind === "home") draw(); }
+      }
+      if (w === here() || side(w).overview) continue;
+      const seen = await call("glance", { workspace_id: w });
+      if (seen && w !== here()) S.sides.set(w, { ...side(w), overview: seen });
+    } catch { /* it is looked at when it is opened */ }
   }
   glancing = false;
 }
@@ -748,13 +755,13 @@ function themeSection() {
     const [from, to] = back ? ["hidden", "themes"] : ["themes", "hidden"];
     S.themes = { ...t, [from]: t[from].filter(y => y !== x), [to]: [...t[to], x] };
     draw();
-    guard(call(back ? "restore_theme" : "hide_theme", { key: x.key }).finally(findThemes));
+    guard(call(back ? "restore_theme" : "hide_theme", { key: x.key }).finally(() => findThemes()));
   };
   const card = (x, away) => h("div", { class: "th1" },
     h("button", { type: "button", onclick: () => openList("theme", { key: x.key }) }, h("b", { title: x.name }, x.name), h("span", { class: "soft" }, files(x.files)), h("small", null, x.words && x.words !== x.name ? x.words : x.samples.join(", "))),
     h("button", { class: away ? "lk back" : "ic", type: "button", title: away ? "Show this theme again" : "Hide this theme", "aria-label": (away ? "Restore the theme " : "Hide the theme ") + x.name, onclick: () => move(x, away) }, away ? "Restore" : icon("x", 12)));
   const none = !t || !t.themes.length && !t.hidden.length;
-  return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes")),
+  return h("div", { class: "sec" }, h("h2", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { setting({ themes_open: !open }); draw(); } }, h("i", { class: "tw", "aria-hidden": "true" }), "Themes"), open && !none && S.status.stage === "ready" ? h("button", { class: "lk", type: "button", disabled: finding, title: "Group the files anew now", onclick: () => { findThemes(true); draw(); } }, finding ? "Looking…" : "Refresh themes") : null),
     !open ? null : none ? h("p", { class: "hint" }, t && t.why || (S.status.stage === "ready" ? "Looking for files whose text is alike…" : "Themes appear once Syami has finished reading your files."))
       : [t.themes.length ? h("div", { class: "lnks" }, t.themes.map(x => card(x))) : null,
         t.hidden.length ? h("div", { class: "away" }, h("button", { class: "lk", type: "button", "aria-expanded": String(!!S.away), onclick: () => { S.away = !S.away; draw(); } }, (S.away ? "Close hidden themes" : "Hidden themes (" + t.hidden.length + ")")), S.away ? h("div", { class: "lnks" }, t.hidden.map(x => card(x, true))) : null) : null]);
@@ -773,27 +780,30 @@ async function findExamples() {
     if (tab().kind === "home") draw();
   } else if (now.id !== place && tab().kind === "home") findExamples();  // another workspace was opened meanwhile
 }
+/* The kept themes are on screen at once. What there is to do about them, grouping after many changes and naming, goes on
+   behind them a step at a time, for the workspace on screen. */
 let finding = false;
-async function findThemes() {
+async function findThemes(refresh) {
   if (finding || !S.settings.themes || !active() || S.status.stage !== "ready") return;
   finding = true;
   const place = active().id;
   try {
-    for (const named of [false, true]) {  // the groups first; names from the language model when it is ready
-      const found = await call("themes", { named });
-      if (!active() || active().id !== place) break;
-      const changed = JSON.stringify(found) !== JSON.stringify(S.themes);
+    for (let named = false, turns = 0, found; !turns || found.more && turns < 24; named = true, turns++) {
+      found = await call("themes", { named, refresh: !!refresh && !turns });
+      if (here() !== place) { if (S.sides.has(place)) side(place).themes = found; break; }
+      const changed = shownThemes(found) !== shownThemes(S.themes);
       S.themes = found;
       if (changed && tab().kind === "home") draw();
-      if (!found.themes.length && !found.hidden.length) break;
     }
   } catch {
-    S.themes = { themes: [], hidden: [], why: "Syami couldn’t look for themes just now. Details are in its log." };
+    if (here() === place && !(S.themes && S.themes.themes.length)) S.themes = { themes: [], hidden: [], why: "Syami couldn’t look for themes just now. Details are in its log." };
     if (tab().kind === "home") draw();
   }
   finding = false;
+  if (refresh && here() === place && tab().kind === "home") draw();
   if (active() && active().id !== place) findThemes();  // another workspace was opened meanwhile
 }
+const shownThemes = t => t ? JSON.stringify([t.themes, t.hidden, t.why]) : "";
 /* What is being read, how fast and why, and at most one thing to decide about it. Nothing here waits for an answer. */
 function progress() {
   const s = S.status, r = s.reading, a = active(), skipped = a ? a.skipped : 0;

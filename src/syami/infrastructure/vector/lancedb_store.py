@@ -507,9 +507,11 @@ class LanceDBVectorStore:
         table = self._get_table(self._chunks_table_name)
         if table is None or not versions:
             return {}, {}
+        few = f"document_id IN ({','.join(str(int(d)) for d in versions)})" if len(versions) <= 500 else ""  # a few files: not the whole table
         try:
-            rows = table.search().select(["document_id", "row_version", "vector"]).limit(None).to_arrow()
-            first = (table.search().where("chunk_index = 1").select(["document_id", "row_version", "text"])
+            asked = table.search().where(few) if few else table.search()
+            rows = asked.select(["document_id", "row_version", "vector"]).limit(None).to_arrow()
+            first = (table.search().where(f"chunk_index = 1 AND {few}" if few else "chunk_index = 1").select(["document_id", "row_version", "text"])
                      .limit(None).to_arrow().to_pylist())
         except Exception as error:
             raise VectorStoreUnavailable(

@@ -107,7 +107,7 @@ def test_hidden_themes_stay_hidden_and_can_come_back(make):
     desktop.restore_theme(first["key"])
     assert len(desktop.themes()["themes"]) == 4
     settings.save({"themes": False})
-    assert desktop.themes() == {"themes": [], "hidden": [], "why": ""}  # turned off: nothing to explain
+    assert desktop.themes() == {"themes": [], "hidden": [], "why": "", "more": False}  # turned off: nothing to explain
 
 
 def test_too_few_themes_show_none(make, env):
@@ -133,3 +133,54 @@ def test_a_workspace_with_too_few_readable_files_says_so(tmp_path, syami_home):
         assert not found["themes"] and "at least 9 files" in found["why"] and "has 4" in found["why"]
     finally:
         c.shutdown()
+
+
+def test_kept_themes_are_there_at_once_and_new_files_join_them(make, env, monkeypatch):
+    model = Namer()
+    model.asked = []
+    desktop = make(model)
+    while desktop.themes(named=True)["more"]:
+        pass
+    first, here = desktop.themes(), desktop.overview()["active"]["id"]
+    assert len(model.asked) == 4 and not first["more"]
+    env.write("Elsewhere/mydrone.txt", f"{SUBJECTS['Drone']} {SUBJECTS['Drone']} partnew")
+    env.write("Elsewhere/opera.txt", "aria soprano libretto orchestra overture conductor baritone chorus stage curtain " * 2)
+    (env.root / "Rent" / "rent_0.txt").unlink()
+    env.index()
+
+    def never(*_):
+        raise AssertionError("grouped anew")
+    monkeypatch.setattr("syami.application.themes.find_themes", never)
+    again = make(model)  # the next start
+    assert again.themes_kept(here)["themes"] and len(again.themes_kept(here)["themes"]) == 4
+    now = {t["key"]: t["files"] for t in again.themes()["themes"]}
+    assert set(now) == {t["key"] for t in first["themes"]}  # still the same themes
+    assert sorted(now.values()) == [4, 5, 5, 6] and len(model.asked) == 4  # and none is named again
+    drone = next(k for k, n in now.items() if n == 6)
+    assert any(r["name"] == "mydrone.txt" for r in again.theme(drone)["rows"])
+
+
+def test_many_changes_group_the_files_anew_and_keep_the_names(make, env):
+    model = Namer()
+    model.asked = []
+    desktop = make(model)
+    while desktop.themes(named=True)["more"]:
+        pass
+    before = desktop.themes()["themes"]
+    for i in range(12):
+        env.write(f"Opera/opera_{i}.txt", f"{'aria soprano libretto orchestra overture conductor baritone chorus ' * 2} part{i}")
+        env.write(f"Space/moon_{i}.txt", f"{'crater lunar astronaut regolith telescope orbit eclipse gravity ' * 2} part{i}")
+    env.index()
+    shown = desktop.themes()
+    assert shown["more"] and len(shown["themes"]) == 4  # the kept ones meanwhile
+    after = desktop.themes(named=True)["themes"]
+    assert {t["key"] for t in before} < {t["key"] for t in after} and sum(t["files"] == 12 for t in after) == 2
+    while desktop.themes(named=True)["more"]:
+        pass
+    assert len(model.asked) == 6  # only the new ones are named
+
+
+def test_a_damaged_file_of_themes_only_means_finding_them_again(make, syami_home):
+    make(NoModel()).themes()
+    (syami_home / "desktop-themes-found.json").write_text('{"workspaces": {"1": {"state": 3}}}', encoding="utf-8")
+    assert len(make(NoModel()).themes()["themes"]) == 4

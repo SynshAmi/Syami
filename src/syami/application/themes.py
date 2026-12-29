@@ -1,6 +1,6 @@
 """File themes: a few groups of files whose text is alike, as a way to look around a workspace.
 
-A theme is a guess. Nothing is stored in the index, and search, tasks, exclusions and indexing never read one. The
+A theme is a guess. Nothing is stored in the index (`saved_themes.py` keeps them for the overview), and search, tasks, exclusions and indexing never read one. The
 groups come from the passage vectors the index already has (the mean of a file's passages, average-link clustering).
 A group that does not come back when a part of the files is left out is dropped, and with fewer than MIN_THEMES left
 there are none. Only file names are ever given to the language model, never contents.
@@ -43,6 +43,7 @@ class Theme:
     documents: tuple[int, ...]  # the most typical first
     words: tuple[str, ...]  # what their names and openings share, for the subtitle or as the name
     samples: tuple[str, ...]  # names of the most typical files
+    center: tuple[float, ...] = ()  # the mean of its pieces' unit vectors: its product with another file's is their mean likeness
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ def find_themes(db_path, workspace: Workspace, store: Any) -> Found:
         typical = [members[i] for i in order]
         documents = tuple(d for i in typical for d in items[i].documents)
         themes.append(Theme(documents, _shared_words([words[i] for i in typical], everywhere, len(items)),
-                            tuple(names[items[i].documents[0]] for i in typical[:6])))
+                            tuple(names[items[i].documents[0]] for i in typical[:6]), tuple(map(float, matrix[members].mean(0)))))
     return Found(tuple(themes), len(items))
 
 

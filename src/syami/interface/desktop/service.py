@@ -33,6 +33,7 @@ import threading
 from typing import Any
 
 from syami.application import overview as files
+from syami.application import saved_themes
 from syami.application import themes as grouping
 from syami.application import updates
 from syami.application.documents import activity
@@ -168,8 +169,7 @@ class DesktopSession:
         self._asking = False  # Syami asked for one missing part of a change ("where to?")
         self._question: _Bound | None = None  # and the files that change is about
         self._alone = False  # it named its files itself: no earlier result is meant, by the answer either
-        self._themes: tuple[Any, grouping.Found] | None = None  # what they were found from, and them
-        self._theme_names: dict[str, str] = {}
+        self._saved = saved_themes.SavedThemes(settings.settings_path().with_name("desktop-themes-found.json"))
         self._risky: tuple[str, str] | None = None  # (token, what the coordinator waits for) of the warning on screen
         self._examples: dict[int, tuple[Any, list[str]]] = {}  # by workspace: what they were counted in, and them
         self.on_leave: Callable[[], None] | None = None  # closes the window
@@ -670,49 +670,77 @@ class DesktopSession:
 
     # --- themes: a guess to look around with; nothing else reads them ----------------------------------------------------
 
-    def themes(self, named: bool = False) -> dict[str, Any]:
-        """The active workspace's themes (`application/themes.py`), found again when its readable files changed. Files
-        left out or gone since are never in one, whenever it was found. `named` also asks the language model for the
-        names still missing, which may first have to load; without it the words the files share stand in."""
+    def themes(self, named: bool = False, refresh: bool = False) -> dict[str, Any]:
+        """The active workspace's themes. Kept ones are answered at once, with new files joined and gone ones left out; the
+        first time they are found. `more`: there is more to do, by asking again with `named`: the files are grouped anew after a
+        considerable change, then one theme is named by the language model at a time, so another workspace never waits long.
+        `refresh`: grouped anew now."""
         workspace = self.coordinator.active_workspace()
         if workspace is None or not settings.load()["themes"]:
-            return {"themes": [], "hidden": [], "why": ""}
-        state = files.content_state(self._db, workspace)
-        if self._themes is None or self._themes[0] != state:
-            self._themes = (state, grouping.find_themes(self._db, workspace, self.coordinator.vector_store()))
-        found = self._themes[1].themes
-        now = files.file_refs(self._db, [i for t in found for i in t.documents], workspace)
+            return {"themes": [], "hidden": [], "why": "", "more": False}
+        ids = [w.id for w in self.coordinator.workspaces()]
+        kept, state, readable = self._saved.get(workspace.id), files.content_state(self._db, workspace), files.readable_files(self._db, workspace)
+        old = kept is not None and kept.outdated(readable, state)
+        if kept is None or refresh or old and named:
+            found = grouping.find_themes(self._db, workspace, self.coordinator.vector_store())
+            kept, old = self._saved.put(workspace.id, saved_themes.grouped(found, readable, state, kept), ids), False
+        elif kept.state != state and not old:
+            kept = self._saved.put(workspace.id, saved_themes.followed(kept, readable, state, lambda new: self._vectors_of(readable, new)), ids)
+        shown, away = self._theme_cards(workspace, kept)
+        unnamed = [t for t in (*shown, *away) if t["name"] is None]
+        if named and unnamed and self._can_name():
+            card = unnamed[0]
+            try:
+                name = grouping.name_from_filenames(self.coordinator.llm.chat, card["named_by"]) or ""
+                self._saved.name(workspace.id, card["key"], name, ids)
+                card["name"] = name
+                unnamed = unnamed[1:]
+            except Exception as error:  # the words stand in; asked again next time
+                logger.warning("A theme could not be named (%s).", type(error).__name__)
+                unnamed = []
+        return self._themes_said(kept, shown, away, old or bool(unnamed) and self._can_name())
+
+    def themes_kept(self, workspace_id: int) -> dict[str, Any] | None:
+        """The themes known of a workspace, open or not, as they were last seen. Nothing is grouped or named here."""
+        workspace, kept = self.coordinator.workspace_with(workspace_id), self._saved.get(workspace_id)
+        if workspace is None or kept is None or not settings.load()["themes"]:
+            return None
+        return self._themes_said(kept, *self._theme_cards(workspace, kept), False)
+
+    def _can_name(self) -> bool:
+        return self.coordinator.llm.usable() and not self.coordinator.llm.low_memory_machine()  # never worth loading a model on a small machine
+
+    def _vectors_of(self, readable: dict[int, int], new: Sequence[int]) -> dict[int, Any]:
+        store = self.coordinator.vector_store()
+        if store is None:
+            return {}
+        vectors, openings = store.file_vectors({i: readable[i] for i in new})
+        return {i: v for i, v in vectors.items() if sum(map(str.isalpha, openings.get(i, ""))) >= grouping.MIN_LETTERS}
+
+    def _theme_cards(self, workspace: Any, kept: saved_themes.Kept) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """(the themes shown, the ones the user hid). Files left out or gone since are in none, whenever it was found."""
+        now = files.file_refs(self._db, [i for t in kept.themes for i in t.documents], workspace)
         hidden, shown, away = settings.hidden_themes(), [], []
-        for theme in found:
+        for theme in kept.themes:
             live = [i for i in theme.documents if i in now]
             if len(live) < grouping.MIN_ITEMS:
                 continue
-            key = grouping.key_of(theme.documents)
-            samples = [os.path.basename(now[i].path) for i in live[:6]]
-            words = ", ".join(theme.words)
-            made = away if any(_alike(live, group) for group in hidden) else shown
-            made.append({"key": key, "name": safe_text(self._theme_name(key, samples, named) or theme_title(words, samples)),
-                          "words": safe_text(words), "files": len(live), "samples": [safe_text(s) for s in samples[:3]]})
+            made = away if any(saved_themes.alike(live, group) for group in hidden) else shown
+            made.append({"key": theme.key, "name": theme.name, "words": ", ".join(theme.words), "files": len(live),
+                         "named_by": [os.path.basename(now[i].path) for i in live[:6]]})
+        return shown, away
+
+    def _themes_said(self, kept: saved_themes.Kept, shown: list[dict[str, Any]], away: list[dict[str, Any]], more: bool) -> dict[str, Any]:
         if len(shown) + len(away) < grouping.MIN_THEMES:
-            return {"themes": [], "hidden": [], "why": _no_themes(self._themes[1])}
-        return {"themes": shown, "hidden": away, "why": ""}
+            return {"themes": [], "hidden": [], "why": _no_themes(kept.found()), "more": more}
 
-    def _theme_name(self, key: str, samples: list[str], ask: bool) -> str | None:
-        """A name from the local language model, given these file names only; None without the model."""
-        if key not in self._theme_names:
-            llm = self.coordinator.llm
-            if not ask or not llm.usable() or llm.low_memory_machine():  # never worth loading a model on a small machine
-                return None
-            try:
-                self._theme_names[key] = grouping.name_from_filenames(self.coordinator.llm.chat, samples) or ""
-            except Exception as error:  # the words stand in; asked again next time
-                logger.warning("A theme could not be named (%s).", type(error).__name__)
-                return None
-        return self._theme_names[key] or None
+        def card(t: dict[str, Any]) -> dict[str, Any]:
+            return {"key": t["key"], "name": safe_text(t["name"] or theme_title(t["words"], t["named_by"])), "words": safe_text(t["words"]),
+                    "files": t["files"], "samples": [safe_text(s) for s in t["named_by"][:3]]}
+        return {"themes": [card(t) for t in shown], "hidden": [card(t) for t in away], "why": "", "more": more}
 
-    def _theme(self, key: str) -> grouping.Theme:
-        found = self._themes[1].themes if self._themes is not None else ()
-        theme = next((t for t in found if grouping.key_of(t.documents) == key), None)
+    def _theme(self, key: str) -> saved_themes.KeptTheme:
+        theme = self._saved.theme(key, self._active_id())
         if theme is None:
             raise DesktopError("That theme has changed. Look at the overview again.")
         return theme
@@ -722,8 +750,8 @@ class DesktopSession:
         theme, workspace = self._theme(key), self.coordinator.active_workspace()
         assert workspace is not None
         now = files.file_refs(self._db, theme.documents, workspace)
-        title = self._theme_names.get(key) or theme_title(", ".join(theme.words), [os.path.basename(now[i].path) for i in theme.documents if i in now])
-        view = self._complete(title, f"theme:{key}", [i for i in theme.documents if i in now])
+        live = [i for i in theme.documents if i in now]
+        view = self._complete(theme.name or theme_title(", ".join(theme.words), [os.path.basename(now[i].path) for i in live]), f"theme:{key}", live)
         self._view(view["id"]).data["theme"] = True
         return self.show(view["id"])
 
@@ -733,7 +761,7 @@ class DesktopSession:
 
     def restore_theme(self, key: str) -> None:
         now = self._theme(key).documents
-        settings.hidden_themes([group for group in settings.hidden_themes() if not _alike(now, group)])
+        settings.hidden_themes([group for group in settings.hidden_themes() if not saved_themes.alike(now, group)])
 
     # --- pointing at files --------------------------------------------------------------------------------------------
 
@@ -1561,11 +1589,6 @@ def _unchanged(file: dict[str, Any], size: int) -> bool:
     except OSError:
         return False
     return now.st_size == size and abs(now.st_mtime - file["modified"]) < 0.01
-
-
-def _alike(files_now: Sequence[int], hidden: Sequence[int]) -> bool:
-    now, then = set(files_now), set(hidden)
-    return len(now & then) >= 0.5 * len(now | then)
 
 
 def _reply(text: str, error: bool = False) -> dict[str, Any]:
