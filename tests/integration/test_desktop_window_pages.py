@@ -425,3 +425,48 @@ def test_the_shortcut_key_is_chosen_by_pressing_it(app):
     app.until(f"{keys} === 'CtrlAltS'")
     app.js("[...document.querySelectorAll('.seg button')].find(b => b.textContent === 'Off').click()")
     app.until("!document.querySelector('.keys')")
+
+
+def test_the_slash_list_in_the_chat(app):
+    write = "(t => { const s = document.getElementById('say'); s.focus(); s.value = t; s.dispatchEvent(new Event('input')); })(%s)"
+    press = "document.getElementById('say').dispatchEvent(new KeyboardEvent('keydown', {key: %s, bubbles: true, cancelable: true}))"
+    names = "[...document.querySelectorAll('#slash .r b')].map(e => e.textContent).join()"
+    chosen = "(document.querySelector('#slash [aria-selected=true] b') || {textContent: ''}).textContent"
+    app.js("document.hasFocus = () => true; 0")
+    app.js(write % "'/'")
+    app.until(f"{names}.startsWith('/move,/copy')")
+    assert app.js(f"{names}.split(',').length") == 12 and app.js(chosen) == "/move"
+    app.js(write % "'/d'")
+    app.until(f"{names} === '/delete,/duplicates'")
+    app.js(press % "'ArrowDown'")
+    assert app.js(chosen) == "/duplicates"
+    app.js(write % "'/mo'")
+    app.until(f"{names} === '/move,/models'")
+    app.js(press % "'Enter'")  # it is written, not sent
+    app.until("document.getElementById('say').value === '/move ' && document.querySelector('#slash .now')")
+    assert app.js("document.querySelector('#slash .now').textContent") == "which files" and app.js("S.log.length") == 0
+    app.js(press % "'Enter'")
+    assert app.js("S.log.length") == 0 and app.js("document.getElementById('say').value") == "/move "  # a part is missing
+    app.js(write % "'/duplicates '")
+    app.until("slash && slash.picks && slash.picks.length")
+    assert app.js(chosen) == ""  # it may be left empty: Enter looks in the whole workspace
+    app.js(write % "'/move all markdown files'")
+    app.until("slash && slash.next")
+    app.js(press % "'Tab'")
+    app.until("document.querySelector('#slash .now')?.textContent === 'which folder'")
+    assert app.js("document.querySelector('#slash .say b').textContent") == "all markdown files" and app.js(chosen) == "Archive"
+    app.js(write % "'/move all markdown files to Arch'")
+    app.until(f"{names} === 'Archive,Browse…'")
+    assert app.js(chosen) == ""  # it may be a new folder: Enter sends what is written
+    app.js(press % "'Tab'")
+    app.until("document.getElementById('say').value === '/move all markdown files to Archive' && slash && !slash.picks.length")
+    app.js(press % "'Enter'")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("tab().title") == "Move 3 files to Archive" and app.js("!document.querySelector('#slash .sl')") and app.js("S.log[0].text") == "/move all markdown files to Archive"
+    app.js(write % "'/'")
+    app.until("document.querySelector('#slash .sl')")
+    app.js(press % "'Escape'")
+    assert app.js("!document.querySelector('#slash .sl') && document.getElementById('say').value === '/'")
+    app.js(write % "'either / or'")
+    app.js("new Promise(r => setTimeout(r, 200))")
+    assert app.js("!document.querySelector('#slash .sl')")

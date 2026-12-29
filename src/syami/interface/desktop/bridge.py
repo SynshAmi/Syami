@@ -24,7 +24,7 @@ READS = frozenset({"overview", "glance", "themes_kept", "status", "settings", "s
                    "restore_theme", "leave", "install_model", "speed", "keep_folder", "quick", "read_skipped"})
 SLOW = frozenset({"themes", "large_folders"})
 LANES = {**dict.fromkeys(TURNS, "turns"), **dict.fromkeys(READS, "reads"), **dict.fromkeys(SLOW, "slow"),
-         "examples": "examples", "update": "update", "changing": "changing"}  # each on its own: "Update now" once waited half a minute behind the naming of themes (2026-12-29)
+         "examples": "examples", "update": "update", "changing": "changing", "suggest": "suggest"}  # each on its own: "Update now" once waited half a minute behind the naming of themes (2026-12-29)
 MAX_MESSAGE = 1_000_000  # characters; a page message is a line of text and some file numbers
 FAILED = "Something went wrong with that. Details are in Syami's log."
 

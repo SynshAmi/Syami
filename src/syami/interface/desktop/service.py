@@ -57,6 +57,7 @@ from syami.interface.console import safe_text
 from syami.interface.render import folder_label
 from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
+from syami.application.commands import spoken
 from syami.interface.desktop.condition import condition
 from syami.interface.desktop.quick import Found
 from syami.interface.progress import describe
@@ -837,7 +838,7 @@ class DesktopSession:
             lists: Sequence[str] = (), showing: Sequence[int] = (), card: str | None = None) -> dict[str, Any]:
         """One message. `card`: the change the chat's last answer shows; a yes or a correction is about it. `attached`: set ids; `selected`: files picked in the open tab; `active`: the open tab;
         `lists`: the list tabs open, in order; `showing`: the files a filter leaves in the open tab, in the order shown."""
-        text = text.strip()
+        text = spoken(text.strip())
         if not text:
             raise DesktopError("Type a question or an instruction.")
         self._follow()
@@ -1489,6 +1490,10 @@ class DesktopSession:
         return {"opened": safe_text(os.path.basename(os.path.dirname(there)))}
 
     # --- the quick search -----------------------------------------------------------------------------------------------
+
+    def suggest(self, text: str) -> dict[str, Any] | None:
+        """The "/" list over the chat box, asked with every letter."""
+        return self.coordinator.suggest(text)
 
     def places(self) -> tuple[list[tuple[int | None, str]], int]:
         """The workspaces the quick search can look in, the open one chosen; with several, all of them together too."""

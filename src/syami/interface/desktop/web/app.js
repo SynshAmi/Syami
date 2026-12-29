@@ -369,6 +369,7 @@ async function send(text) {
   S.attached = [];  // an old attachment never slips into the next instruction
   S.menu = false; S.opened = null;
   $("say").value = "";
+  closeSlash();
   await turn(call("ask", { text, attached: attached.map(a => a.id), selected: attached.length ? [] : sel.map(r => r.id),
     active: /^v\d/.test(t.id) ? t.id : null, card: asked, lists: lists().map(x => x.id),
     showing: attached.length || sel.length || !pointed(t) || !narrowed(t) ? [] : shown(t).map(r => r.id) }), mine);
@@ -1719,8 +1720,67 @@ document.addEventListener("pointerdown", e => {
   document.addEventListener("pointerup", up, { once: true });
 });
 $("view").addEventListener("scroll", () => { const t = tab(); if (t.paint && isList(t)) t.paint(false); }, { passive: true });
+/* The "/" list over the chat box: the commands, and after one is chosen the sentence to complete (application/commands.py). */
+let slash = null, slashAt = -1, slashAsked = 0;
+const slashRows = () => !slash ? [] : slash.rows || [...slash.picks, ...(slash.browse ? [{ name: "Browse…", where: "", browse: true }] : [])];
+async function slashing() {
+  const text = $("say").value, asked = ++slashAsked;
+  let found = null;
+  if (text.startsWith("/") && active()) try { found = await call("suggest", { text }); } catch { /* the line can be sent without it */ }
+  if (asked !== slashAsked) return;  // typed on meanwhile
+  slash = found;
+  // a command is chosen from the start; a folder only while nothing is typed: "Note" may be a new one beside Notes
+  slashAt = slash && (slash.rows || slash.wait && slash.picks.length) ? 0 : -1;
+  drawSlash();
+}
+function closeSlash() { slashAsked++; slash = null; drawSlash(); }
+function drawSlash() {
+  const rows = slashRows(), say = $("say"), on = $("slash").querySelector(".all")?.scrollTop || 0;
+  let group = "";
+  const row = (r, i) => h("button", { class: "r" + (slash.form ? " d" : ""), type: "button", role: "option", id: "sl" + i, tabindex: "-1", "aria-selected": String(i === slashAt), onmousedown: e => e.preventDefault(), onclick: () => useSlash(i), onmousemove: () => { if (slashAt !== i) { slashAt = i; markSlash(); } } },
+    slash.form ? [icon("folder"), h("b", null, r.name), h("span", null, r.where)] : [h("b", null, "/", h("i", null, r.name.slice(0, r.hit)), r.name.slice(r.hit)), h("span", null, r.does)]);
+  $("slash").replaceChildren(...(slash ? [h("div", { class: "sl" }, slash.form ? h("div", { class: "say" }, slash.form.map((p, i) => [i ? " " : null, p.state === "word" ? p.text : p.state === "done" ? h("b", null, p.text) : h("i", { class: p.state }, p.text)])) : null,
+    slash.hint ? h("p", null, slash.hint.split("**").map((t, i) => i % 2 ? h("b", null, t) : t)) : null,
+    rows.length ? h("div", { class: "all", role: "listbox", id: "slashes", "aria-label": slash.form ? "Folders and words to choose from" : "Commands" }, rows.map((r, i) => { const head = r.group && r.group !== group ? h("h4", { role: "presentation" }, group = r.group) : null; return [head, row(r, i)]; })) : null,
+    h("div", { class: "foot" }, rows.length ? [h("span", null, "↑ ↓ choose"), h("span", null, "Enter use")] : null, slash.next ? h("span", null, "Tab next part") : null, h("span", null, "Esc close")))] : []));
+  say.closest("aside").classList.toggle("slashing", !!slash);
+  say.setAttribute("aria-expanded", String(rows.length > 0));
+  if (rows.length) $("slashes").scrollTop = on;
+  markSlash();
+}
+function markSlash() {
+  const all = [...$("slash").querySelectorAll(".r")], one = all[slashAt];
+  all.forEach((el, i) => el.setAttribute("aria-selected", String(i === slashAt)));
+  const foot = $("slash").querySelector(".foot span:nth-child(2)");
+  if (foot && all.length) foot.textContent = slashAt >= 0 ? "Enter use" : slash.wait ? "" : "Enter send";
+  if (one) { $("say").setAttribute("aria-activedescendant", one.id); one.scrollIntoView({ block: "nearest" }); } else $("say").removeAttribute("aria-activedescendant");
+}
+function writeSlash(text) { typing(text); slashing(); }
+async function useSlash(i) {
+  const r = slashRows()[i], start = slash.start;
+  if (!r) return;
+  if (r.browse) { closeSlash(); return guard(call("pick_folder").then(f => f && writeSlash(start + '"' + f.path + '"' + (start.startsWith("/sort ") ? " by " : "")))); }
+  if (slash.rows && !r.insert.endsWith(" ")) { closeSlash(); return send(r.insert); }  // nothing to add: "/undo"
+  writeSlash(r.insert);
+}
+/* True when the key was for the list. Enter never holds up a line that is ready to be sent. */
+function slashKey(e) {
+  if (!slash || e.isComposing) return false;
+  const rows = slashRows();
+  if (e.key === "Escape") closeSlash();
+  else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rows.length) { slashAt = e.key === "ArrowDown" ? (slashAt + 1) % rows.length : slashAt <= 0 ? rows.length - 1 : slashAt - 1; markSlash(); }
+  else if (e.key === "Tab" && !e.shiftKey && (slashAt >= 0 || slash.next || rows.length > 1)) { if (slashAt < 0 && slash.next) writeSlash(slash.next); else useSlash(Math.max(slashAt, 0)); }
+  else if (e.key === "Enter" && !e.shiftKey && (slashAt >= 0 || slash.wait)) { if (slashAt >= 0) useSlash(slashAt); }  // a part is still missing: nothing is sent
+  else return false;
+  e.preventDefault();
+  e.stopPropagation();
+  return true;
+}
+$("say").addEventListener("input", slashing);
+$("say").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("say") && document.hasFocus()) closeSlash(); }, 120));
+$("say").addEventListener("focus", () => { if (!slash && $("say").value.startsWith("/")) slashing(); });
 $("chat").addEventListener("submit", e => { e.preventDefault(); send($("say").value); });
-$("say").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
+$("say").addEventListener("keydown", e => { if (slashKey(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
 $("attach").addEventListener("click", () => { S.menu = !S.menu; drawContext(); });
 $("fresh").addEventListener("click", clearChat);
 addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isList(t)) t.paint(true); });

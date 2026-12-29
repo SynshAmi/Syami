@@ -560,6 +560,7 @@ class SessionCoordinator:
         self._result_sets: list[ResultSet] = []
         self._next_handle = 1
         self._pending: ResultSet | None = None  # a result set waiting for clarification answers
+        self._folders_seen: Any = None  # for the "/" list
         self._task_question: Any = None  # an incomplete task waiting for its missing part (clarify.TaskQuestion)
         self._session_style: dict[str, str] = {}  # one-time style instructions: this session only, never saved
         self._personality: Any = None  # this session's custom personality (personality.Profile), never saved by itself
@@ -816,9 +817,10 @@ class SessionCoordinator:
 
     def route(self, text: str, among: bool = False) -> Request | None:
         """`among`: the words come with files they are about."""
+        from syami.application.commands import spoken
         from syami.application.programs import without_including
 
-        text, self._with_programs = without_including(text)
+        text, self._with_programs = without_including(spoken(text))
         text = self.plain(text, among)
         with self._lock:
             question = self._task_question
@@ -836,6 +838,18 @@ class SessionCoordinator:
             if self._llm_usable() and _maybe_answer(text):  # an informal answer: the model reads it (or says "other")
                 return Request(RequestKind.ANSWER, Source.LLM, text.strip())
         return routed
+
+    def suggest(self, text: str, chat: bool = True) -> dict[str, Any] | None:
+        """What the "/" list shows for this line (commands.py). Quick, and changes nothing: it is asked with every letter."""
+        from syami.application import commands
+        from syami.application.exclusion.policy import ExclusionPolicy
+
+        if not text.startswith("/"):
+            return None
+        if self._folders_seen is None:
+            self._folders_seen = commands.Folders()
+        places = self._places() if " " in text else None
+        return commands.suggest(text, self._folders_seen.of(places, lambda: ExclusionPolicy(self.db_path)) if places is not None else (), chat)
 
     def is_cancellable(self, request: Request) -> bool:
         """True for long operations that stop cleanly on request (an import or a verification):

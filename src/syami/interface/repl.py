@@ -37,6 +37,7 @@ from rich.text import Text
 
 from syami.application.session.coordinator import Message, ModelState, Quit, SessionCoordinator
 from syami.domain.request import Request, RequestKind
+from syami.interface import slash
 from syami.interface.background import continue_in_background
 from syami.interface.mascot import Companion
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
@@ -49,7 +50,7 @@ logger = logging.getLogger(__name__)
 PROMPT = FormattedText([("#A855F7 bold", "› "), ("", "")])
 # D-131: the empty input line says what it takes; the progress line is plain text, not a reverse-video bar.
 PLACEHOLDER = FormattedText([("#6b6b6b", "search your files, ask about results, or give a task · /help")])
-PROMPT_STYLE = Style.from_dict({"bottom-toolbar": "noreverse", "bottom-toolbar.text": "", "syami.progress": "#8a8a8a"})
+PROMPT_STYLE = Style.from_dict({"bottom-toolbar": "noreverse", "bottom-toolbar.text": "", "syami.progress": "#8a8a8a", **slash.STYLE})
 
 
 def _key_bindings() -> KeyBindings:
@@ -263,7 +264,9 @@ def run_repl(console: Console, coordinator: SessionCoordinator, *, session: Prom
         unsubscribe()
         raise
     if session is None:
-        session = PromptSession(input=make_input(), history=InMemoryHistory(), key_bindings=_key_bindings())
+        keys, commands = _key_bindings(), slash.Slash(lambda text: coordinator.suggest(text, chat=False))
+        commands.bind(keys)
+        session = PromptSession(input=make_input(), history=InMemoryHistory(), key_bindings=keys, **commands.options())
 
     def run_line(text: str) -> object | None:
         """Route, execute and render one line, as if typed. Returns the outcome."""

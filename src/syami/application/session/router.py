@@ -31,7 +31,7 @@ COMMANDS = {
     # organising (M6)
     "sort": "sort", "organise": "sort", "organize": "sort", "gather": "gather",
     "duplicates": "duplicates", "dupes": "duplicates", "cleanup": "cleanup",
-    "visual": "visual", "images": "visual",
+    "visual": "visual", "images": "visual", "photos": "visual", "leave-out": "exclude",
     "clear": "clear", "cls": "clear",
     "models": "models", "model": "models",
     "llm": "llm", "assistant": "llm",
@@ -568,7 +568,7 @@ def task_word(text: str) -> str | None:
 
     if is_empty_out(text):  # "bring all files out of temp and delete it" (D-135)
         return "move"
-    from syami.application.tasks.syntax import task_body
+    from syami.application.tasks.syntax import task_body, without_limits
 
     body = task_body(text)
     first = re.match(r"[a-z]+", body.lower())
@@ -585,7 +585,7 @@ def task_word(text: str) -> str | None:
         if ACTION_WORDS[word] in ("move", "copy") and re.fullmatch(r"(?:the\s+(?:file\s+)?)?(?:\"[^\"]+\"|[^\s\"]+)(?<=[\w\"])", tail) \
                 and re.search(r"[^\s.]\.[a-z]\w{0,4}\"?$", tail, re.I):
             return ACTION_WORDS[word]  # "move plan.txt": where to is asked
-        if not ((_IMPERATIVE_NOUN.match(tail) or _names_files(tail))
+        if not ((_IMPERATIVE_NOUN.match(tail) or _names_files(tail) or _names_files(without_limits(tail)))
                 and not re.search(r"\b(?:kahan|where|what|which|when|who|how|wali|checklist|filter)\b|\?\s*$",
                                   tail, re.I)):
             return None  # "move out checklist for the flat": no files and no destination, so not a file operation

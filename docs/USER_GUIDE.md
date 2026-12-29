@@ -234,11 +234,14 @@ The optional language model warms up in the background once indexing finishes (o
 
 ## 8. Organising, moving, copying, renaming
 
+**Type `/` for the list of commands.** It opens in the chat and in the command line, and every letter narrows it. After `/move`, Syami shows what is still missing: which files, in your own words (`all Java files`, `these`), and which folder, with your folders to pick from. Tab goes on to the next part, Enter sends, Esc closes the list. The plan comes first, as always. Ordinary sentences work just the same: `/move all Java files to Archive` and `move all Java files to Archive` are one request.
+
 | Task | Example |
 |---|---|
 | Move | `move 1-3 to D:\Archive`, `move R2.4 to Documents` |
 | Copy | `copy them to Pictures` (on a complete list) |
 | Every matching file, not only results | `move all PDFs in Inbox to temp`, `move python and java files to Projects`, `delete the screenshots`, `move the 3 largest files to D:\Archive`, `copy all images to the archive`, `delete empty files in the workspace` |
+| Several limits in one sentence | `move all java files modified last month which are above 50 kb into Old Code`, `delete screenshots older than a year`, `copy PDFs from 2024 in Inbox larger than 5 mb to Papers` |
 | Find and act in one go | `find all Java files and move them into Projects`, `put all PDFs together in a folder called Papers` |
 | Folder first, then its files | `create a folder called Java Files and move these into it` |
 | Rename | `rename 2 to notes-2024` (the file keeps its extension; type one to change it) |

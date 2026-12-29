@@ -282,11 +282,14 @@ _MAKE_THEN_TWO = re.compile(rf"^(?P<a>create|make)\b.*?(?P<how>{_AND})(?P<b>{_ST
 _THEN_STEP = re.compile(rf"^(?P<a>{_STEP})\b.+?(?P<how>{_AND}|\s+or\s+)(?P<b>{_STEP})\s+"
                         rf"(?:{_THEM}|the\s+(?:originals?|cop(?:y|ies)|rest|others?))\b", re.I)
 
+# "... to Old and then delete the empty folders": the second one has files of its own (it became part of the folder's name, 2026-12-30)
+_AFTER_THAT = re.compile(rf"^(?P<a>(?!(?:create|make)\b){_STEP})\b.+?\s(?P<how>(?:and\s+)?(?:then|afterwards)|and(?=\s+{_STEP}\s+(?:the|all|every|any|my)\s))\s+(?P<b>{_STEP})\s+(?=\S)", re.I)
+
 
 def two_steps(text: str) -> TaskParseError | None:
     """Two operations in one instruction ("delete these and move them to Archive"): never half of it, never a guess."""
     body = _QUOTED.sub("x", task_body(text))
-    match = _TWO_STEPS.match(body) or _THEN_STEP.match(body) or _MAKE_THEN_TWO.match(body)
+    match = _TWO_STEPS.match(body) or _THEN_STEP.match(body) or _MAKE_THEN_TWO.match(body) or _AFTER_THAT.match(body)
     if match is None or is_empty_out(text):
         return None
     first, second = match.group("a").lower(), match.group("b").lower()
@@ -756,6 +759,42 @@ def _empty_out(body: str, places: Places) -> ScopedTask | TaskParseError | None:
                       folder, True, then_remove=bool(gone))
 
 
+_BEFORE_LIMIT = re.compile(r"(?:\s*,)?(?:\s+(?:and|but))?(?:\s+(?:that|which))?(?:\s+(?:are|is|were|was|have|has|been))*(?:\s+with\s+(?:a\s+)?size(?:\s+of)?)?"
+                           r"(?:\s+(?:last\s+)?(?:modified|created|edited|changed|updated|saved|made|added|downloaded))?(?:\s+(?:from|in|during|within))?\s*$", re.I)
+
+
+def _limits(items: str, places: Places) -> tuple[str, str]:
+    """(the files without their dates and sizes, those dates and sizes): "java files in A" and "modified last month above 50 kb".
+    A search reads both; here "last" and "above" would point at the results on screen, and "from last month" name a folder.
+    Nothing is taken out when it isn't sure what a limit says: beside a "not" or an "or"."""
+    from syami.application.search.planning import QueryPlanner
+    from syami.domain.query_plan import DATE_FIELDS, Field
+
+    plan = QueryPlanner().plan(items)
+    spans = sorted((c.evidence.span.start, c.evidence.span.end) for c in plan.constraints
+                   if c.value is not None and (c.field is Field.SIZE or c.field in DATE_FIELDS))
+    if not spans or len(plan.normalised) != len(items) or re.search(r"\b(?:not|or|never|without)\b|n[o'’]t\b", items, re.I):
+        return items, ""
+    rest, taken, end = "", [], 0
+    for start, stop in spans:
+        before = items[end:start]
+        words = _BEFORE_LIMIT.search(before).group(0)  # type: ignore[union-attr]
+        limit = re.sub(r"^(?:in|from|during)\s+(?=\d{4}$)", "", items[start:stop].strip(), flags=re.I)
+        if places.folders_named(limit):
+            return items, ""  # "photos in 2024", and there is a folder called that
+        rest += before[:len(before) - len(words)]
+        date = re.search(r"\b(?:modified|created|edited|changed|updated|saved|made|added|downloaded)\b.*$", words, re.I)
+        taken.append(f"{date.group(0).strip()} {items[start:stop].strip()}" if date else
+                     re.sub(r".*\b(?=(?:from|in|during|within)\s*$)|.+", "", words).strip() + " " + items[start:stop].strip())
+        end = stop
+    return " ".join((rest + items[end:]).split()), " ".join(" ".join(taken).split())
+
+
+def without_limits(items: str) -> str:
+    """"Screenshots older than a year": "screenshots"."""
+    return _limits(items, Places())[0]
+
+
 def parse_scoped(text: str, places: Places | None) -> ScopedTask | TaskParseError | None:
     """`_parse_scoped`, with "... except X" taken out first and kept beside the task."""
     from syami.application.tasks.everyday import without_exception
@@ -798,6 +837,8 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
             items, destination = put.group("items"), put.group("dest")  # "put all PDFs in Archive"
         else:
             return None
+    said = items.strip()
+    items, limits = _limits(items, places)
     scope = _SCOPE_TAIL.search(items)
     if scope is not None and scope.group("folder") and re.fullmatch(r"(?:19|20)\d\d", scope.group("folder")) \
             and re.search(r"\b(?:modified|created|edited|changed|updated|saved|made|added)$", items[:scope.start()], re.I):
@@ -811,14 +852,16 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
         and (excepting or task_type is not TaskType.RECYCLE)
     described = not (everything or scope or whole_kind or whole) and describes_several(words) and _named(words, places) is None
     ordered = _ORDERED.match(words) is not None and not places.shown
-    if not (everything or scope or whole_kind or whole or described or ordered) or not ordered and _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
+    if limits and not places.shown and re.fullmatch(r"(?:the\s+|my\s+)?(?:files|documents|items|things)", words, re.I):
+        everything = re.match("", words)  # "files older than a year": the limit says which
+    if not (everything is not None or scope or whole_kind or whole or described or ordered) or not ordered and _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
         return None
     if scope is not None and not everything and isinstance(_named(items, places), tuple):
         return None  # "plan.txt in Archive": one file by its name, not a set
     criteria = words[everything.end():].strip() if everything else words.strip()
     criteria = re.sub(r"^(?:the|my|our)\s+", "", criteria, flags=re.I)
     if re.fullmatch(r"(?:everything|anything|(?:the\s+)?(?:files|items|documents|stuff|things))?", criteria, re.I):
-        criteria = ""  # "everything in Inbox": the folder alone says which files
+        criteria = "files" if limits else ""  # "everything in Inbox": the folder alone says which files
     if _QUOTED.search(criteria) or _ABSOLUTE.match(criteria):
         return None
     if (kind := re.match(r"^(?P<kind>[\w.+#]+)[\s-]+related\s+files?$", criteria, re.I)) and names_a_kind(kind.group("kind")):
@@ -842,6 +885,7 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
                                   "Pick the files from /list, or rename one of the folders.", name, tuple(found))
         folder = found[0]
         criteria = f"{criteria} in:\"{os.path.basename(folder)}\"".strip()
+    criteria = f"{criteria} {limits}".strip()
     if destination is not None:
         placed = _place(destination, places)
         if isinstance(placed, TaskParseError):
@@ -851,8 +895,8 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
             return TaskParseError(f"I couldn't find the folder \"{_unquote(destination)}\". Use a full path, "
                                   "e.g. D:\\Archive.")
         destination = resolved
-    return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None,
-                      one=not (everything or whole_kind or ordered) and _says_one(words.lower().split()), described=described)
+    return ScopedTask(task_type, criteria, said, destination, folder, scope is not None,
+                      one=not (everything is not None or whole_kind or ordered) and _says_one(words.lower().split()), described=described)
 
 
 def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:
