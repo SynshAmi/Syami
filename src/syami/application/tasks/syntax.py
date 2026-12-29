@@ -202,6 +202,26 @@ def names_a_kind(phrase: str) -> bool:
     return bool(words) and all(type_family(w) is not None for w in words)
 
 
+_FILES_SAID = frozenset("file files document documents doc docs item items stuff things all everything".split())
+_NOT_PLURAL = frozenset("physics mathematics maths economics statistics ethics politics news series analysis thesis basis business class canvas "
+                        "syllabus census status access process address progress always perhaps".split())
+
+
+def describes_several(phrase: str) -> bool:
+    """"java related files", "files about java", "my java notes": several files, said by what they are about. Which ones is
+    for the user to tick, never one to pick. Not files by name, by number or shown before."""
+    words = re.findall(r"[^\s,]+", re.sub(r"^(?:the|my|our)\s+", "", phrase.strip().lower()))
+    if not words or points_at_shown(phrase) or re.search(r"[\"'\\\\/*?\d]|\w\.\w", phrase) or not set(words) - _FILES_SAID \
+            or re.match(r"(?:all|every|each|this|that|which|any|an?|one|it)$", words[0]):
+        return False
+    if re.match(r"(?:files|documents|docs|notes|stuff|things)\s+(?:about|on|for|related\s+to|regarding)\s+\S", " ".join(words)):
+        return True
+    if _says_one(words):
+        return False
+    last = words[-1]
+    return last in ("stuff", "things") or len(last) > 3 and last.endswith("s") and not last.endswith(("ss", "us", "is")) and last not in _NOT_PLURAL
+
+
 def _points_or_sets(phrase: str) -> bool:
     return (re.match(r"(?:all|every|each)\b", phrase, re.I) is not None or names_a_kind(phrase) or _SHOWN.match(phrase) is not None
             or parse_selection(phrase) is not None)
@@ -642,6 +662,7 @@ class ScopedTask:
     one: bool = False  # "the photo in Trips": one file, so several matches are a question
     then_remove: bool = False  # "... and delete the folder": remove `folder` once the move has emptied it (D-135)
     but: str = ""  # "except the PDFs": the words for the files that stay as they are
+    described: bool = False  # "java related files" without "all": only the user can say which ones belong
 
 
 _SCOPED_VERBS = {"move": TaskType.MOVE, "copy": TaskType.COPY, "delete": TaskType.RECYCLE,
@@ -769,7 +790,8 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
     # with no list shown, "everything" can only be the workspace; deleting it all is never read out of one word
     whole = not places.shown and re.match(r"^(?:all|every)" if excepting else r"^(?:everything|(?:all\s+(?:of\s+)?)?my\s+(?:files|stuff|things|documents))$", words, re.I) is not None \
         and (excepting or task_type is not TaskType.RECYCLE)
-    if not (everything or scope or whole_kind or whole) or _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
+    described = not (everything or scope or whole_kind or whole) and describes_several(words) and _named(words, places) is None
+    if not (everything or scope or whole_kind or whole or described) or _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
         return None
     if scope is not None and not everything and isinstance(_named(items, places), tuple):
         return None  # "plan.txt in Archive": one file by its name, not a set
@@ -810,7 +832,7 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
                                   "e.g. D:\\Archive.")
         destination = resolved
     return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None,
-                      one=not everything and _says_one(words.lower().split()))
+                      one=not everything and _says_one(words.lower().split()), described=described)
 
 
 def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:

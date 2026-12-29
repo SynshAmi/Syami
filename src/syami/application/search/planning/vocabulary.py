@@ -43,6 +43,9 @@ EXTENSION_VALUES: dict[str, tuple[str, ...]] = {
     "text": TEXT, "md": MARKDOWN, "markdown": MARKDOWN, "xlsx": EXCEL, "xls": EXCEL, "excel": EXCEL,
     "spreadsheet": SPREADSHEET, "csv": (".csv",), "py": PYTHON, "python": PYTHON, "ipynb": NOTEBOOK,
     "html": HTML, "htm": HTML, "image": IMAGE, "images": IMAGE,
+    # languages whose files end otherwise than they are called
+    "kotlin": (".kt", ".kts"), "ruby": (".rb",), "rust": (".rs",), "perl": (".pl", ".pm"), "latex": (".tex",), "matlab": (".m",),
+    "javascript": (".js", ".mjs", ".cjs", ".jsx"), "typescript": (".ts", ".tsx"),
 }
 
 # Format words. Strong words name a format on their own (an extension or a product name); weak
@@ -223,7 +226,7 @@ MEDIA_WORDS: dict[str, tuple[str, ...]] = {
 # Words that are a subject as much as a file type: "java" alone asks for what is about Java, .java files among it; a
 # type is meant when the words say so (".java", "java files", "type:java").
 SUBJECT_TOO = frozenset({"java", "python", "sql", "go", "swift", "html", "css", "markdown", "kotlin", "scala", "perl", "ruby", "php",
-                         "rust", "dart", "lua", "json", "xml", "yaml", "bash", "r", "tex", "latex", "matlab"})
+                         "rust", "dart", "lua", "json", "xml", "yaml", "bash", "r", "tex", "latex", "matlab", "javascript", "typescript"})
 # The ones a search takes as a type too, in a file frame ("videos from 2024"; "music theory" is a topic).
 PLAYED_WORDS = frozenset(word for word, family in MEDIA_WORDS.items() if family in (AUDIO, VIDEO))
 

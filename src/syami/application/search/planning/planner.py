@@ -784,6 +784,9 @@ class _Planning:
             if entry is None and word in V.KNOWN_EXTENSIONS and word not in V.NON_TOPIC_WORDS and len(word) >= 2 \
                     and word not in ("key", "pages", "numbers", "doc"):
                 entry = ((f".{word}",), "explicit")  # a bare extension token: "mp4", "zip"; read as a weak word
+            if entry is None and word in V.SUBJECT_TOO and word in V.EXTENSION_VALUES and i + 1 < len(tokens) \
+                    and tokens[i + 1].lower in ("file", "files", "script", "scripts", "code", "source"):
+                entry = (V.EXTENSION_VALUES[word], "explicit")  # "ruby files" (.rb), never "rust" alone
             if entry is None or not self.free(token.start, token.end):
                 i += 1
                 continue

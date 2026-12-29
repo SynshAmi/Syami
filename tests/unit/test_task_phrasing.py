@@ -9,7 +9,7 @@ import pytest
 
 from syami.application.session.router import route
 from syami.application.tasks.clarify import TaskQuestion, accepts, answer, clarify, folder_with, unsettled
-from syami.application.tasks.syntax import ParsedTask, Places, ScopedTask, TaskParseError, parse_scoped, parse_task, two_steps
+from syami.application.tasks.syntax import ParsedTask, Places, ScopedTask, TaskParseError, describes_several, parse_scoped, parse_task, two_steps
 from syami.domain.request import RequestKind
 from syami.domain.tasks import TaskType
 
@@ -341,3 +341,13 @@ def test_a_very_long_line_is_read_at_once(places):
 def test_a_folder_for_these_is_a_move(places):
     made = folder_with("create a new folder for these called Lab", places)
     assert isinstance(made, str) and parse_task(made, places).destination == inside(places, "Lab")
+
+
+@pytest.mark.parametrize("words, several", [
+    ("java related files", True), ("the physics documents", True), ("files about tax", True), ("my kalman notes", True),
+    ("python stuff", True), ("notes on thermodynamics", True), ("the old budget spreadsheets", True),
+    ("the java guide", False), ("my resume", False), ("the budget spreadsheet", False), ("java notes 1", False), ("notes.txt", False),
+    ("these files", False), ("the first three", False), ("the physics syllabus", False), ("a photo", False), ("files", False),
+])
+def test_when_words_describe_several_files(words, several):
+    assert describes_several(words) is several

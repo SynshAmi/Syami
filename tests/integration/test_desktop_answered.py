@@ -12,8 +12,7 @@ def plan(desktop, text):  # noqa: F811
 
 
 def test_a_second_plan_for_the_same_files_ends_when_the_first_is_done(desktop, env):  # noqa: F811
-    text = f'copy all markdown files to "{env.root / "Kept"}"'
-    first, second = plan(desktop, text), plan(desktop, text)
+    first, second = plan(desktop, f'move all markdown files to "{env.root / "Kept"}"'), plan(desktop, "delete all markdown files")
     other = plan(desktop, f'copy raft.txt to "{env.root / "Elsewhere"}"')
     done = desktop.approve(first["id"], first["token"])
     assert done["open"]["id"] == first["id"] and done["open"]["kind"] == "report"
@@ -42,6 +41,34 @@ def test_the_list_the_files_were_ticked_in_asks_no_more(desktop, env):  # noqa: 
     assert "then" not in now and now["used"]["view"] == preview["id"] and now["used"]["text"].startswith("Move ")
 
 
+def waiting(desktop):  # noqa: F811
+    return [v.id for v in desktop._views.values() if v.kind == "preview" and v.pending is not None]
+
+
+def test_ticks_changed_update_the_one_plan_made_from_the_list(desktop, env):  # noqa: F811
+    asked = desktop.ask(f'move all kalman related files to "{env.root / "Kept"}"')["open"]
+    ids = [r["id"] for r in asked["rows"]]
+
+    def press(chosen):
+        return desktop.ask(asked["then"]["text"], selected=chosen, active=asked["id"], lists=[asked["id"]])
+    first, second = press(ids[:1]), press(ids[1:2])
+    assert first["open"]["id"] == second["open"]["id"] and first["open"]["token"] != second["open"]["token"]
+    assert "replaces the one" in second["text"] and "already waits" in press(ids[1:2])["text"]
+    assert waiting(desktop) == [first["open"]["id"]] and second["open"]["source"] == [asked["id"]]
+
+
+def test_the_same_change_asked_twice_is_one_plan(desktop, env):  # noqa: F811
+    folder = plan(desktop, "make a new folder called Moved")
+    move = plan(desktop, f'move all markdown files to "{env.root / "Moved"}"')  # makes the folder too
+    again = plan(desktop, "make a new folder called Moved")
+    assert folder["id"] == move["id"] == again["id"] and again["task"] == "move" and waiting(desktop) == [move["id"]]
+    done = desktop.approve(move["id"], again["token"])["open"]
+    assert desktop.undo(done["task"])["open"]["id"] == desktop.undo(done["task"])["open"]["id"] and len(waiting(desktop)) == 1
+    for name in ("One", "Two"):
+        plan(desktop, f'copy all text files to "{env.root / name}"')  # two copies are two choices
+    assert len(waiting(desktop)) == 3
+
+
 @pytest.mark.parametrize("earlier", [("text files",), ("text files", "delete these"), ("zzqx vvkj",)])
 def test_everything_is_the_workspace_whatever_was_asked_before(desktop, env, earlier):  # noqa: F811
     """Once the new folder was agreed to, "everything" was taken for an earlier list and Syami asked which files."""
@@ -68,3 +95,20 @@ def test_a_running_change_says_how_far_it_is(desktop, env):  # noqa: F811
     total = len(done["open"]["operations"])
     assert seen == [[n, total] for n in range(total)] and total > 1
     assert desktop.changing() is None and all(r.state is OpState.DONE for r in tasks.report(done["open"]["task"]).results)
+
+
+@pytest.mark.parametrize("text, ticks", [
+    ("move kotlin related files to Fresh", True), ("move all kotlin files to Fresh", True), ("copy files about kotlin to Archive", True),
+    ("delete kotlin related files", True), ("move my kotlin notes to Fresh", True), ("move all presentations to Fresh", False)])
+def test_files_are_looked_for_before_the_folder_is_asked_about(desktop, env, text, ticks):  # noqa: F811
+    """"java" on 2026-12-29: first "make a new folder?", then "no files match". Any subject and any type behave the same."""
+    for i in range(3):
+        env.write(f"Study/kotlin notes {i}.txt", f"kotlin lists generators decorators part {i} " * 20)
+    env.index()
+    said = desktop.ask(text)
+    assert not said.get("choices"), said["text"]
+    if ticks:
+        assert said["open"]["then"] and len(said["open"]["rows"]) >= 3 and not waiting(desktop)
+        assert ("There are no kotlin files here" in said["text"]) == ("all kotlin files" in text)
+    else:
+        assert "open" not in said and "nothing to move" in said["text"]

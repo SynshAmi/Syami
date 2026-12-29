@@ -371,6 +371,8 @@ def _marked(folders, left_out) -> str:
 def render_search(console: Console, outcome: SearchOutcome, paged: bool = True) -> None:
     _render_search(console, outcome, paged)
     if outcome.then:
+        if outcome.none_of:
+            console.print(Text(f"There are no {outcome.none_of} here.", "brand.soft"))
         console.print(Text(f"Those are files that look related to {outcome.subject}, best first; Syami doesn't decide alone which belong. Say which: "
                            f"{outcome.then.replace('these', '1-3', 1)}" + (f"   Only that file type: {outcome.exact}" if outcome.exact else ""), "brand.soft"))
 

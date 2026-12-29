@@ -115,6 +115,7 @@ class SearchOutcome:
     then: str = ""
     subject: str = ""
     exact: str = ""  # the same change for the file type of that name only (".java files")
+    none_of: str = ""  # there are no files of the type asked for ("java files"): these are about it
 
 
 @dataclass(frozen=True)
@@ -1089,6 +1090,8 @@ class SessionCoordinator:
             return Message("cant_do", {"text": request.text})
         if reason == "unclear_delete" and (rest := self._exact_files(request.text)) is not None:
             return self._task_from_text(f"delete all {rest}")  # "delete files older than a year": which ones is no guess
+        if reason == "unclear_delete" and (rest := self._about_a_subject(request.text)) is not None:
+            return self._task_from_text(f"delete all {rest}")  # "delete java related files": shown to tick, never taken as "all"
         if self._search_kept(request):
             return None
         return Message("unclear_delete") if reason == "unclear_delete" else self._off_topic_reply(request.text, None)
@@ -1103,6 +1106,13 @@ class SessionCoordinator:
         plan = self._searcher(self._scope(False)).details(words.group("rest"))
         exact = plan.mode is QueryMode.METADATA_ONLY and plan.constraints and plan.sort is None and not any(c.vague for c in plan.constraints)
         return words.group("rest") if exact else None
+
+    @staticmethod
+    def _about_a_subject(text: str) -> str | None:
+        """The files a deletion describes by a subject, said as one: "java related files", "files about java"."""
+        words = re.match(r"\W*(?:please\s+)?(?:delete|remove|erase|trash|get\s+rid\s+of)\s+(?:(?:the|my)\s+)?(?P<rest>(?:\S.*?[\s-]related\s+(?:files|documents|stuff|things)|"
+                         r"(?:files|documents|stuff|things)\s+(?:about|related\s+to|regarding)\s+\S.*?))[\s.!]*$", text, re.I)
+        return words.group("rest") if words is not None else None
 
     def _search_kept(self, request: Request) -> bool:
         """The D-123 guard's evidence for a search line the model read as chat or off-topic: never for a line that
@@ -2424,8 +2434,11 @@ class SessionCoordinator:
             return stays  # before anything is asked about the rest
         scoped = parse_scoped(text, self._places())  # "move all PDFs in Inbox to temp" (D-131)
         if isinstance(scoped, TaskParseError):
-            return self._unsettled(text, scoped, own_files=True) or Message("task_help", {"message": scoped.message})
-        if scoped is not None:
+            return self._files_first(text, scoped) or self._unsettled(text, scoped, own_files=True) or Message("task_help", {"message": scoped.message})
+        if scoped is not None and scoped.described:
+            missing = TaskParseError(f'I couldn\'t find files for "{scoped.words}". Say it by type, folder or name.', scoped.words, described=True)
+            return self._subject_task(scoped) or self._unsettled(text, missing) or Message("task_help", {"message": missing.message})  # one fits, or none
+        elif scoped is not None:
             return self._scoped_task(scoped, text)
         parsed = parse_task(text, self._places())
         if not isinstance(parsed, ParsedTask) and canonical:
@@ -2446,6 +2459,26 @@ class SessionCoordinator:
                 return asked
             return Message("task_help", {"message": parsed.message})
         return self._task_preview(parsed, text)
+
+    def _files_first(self, text: str, error) -> Outcome | None:
+        """Before Syami asks about a place that isn't there: whether there are files for it at all (2026-12-29). What
+        says there are none, or the files to tick, comes instead of the question; None: there are some, so ask."""
+        from syami.application.tasks.clarify import answer, unsettled
+        from syami.application.tasks.syntax import ScopedTask, parse_scoped
+
+        question = unsettled(text, error, self._places().roots)
+        if question is None or not question.slot.options or error.candidates:
+            return None
+        settled = answer(question, "1")
+        scoped = parse_scoped(settled, self._places()) if isinstance(settled, str) else None
+        if not isinstance(scoped, ScopedTask) or scoped.folder is not None and error.whose:
+            return None
+        outcome = self._subject_task(scoped) if scoped.described else self._scoped_task(scoped, settled)
+        if isinstance(outcome, Message) or isinstance(outcome, SearchOutcome) and outcome.then and not error.either:
+            return outcome
+        with self._lock:
+            self._confirm = None  # that preview was only a look: nothing waits for a yes
+        return None
 
     def _scoped_task(self, scoped, text: str) -> Outcome:
         """Every file matching the request's file details in the workspace (or the folder it names), from a complete
@@ -2477,7 +2510,7 @@ class SessionCoordinator:
             listed = self._list_all_roots(roots)
         if isinstance(listed, Message):
             if listed.code == "list_not_complete":
-                subject = self._subject_task(scoped, verb)
+                subject = self._subject_task(scoped)
                 if subject is not None:
                     return subject
                 return Message("task_help", {"message": (
@@ -2513,6 +2546,8 @@ class SessionCoordinator:
             return Message("task_help", {"message": f"The {in_programs} matching files are all inside program folders, and a program may stop "
                                                     f"working without them. To {verb} them anyway, say: {text.rstrip(' .!')} {INCLUDING}"})
         if not inside:
+            if not there and not kept and (subject := self._about_it_instead(scoped)) is not None:
+                return subject
             reason = (f"All {there} of them are already there" if there else
                       f"No files match \"{scoped.words}\" in your workspace")
             return Message("task_help", {"message": f"{reason}, so there is nothing to {verb}."})
@@ -2549,7 +2584,18 @@ class SessionCoordinator:
             f"I couldn't tell which files \"{but}\" means, so nothing is planned. Name what should stay by its type (PDFs), its folder or "
             "its file name.")})
 
-    def _subject_task(self, scoped, verb: str) -> SearchOutcome | None:
+    def _about_it_instead(self, scoped) -> SearchOutcome | None:
+        """"move all java files to X" with no .java file here: a search for the same words finds the notes and books
+        about Java, so these are offered to tick (2026-12-29)."""
+        from syami.application.search.planning.vocabulary import SUBJECT_TOO
+
+        words = [w for w in re.findall(r"[^\s,]+", scoped.criteria.lower()) if w not in ("files", "file", "documents", "the", "my", "and")]
+        if not words or not set(words) <= SUBJECT_TOO:
+            return None
+        found = self._subject_task(replace(scoped, criteria=" ".join(words)))
+        return None if found is None else replace(found, exact="", none_of=re.sub(r"^(?:all|every)\s+(?:of\s+)?(?:(?:the|my)\s+)?", "", scoped.words, flags=re.I))
+
+    def _subject_task(self, scoped) -> SearchOutcome | None:
         """"move all java related files to X": what belongs to a subject is a guess, so the search's matches are shown to
         choose from and the ones chosen are then previewed. Never acted on as "all" (D-131)."""
         subject = re.sub(r"[\s-]+(?:related|based|themed)(?:\s+(?:files?|documents?|stuff|things))?$|\s+(?:files?|documents?|stuff|things)$|"
@@ -2557,7 +2603,9 @@ class SessionCoordinator:
         if scoped.folder is not None or scoped.but:
             return None  # with a folder or an exception, the details of the search would say something else than the words
         found = self._run_search(subject, {}, False, None) if subject else None
-        if not isinstance(found, SearchOutcome) or not match_count(found.result_set.response):
+        if not isinstance(found, SearchOutcome) or match_count(found.result_set.response) < (2 if scoped.described else 1):
+            if isinstance(found, SearchOutcome):
+                self.release(found.result_set)  # nobody saw it: "these" never means it
             return None
         target = f' to "{scoped.destination}"' if scoped.destination else ""
         with self._lock:

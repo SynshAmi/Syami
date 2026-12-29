@@ -798,7 +798,7 @@ class DesktopSession:
             return self._send(text, self._bind([self._fix(tab, showing, False)], "selected"))  # "these" are the ones on screen, not the hidden ones
         if tab is not None and tab.pending is not None and tab.pending.spec.task_type in (TaskType.MOVE, TaskType.COPY) \
                 and self.coordinator.corrects_preview(text):
-            return self._send(text, None, tab, lists)
+            return self._send(text, None, tab, lists, over=tab)
         if tab is not None and tab.about and self.coordinator.about_one_file(text) and os.path.lexists(tab.about):
             return self._send(self.coordinator.about_path(text, tab.about), None, tab, lists)
         if request.kind is RequestKind.TASK and not named:
@@ -886,8 +886,9 @@ class DesktopSession:
         return reply
 
     def _send(self, text: str, bound: _Bound | None, tab: View | None = None, lists: Sequence[str] = (),
-              answering: bool = False, limit: tuple[ResultSet, list[int], str] | None = None) -> dict[str, Any]:
-        """`limit`: the files (their list, their ids, what it is called) a search or question stays inside."""
+              answering: bool = False, limit: tuple[ResultSet, list[int], str] | None = None, over: View | None = None) -> dict[str, Any]:
+        """`limit`: the files (their list, their ids, what it is called) a search or question stays inside. `over`: the
+        plan these words correct."""
         on_screen = tab is not None and tab.pending is not None
         if self.coordinator.pending_confirmation() == "task" and not on_screen:
             self._drop_confirmation()  # "copy them instead" is about the preview on screen, never one behind it
@@ -922,7 +923,7 @@ class DesktopSession:
                                  "remove them and ask again. Nothing has changed.", True), "keep": True}
             return self._ask_which(text, tab, self._lists(lists))
         used = bound if bound is None or self._about(outcome, bound) else None
-        reply = self._reply_to(outcome, used)
+        reply = self._reply_to(outcome, used, over)
         if bound is not None and used is None:  # the user's own words win, and the reply says so
             reply["text"] = f"You named other files, so this is not about the ones you {bound.how}. {reply['text']}"
         if used is not None and used.sets:
@@ -972,7 +973,7 @@ class DesktopSession:
                 return True
         return selection.handle_kind == "complete" and int(handle[1:]) > before
 
-    def _reply_to(self, outcome: Any, bound: _Bound | None = None) -> dict[str, Any]:
+    def _reply_to(self, outcome: Any, bound: _Bound | None = None, over: View | None = None) -> dict[str, Any]:
         if isinstance(outcome, SearchOutcome):
             view = self._list_view(outcome)
             if view.data["questions"]:
@@ -989,7 +990,7 @@ class DesktopSession:
                 reply["whole"] = safe_text(made.search_text)
             return {**reply, "open": self.show(view.id)}
         if isinstance(outcome, TaskPreviewOutcome):
-            return self._preview_reply(outcome, bound)
+            return self._preview_reply(outcome, bound, over=over)
         if isinstance(outcome, TaskReportOutcome):
             return self._report_reply(outcome)
         if isinstance(outcome, TaskQuestionOutcome):
@@ -1038,10 +1039,12 @@ class DesktopSession:
                   and programs.folder_of(r.document.path) is None]
         task, _, place = outcome.then.partition(" these")
         where = os.path.basename(place.removeprefix(" to ").strip('"').rstrip("\\/"))
-        label = "Delete" if task == "delete" else f"{task.capitalize()} to {safe_text(where)}"
+        fresh = bool(place) and not os.path.isdir(place.removeprefix(" to ").strip('"'))
+        label = "Delete" if task == "delete" else f"{task.capitalize()} to {'the new folder ' if fresh else ''}{safe_text(where)}"
         view.data["then"] = {"text": outcome.then, "label": label, "ticked": ticked}
         chosen = "The strongest matches are ticked" if ticked else "None is ticked, because no match is strong"
-        reply = _reply(f"I found {count:,} file{'' if count == 1 else 's'} that look{'s' if count == 1 else ''} related to {subject}. {chosen}. "
+        none = f"There are no {safe_text(outcome.none_of)} here, but " if outcome.none_of else ""
+        reply = _reply(f"{none}I found {count:,} file{'' if count == 1 else 's'} that look{'s' if count == 1 else ''} related to {subject}. {chosen}. "
                        "Tick what belongs, then I show you the plan. Nothing has changed.")
         if outcome.exact:
             reply["again"] = {"label": f"Only files of the type {subject}", "text": outcome.exact}
@@ -1099,25 +1102,62 @@ class DesktopSession:
 
     # --- changes: preview, approval, undo -------------------------------------------------------------------------------
 
-    def _preview_reply(self, outcome: TaskPreviewOutcome, bound: _Bound | None = None, view: View | None = None) -> dict[str, Any]:
-        data = present.preview(outcome)
+    def _instead_of(self, plan: Any, source: Sequence[str], able: bool) -> tuple[list[View], View | None]:
+        """One choice has one open plan. (The plans this one takes the place of: from the same ticked list, or the same kind
+        of change to the same files; the plan that has it already: "make a folder X" while a move into the new X waits.)"""
+        def touched(of: Any) -> set[str]:
+            copying = of.spec.task_type is TaskType.COPY  # to another place it is another copy
+            return {os.path.normcase(path) for op in of.preview.plan.operations if op.kind is not OperationKind.CREATE_FOLDER
+                    and (path := op.destination if copying else op.source)}
+
+        def created(of: Any) -> set[str]:
+            return {os.path.normcase(op.destination) for op in of.preview.plan.operations if op.kind is OperationKind.CREATE_FOLDER and op.destination}
+
+        mine, new, here = touched(plan), created(plan), self._active_id()
+        with self._lock:
+            lists = {i for i in source if (v := self._views.get(i)) is not None and (v.data.get("then") or v.data.get("same"))}
+            waiting = [v for v in self._views.values() if v.kind == "preview" and v.plan is not None and v.workspace_id == here
+                       and not v.data.get("ended") and not v.data.get("failed")]
+        if new and not mine and (holds := next((v for v in waiting if v.pending is not None and touched(v.plan) and new <= created(v.plan)), None)):
+            return [], holds
+        old = [v for v in waiting if lists & set(v.source) or v.plan.spec.task_type is plan.spec.task_type and touched(v.plan) & mine
+               or (theirs := created(v.plan)) and not touched(v.plan) and theirs <= new]
+        return [v for v in old if able or v.pending is None], None  # what can't be done never takes a good plan away
+
+    def _preview_reply(self, outcome: TaskPreviewOutcome, bound: _Bound | None = None, view: View | None = None,
+                       over: View | None = None) -> dict[str, Any]:
+        data, gone, same = present.preview(outcome), [], False
         if bound is not None and bound.sets:
             data["using"] = [{"label": safe_text(s.label), "count": len(s.files)} for s in bound.sets]
         source = tuple(s.view for s in bound.sets if s.view) if bound is not None else view.source if view is not None else ()
         count = len(data["operations"])
         if view is None:
-            view = self._add(View(self._new_id("v"), "preview", data["token"], "", self._active_id()))
+            old, holds = self._instead_of(outcome.pending, source, data["approvable"])
+            if holds is not None:
+                return {**_reply("That folder is already part of this plan, which waits for your yes. Nothing has changed yet."), "open": self.show(holds.id)}
+            if over is not None and data["approvable"] and over not in old:
+                old.insert(0, over)
+            view = old[0] if old else self._add(View(self._new_id("v"), "preview", data["token"], "", self._active_id()))
+            for other in old[1:]:
+                self.close_view(other.id)
+                gone.append(other.id)
+            same = bool(old) and view.pending is not None and view.data["operations"] == data["operations"]
+            replaced = bool(old) and view.pending is not None and not same
         else:
+            replaced = False
             data.setdefault("using", view.data.get("using", []))
         view.kind, view.key, view.title = "preview", data["token"], data["title"]
+        data["source"] = list(source)
         view.data, view.pending = data, outcome.pending if data["approvable"] else None
         view.plan, view.source = outcome.pending, source
         steps = f"{count:,} step{'' if count == 1 else 's'}"
-        text = f"Here's the plan: {steps}. Nothing has changed yet." if data["approvable"] else \
+        text = f"This plan already waits for your yes: {steps}. Nothing has changed yet." if same else \
+            f"Here's the new plan: {steps}. It replaces the one that was waiting. Nothing has changed yet." if replaced else \
+            f"Here's the plan: {steps}. Nothing has changed yet." if data["approvable"] else \
             "This can't be done as it stands. The preview says why. Nothing has changed."
         if data["stale"]:
             text = f"Not done: {data['stale']}. Check the new preview."
-        return {**_reply(text), "open": self.show(view.id)}
+        return {**_reply(text), "open": self.show(view.id), **({"gone": gone} if gone else {})}
 
     def _report_reply(self, outcome: TaskReportOutcome, view: View | None = None) -> dict[str, Any]:
         data = present.report(outcome.report)

@@ -389,6 +389,7 @@ function answer(reply) {
     S.tabs = S.tabs.filter(t => t.id !== reply.closed);
     if (S.on !== "den" && !S.tabs.some(t => t.id === S.on)) S.on = S.tabs.some(t => t.id === from) ? from : base();
   }
+  if (reply.gone) S.tabs = S.tabs.filter(t => !reply.gone.includes(t.id));  // plans this one takes the place of
   if (reply.open) {
     const from = S.on, there = strip().some(t => t.id === reply.open.id), made = put(reply.open);
     S.peek = null;
@@ -853,10 +854,26 @@ function line(t, r, at, ranked, paint, depth) {
     onclick: e => { choose(t, at, e.ctrlKey || t.then && !e.shiftKey ? "toggle" : e.shiftKey ? "range" : "one"); },
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
-    ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
+    ondragstart: e => { if (locked(t)) return e.preventDefault(); if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
     t.tree ? null : h("div", { class: "n", role: "gridcell" }, t.then ? h("i", { class: "tick" + (t.sel.has(r.id) ? " on" : ""), "aria-hidden": "true" }) : r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
+/* One choice has one open plan: while it waits for its yes, the ticks it was made from are not changed, except on purpose. */
+const planOf = t => t.then || t.same ? S.tabs.find(p => p.kind === "preview" && p.approvable && !p.failed && !p.ended && (p.source || []).includes(t.id)) : null;
+const locked = t => !t.editing && !!planOf(t);
+function planBar(t) {
+  const plan = planOf(t), n = plan.operations.filter(o => o.from).length, all = t.same || n === picked(t).length;
+  return h("div", { id: "picked", class: "pick" }, h("b", { role: "status" }, all ? "A plan with " + (n === 1 ? "this file" : "these " + files(n)) + " is waiting for your yes." : "A plan with " + num(n) + " of these files is waiting for your yes."),
+    h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => { t.editing = true; t.before = t.same ? t.keep && new Set(t.keep) : new Set(t.sel); draw(); } }, "Edit selection"),
+    h("button", { class: "bt full", type: "button", onclick: () => go(plan.id) }, "Open the plan"));
+}
+async function replan(t, job) {
+  const was = (planOf(t) || {}).token;
+  await job();
+  const now = S.tabs.find(x => x.id === t.id), plan = now && planOf(now);
+  if (plan && plan.token !== was) { now.editing = false; draw(); }
+}
 function choose(t, at, how) {
+  if (locked(t)) return toast("These files are in a plan. Press “Edit selection” to change them.");
   const rows = t.list, x = rows[at], ids = (x.dir ? x.all : [fileOf(x)]).map(r => r.id), id = ids[0];
   if (how === "toggle") { const on = ids.every(i => t.sel.has(i)); for (const i of ids) if (on) t.sel.delete(i); else t.sel.add(i); t.from = at; }
   else if (how === "range") { const a = t.from === undefined ? at : t.from; t.sel = new Set(filesIn(rows.slice(Math.min(a, at), Math.max(a, at) + 1)).map(r => r.id)); }
@@ -883,15 +900,18 @@ function keys(t, at, r, e) {
     const el = $("view").querySelector(`[data-at="${t.at || 0}"]`); if (el) el.focus();
   }
   else if (e.key === "Enter") { e.preventDefault(); if (r.dir) fold(t, r); else openFile(t, r); }
+  else if (locked(t)) return;
   else if (e.key === "Escape" && t.sel.size) { t.sel.clear(); draw(); }
   else if (e.key.toLowerCase() === "a" && e.ctrlKey) { e.preventDefault(); selectAll(t); }
 }
 function selectAll(t) { t.sel = new Set(shown(t).map(x => x.id)); t.paint(true); $("picked").replaceWith(pickBar(t)); drawRight(); }
 function pickBar(t) {
   const sel = picked(t);
+  if (locked(t)) return planBar(t);
   if (t.then) return h("div", { id: "picked", class: "pick" }, h("b", null, sel.length ? files(sel.length) + " ticked" : "Tick the files that belong"),
     h("button", { class: "bt", type: "button", onclick: () => { t.sel = sel.length === shown(t).length ? new Set() : new Set(shown(t).map(r => r.id)); draw(); } }, sel.length === shown(t).length ? "Untick all" : "Tick all"),
-    h("button", { class: "bt full", type: "button", disabled: !sel.length || S.busy > 0, onclick: () => send(t.then.text) }, t.then.label + "…"));
+    planOf(t) ? h("button", { class: "bt", type: "button", onclick: () => { t.editing = false; t.sel = t.before; draw(); } }, "Cancel") : null,
+    h("button", { class: "bt full", type: "button", disabled: !sel.length || S.busy > 0, onclick: () => replan(t, () => send(t.then.text)) }, planOf(t) ? "Update the plan…" : t.then.label + "…"));
   if (!sel.length) return h("div", { id: "picked" });
   return h("div", { id: "picked", class: "pick" }, h("b", null, num(sel.length) + " selected"),
     sel.length === 1 ? [h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0]) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, sel[0], true) }, "Show in Explorer")] : null,
@@ -982,13 +1002,14 @@ const keeps = (t, g) => { const chosen = g.files.filter(f => t.keep && t.keep.ha
 function sameView(t) {
   const going = t.same.flatMap(g => { const k = keeps(t, g); return g.files.filter(f => !k.has(f.id)).map(f => ({ ...f, bytes: g.bytes })); });
   const keep = (g, f, on) => { const k = keeps(t, g); if (on) k.add(f.id); else if (k.size > 1) k.delete(f.id); else return toast("One of them has to stay."); t.keep = new Set([...(t.keep || [])].filter(id => !g.files.some(x => x.id === id))); for (const id of k) t.keep.add(id); draw(); };
-  const act = h("div", { class: "row copies" }, h("button", { class: "go bad", type: "button", disabled: !going.length || S.busy > 0, onclick: () => turn(call("recycle_copies", { view_id: t.id, document_ids: going.map(f => f.id) })) },
-    "Move " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") + " to the Recycle Bin (" + size(going.reduce((sum, f) => sum + f.bytes, 0)) + ")"), h("span", { class: "soft" }, "You see the plan first."));
+  const fixed = locked(t), changing = !fixed && planOf(t);
+  const act = fixed ? planBar(t) : h("div", { class: "row copies" }, h("button", { class: "go bad", type: "button", disabled: !going.length || S.busy > 0, onclick: () => replan(t, () => turn(call("recycle_copies", { view_id: t.id, document_ids: going.map(f => f.id) }))) },
+    changing ? "Update the plan: " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") : "Move " + (going.length === 1 ? "1 extra copy" : num(going.length) + " extra copies") + " to the Recycle Bin (" + size(going.reduce((sum, f) => sum + f.bytes, 0)) + ")"), changing ? h("button", { class: "bt", type: "button", onclick: () => { t.editing = false; t.keep = t.before; draw(); } }, "Cancel") : null, h("span", { class: "soft" }, "You see the plan first."));
   return [h("h1", null, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, "Each set holds the same file, byte for byte, whatever the names. One of each is kept: the oldest, unless you choose another."),
     t.same.length ? act : h("p", { class: "hint" }, "None are left."),
     t.same.slice(0, t.sets || 50).map(g => { const k = keeps(t, g), all = t.open && t.open.has(g.files[0].id), cut = all || g.files.length <= 8 ? g.files : g.files.slice(0, 6);
       return h("section", { class: "same" }, h("h3", null, h("b", { title: g.files[0].name }, g.files[0].name), h("span", { class: "soft" }, g.files.length + " files, " + g.size + " each")),
-        cut.map(f => h("div", { class: "one" + (k.has(f.id) ? " kept" : "") }, h("label", null, h("input", { type: "checkbox", checked: k.has(f.id), onchange: e => { keep(g, f, e.target.checked); } }), "Keep"),
+        cut.map(f => h("div", { class: "one" + (k.has(f.id) ? " kept" : "") }, h("label", null, h("input", { type: "checkbox", disabled: fixed, checked: k.has(f.id), onchange: e => { keep(g, f, e.target.checked); } }), "Keep"),
           h("span", { class: "nm", title: f.path }, h("b", null, f.name), h("small", null, f.folder)), h("span", { class: "soft" }, day(f.modified)),
           h("button", { class: "lk", type: "button", onclick: () => openFile(t, { n: f.id }, true) }, "Show in Explorer"))),
         cut.length < g.files.length ? h("button", { class: "lk", type: "button", onclick: () => { t.open = (t.open || new Set()).add(g.files[0].id); draw(); } }, "Show " + num(g.files.length - cut.length) + " more") : null); }),

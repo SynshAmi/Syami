@@ -213,6 +213,35 @@ def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
     app.until("active().counted && active().examples.length && document.querySelector('.egs .lk')", 30)
 
 
+def test_a_list_whose_plan_waits_is_changed_only_on_purpose(app):  # noqa: F811
+    env = app.env
+    for i in range(3):
+        env.write(f"Study/java notes {i}.txt", f"java threads collections part {i} " * 20)
+    env.index()
+    app.js("""send('move java related files to Archive')""")
+    app.until("tab().then && !S.busy")
+    app.js("window.list = S.on")
+    app.js("[...document.querySelectorAll('#picked button')].at(-1).click()")
+    app.until("tab().kind === 'preview' && !S.busy")
+    app.js("window.plan = S.on; go(list)")
+    assert "is waiting for your yes" in app.js("$('picked').textContent")
+    ticked = app.js("tab().sel.size")
+    app.js("document.querySelector('.tr[data-at=\"0\"]').click()")
+    assert app.js("tab().sel.size") == ticked  # locked
+    app.js("[...document.querySelectorAll('#picked button')].find(b => b.textContent === 'Edit selection').click()")
+    app.js("document.querySelector('.tr[data-at=\"0\"]').click()")
+    assert app.js("tab().sel.size") == ticked - 1
+    app.js("[...document.querySelectorAll('#picked button')].find(b => b.textContent === 'Update the plan…').click()")
+    app.until("tab().kind === 'preview' && !S.busy")
+    assert app.js("S.on === plan && S.tabs.filter(t => t.kind === 'preview').length") == 1
+    assert app.js("tab().operations.filter(o => o.from).length") == ticked - 1
+    app.js("go(list)")
+    assert app.js("locked(tab())")
+    app.js("go(plan); [...document.querySelectorAll('.acts button')].at(-1).click()")
+    app.until("!S.tabs.some(t => t.kind === 'preview') && !S.busy")
+    assert app.js("S.on === list && !locked(tab())")  # after a no the list is open again
+
+
 def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
     """What the owner met on 2026-12-29: an undo plan with a folder without a name, and an old tab that still asked."""
     env = app.env
@@ -228,13 +257,11 @@ def test_a_plan_that_is_done_offers_nothing_more(app):  # noqa: F811
     app.js("document.querySelector('.ops.left .gh button').click()")
     assert app.js("[...document.querySelectorAll('.ops.left li .nm')].map(e => e.textContent)") == ["a.txt", "b.txt"]
     app.js("window.first = S.on")
-    app.js(f"send({json.dumps(text)})")  # the same again: a second plan
-    app.until("S.on !== first && tab().kind === 'preview' && !S.busy")
+    app.js(f"send({json.dumps(text)})")  # the same again: still one plan
+    app.until("S.log.at(-1).text.includes('already waits') && !S.busy")
+    assert app.js("S.on === first && S.tabs.filter(t => t.kind === 'preview').length === 1")
     app.js("document.querySelector('.acts .go').click()")
     app.until("tab().kind === 'report' && !S.busy")
-    app.js("go(first)")
-    assert not app.js("document.querySelector('.acts')") and "Nothing was done from here" in app.js("$('view').textContent")
-    app.js("go(S.tabs.find(t => t.kind === 'report').id)")
     app.js("[...document.querySelectorAll('#view button')].find(b => b.textContent === 'Undo…').click()")
     app.until("tab().kind === 'preview' && tab().task === 'undo' && !S.busy")
     groups = app.js("[...document.querySelectorAll('.gh button')].map(e => e.textContent)")
