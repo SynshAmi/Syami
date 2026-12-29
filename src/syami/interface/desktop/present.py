@@ -281,10 +281,10 @@ def _operation(kind: OperationKind, source: str | None, destination: str | None)
     return {"verb": verb, "from": safe_text(source or ""), "to": safe_text(destination or "")}
 
 
-def _short(text: str, operations: Iterable[Any]) -> str:
+def _short(text: str, operations: Iterable[Any], to: str | None = None) -> str:
     """The plan's description with each folder by its name; the operations below it show every path in full."""
     paths = {path for op in operations for path in (op.source, op.destination) if path}
-    folders: set[str] = paths | {os.path.dirname(path) for path in paths}
+    folders: set[str] = paths | ({to} if to else set()) | {os.path.dirname(path) for path in paths}
     for folder in sorted(folders, key=len, reverse=True):
         text = text.replace(folder, os.path.basename(folder.rstrip("\\/")) or folder)
     return text
@@ -300,7 +300,7 @@ def preview(outcome: Any) -> dict[str, Any]:
     plan = made.plan
     kind = plan.selection.handle_kind if plan.selection is not None else None
     return {
-        "token": made.token, "title": safe_text(_short(plan.description, plan.operations)), "task": plan.task_type.value,
+        "token": made.token, "title": safe_text(_short(plan.description, plan.operations, outcome.pending.spec.destination)), "task": plan.task_type.value,
         "approvable": made.approvable, "stale": safe_text(outcome.stale_reason or ""),
         "read_as": safe_text(_HANDLE.sub(lambda m: " (" if m[1] else "", outcome.read_as or "")), "default_note": safe_text(outcome.default_note or ""),
         "programs": programs_left_out(outcome.in_programs), "with_programs": safe_text(outcome.with_programs),

@@ -193,8 +193,11 @@ def _says_one(words: list[str]) -> bool:
 
 def names_a_kind(phrase: str) -> bool:
     """`phrase` says which files by kind alone ("java files", "the spreadsheets"): the whole set, never a topic."""
-    from syami.application.search.planning.vocabulary import type_family
+    from syami.application.search.planning.vocabulary import several_kinds, type_family
 
+    phrase = re.sub(r"^(?:the|my|our)\s+", "", phrase.strip(), flags=re.I)
+    if several_kinds(phrase):  # "pictures and music", "the .py and .java files"
+        return True
     words = re.findall(r"[^\s,]+", phrase.lower())
     if _says_one(words):
         return False  # which one is asked
@@ -207,14 +210,18 @@ _NOT_PLURAL = frozenset("physics mathematics maths economics statistics ethics p
                         "syllabus census status access process address progress always perhaps".split())
 
 
+_ORDERED = re.compile(r"^(?:the\s+|my\s+)?(?:(?:top\s+)?(?:\d{1,4}|two|three|four|five|six|seven|eight|nine|ten)\s+)(?:largest|biggest|heaviest|smallest|lightest|"
+                      r"oldest|longest|shortest)\s+\S.*$", re.I)  # "the 3 largest files": exactly those, by the files' own details
+
+
 def describes_several(phrase: str) -> bool:
     """"java related files", "files about java", "my java notes": several files, said by what they are about. Which ones is
     for the user to tick, never one to pick. Not files by name, by number or shown before."""
     words = re.findall(r"[^\s,]+", re.sub(r"^(?:the|my|our)\s+", "", phrase.strip().lower()))
     if not words or points_at_shown(phrase) or re.search(r"[\"'\\\\/*?\d]|\w\.\w", phrase) or not set(words) - _FILES_SAID \
-            or re.match(r"(?:all|every|each|this|that|which|any|an?|one|it)$", words[0]):
-        return False
-    if re.match(r"(?:files|documents|docs|notes|stuff|things)\s+(?:about|on|for|related\s+to|regarding)\s+\S", " ".join(words)):
+            or re.match(r"(?:all|every|each|this|that|which|any|an?|one|it)$", words[0]) or re.search(r"(?<!related) (?:to|into) ", " ".join(words)):
+        return False  # "the same file to scraps" holds where to: it is a whole request, not a set of files
+    if re.match(r"(?:files|documents|docs|notes|stuff|things|everything|anything)\s+(?:about|on|for|related\s+to|regarding)\s+\S", " ".join(words)):
         return True
     if _says_one(words):
         return False
@@ -784,14 +791,15 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
             and re.search(r"\b(?:modified|created|edited|changed|updated|saved|made|added)$", items[:scope.start()], re.I):
         scope = None  # "all PDFs modified in 2024": a date, not a folder called 2024 (D-136)
     words = items[:scope.start()] if scope else items
-    everything = re.match(r"^(?:all|every)\b(?:\s+(?:of\s+)?(?:the|my|our))?\s*", words, re.I)
-    whole_kind = (task_type is not TaskType.RECYCLE and names_a_kind(words)  # "java files": every one of them, unless
+    everything = re.match(r"^(?:all|every|each)\b(?:\s+(?:of\s+)?(?:the|my|our))?\s*", words, re.I)
+    whole_kind = (names_a_kind(words)  # "java files": every one of them, unless
                   and not isinstance(_named(words, places), tuple))  # something is really called that
     # with no list shown, "everything" can only be the workspace; deleting it all is never read out of one word
     whole = not places.shown and re.match(r"^(?:all|every)" if excepting else r"^(?:everything|(?:all\s+(?:of\s+)?)?my\s+(?:files|stuff|things|documents))$", words, re.I) is not None \
         and (excepting or task_type is not TaskType.RECYCLE)
     described = not (everything or scope or whole_kind or whole) and describes_several(words) and _named(words, places) is None
-    if not (everything or scope or whole_kind or whole or described) or _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
+    ordered = _ORDERED.match(words) is not None and not places.shown
+    if not (everything or scope or whole_kind or whole or described or ordered) or not ordered and _RESULT_WORDS.search(re.sub(r"\b(?:19|20)\d\d\b", "", words)):  # a year is no pick
         return None
     if scope is not None and not everything and isinstance(_named(items, places), tuple):
         return None  # "plan.txt in Archive": one file by its name, not a set
@@ -832,7 +840,7 @@ def _parse_scoped(text: str, places: Places | None, excepting: bool = False) -> 
                                   "e.g. D:\\Archive.")
         destination = resolved
     return ScopedTask(task_type, criteria, items.strip(), destination, folder, scope is not None,
-                      one=not everything and _says_one(words.lower().split()), described=described)
+                      one=not (everything or whole_kind or ordered) and _says_one(words.lower().split()), described=described)
 
 
 def _parse_create(rest: str, plural: bool, places: Places | None = None) -> ParsedTask | TaskParseError:

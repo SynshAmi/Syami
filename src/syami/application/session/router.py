@@ -501,7 +501,7 @@ def not_a_search(text: str) -> str | None:
         ):
             return "unsupported"
         return "off_topic"
-    if _OPEN_QUESTION.match(body) and not _FILE_WORDS.search(body):
+    if _OPEN_QUESTION.match(body) and not _FILE_WORDS.search(body) and not ((count := _HOW_MANY.match(body)) and _names_files("my " + count["what"])):
         return "off_topic"
     return None
 
@@ -547,6 +547,18 @@ _IMPERATIVE_NOUN = re.compile(
     r"photos?|slides?|sheets?|spreadsheets?)\b", re.I)
 
 
+def _names_files(words: str) -> bool:
+    """What an operation is asked for, when it can only be files: a kind of them ("screenshots", "the videos"), or several of
+    the user's own said by what they are ("my invoices", "the old drafts"). "Remove the noise" is not."""
+    from syami.application.search.planning.vocabulary import SUBJECT_TOO, several_kinds
+    from syami.application.tasks.syntax import describes_several, names_a_kind
+
+    bare = re.sub(r"^(?:the|my|our)\s+", "", words.strip().rstrip(".!"), flags=re.I)
+    if names_a_kind(bare):
+        return bare.lower() not in SUBJECT_TOO and (bare != words.strip() or bare.lower().endswith("s") or several_kinds(bare) is not None)
+    return bare != words.strip() and len(bare.split()) <= 3 and describes_several(bare)
+
+
 def task_word(text: str) -> str | None:
     """The file operation a request starts with ("move these to Archive" -> "move"), or None."""
     if _DUPLICATES.search(text):
@@ -572,7 +584,7 @@ def task_word(text: str) -> str | None:
         if ACTION_WORDS[word] in ("move", "copy") and re.fullmatch(r"(?:the\s+(?:file\s+)?)?(?:\"[^\"]+\"|[^\s\"]+)(?<=[\w\"])", tail) \
                 and re.search(r"[^\s.]\.[a-z]\w{0,4}\"?$", tail, re.I):
             return ACTION_WORDS[word]  # "move plan.txt": where to is asked
-        if not (_IMPERATIVE_NOUN.match(tail)
+        if not ((_IMPERATIVE_NOUN.match(tail) or _names_files(tail))
                 and not re.search(r"\b(?:kahan|where|what|which|when|who|how|wali|checklist|filter)\b|\?\s*$",
                                   tail, re.I)):
             return None  # "move out checklist for the flat": no files and no destination, so not a file operation
@@ -590,13 +602,13 @@ def task_word(text: str) -> str | None:
 
         return "sort" if is_sort_form(body) else None  # "group R2 by type" sorts; "group project report" is a search
     if word in ("put", "place"):  # "put them in PDF_TEST": only with shown files, never "put together a budget"
-        if re.match(r"\w+\s+(?:them|these|those|it|this|that|all|everything|r?\d)", body, re.I):
+        if re.match(r"\w+\s+(?:them|these|those|it|this|that|all|every|each|everything)\b|\w+\s+r?\d", body, re.I):
             return "move"
         # "put the pdfs from Inbox into Archive": named files and a destination (D-136); "put the kettle on" is not
         place = re.match(r"\w+\s+(?P<the>the\s+)?(?P<items>.+?)\s+(?:in|into|inside|to)\s+\S", body, re.I)
         from syami.application.tasks.syntax import names_a_kind
 
-        return "move" if place and (names_a_kind(place.group("items")) or place.group("the")
+        return "move" if place and (names_a_kind(place.group("items")) or _names_files((place.group("the") or "") + place.group("items")) or place.group("the")
                                     and _FILE_WORDS.search(place.group("items"))) else None
     if word == "make" and not re.search(r"\bfolders?\b", body, re.I):
         return None  # "make" is an action here only for folders

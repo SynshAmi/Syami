@@ -662,7 +662,7 @@ def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
     count, kinds = len(changed), {op.is_dir for op in changed}
     thing = "item" if len(kinds) != 1 else "folder" if True in kinds else "file"
     if not count and spec.selection is not None:
-        count = len(spec.selection.items)  # nothing could be planned: describe what was asked
+        count, thing = len(spec.selection.items), "file" if all(os.path.isfile(item.path) for item in spec.selection.items) else "item"  # nothing could be planned: describe what was asked
     noun = f"{count} {thing}{'s' if count != 1 else ''}"
     if spec.task_type is TaskType.CREATE_FOLDER:
         made = [op.destination for op in operations if op.kind is OperationKind.CREATE_FOLDER]

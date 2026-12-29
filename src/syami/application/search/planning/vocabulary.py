@@ -3,6 +3,8 @@
 Everything here is a fixed vocabulary. Topic words are never listed: a word missing from these
 lists stays in the topic text (PRINCIPLES 6).
 """
+import re
+
 from syami.domain.document import FORMAT_FAMILIES, EXTENSIONS_ADDED_IN_S7B
 
 # --- file types (§10, D-012, D-029) -----------------------------------------------------------------
@@ -229,6 +231,36 @@ SUBJECT_TOO = frozenset({"java", "python", "sql", "go", "swift", "html", "css", 
                          "rust", "dart", "lua", "json", "xml", "yaml", "bash", "r", "tex", "latex", "matlab", "javascript", "typescript"})
 # The ones a search takes as a type too, in a file frame ("videos from 2024"; "music theory" is a topic).
 PLAYED_WORDS = frozenset(word for word, family in MEDIA_WORDS.items() if family in (AUDIO, VIDEO))
+
+
+_KINDS_JOINED = re.compile(r"(?<![\w.])(?P<kinds>\.?[\w+#]+(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|&)\s+)\.?[\w+#]+)+)(?P<files>\s+(?:files?|documents?|docs?))?(?!\w)", re.I)
+
+
+def several_kinds(phrase: str) -> tuple[str, ...] | None:
+    """The extensions of "python and java files", ".txt, .md and .pdf", "pictures and music": two or more kinds joined. None for
+    anything else. A language alone is a subject ("python and java"), and a kind only with a dot or "files"."""
+    whole = _KINDS_JOINED.fullmatch(re.sub(r"\s+files?(?=\s*,|\s+(?:and|or|&)\s)", "", re.sub(r"((?:,|\b(?:and|or|&))\s+)(?:the|my|our|all)\s+", r"\1", phrase.strip(), flags=re.I), flags=re.I))
+    if whole is None:
+        return None
+    words = [w for w in re.split(r"\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|&)\s+", whole["kinds"].lower()) if w]
+    families = [type_family(w) for w in words]
+    if None in families or not whole["files"] and any(w in SUBJECT_TOO for w in words):
+        return None
+    return tuple(sorted(set().union(*(f for f in families if f is not None))))
+
+
+def spelled_out(text: str) -> str:
+    """The same request with what no single type word says put as details: several kinds joined are one set of them, and
+    screenshots are the pictures called so, never every picture. Quoted names stay as they are."""
+    def details(part: str) -> str:
+        def kinds(match: re.Match[str]) -> str:
+            found = several_kinds(match[0])
+            return f"type:{','.join(e.lstrip('.') for e in found)}" if found else match[0]
+        plain = re.sub(r"\s+files?(?=\s*,\s*\S|\s+(?:and|or|&)\s)|(?<=and )(?:the|my|our|all) ", "", part, flags=re.I)
+        part = put if (put := _KINDS_JOINED.sub(kinds, plain)) != plain else part  # nothing was read: the words stay as they are
+        return re.sub(r"(?<![\w:.])screen\s?shots?(?:\s+(?:files?|images?|pictures?))?(?!\w)",
+                      f"type:{','.join(e.lstrip('.') for e in IMAGE_FILTER)} name:screenshot", part, flags=re.I)
+    return "".join(piece if n % 2 else details(piece) for n, piece in enumerate(re.split(r'(\S*"[^"]*")', text)))
 
 
 def type_family(word: str) -> frozenset[str] | None:

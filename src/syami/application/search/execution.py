@@ -332,8 +332,9 @@ class SearchCoordinator:
                 and self._listable(plan) and not any(c.vague for c in plan.constraints))
 
     def _listable(self, plan: QueryPlan) -> bool:
-        """Details that say which files, or an order over files already given ("largest first" of these)."""
-        return bool(plan.constraints) or plan.sort is not None and self._within is not None
+        """Details that say which files, an order over files already given ("largest first" of these), or a number of
+        files in an order ("the 3 largest files")."""
+        return bool(plan.constraints) or plan.sort is not None and (self._within is not None or (_wanted(plan) or 0) > 1)
 
     def details(self, raw_query: str) -> QueryPlan:
         """The planner's reading of a line (D-136): a refinement checks it names file details only."""

@@ -1190,6 +1190,9 @@ class DesktopSession:
         def created(of: Any) -> set[str]:
             return {os.path.normcase(op.destination) for op in of.preview.plan.operations if op.kind is OperationKind.CREATE_FOLDER and op.destination}
 
+        def asked(of: Any) -> set[str]:
+            return {os.path.normcase(item.path) for item in of.spec.selection.items} if of.spec.selection is not None else set()
+
         mine, new, here = touched(plan), created(plan), self._active_id()
         with self._lock:
             lists = {i for i in source if (v := self._views.get(i)) is not None and (v.data.get("then") or v.data.get("same"))}
@@ -1198,7 +1201,9 @@ class DesktopSession:
         if new and not mine and (holds := next((v for v in waiting if v.pending is not None and touched(v.plan) and new <= created(v.plan)), None)):
             return [], holds
         old = [v for v in waiting if lists & set(v.source) or v.plan.spec.task_type is plan.spec.task_type and touched(v.plan) & mine
-               or (theirs := created(v.plan)) and not touched(v.plan) and theirs <= new]
+               or (theirs := created(v.plan)) and not touched(v.plan) and theirs <= new
+               # one that can't be done waits for nothing: the same kind of change to the same files takes its tab
+               or v.pending is None and v.plan.spec.task_type is plan.spec.task_type and asked(v.plan) & asked(plan)]
         return [v for v in old if able or v.pending is None], None  # what can't be done never takes a good plan away
 
     def _preview_reply(self, outcome: TaskPreviewOutcome, bound: _Bound | None = None, view: View | None = None,

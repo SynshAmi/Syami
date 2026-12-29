@@ -29,6 +29,7 @@ from typing import Any
 from syami.application.exclusion import policy as exclusions
 from syami.application import workspaces as ws
 from syami.application.programs import INCLUDING
+from syami.application.search.planning.vocabulary import spelled_out
 from syami.application.folders import Folder, FolderError, FolderRemoval, list_folders
 from syami.application.session.events import Activity, ActivityBus
 from syami.application.session.lane import BackgroundLane, LaneSnapshot
@@ -1195,7 +1196,7 @@ class SessionCoordinator:
                     return self._list_all_roots(roots, refined_from=refined_from)
             if not request.everywhere:
                 text = self._folder_filter(text)  # "Word documents in Archive": a folder of the workspace (D-136)
-            if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(text):
+            if not request.everywhere and self._searcher(self._scope(False)).asks_for_complete_set(spelled_out(text)):
                 # "all images in Downloads", "txt files in Notes": a complete set, so "move them" acts on all (D-100, D-136)
                 listed = self._list(text, refined_from=refined_from)
                 if isinstance(listed, SearchOutcome) and (about := self._subject_instead(text, listed, refined_from)) is not None:
@@ -1414,7 +1415,7 @@ class SessionCoordinator:
         problem = self._rescan_scope(scope) if self._only is None or for_change else None
         if problem is not None and for_change:
             return self._not_rescanned(problem)
-        outcome = self._searcher(scope).complete(text, answers)
+        outcome = self._searcher(scope).complete(spelled_out(text), answers)
         if isinstance(outcome, str):
             return Message("list_not_complete", {"text": text, "reason": outcome})
         outcome = self._clamp_above_folder(text, outcome)
@@ -1465,6 +1466,7 @@ class SessionCoordinator:
     def count_listed(self, text: str) -> int:
         """How many files `text` lists now, by the index alone; 0 when it is not a list by file details."""
         searcher, text = self._searcher(self._scope(False)), self._folder_filter(text)
+        text = spelled_out(text)
         found = searcher.complete(text, None) if searcher.asks_for_complete_set(text) else None
         return len(found.results) if isinstance(found, SearchResponse) and found.clarification is None else 0
 
@@ -2515,9 +2517,8 @@ class SessionCoordinator:
                 if subject is not None:
                     return subject
                 return Message("task_help", {"message": (
-                    f"To {verb} \"{scoped.words}\", Syami needs a complete list, and that isn't one: "
-                    f"{listed.data.get('reason', 'it is not a file detail')}. Name file details (type, folder, size, "
-                    "date, empty), or search first and pick results by number.")})
+                    f"I can't tell exactly which files \"{scoped.words}\" are, so nothing was planned to {verb}. Name a type, a folder, "
+                    "a size or a date, or search for them first and pick the ones you mean.")})
             return listed
         result_set = listed.result_set  # type: ignore[attr-defined]
         if result_set.response.clarification is not None:
@@ -2600,7 +2601,7 @@ class SessionCoordinator:
         """"move all java related files to X": what belongs to a subject is a guess, so the search's matches are shown to
         choose from and the ones chosen are then previewed. Never acted on as "all" (D-131)."""
         subject = re.sub(r"[\s-]+(?:related|based|themed)(?:\s+(?:files?|documents?|stuff|things))?$|\s+(?:files?|documents?|stuff|things)$|"
-                         r"^(?:files?|documents?|stuff|things)\s+(?:about|on|related\s+to|regarding)\s+", "", scoped.criteria.strip(), flags=re.I)
+                         r"^(?:files?|documents?|stuff|things|everything|anything)\s+(?:about|on|related\s+to|regarding)\s+", "", scoped.criteria.strip(), flags=re.I)
         if scoped.folder is not None or scoped.but:
             return None  # with a folder or an exception, the details of the search would say something else than the words
         found = self._run_search(subject, {}, False, None) if subject else None

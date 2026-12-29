@@ -112,3 +112,14 @@ def test_files_are_looked_for_before_the_folder_is_asked_about(desktop, env, tex
         assert ("There are no kotlin files here" in said["text"]) == ("all kotlin files" in text)
     else:
         assert "open" not in said and "nothing to move" in said["text"]
+
+
+def test_a_plan_that_cant_be_done_takes_no_second_tab(desktop, env):  # noqa: F811
+    folder = next(env.root.rglob("raft.txt")).parent
+    text = f'move raft.txt to "{folder}"'  # it is there already
+    first = desktop.ask(text)["open"]
+    again = desktop.ask(text)["open"]
+    assert not first["approvable"] and again["id"] == first["id"]
+    assert str(folder) not in first["title"] and "1 file" in first["title"]
+    good = desktop.ask(f'move raft.txt to "{env.root / "Kept"}"')["open"]
+    assert good["approvable"] and good["id"] == first["id"]  # what works takes its place
