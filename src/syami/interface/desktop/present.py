@@ -320,6 +320,44 @@ def preview(outcome: Any) -> dict[str, Any]:
         "undo_note": safe_text(made.undo_note)}
 
 
+def plan_place(folder: str, roots: Iterable[str]) -> str:
+    """A folder as a plan names it: "Study / Physics" inside the workspace, its full path elsewhere."""
+    listed = [root.rstrip("\\/") for root in roots]
+    for root in sorted(listed, key=len, reverse=True):
+        if os.path.normcase(folder.rstrip("\\/")) == os.path.normcase(root):
+            return safe_text(os.path.basename(root) or root)
+        if os.path.normcase(folder).startswith(os.path.normcase(root) + os.sep):
+            inside = folder[len(root) + 1:].rstrip("\\/").replace(os.sep, " / ")
+            return safe_text(f"{os.path.basename(root)} / {inside}" if len(listed) > 1 else inside)
+    return safe_text(folder)
+
+
+def plan_ends(made: Any, roots: Iterable[str], most: int) -> list[dict[str, Any]]:
+    """Each file of a plan (/plan) with where it is now and what becomes of it, in the order of the plan's files."""
+    roots, moves, copies, items = tuple(roots), {}, {}, made.selection.items if made.selection is not None else ()
+    for op in made.operations:
+        if op.source and not op.is_dir:
+            (copies if op.kind is OperationKind.COPY else moves)[op.source] = op
+
+    def to(op: Any) -> str:
+        folder, name = os.path.split(op.destination)
+        was, called = os.path.split(op.source)
+        parts = [plan_place(folder, roots)] if os.path.normcase(folder) != os.path.normcase(was) or op.kind is OperationKind.COPY else []
+        return " / ".join([*parts, *([safe_text(name)] if name != called else [])])
+    out = []
+    for item in items:
+        path = os.path.abspath(item.path)
+        own, copy_ = moves.get(path), copies.get(path)
+        if own is None and copy_ is None:
+            continue
+        end = "→ Recycle Bin" if own is not None and own.kind is OperationKind.RECYCLE else \
+            f"→ {to(own)}, and a copy in {to(copy_)}" if own is not None and copy_ is not None else f"copy → {to(copy_)}" if own is None else f"→ {to(own)}"
+        out.append({"id": item.document_id, "name": safe_text(os.path.basename(path)), "folder": plan_place(os.path.dirname(path), roots), "end": end})
+        if len(out) >= most:
+            break
+    return out
+
+
 def _goes_to(spec: Any) -> dict[str, Any] | None:
     """The folder files are moved or copied to. A new one can still be given another name on the plan."""
     if spec.task_type not in (TaskType.MOVE, TaskType.COPY) or not spec.destination:

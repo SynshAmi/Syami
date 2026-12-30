@@ -38,6 +38,9 @@ def sort_folder(key: str, filename: str, size: int, modified_at: float) -> str:
     if key in ("year", "month"):
         stamp = datetime.fromtimestamp(modified_at)
         return f"{stamp.year}" if key == "year" else f"{stamp.year}-{stamp.month:02d}"
+    if key == "name":  # only a plan's (/plan): "sort by name" as a sentence has always meant the order of a list
+        first = filename[:1]
+        return first.upper() if first.isalpha() else "0-9" if first.isdigit() else "Other"
     if key == "size":
         if size < MB:
             return "Small (under 1 MB)"

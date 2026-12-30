@@ -434,8 +434,8 @@ def test_the_slash_list_in_the_chat(app):
     chosen = "(document.querySelector('#slash [aria-selected=true] b') || {textContent: ''}).textContent"
     app.js("document.hasFocus = () => true; 0")
     app.js(write % "'/'")
-    app.until(f"{names}.startsWith('/move,/copy')")
-    assert app.js(f"{names}.split(',').length") == 12 and app.js(chosen) == "/move"
+    app.until(f"{names}.startsWith('/plan,/move,/copy')")
+    assert app.js(f"{names}.split(',').length") == 13 and app.js(chosen) == "/plan"
     app.js(write % "'/d'")
     app.until(f"{names} === '/delete,/duplicates'")
     app.js(press % "'ArrowDown'")

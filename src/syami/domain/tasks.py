@@ -115,6 +115,30 @@ class Selection:
 
 
 @dataclass(frozen=True)
+class Step:
+    """One action of a plan made in /plan. Every step is about all the files of the plan, in the order given; after a copy
+    the later steps are about the copies."""
+    action: str  # "move" | "copy" | "rename" | "sort"
+    text: str = ""  # move, copy: the folder's full path; rename: the new name, without an ending
+    by: str = ""  # sort: "type" | "name" | "year" | "size"
+
+
+STEP_KEYS = ("type", "name", "year", "size")
+
+
+def steps_fit(actions: tuple[str, ...]) -> bool:
+    """Which actions make sense together: each once, and no move after a copy (which has its folder already) or after sorting
+    (which it would undo). The page offers only these."""
+    return bool(actions) and len(set(actions)) == len(actions) and set(actions) <= {"move", "copy", "rename", "sort"} and \
+        not ("move" in actions and set(actions[:actions.index("move")]) & {"copy", "sort"})
+
+
+def steps_type(actions: tuple[str, ...]) -> TaskType:
+    """What such a plan is in the history: a kind every version of Syami knows."""
+    return next(kind for name, kind in (("sort", TaskType.SORT), ("move", TaskType.MOVE), ("copy", TaskType.COPY), ("rename", TaskType.BATCH_RENAME)) if name in actions)
+
+
+@dataclass(frozen=True)
 class TaskSpec:
     """The structured task, from structured syntax or a natural-language request (both go through the
     same parser and the same services)."""
@@ -128,6 +152,7 @@ class TaskSpec:
     rename_rule: "RenameRule | None" = None  # BATCH_RENAME
     then_remove: str | None = None  # MOVE: a folder removed after the move, only if it is then empty (D-135)
     without: tuple[str, ...] = ()  # paths left out of the plan by hand: never touched by it
+    steps: tuple[Step, ...] = ()  # a plan of one or several actions on the selection (/plan); `task_type` is then `steps_type`
 
 
 # --- fingerprints ---------------------------------------------------------------------------------
@@ -324,6 +349,7 @@ class HistoryEntry:
 
 _RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?$", re.I)
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+USUAL_PATH_LENGTH = 259  # without that prefix
 MAX_PATH_LENGTH = 32_000  # with the \\?\ prefix Windows allows ~32,767; Syami stays below
 
 

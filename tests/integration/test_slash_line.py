@@ -75,3 +75,8 @@ def test_enter_sends_what_is_written_and_a_picked_command_that_needs_more_stays(
 def test_a_plain_line_has_no_list(line):
     line.type("notes about / kalman", lambda one: one.text == "notes about / kalman")
     assert len([row for row in line.screen() if row]) == 1
+
+
+def test_tab_completes_the_first_word_without_a_slash(line):
+    line.type("mo", lambda l: any("move   Tab" in row for row in l.screen()))
+    line.type("\t", lambda l: l.text == "move ")

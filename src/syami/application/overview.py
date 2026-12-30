@@ -73,6 +73,17 @@ def type_groups(db_path, workspace: Workspace) -> tuple[TypeGroup, ...]:
                  sorted(counts.items(), key=lambda item: (item[0] == OTHER[0], -item[1], item[0])))
 
 
+def extensions(db_path, workspace: Workspace) -> tuple[str, ...]:
+    """Every file ending in this workspace, "" for files without one."""
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        return tuple(sorted({(row["extension"] or "").lower() for row in connection.execute(
+            f"SELECT DISTINCT extension FROM documents WHERE deleted_at IS NULL AND ({predicate.sql})", predicate.params)}))
+    finally:
+        connection.close()
+
+
 def files_in_group(db_path, workspace: Workspace, key: str) -> tuple[int, ...]:
     """The ids of every live file of the group in this workspace, by name."""
     connection = get_connection(db_path)

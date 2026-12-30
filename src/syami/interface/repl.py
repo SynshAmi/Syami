@@ -40,6 +40,7 @@ from syami.domain.request import Request, RequestKind
 from syami.interface import slash
 from syami.interface.background import continue_in_background
 from syami.interface.mascot import Companion
+from syami.interface.plan_form import plan_form
 from syami.interface.onboarding import Prompts, create_flow, exclusion_scope, folder_flow, workspace_menu
 from syami.interface.progress import IndexProgress
 from syami.interface.render import render, render_message, render_workspace_start
@@ -186,6 +187,9 @@ def _interactive(text: str, console: Console, coordinator: SessionCoordinator, p
         return True
     if words in (["/folders", "add"], ["/folder", "add"], ["/folders", "pick"], ["/folder", "pick"]):
         folder_flow(console, coordinator, prompts, run)
+        return True
+    if words == ["/plan"]:
+        plan_form(console, coordinator, prompts, lambda outcome: render(console, outcome))
         return True
     if (len(words) > 2 and words[0] in ("/exclusions", "/exclude") and words[1] == "add"
             and words[2] not in _EXCLUSION_SCOPE_FLAGS):

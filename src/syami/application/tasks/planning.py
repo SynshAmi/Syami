@@ -19,9 +19,11 @@ Rules enforced here (§9; D-063, D-079, D-087; O-025 answered by the owner, 2026
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 import os
+import re
 import uuid
 
 from syami.application.programs import Programs
@@ -41,8 +43,11 @@ from syami.domain.tasks import (
     TaskSpec,
     TaskType,
     MAX_PATH_LENGTH,
+    USUAL_PATH_LENGTH,
+    STEP_KEYS,
     name_problem,
     same_name,
+    steps_fit,
 )
 from syami.infrastructure.filesystem import cloud
 from syami.infrastructure.filesystem import operations as fsops
@@ -80,9 +85,19 @@ def default_protected(home: str | None = None) -> tuple[str, ...]:
     return tuple(_key(p) for p in paths if p)
 
 
+# While one plan of several steps is worked out, each place is looked up once: it asks for the same few folders with every file.
+# Nothing is remembered between plans, and the executor always looks again right before it acts.
+_SEEN: ContextVar[dict[str, str] | None] = ContextVar("places_seen", default=None)
+
+
 def _key(path: str) -> str:
     """Protection and collision checks compare real locations (D-112): no alias of a protected place gets through."""
-    return os.path.normcase(fsops.real_path(path))
+    seen = _SEEN.get()
+    if seen is None:
+        return os.path.normcase(fsops.real_path(path))
+    if (key := seen.get(path)) is None:
+        key = seen[path] = os.path.normcase(fsops.real_path(path))
+    return key
 
 
 def inside(child: str, parent: str) -> bool:
@@ -337,14 +352,8 @@ def _transfer(builder: _Builder, kind: str) -> None:
                     destination=destination, is_dir=fp.is_dir, size=fp.size, fingerprint=fp, cross_volume=cross,
                     document_id=item.document_id, reference=item.reference,
                     outside_workspaces=builder.outside(source) or builder.outside(destination))
-    for _volume, total in totals.items():
-        try:
-            available = env.free_space(folder)
-        except OSError:
-            builder.issue("free_space_unknown", "Free space at the destination could not be checked.", folder)
-            continue
-        if total + FREE_SPACE_RESERVE > available:
-            builder.issue("no_space", "There is not enough free space at the destination for this.", folder)
+    for total in totals.values():
+        _check_space(builder, folder, total)
     if recycle_items:
         builder.recycle_checks = _recycle_checks(builder, recycle_items, cross_move=True)
     if spec.then_remove and kind == "move" and builder.check_path(spec.then_remove, "source"):
@@ -355,6 +364,16 @@ def _transfer(builder: _Builder, kind: str) -> None:
         else:
             builder.add(kind=OperationKind.REMOVE_EMPTY_FOLDER, source=spec.then_remove, destination=None, is_dir=True,
                         fingerprint=fp, outside_workspaces=builder.outside(spec.then_remove))
+
+
+def _check_space(builder: _Builder, folder: str, total: int) -> None:
+    try:
+        available = builder.env.free_space(folder)
+    except OSError:
+        builder.issue("free_space_unknown", "Free space at the destination could not be checked.", folder)
+        return
+    if total + FREE_SPACE_RESERVE > available:
+        builder.issue("no_space", "There is not enough free space at the destination for this.", folder)
 
 
 def _recycle_checks(builder: _Builder, items: list[tuple[str, int]], cross_move: bool) -> list[RecycleCheck]:
@@ -612,6 +631,226 @@ def _batch_rename(builder: _Builder) -> None:
                                           " (the rule does not change them).", warning=True)
 
 
+@dataclass
+class _Place:
+    """Where one file, or its copy, ends up."""
+    folder: str
+    name: str
+    numbered: bool = False  # its name is the new one with a number, given when all folders are known
+
+
+def _steps(builder: _Builder) -> None:
+    """Several actions on the same files (/plan). Each file gets ONE operation, from where it is to where it ends up with the name
+    it ends up with, and its copy one more, made first: nothing is ever left between a rename and a move, and preview,
+    execution, recovery and undo are the same as for any other task.
+
+    A name that is taken gets the next number, which the plan shows; nothing is replaced. A file that can't be part of it
+    stays as it is and is said by name (a warning with its `item`); only what concerns the whole plan blocks it."""
+    from syami.domain.organise import sort_folder
+
+    spec, env = builder.spec, builder.env
+    steps = spec.steps
+    if not steps_fit(tuple(s.action for s in steps)):
+        builder.issue("steps", "These actions don't go together.")
+        return
+    said = {step.action: step for step in steps}
+    for action in ("move", "copy"):
+        if action in said and not os.path.isabs(said[action].text):
+            builder.issue("no_destination", "Choose a folder.")
+            return
+    if "sort" in said and said["sort"].by not in STEP_KEYS:
+        builder.issue("sort_key", "Sort by type, name, year or size.")
+        return
+    asked = list(spec.selection.items) if spec.selection else []
+    seen: set[str] = set()
+    items = [i for i in asked if not (_key(i.path) in seen or seen.add(_key(i.path)))]
+    pages: dict[str, str] = {}
+    if set(said) != {"rename"}:
+        items = _whole_pages(builder, items, pages)
+    items = [i for i in items if _key(i.path) not in builder.without]
+    folder_of = {_key(page): folder for folder, page in pages.items()}  # both as compared, only to look up
+    several = sum(_key(i.path) not in pages for i in items) > 1
+    new = said["rename"].text.strip() if "rename" in said else ""
+    if "rename" in said and (problem := name_problem(f"{new} (1)" if several and new else new)):
+        builder.issue("bad_name", f"That name is not allowed: {problem}.", new)
+        return
+
+    def ends(source: str, name: str, fp: Fingerprint) -> tuple[_Place, _Place | None]:
+        """(the file itself, its copy or None) after every step."""
+        at, copied = _Place(os.path.dirname(source), name), None
+        for step in steps:
+            now = copied or at
+            if step.action == "copy":
+                copied = replace(at, folder=os.path.abspath(step.text))
+            elif step.action == "move":
+                now.folder = os.path.abspath(step.text)
+            elif step.action == "rename":
+                ending = os.path.splitext(name)[1]
+                stem = new[:-len(ending)] if ending and new.lower().endswith(ending.lower()) and len(new) > len(ending) else new
+                now.name, now.numbered = stem + ("" if several else ending), several
+            elif step.action == "sort":
+                into = sort_folder(step.by, now.name + (os.path.splitext(name)[1] if now.numbered else ""), fp.size, fp.mtime_ns / 1e9)
+                if not same_name(os.path.basename(now.folder), into):
+                    now.folder = os.path.join(now.folder, into)
+        return at, copied
+
+    plans: list[tuple[ItemRef, str, Fingerprint, _Place, _Place | None]] = []
+    judged: dict[str, tuple[str, Fingerprint]] = {}  # a saved page, by its key: what its folder is sorted by
+    for item in items:
+        page = pages.get(_key(item.path))
+        builder.item = page or item.path
+        if page is not None and _key(page) not in judged:
+            continue  # its page stays, so it does too
+        fp = builder.source(item)
+        if fp is None:
+            continue
+        source = os.path.abspath(item.path)
+        if fp.is_dir and page is None:
+            builder.issue("folder_item", "This is a folder; a plan is about files.", source)
+            continue
+        judged[_key(source)] = (os.path.basename(source), fp)
+        name, by = judged[_key(page)] if page is not None else judged[_key(source)]
+        at, copied = ends(source, name, by)
+        for place in (at, copied) if page is not None else ():  # it goes where its page goes, under its own name
+            if place is not None:
+                place.name, place.numbered = os.path.basename(source), False
+        plans.append((item, source, fp, at, copied))
+    builder.item = None
+
+    usable: dict[str, bool] = {}
+    for _, source, _, at, copied in plans:  # every folder first, so all files find theirs
+        for place in (at, copied):
+            if place is not None and _key(place.folder) not in usable:
+                usable[_key(place.folder)] = _key(place.folder) == _key(os.path.dirname(source)) or builder.destination_folder(place.folder)
+    if any(issue.severity is Severity.BLOCKING and issue.item is None for issue in builder.issues):
+        return
+
+    def taken(folder: str, name: str, itself: str | None) -> bool:
+        path = os.path.join(folder, name)
+        key = _key(path)
+        return key in builder.claimed or key in builder.created or key != itself and (os.path.lexists(path) or os.path.lexists(path + PARTIAL_SUFFIX))
+
+    def free(folder: str, name: str, itself: str | None) -> str:
+        stem, ending = os.path.splitext(name)
+        found, number = name, 2
+        while taken(folder, found, itself):
+            found, number = f"{stem} ({number}){ending}", number + 1
+        return found
+
+    numbers: dict[str, int] = {}
+    if several and new:
+        used: set[int] = set()
+
+        def fits(plan: tuple, number: int) -> bool:
+            _, source, _, at, copied = plan
+            ending = os.path.splitext(source)[1]
+            return all(not taken(place.folder, f"{place.name} ({number}){ending}", _key(source) if place is at else None)
+                       for place in (at, copied) if place is not None and place.numbered)
+
+        named = [plan for plan in plans if (plan[4] or plan[3]).numbered]
+        for plan in named:  # one that has such a name already keeps it, so the same plan again changes nothing
+            _, source, _, at, copied = plan
+            match = re.fullmatch(re.escape((copied or at).name) + r" \((\d{1,6})\)", os.path.splitext(os.path.basename(source))[0], re.I)
+            if match and 0 < (number := int(match[1])) <= len(named) and str(number) == match[1] and number not in used and fits(plan, number):
+                numbers[source] = number
+                used.add(number)
+        number = 0
+        for plan in named:
+            if plan[1] in numbers:
+                continue
+            number += 1
+            while number in used or not fits(plan, number):
+                number += 1
+            numbers[plan[1]] = number
+            used.add(number)
+
+    space: dict[int, tuple[str, int]] = {}
+    recycled: list[tuple[str, int]] = []
+    other_drive: dict[tuple[str, str], bool] = {}
+    skipped: set[str] = set()  # saved pages whose folder can't come along: neither goes
+    for item, source, fp, at, copied in plans:
+        page = pages.get(_key(source))
+        builder.item = page or source
+        if page is not None and _key(page) in skipped:
+            continue
+        ending, itself = os.path.splitext(source)[1], _key(source)
+        beside = folder_of.get(itself)  # a saved page's folder keeps its name, or its pages would no longer show their pictures
+        if beside is not None and any(place is not None and _key(place.folder) != _key(os.path.dirname(source)) and taken(place.folder, os.path.basename(beside), None)
+                                      for place in (at, copied)):
+            builder.issue("collision", "The folder of this saved web page has the name of something that is there already.", source)
+            skipped.add(itself)
+            continue
+        made: list[tuple[OperationKind, str, bool]] = []
+        for place in (copied, at):  # the copy first: it is made of the file where it is now
+            if place is None:
+                continue
+            own = itself if place is at else None
+            name = f"{place.name} ({numbers[source]}){ending}" if place.numbered else place.name
+            if place is at and _key(place.folder) == _key(os.path.dirname(source)) and name == os.path.basename(source):
+                continue  # it is there already, by that name
+            if problem := name_problem(name):
+                builder.issue("bad_name", f"{name}: not allowed: {problem}.", source)
+                break
+            name = name if fp.is_dir else free(place.folder, name, own)
+            destination = os.path.join(place.folder, name)
+            if not builder.check_path(destination, "destination"):
+                break
+            # past this most programs, File Explorer among them, can't open or make it; a copy has a longer name until it is whole
+            if len(destination) > len(source) and (len(destination) + (len(PARTIAL_SUFFIX) if place is copied else 0) > USUAL_PATH_LENGTH
+                                                   or len(place.folder) > USUAL_PATH_LENGTH - 12 and not os.path.isdir(place.folder)):
+                builder.issue("path_too_long", "The new name and its folders are too long together. Windows allows about 250 characters.", source)
+                break
+            way = (os.path.dirname(source), place.folder)
+            if way not in other_drive:
+                other_drive[way] = not env.same_volume(source, place.folder)
+            cross = place is at and other_drive[way]
+            if cross and not env.allow_recycle:
+                builder.issue("cross_volume_disabled", "Moving to another drive is turned off in this build. Copy it instead.", source)
+                break
+            if fp.is_dir and (place is copied or cross) and fsops.tree_summary(source).reparse_points:
+                builder.issue("link_inside", "The folder contains links or junctions, which Syami does not copy.", source)
+                break
+            if (place is copied or cross) and not fp.is_dir and cloud.is_cloud_only(source):
+                builder.issues.append(Issue("cloud_only", "This file is online-only; copying it makes OneDrive (or your cloud provider) download "
+                                                          "it first.", source, Severity.WARNING))
+            builder.claimed[_key(destination)] = source
+            made.append((OperationKind.COPY if place is copied else OperationKind.MOVE, destination, cross))
+        else:
+            for kind, destination, cross in made:
+                if kind is OperationKind.COPY or cross:
+                    volume = fsops.volume_serial(destination)
+                    space[volume] = (os.path.dirname(destination), space.get(volume, ("", 0))[1] + fp.size)
+                if cross:
+                    recycled.append((source, fp.size))
+                builder.add(kind=kind, source=source, destination=destination, is_dir=fp.is_dir, size=fp.size, fingerprint=fp, cross_volume=cross,
+                            document_id=item.document_id, reference=item.reference, outside_workspaces=builder.outside(source) or builder.outside(destination))
+    builder.item = None
+    for folder, total in space.values():
+        _check_space(builder, folder, total)
+    if recycled:
+        builder.recycle_checks = _recycle_checks(builder, recycled, cross_move=True)
+    # a folder is made only for something that goes into it
+    into = {parent for op in builder.operations if op.source and op.destination for parent in _parents(op.destination)}
+    kept = [op for op in builder.operations if op.kind is not OperationKind.CREATE_FOLDER or _key(op.destination or "") in into]
+    builder.operations = [replace(op, seq=n) for n, op in enumerate(kept)]
+    builder.issues = [replace(i, severity=Severity.WARNING) if i.item is not None else i for i in builder.issues]
+    if items and not builder.operations and not builder.issues:
+        builder.issue("nothing_changes", "These files are already where and how you want them.")
+    elif items and not builder.operations:
+        builder.issue("nothing_changes", "None of these files can be changed this way.")
+
+
+def _parents(path: str) -> Iterator[str]:
+    while (parent := os.path.dirname(path)) != path:
+        yield _key(parent)
+        path = parent
+
+
+def files_changed(operations: Iterable[PlannedOperation]) -> int:
+    """How many files a plan really changes or copies: each once, and not the folder of a saved web page."""
+    return len({op.source for op in operations if op.source and not op.is_dir})
+
+
 def _create(builder: _Builder) -> None:
     targets = builder.spec.new_paths
     if not targets:
@@ -657,7 +896,21 @@ def undo_note(plan: TaskPlan, allow_recycle: bool = True) -> str:
     return note.strip()
 
 
+def _describe_steps(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
+    count = files_changed(operations) or (len(spec.selection.items) if spec.selection else 0)
+    noun, step = f"{count:,} file{'' if count == 1 else 's'}", spec.steps[0]
+    if len(spec.steps) > 1:
+        words = [s.action for s in spec.steps]
+        return f"{', '.join(words[:-1])} and {words[-1]} {noun}".capitalize()
+    if step.action == "rename":
+        only = [op for op in operations if op.source and op.destination]
+        return f"Rename {os.path.basename(only[0].source or '')} to {os.path.basename(only[0].destination or '')}" if len(only) == 1 else f"Rename {noun}"
+    return f"Sort {noun} by {step.by}" if step.action == "sort" else f"{step.action.capitalize()} {noun} to {os.path.abspath(step.text)}"
+
+
 def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
+    if spec.steps:
+        return _describe_steps(spec, operations)
     changed = [op for op in operations if op.kind is not OperationKind.CREATE_FOLDER]
     count, kinds = len(changed), {op.is_dir for op in changed}
     thing = "item" if len(kinds) != 1 else "folder" if True in kinds else "file"
@@ -685,7 +938,13 @@ def _describe(spec: TaskSpec, operations: list[PlannedOperation]) -> str:
 def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None) -> Preview:
     """Plan and validate `spec` against the filesystem as it is now."""
     builder = _Builder(spec, env)
-    if spec.task_type is TaskType.CREATE_FOLDER:
+    if spec.steps:
+        seen = _SEEN.set({})
+        try:
+            _steps(builder)
+        finally:
+            _SEEN.reset(seen)
+    elif spec.task_type is TaskType.CREATE_FOLDER:
         _create(builder)
     elif spec.task_type in (TaskType.COPY, TaskType.MOVE):
         _transfer(builder, spec.task_type.value)
@@ -719,7 +978,7 @@ def build_preview(spec: TaskSpec, env: TaskEnvironment, token: str | None = None
     plan = TaskPlan(spec.task_type, tuple(builder.operations), spec.selection, spec.destination,
                     _describe(spec, builder.operations))
     return Preview(token or uuid.uuid4().hex, plan, tuple(builder.issues),
-                   tuple(builder.recycle_checks), undo_note(plan, env.allow_recycle))
+                   tuple(builder.recycle_checks), undo_note(plan, env.allow_recycle) if len(spec.steps) < 2 else "Undo takes all of it back.")
 
 
 def explicit_selection(paths: list[str] | tuple[str, ...]) -> Selection:

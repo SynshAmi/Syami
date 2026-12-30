@@ -26,6 +26,7 @@ COMMANDS = {
     "details": "details", "open": "open", "explorer": "explorer", "show": "explorer",
     "list": "list", "filter": "filter",
     # file tasks (M4): structured syntax, same parser and services as plain language
+    "plan": "plan",  # a page in the window, questions in the command line
     "mkdir": "mkdir", "copy": "copy", "move": "move", "rename": "rename", "recycle": "recycle", "delete": "delete",
     "undo": "undo", "finish": "finish", "history": "history",
     # organising (M6)

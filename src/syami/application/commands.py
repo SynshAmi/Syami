@@ -30,6 +30,7 @@ class Command:
 _CHANGE, _FIND, _SYAMI = "Change files", "Find", "Syami"
 _OWN_WORDS = "Say which ones in your own words, for example **all Java files** or **these**."
 COMMANDS: tuple[Command, ...] = (
+    Command("plan", "Choose files and what to do, step by step", _CHANGE),
     Command("move", "Move files to a folder", _CHANGE, ("Move", f"?{FILES}", "to", f"?{FOLDER}"), "move", _OWN_WORDS),
     Command("copy", "Copy files to a folder", _CHANGE, ("Copy", f"?{FILES}", "to", f"?{FOLDER}"), "copy", _OWN_WORDS),
     Command("rename", "Give a file or folder a new name", _CHANGE, ("Rename", "?which one", "to", "?new name"), "rename", "Its name as it is now, for example **notes.txt**."),
@@ -61,6 +62,14 @@ COMMANDS: tuple[Command, ...] = (
 _NAMED = {c.name: c for c in COMMANDS}
 _KEYS = (("type", "pictures, documents, code"), ("extension", "pdf, docx, java"), ("year", "2024, 2025"), ("month", "2025-01, 2025-02"), ("size", "small to very large"))
 PICKS = 4
+
+
+def rest_of(text: str) -> str:
+    """What Tab adds to the first word of a sentence: "ve " after "mo". "" when no change, or more than one, begins like that."""
+    if len(text) < 2 or not text.isalpha():
+        return ""
+    fits = [c.said for c in COMMANDS if c.said.isalpha() and c.said.startswith(text.lower()) and c.said != text.lower()]
+    return fits[0][len(text):] + (" " if fits[0] != "undo" else "") if len(fits) == 1 else ""
 
 
 def spoken(text: str) -> str:

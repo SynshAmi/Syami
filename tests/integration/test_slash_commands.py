@@ -13,7 +13,7 @@ def test_every_command_offered_is_one_syami_knows():
 
 
 def test_everyday_commands_first_and_the_rest_by_their_letters():
-    assert len(suggest("/", ())["rows"]) == 12 and len(suggest("/", (), chat=False)["rows"]) == len(COMMANDS)
+    assert len(suggest("/", ())["rows"]) == 13 and len(suggest("/", (), chat=False)["rows"]) == len(COMMANDS)
     assert [r["name"] for r in suggest("/mo", ())["rows"]] == ["move", "models"]
     assert suggest("/zz", ()) is None and suggest("either / or", ()) is None and suggest("/undo now", ()) is None
 

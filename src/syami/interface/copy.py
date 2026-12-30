@@ -40,6 +40,7 @@ HELP_COMMANDS: tuple[tuple[str, str], ...] = (
     ("what matches?", "the passages behind the latest results  ·  what does 2 say about budgets?"),
     ("details <n>", "everything about result n (also R2.3, the second one, ...)"),
     ("open <n>", "open with its usual app (risky types ask first)  ·  show <n> in Explorer"),
+    ("/plan", "choose files and what should happen to them, step by step; you see the whole plan before anything changes"),
     ("move <items> to <folder>", "also copy; items: 2, 1-3, R2.4, the first three from R1, or \"full paths\""),
     ("move all <files> in <folder> to <folder>", "every matching file, not only the results shown: copy all images to temp, "
                                                  "delete all empty files"),
@@ -123,6 +124,7 @@ MESSAGES = {
     "indexing_elsewhere": "Syami is already keeping your files up to date in another window or in the background, so this window leaves that to it. Searching works here as usual, and changes you make here are picked up there. When that ends, this window takes over within half a minute.",
     "indexing_taken_over": "This window now keeps your files up to date.",
     "list_rescan_elsewhere": "Nothing was planned: this needs every matching file, and Syami is already looking after your folders in another window or in the background, so this window can't look for new ones. Do it there, try again half a minute after that has ended, or list the files here first and then say what to do with them.",
+    "plan_not_here": "Open a workspace first, then type /plan.",
     "unknown_command": "I don't know /{command}. /help lists what I can do.",
     "folder_error": "{reason}",
     "exclusion_error": "{reason}",

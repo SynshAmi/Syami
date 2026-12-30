@@ -1,5 +1,5 @@
 """The "/" list in the command line: commands under the input, and after one is chosen what is still to be written, behind the
-cursor, with what is asked for now marked. What it says comes from application/commands.py, as in the window."""
+cursor, with what is asked for now marked. What it says comes from application/commands.py, as in the window. Without a "/", Tab completes the first word: "mo" to "move"."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -26,7 +26,7 @@ class Slash(Completer):
         self._for, self._last = "", None
 
     def of(self, text: str) -> dict[str, Any] | None:
-        if not text.startswith("/"):
+        if not text.startswith("/") and not (2 <= len(text) < 12 and text.isalpha()):
             return None
         if text != self._for:
             try:
@@ -55,6 +55,10 @@ class Slash(Completer):
                 buffer.document = Document(text)
                 buffer.start_completion()
 
+        @keys.add("tab", filter=Condition(lambda: bool((self.of(_text()) or {}).get("rest"))))
+        def _(event) -> None:  # "mo" is "move "
+            event.current_buffer.insert_text(self.of(event.current_buffer.text)["rest"])
+
         @keys.add("enter", filter=typing & Condition(lambda: (self.of(_text()) or {}).get("wait", False)))
         def _(event) -> None:  # "/move ": there is more to write
             event.current_buffer.complete_state = None
@@ -72,6 +76,8 @@ class Slash(Completer):
     def _ghost(self) -> list[tuple[str, str]]:
         """What is still to be written, behind the cursor: " to which folder"."""
         found = self.of(_text())
+        if found and found.get("rest"):
+            return [("class:syami.later", found["rest"].rstrip() + "   Tab")]
         if not found or "form" not in found:
             return []
         parts, now = [], next(i for i, p in enumerate(found["form"]) if p["state"] == "now")

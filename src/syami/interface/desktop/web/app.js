@@ -103,7 +103,7 @@ function keeping(job) {
     next.focus({ preventScroll: true });
     if (next.tagName === "INPUT" && at.name === called(next) && (at.tab === S.on || /^load/.test(at.tab))) {  // still being typed
       next.value = at.value;
-      next.setSelectionRange(at.from, at.to);
+      if (at.from !== null) next.setSelectionRange(at.from, at.to);  // a number field has none
     }
     return out;
   };
@@ -213,6 +213,7 @@ function put(view, after) {
   const made = { sel: new Set(), filter: "", weak: false, top: 0, ...(old || {}), ...view };
   if (old && old.token !== view.token) made.top = 0;
   if (made.rows) { const ids = new Set(made.rows.map(r => r.id)); made.sel = new Set([...made.sel].filter(id => ids.has(id))); }
+  if (made.plan && !view.plan) { if (made.p) call("plan_close", { plan: made.p.id }); for (const k of ["plan", "p", "said", "wideops"]) delete made[k]; }  // the undo of a plan is a page like any other undo
   if (plans(made)) remember(made);
   if (old) S.tabs[S.tabs.indexOf(old)] = made;
   else if (after && S.tabs.some(t => t.id === after)) S.tabs[S.tabs.findIndex(t => t.id === after)] = made;
@@ -249,9 +250,9 @@ function closeTabs(ids, then) {
   if (old.some(t => ids.includes(t.id) && t.working)) toast("Syami is still making this change. Its tab can be closed when it is done.");
   if (!gone.length) return;
   S.tabs = old.filter(t => !gone.includes(t));
-  for (const t of gone) if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id });
+  for (const t of gone) { if (/^v\d/.test(t.id)) call("close_view", { view_id: t.id }); if (t.p) call("plan_close", { plan: t.p.id }); }
   const next = gone.some(t => t.id === S.on) && (S.tabs.some(t => t.id === then) ? then : lastUsed());
-  const waiting = gone.filter(live).length;
+  const waiting = gone.filter(t => live(t) || t.kind === "plan" && told(t.p)).length;
   if (waiting) toast((waiting > 1 ? waiting + " plans" : "Plan") + " closed. Nothing was changed.");
   if (next) go(next); else draw();
 }
@@ -359,6 +360,13 @@ async function chooseFolder() {
 async function send(text) {
   text = text.trim();
   if (!text || S.busy) return;
+  const plan = text.match(/^\/plan(?:\s+([^]*))?$/i);
+  if (plan && active()) {
+    S.log.push({ me: true, text }, { text: "Your plan is open in its own tab." });
+    $("say").value = "";
+    closeSlash();
+    return openPlan((plan[1] || "").trim());
+  }
   if (S.tabs.some(t => t.out)) await Promise.all(S.tabs.filter(t => t.out).map(t => retick(t.id)));  // a "yes" typed right after a tick means the ticks on screen
   if (S.busy) return;
   const t = meant(), sel = picked(t);
@@ -1360,6 +1368,7 @@ function leftIn(t) {
   }));
 }
 function previewView(t) {
+  if (t.plan) return planReview(t);
   const back = undoes(t), n = back ? t.operations.length : tickedOf(t).length, all = back ? n : t.steps.size, going = t.operations.filter(o => o.from && !o.to);
   const lead = t.failed ? "This did not finish. History shows what was changed." : t.ended || (back ? "This puts every file back. Nothing has changed yet." : t.same ? "Each set holds the same file, whatever the names. Tick the copies that can go: one of each always stays. Nothing has changed yet." : "Nothing has changed yet.");
   return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, lead),
@@ -1372,11 +1381,15 @@ function previewView(t) {
     t.same ? pairs(t) : back ? operations(t) : tickList(t),
     n ? h("div", { class: "note" }, h("p", null, t.size + "." + (t.undo_note && t.approvable && !back ? " " + t.undo_note : ""))) : null];
 }
+/* "Done: Rename and move 4 files" as "Renamed and moved 4 files". */
+const DID = { move: "moved", copy: "copied", rename: "renamed", sort: "sorted", create: "created" };
+const didWhat = title => title.replace(/^Done: (\w+(?:(?:, | and )(?:move|copy|rename|sort)\b)*)/, (all, verbs) => { const said = verbs.replace(/\w+/g, w => w === "and" ? w : DID[w.toLowerCase()] || "?"); return said.includes("?") ? all : said[0].toUpperCase() + said.slice(1); });
+const showButton = t => h("button", { class: "bt", type: "button", onclick: () => guard(call("show_change", { view_id: t.id }).then(d => toast("Showing in File Explorer: " + d.opened))) }, "Show in Explorer");
 function reportView(t) {
-  const done = t.done === t.operations.length;
-  const said = { Move: "Moved", Copy: "Copied", Rename: "Renamed", Sort: "Sorted", Create: "Created" }, title = done && t.undoable ? t.title.replace(/^Done: (\w+)/, (all, verb) => said[verb] || all) : t.title;
+  const done = t.done === t.operations.length, title = done && t.undoable ? didWhat(t.title) : t.title;
+  if (t.plan && done && t.undoable) return planReport(t);
   return [h("div", { class: "said" }, done ? h("i", { "aria-hidden": "true" }, icon("task", 14)) : null, h("h1", { class: "q" }, title)), h("p", { class: "soft", vars: { "margin-top": "6px" } }, done ? t.undoable ? t.same ? "One copy of each file is still there. " + t.undo_note : "The change is made. " + t.undo_note : "Everything is back where it was." : num(t.done) + " of " + num(t.operations.length) + " steps were done."),
-    h("div", { class: "row", vars: { margin: "16px 0" } }, reportButtons(t), done && t.undoable && t.operations.some(o => o.from && o.to && o.to !== BIN && o.ok) ? h("button", { class: "bt", type: "button", onclick: () => guard(call("show_change", { view_id: t.id }).then(d => toast("Showing in File Explorer: " + d.opened))) }, "Show in Explorer") : null), t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
+    h("div", { class: "row", vars: { margin: "16px 0" } }, reportButtons(t), done && t.undoable && t.operations.some(o => o.from && o.to && o.to !== BIN && o.ok) ? showButton(t) : null), t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
     using(t), t.same && t.ok ? pairs(t) : operations(t, true)];
 }
 const undoButton = job => h("button", { class: "bt full un", type: "button", disabled: S.busy > 0, onclick: job }, icon("hist"), "Undo");
@@ -1491,7 +1504,7 @@ function settingsView() {
     S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
       h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
       h("div", null, h("span", null, "Look for a newer version", info("Asks GitHub. Nothing about you or your files is sent.")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
-    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
+    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Tab", "Finish a word in the chat: mo becomes move"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
 const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
 const lookAgain = () => guard(call("about").then(x => { S.about = x; if (S.on === "settings") draw(); }));
@@ -1723,17 +1736,32 @@ $("view").addEventListener("scroll", () => { const t = tab(); if (t.paint && isL
 /* The "/" list over the chat box: the commands, and after one is chosen the sentence to complete (application/commands.py). */
 let slash = null, slashAt = -1, slashAsked = 0;
 const slashRows = () => !slash ? [] : slash.rows || [...slash.picks, ...(slash.browse ? [{ name: "Browse…", where: "", browse: true }] : [])];
+/* Without a "/": "mo" is shown as "move", and Tab takes it. Only while the word is alone and the cursor is behind it. */
+let ghost = "";
+function drawGhost(rest) {
+  ghost = rest || "";
+  $("ghost").replaceChildren(...(ghost ? [$("say").value, h("b", null, ghost.trimEnd()), h("kbd", null, "Tab")] : []));
+}
+function ghostKey(e) {
+  if (!ghost || e.key !== "Tab" || e.shiftKey || e.isComposing || $("say").selectionStart !== $("say").value.length) return false;
+  e.preventDefault();
+  $("say").value += ghost;
+  drawGhost();
+  return true;
+}
 async function slashing() {
+  drawGhost();
   const text = $("say").value, asked = ++slashAsked;
   let found = null;
-  if (text.startsWith("/") && active()) try { found = await call("suggest", { text }); } catch { /* the line can be sent without it */ }
+  if ((text.startsWith("/") || /^[a-z]{2,8}$/i.test(text)) && active()) try { found = await call("suggest", { text }); } catch { /* the line can be sent without it */ }
   if (asked !== slashAsked) return;  // typed on meanwhile
+  if (found && found.rest) { drawGhost(found.rest); found = null; }
   slash = found;
   // a command is chosen from the start; a folder only while nothing is typed: "Note" may be a new one beside Notes
   slashAt = slash && (slash.rows || slash.wait && slash.picks.length) ? 0 : -1;
   drawSlash();
 }
-function closeSlash() { slashAsked++; slash = null; drawSlash(); }
+function closeSlash() { slashAsked++; drawGhost(); slash = null; drawSlash(); }
 function drawSlash() {
   const rows = slashRows(), say = $("say"), on = $("slash").querySelector(".all")?.scrollTop || 0;
   let group = "";
@@ -1756,11 +1784,11 @@ function markSlash() {
   if (one) { $("say").setAttribute("aria-activedescendant", one.id); one.scrollIntoView({ block: "nearest" }); } else $("say").removeAttribute("aria-activedescendant");
 }
 function writeSlash(text) { typing(text); slashing(); }
-async function useSlash(i) {
+async function useSlash(i, write) {
   const r = slashRows()[i], start = slash.start;
   if (!r) return;
   if (r.browse) { closeSlash(); return guard(call("pick_folder").then(f => f && writeSlash(start + '"' + f.path + '"' + (start.startsWith("/sort ") ? " by " : "")))); }
-  if (slash.rows && !r.insert.endsWith(" ")) { closeSlash(); return send(r.insert); }  // nothing to add: "/undo"
+  if (slash.rows && !write && !r.insert.endsWith(" ")) { closeSlash(); return send(r.insert); }  // nothing to add: "/undo"
   writeSlash(r.insert);
 }
 /* True when the key was for the list. Enter never holds up a line that is ready to be sent. */
@@ -1769,7 +1797,8 @@ function slashKey(e) {
   const rows = slashRows();
   if (e.key === "Escape") closeSlash();
   else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rows.length) { slashAt = e.key === "ArrowDown" ? (slashAt + 1) % rows.length : slashAt <= 0 ? rows.length - 1 : slashAt - 1; markSlash(); }
-  else if (e.key === "Tab" && !e.shiftKey && (slashAt >= 0 || slash.next || rows.length > 1)) { if (slashAt < 0 && slash.next) writeSlash(slash.next); else useSlash(Math.max(slashAt, 0)); }
+  else if (e.key === "Tab" && !e.shiftKey && rows.length === 1 && rows[0].insert === $("say").value) return false;  // written already: on to the next button
+  else if (e.key === "Tab" && !e.shiftKey && (slashAt >= 0 || slash.next || rows.length > 1)) { if (slashAt < 0 && slash.next) writeSlash(slash.next); else useSlash(Math.max(slashAt, 0), true); }  // Tab writes, Enter does
   else if (e.key === "Enter" && !e.shiftKey && (slashAt >= 0 || slash.wait)) { if (slashAt >= 0) useSlash(slashAt); }  // a part is still missing: nothing is sent
   else return false;
   e.preventDefault();
@@ -1780,7 +1809,7 @@ $("say").addEventListener("input", slashing);
 $("say").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("say") && document.hasFocus()) closeSlash(); }, 120));
 $("say").addEventListener("focus", () => { if (!slash && $("say").value.startsWith("/")) slashing(); });
 $("chat").addEventListener("submit", e => { e.preventDefault(); send($("say").value); });
-$("say").addEventListener("keydown", e => { if (slashKey(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
+$("say").addEventListener("keydown", e => { if (slashKey(e) || ghostKey(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("say").value); } });
 $("attach").addEventListener("click", () => { S.menu = !S.menu; drawContext(); });
 $("fresh").addEventListener("click", clearChat);
 addEventListener("resize", () => { look(); const t = tab(); if (t.paint && isList(t)) t.paint(true); });

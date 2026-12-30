@@ -234,7 +234,15 @@ The optional language model warms up in the background once indexing finishes (o
 
 ## 8. Organising, moving, copying, renaming
 
-**Type `/` for the list of commands.** It opens in the chat and in the command line, and every letter narrows it. After `/move`, Syami shows what is still missing: which files, in your own words (`all Java files`, `these`), and which folder, with your folders to pick from. Tab goes on to the next part, Enter sends, Esc closes the list. The plan comes first, as always. Ordinary sentences work just the same: `/move all Java files to Archive` and `move all Java files to Archive` are one request.
+**Type `/` for the list of commands.** It opens in the chat and in the command line, and every letter narrows it. After `/move`, Syami shows what is still missing: which files, in your own words (`all Java files`, `these`), and which folder, with your folders to pick from. Tab goes on to the next part, Enter sends, Esc closes the list. The plan comes first, as always. Ordinary sentences work just the same: `/move all Java files to Archive` and `move all Java files to Archive` are one request. Without the `/`, Tab finishes the first word: `mo` becomes `move`.
+
+**Type `/plan` to choose everything step by step.** In the desktop app it opens a tab of its own, in the command line it asks one thing after the other:
+
+1. **Files:** what you remember, for example `java files` or `wifi password`. Small typos are fine. Certain matches are ticked; less certain ones are listed below and are yours to tick.
+2. **Filters**, if you need them: date, size, folder, type, or a word to leave out.
+3. **Action:** move, copy, rename, sort or delete. "Add another action" does more with the same files, for example rename them and then move them.
+
+"Review plan" shows every file as it is now and as it will be. Nothing changes before you press the button there, and one undo takes all of it back.
 
 | Task | Example |
 |---|---|

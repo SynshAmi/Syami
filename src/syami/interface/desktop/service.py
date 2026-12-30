@@ -22,7 +22,7 @@ only read and may be called meanwhile.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 import hashlib
 from contextlib import nullcontext
@@ -47,14 +47,15 @@ from syami.application.session.coordinator import (
     TaskReportOutcome, match_count, moved_file)
 from syami.application.session.pointing import points_here, whole_workspace
 from syami.application.session.router import not_a_search, refers_back, route
+from syami.application.tasks.planning import files_changed
 from syami.application.tasks.syntax import OtherCount, about_files, one_step, usable_name
 from syami.application.workspaces import with_left_out
 from syami.domain.request import Request, RequestKind, Source
-from syami.domain.tasks import ItemRef, OperationKind, OpState, TaskType
+from syami.domain.tasks import ItemRef, OperationKind, OpState, Step, TaskType, name_problem, steps_fit
 from syami.infrastructure.runtime import pace
 from syami.interface import copy, render
 from syami.interface.console import safe_text
-from syami.interface.render import folder_label
+from syami.interface.render import folder_label, human_size
 from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
 from syami.application.commands import spoken
@@ -95,6 +96,18 @@ _PACE = {"in_use": "Slower while you use the computer", "away": "Faster while th
 _KEPT = ("group", "parts", "same", "read_as", "default_note", "programs", "with_programs", "left_in", "using")
 _YES_NO = (RequestKind.APPROVE, RequestKind.REJECT)
 _MODELS = {"language": "language model", "visual": "picture model", "search": "search model"}
+
+
+@dataclass
+class _Plan:
+    """What the page of one /plan is about: the files found for it last, so the page only says which are ticked."""
+    workspace: int
+    roots: tuple[str, ...]
+    sure: tuple[int, ...] = ()
+    less: tuple[int, ...] = ()
+
+
+_PLAN_ROWS = 2000  # files listed on a plan's page; more are still part of it
 
 
 class DesktopError(Exception):
@@ -167,6 +180,7 @@ class DesktopSession:
         self._pick = pick_folder
         self._pick_left_out = pick_left_out  # "folder" or "file", and the folder its window opens in
         self._views: dict[str, View] = {}
+        self._plans: dict[str, _Plan] = {}
         self._sets: dict[str, FileSet] = {}
         self._count = 0
         self._started = False
@@ -1222,7 +1236,7 @@ class DesktopSession:
         mine, new, here = touched(plan), created(plan), self._active_id()
         with self._lock:
             waiting = [v for v in self._views.values() if v.kind == "preview" and v.plan is not None and v.workspace_id == here
-                       and not v.data.get("ended") and not v.data.get("failed")]
+                       and not v.data.get("ended") and not v.data.get("failed") and not v.data.get("plan")]  # one from /plan is changed on its own page
         if new and not mine and (holds := next((v for v in waiting if v.pending is not None and touched(v.plan) and new <= created(v.plan)), None)):
             return [], holds
         old = [v for v in waiting if v.plan.spec.task_type is plan.spec.task_type and touched(v.plan) & mine
@@ -1306,6 +1320,8 @@ class DesktopSession:
             if len(named) == 1 and not data["group"]:  # one named thing goes by its name
                 view.title = re.sub(r"\b1 (?:file|folder|item)\b", lambda _: os.path.basename(named[0]), view.title, count=1)
             view.title = re.sub(r"^Recycle (.+)$", r"Move \1 to the Recycle Bin", view.title)  # the same words as its button
+        if undoes is None and view.data.get("plan"):  # no longer as it was approved: the same page, as things are now
+            data["plan"] = self._plan_data(outcome.pending)
         data |= {"source": list(source), "title": safe_text(view.title)}
         view.data, view.pending = data, outcome.pending if data["approvable"] else None
         view.plan, view.source = outcome.pending, source
@@ -1322,7 +1338,7 @@ class DesktopSession:
         data = present.report(outcome.report)
         view = view or self._add(View(self._new_id("v"), "report", "", "", self._active_id()))
         answered = self._answered(view, outcome.report)
-        data |= {"using": view.data.get("using", []), **{k: view.data[k] for k in ("group", "same") if k in view.data}}
+        data |= {"using": view.data.get("using", []), **{k: view.data[k] for k in ("group", "same", "plan") if k in view.data}}
         back = view.before is not None and data["ok"]
         view.title = f"Undone: {_plain_title(view.title)}" if back else f"{data['heading']}: {view.title}" if view.title else data["heading"]
         view.before = None
@@ -1356,7 +1372,7 @@ class DesktopSession:
             now = self.coordinator.tasks.report(view.data["task"])
             if now is None:
                 continue
-            data = {**present.report(now), **{k: view.data[k] for k in ("using", "undo_note", "group", "same") if k in view.data}}
+            data = {**present.report(now), **{k: view.data[k] for k in ("using", "undo_note", "group", "same", "plan") if k in view.data}}
             if (data["state"], data["done"]) != (view.data["state"], view.data["done"]):
                 was = view.data["heading"]
                 view.title, view.data = data["heading"] + view.title.removeprefix(was), data
@@ -1470,6 +1486,105 @@ class DesktopSession:
         if self.coordinator.pending_confirmation() == "task":
             self._handle(Request(RequestKind.REJECT, Source.COMMAND, "no"))
         return {**_reply("Okay. Nothing changed."), **({"open": self.show(view_id)} if view.kind == "report" else {"closed": view_id})}
+
+    # --- /plan: files, filters and actions, chosen on a page of their own --------------------------------------------------
+
+    def plan_start(self, plan: str, workspace: int) -> dict[str, Any]:
+        """What the page offers to choose from: the folders and the kinds of files that are there."""
+        own = self.coordinator.workspace_with(workspace)
+        if own is None or workspace != self._active_id():
+            raise DesktopError("Open the workspace first.")
+        roots = [r.path for r in own.roots]
+        with self._lock:
+            self._plans[plan] = _Plan(workspace, tuple(roots))
+        folders = [{"name": present.plan_place(path, roots), "path": path} for _, path in self.coordinator.plan_folders()]
+        folders.sort(key=lambda f: f["name"].casefold())
+        return {"folders": [*({"name": present.plan_place(r, roots), "path": r} for r in roots), *folders], "types": self._plan_types(own)}
+
+    def _plan_types(self, own: Any) -> list[dict[str, str]]:
+        endings = files.extensions(self._db, own)
+        groups: dict[str, list[str]] = {}
+        for ending in endings:
+            groups.setdefault(files.group_of(ending), []).append(ending or ".")
+        named = [{"name": files.group_title(key) or key, "value": " ".join(found)} for key, found in groups.items() if key != "other"]
+        single = [{"name": f"{ending[1:].upper()} files", "value": ending} for ending in sorted(e for e in endings if e and len(e) <= 8)
+                  if groups[files.group_of(ending)] != [ending] or files.group_of(ending) == "other"]
+        return sorted(named, key=lambda t: t["name"]) + single
+
+    def plan_files(self, plan: str, clue: str, filters: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        kept = self._plan(plan)
+        found = self.coordinator.plan_files(clue[:500], list(filters)[:20], kept.workspace)
+        kept.sure, kept.less = tuple(f.id for f in found.sure), tuple(f.id for f in found.less)
+        roots = kept.roots
+
+        def rows(part: Sequence[Any]) -> list[dict[str, Any]]:
+            return [{"id": f.id, "name": safe_text(f.name), "folder": present.plan_place(os.path.dirname(f.path), roots), "size": human_size(f.size)} for f in part[:_PLAN_ROWS]]
+        return {"asked": found.asked, "count": len(found.sure), "sure": rows(found.sure), "less": rows(found.less), "read_as": safe_text(found.read_as),
+                "in_programs": found.in_programs, "relax": list(found.relax) if found.relax else None}
+
+    def plan_check(self, plan: str, ticks: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        """What the actions chosen so far would do to the ticked files. Only worked out: nothing waits for a yes."""
+        made = self._plan_made(self._plan(plan), ticks, steps)
+        return {**self._plan_data(made), "able": made.preview.approvable,
+                "problem": next(({"code": i.code, "text": safe_text(i.message)} for i in made.preview.blocking), None)}
+
+    def plan_review(self, plan: str, ticks: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        """The whole plan on one page, waiting for its yes. The same approval, revalidation and undo as any other change."""
+        kept = self._plan(plan)
+        if kept.workspace != self._active_id():
+            raise DesktopError("That plan belongs to another workspace. Open it first. Nothing was done.")
+        made = self._plan_made(kept, ticks, steps)
+        if not made.preview.approvable:
+            raise DesktopError(next((safe_text(i.message) for i in made.preview.blocking), "There is nothing to do.") + " Nothing has changed.")
+        view = self._add(View(self._new_id("v"), "preview", "", "", self._active_id()))
+        view.data = {"plan": True, "group": True}
+        return self._preview_reply(TaskPreviewOutcome(made), view=view)["open"]
+
+    def plan_close(self, plan: str) -> None:
+        with self._lock:
+            self._plans.pop(plan, None)
+
+    def _plan(self, plan: str) -> _Plan:
+        with self._lock:
+            kept = self._plans.get(plan)
+        if kept is None:
+            raise DesktopError("That plan is closed. Type /plan to start a new one.")
+        return kept
+
+    def _plan_made(self, kept: _Plan, ticks: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> Any:
+        """`ticks`: whether all of the certain files are ticked, those that differ from that, and the less certain ones ticked."""
+        but, more = set(ticks.get("but") or ()), set(ticks.get("more") or ())
+        ids = [i for i in kept.sure if (i in but) != bool(ticks.get("all"))] + [i for i in kept.less if i in more]
+        if not ids:
+            raise DesktopError("Tick the files first.")
+        if [s.get("act") for s in steps] == ["delete"]:
+            return self.coordinator.plan_steps(ids, "delete")
+        made = []
+        for step in steps:
+            act, value = str(step.get("act") or ""), str(step.get("val") or "")
+            if act in ("move", "copy") and step.get("fresh"):
+                if not usable_name(value := value.strip()) or name_problem(value):
+                    raise DesktopError(f"“{safe_text(value)}” can’t be a folder name.")
+                value = os.path.join(self._plan_root(kept, ids), value)
+            made.append(Step(act, value, str(step.get("by") or "")))
+        if not steps_fit(tuple(s.action for s in made)):
+            raise DesktopError("These actions don’t go together.")
+        return self.coordinator.plan_steps(ids, made)
+
+    def _plan_root(self, kept: _Plan, ids: Sequence[int]) -> str:
+        """Where a new folder is made: in the workspace's folder, or, with several, in the one that most of the files are in."""
+        if len(kept.roots) == 1:
+            return kept.roots[0]
+        paths = [ref.path for ref in files.file_refs(self._db, ids).values()]
+        return max(kept.roots, key=lambda root: sum(_within(path, root) for path in paths))
+
+    def _plan_data(self, made: Any) -> dict[str, Any]:
+        own = self.coordinator.active_workspace()
+        roots = tuple(r.path for r in own.roots) if own is not None else ()
+        plan = made.preview.plan
+        return {"ends": present.plan_ends(plan, roots, _PLAN_ROWS), "count": files_changed(plan.operations), "of": len(plan.selection.items) if plan.selection else 0,
+                "made": [present.plan_place(op.destination, roots) for op in plan.operations if op.kind is OperationKind.CREATE_FOLDER and op.destination][:_PLAN_ROWS],
+                "left": [{"name": safe_text(os.path.basename(i.item or "")), "text": safe_text(i.message)} for i in made.preview.warnings if i.item][:50]}
 
     def undo(self, task: int, finish: bool = False) -> dict[str, Any]:
         """An undo is a change like any other: a preview first."""

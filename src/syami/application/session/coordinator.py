@@ -23,7 +23,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from syami.application.exclusion import policy as exclusions
@@ -845,7 +845,7 @@ class SessionCoordinator:
         from syami.application.exclusion.policy import ExclusionPolicy
 
         if not text.startswith("/"):
-            return None
+            return {"rest": rest} if (rest := commands.rest_of(text)) else None
         if self._folders_seen is None:
             self._folders_seen = commands.Folders()
         places = self._places() if " " in text else None
@@ -1300,7 +1300,49 @@ class SessionCoordinator:
         """A file found by `look_up`, by the same rules as any other. A risky one is not opened, and nothing is asked."""
         return self._opening("explorer" if explorer else "open", "", self._current_document(document_id), "")
 
-    def _searcher(self, workspace: Any = None, alone: bool = False):
+    def plan_files(self, clue: str, filters: Sequence[Mapping[str, Any]], workspace_id: int):
+        """The files a plan is about (choosing.py). Beside the conversation, like `look_up`: asked with every pause in typing."""
+        from syami.application.exclusion.policy import ExclusionPolicy
+        from syami.application.session import choosing
+
+        scope = self._scope(False, workspace_id)
+        if scope is None or scope.id != workspace_id:
+            return choosing.Chosen(asked=False)
+        policy = ExclusionPolicy(self.db_path)
+        found = choosing.choose(
+            clue, filters, [choosing.Known(c.document_id, c.path, c.size, c.modified_at) for c in self._candidates(scope, None)], [r.path for r in scope.roots],
+            lambda ids: self._searcher(scope, alone=True, within=ids), self._folder_filter)
+        if found.asked:  # what is left out but not yet out of the index
+            found = replace(found, **{part: tuple(f for f in getattr(found, part) if not policy.should_exclude(f.path)) for part in ("sure", "less")})
+        return found
+
+    def plan_steps(self, document_ids: Sequence[int], steps: Sequence[Any], ask: bool = False) -> Any:
+        """The plan of these actions on these files, as things are now. Nothing is asked and nothing runs: `approve_task` does that,
+        or with `ask` (the command line) the next yes. `steps`: domain.tasks.Step, or the one word "delete"."""
+        from syami.domain.tasks import ItemRef, Selection, TaskSpec, TaskType, steps_type
+
+        self.tasks.set_workspace_roots(tuple(root.path for w in ws.list_workspaces(self.db_path) for root in w.roots))
+        found = self._documents(document_ids)
+        selection = Selection(tuple(ItemRef(found[i].path, i) for i in dict.fromkeys(document_ids) if i in found), "handle", None, "complete")
+        spec = TaskSpec(TaskType.RECYCLE, selection) if steps == "delete" else TaskSpec(steps_type(tuple(s.action for s in steps)), selection, steps=tuple(steps))
+        pending = self.tasks.preview(spec)
+        if not ask:
+            return pending
+        if pending.preview.approvable:
+            with self._lock:
+                self._confirm = ("task", pending)
+        return TaskPreviewOutcome(pending)
+
+    def plan_folders(self) -> list[tuple[str, str]]:
+        """(name, full path) of the folders of the open workspace, those nearest to the top first."""
+        from syami.application import commands
+        from syami.application.exclusion.policy import ExclusionPolicy
+
+        if self._folders_seen is None:
+            self._folders_seen = commands.Folders()
+        return self._folders_seen.of(self._places(), lambda: ExclusionPolicy(self.db_path))
+
+    def _searcher(self, workspace: Any = None, alone: bool = False, within: Any = None):
         from syami.application.search.execution import SearchCoordinator
         from syami.application.search.planning import QueryPlanner
 
@@ -1310,6 +1352,8 @@ class SessionCoordinator:
         kwargs: dict[str, Any] = {"embedder": self._embedder, "workspace": workspace}
         if self._only is not None and not alone:  # the files picked for one question
             kwargs["within"] = self._only[0]
+        if within is not None:
+            kwargs["within"] = within
         if self._store_option is not _REGISTRY:
             kwargs["store"] = self._store_option
         return SearchCoordinator(self.db_path, planner, **kwargs)
@@ -3680,6 +3724,8 @@ class SessionCoordinator:
                 return Message("indexing_elsewhere")
             (self._lane.pause if name == "pause" else self._lane.resume)()
             return Message(f"background_{name}d")
+        if name == "plan":  # a page in the window, questions in the command line; here neither can be shown
+            return Message("plan_not_here", error=True)
         return Message("unknown_command", {"command": name}, error=True)
 
     def _folders(self, args: tuple[str, ...]) -> Outcome:
