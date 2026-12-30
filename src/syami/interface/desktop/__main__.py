@@ -134,7 +134,7 @@ def _window() -> Any:
     from syami.interface.desktop.window import Window
 
     saved = settings.load()
-    return Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"],
+    return Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"], look=_look(),
                          first=f"{saved['mode']}&{saved['left_width'] if saved['left_open'] else 0}&{saved['rooms']}&{int(saved['dragon_home'])}")
 
 

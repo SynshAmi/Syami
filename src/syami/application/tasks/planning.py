@@ -876,13 +876,12 @@ def _create(builder: _Builder) -> None:
 
 _UNDO_NOTES = {
     TaskType.CREATE_FOLDER: "Undo removes the new folder while it is still empty.",
-    TaskType.RENAME: "Undo renames it back, if nothing has taken the old name.",
-    TaskType.COPY: "Undo sends the copies to the Recycle Bin, if they are unchanged.",
-    TaskType.MOVE: "Undo moves the items back, if nothing has taken their old places.",
-    TaskType.SORT: "Undo moves the files back and removes the new folders while they are empty.",
-    TaskType.BATCH_RENAME: "Undo gives the items their old names back, if nothing has taken them.",
-    TaskType.RECYCLE: ("Undo restores the items from the Recycle Bin while they are still there; Windows or "
-                       "you can remove Recycle Bin items at any time, and then they cannot be restored."),
+    TaskType.RENAME: "Undo gives it the old name back.",
+    TaskType.COPY: "Undo sends the copies to the Recycle Bin.",
+    TaskType.MOVE: "Undo moves everything back.",
+    TaskType.SORT: "Undo moves everything back.",
+    TaskType.BATCH_RENAME: "Undo gives the old names back.",
+    TaskType.RECYCLE: "Undo works while the files are still in the Recycle Bin.",
 }
 
 

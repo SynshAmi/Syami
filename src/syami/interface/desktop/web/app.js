@@ -475,12 +475,12 @@ const waits = box => !!box && box.isConnected && box.open;
 async function closing() {
   if (S.leaving || waits(exit)) return;
   const way = (label, note, props) => h("button", { class: "bt way", type: "button", ...props }, h("b", null, label), h("span", null, note));
-  const box = exit = askBox("Indexing is still in progress", "Closing Syami stops the indexing, unless you let it continue in the background. What would you like to do?",
+  const box = exit = askBox("Indexing is still in progress", "What should happen to it when Syami closes?",
     then => h("div", { class: "ways" },
       way("Keep Syami open", "Indexing continues normally.", { autofocus: true, onclick: then() }),
-      way("Continue indexing in the background and exit", "The window closes. Indexing goes on without it and ends by itself when it is done.",
+      way("Continue indexing in the background and exit", "It ends by itself when it is done.",
         { onclick: then(() => { toast("Moving the indexing to the background…"); return leave(true); }) }),
-      way("Stop indexing and exit", "Indexing resumes from where it left off when you open Syami again.",
+      way("Stop indexing and exit", "It goes on from there when you open Syami again.",
         { onclick: then(() => { toast("Stopping the indexing…"); return leave(false); }) })));
   const now = await call("status").catch(() => S.status);
   if (!now.indexing && waits(box)) { box.close(); return guard(leave(false)); }  // finished since the page last looked
@@ -529,7 +529,7 @@ const modelWay = way => { const el = h("div", { class: "get", "data-pack": way.p
 /* The first start, while the language model is missing. Answered once, either way; Settings has the same button. */
 function offerModel(o) {
   const answered = () => S.settings.model_asked || setting({ model_asked: true });
-  const box = askBox("Install the language model?", "It lets you ask in your own words, and it runs only on this computer. It is optional: Syami works without it. About " + o.size + " to download."
+  const box = askBox("Install the language model?", "It lets you ask in your own words. It runs only on this computer, and Syami works without it. About " + o.size + " to download."
       + (o.low ? " With 8 GB of memory or less it is slow, so it stays off until you turn it on." : ""),
     then => [h("p", null, "You can also install it later in Settings."), h("div", { class: "row" }, h("button", { class: "go", type: "button", autofocus: true, onclick: then(() => { answered(); return install(o.pack); }) }, "Install model"),
       h("button", { class: "bt", type: "button", onclick: then(answered) }, "Skip for now"))]);
@@ -543,7 +543,7 @@ function drawUpdate() {
   const install = () => { S.status.update = { state: "working", version: u.version, text: "Starting…" }; drawUpdate(); guard(call("update", { do: "install" }).then(poll)); };
   const later = h("button", { class: "bt", type: "button", onclick: () => { S.later = u.version + u.state; drawUpdate(); } }, u.state === "available" ? "Later" : "Close");
   const card = {
-    available: () => [h("b", null, "Syami " + u.version + " is available"), h("p", null, "You have " + u.now + ". Syami closes for the update and opens again by itself. Your workspaces and settings stay."),
+    available: () => [h("b", null, "Syami " + u.version + " is available"), h("p", null, "Syami closes for the update and opens again by itself. Your workspaces and settings stay."),
       u.notes.length ? h("ul", null, u.notes.map(n => h("li", null, n))) : null, h("div", { class: "row" }, h("button", { class: "bt full", type: "button", onclick: install }, "Update now"), later)],
     working: () => [h("b", null, "Getting Syami " + u.version + " ready"), h("p", null, u.text), h("p", null, "You can go on using Syami.")],
     ready: () => [h("b", null, "Installing Syami " + u.version), h("p", null, "Syami closes now and opens again by itself in a moment.")],
@@ -579,7 +579,7 @@ const confirmBox = (title, text, no, yes, job, lost) => askBox(title, text, then
 const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
 const removeWorkspace = id => guard(call("remove_workspace", { workspace_id: id }).then(w => confirmBox("Remove the workspace " + w.name + "?",
-  "Syami stops looking after its " + files(w.files) + ". The files themselves are not touched, and files another workspace includes stay searchable." + (w.rules ? " " + w.rules : ""),
+  "Its " + files(w.files) + (w.files === 1 ? " stays" : " stay") + " on your disk." + (w.rules ? " " + w.rules : ""),
   "Keep it", "Remove workspace", () => call("remove_workspace_now", { token: w.token }).then(o => {
     const open = here() === id;
     S.moves++;
@@ -842,7 +842,7 @@ function homeView() {
     a.groups.length ? [h("h2", null, "By type"), h("div", { class: "piles", vars: { "--c": a.groups.length } }, a.groups.map(g =>
       h("button", { class: "pile", type: "button", "data-k": g.key, "aria-label": g.title + ", " + files(g.files), onclick: () => openList("group", { key: g.key }, g.title) },
         h("div", { class: "sheets" }, Array.from({ length: Math.max(1, Math.round(g.files / per)) }, (_, i) => h("i", { vars: { "--n": Math.max(1, Math.round(g.files / per)) - 1 - i } }))), h("b", null, g.title), h("span", null, num(g.files)))))] :
-      a.searchable === null ? null : h("p", { class: "soft" }, S.status.text || "No files here yet. They appear as Syami looks through your folders."),
+      a.searchable === null ? null : h("p", { class: "soft" }, S.status.text || "No files here yet."),
     themeSection()];
 }
 function themeSection() {
@@ -911,9 +911,9 @@ function progress() {
   const share = s.stage === "reading" && s.files ? Math.round(100 * s.ready / s.files) : null;
   const pace = r && S.settings.speed_asked && r.speed === "gentle" ? h("button", { class: "lk", type: "button", onclick: () => faster(!r.boosted) }, r.boosted ? "Back to balanced" : "Speed up now") : null;
   return [share === null ? null : h("div", { class: "bar" }, h("i", { vars: { width: share + "%" } })),
-    h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now; results grow as it goes. " : "")), pace, forLast(r), decisions(r), after];
+    h("p", { class: "soft" }, s.text + ". " + (r ? r.text + ". " : "") + (s.files ? "You can search now. " : "")), pace, forLast(r), decisions(r), after];
 }
-const forLast = r => !r || !r.later || !r.later.count ? null : h("p", { class: "hint" }, (r.later.count === 1 ? "A long file is" : num(r.later.count) + " long files are") + " read last, so the others don’t wait: " + r.later.names.join(", ") + (r.later.count > r.later.names.length ? " and " + num(r.later.count - r.later.names.length) + " more" : "") + ".");
+const forLast = r => !r || !r.later || !r.later.count ? null : h("p", { class: "hint" }, (r.later.count === 1 ? "A long file is" : num(r.later.count) + " long files are") + " read last: " + r.later.names.join(", ") + (r.later.count > r.later.names.length ? " and " + num(r.later.count - r.later.names.length) + " more" : "") + ".");
 const faster = on => guard(call("speed", { do: on ? "now" : "gently" }).then(poll));
 const tell = (title, text, ...buttons) => h("div", { class: "tell", role: "note" }, h("b", null, title), h("p", null, text), h("div", { class: "row" }, buttons));
 /* Everything that is asked while files are read, all of it at once. An answer takes its question away with the click; what it does
@@ -922,12 +922,12 @@ function decisions(r) {
   const asked = [];
   if (r && r.speed === "gentle" && !S.settings.speed_asked) {
     const answer = on => () => { setting({ speed_asked: true }); if (on) faster(true); drawStatus(); };
-    asked.push(tell("Indexing runs slower while you work.", "It speeds up when the computer is idle. You can already search the files that are ready, and change the speed in Settings.",
+    asked.push(tell("Indexing runs slower while you work.", "You can search now, and change the speed in Settings.",
       h("button", { class: "bt full", type: "button", onclick: answer(true) }, "Speed up now"), h("button", { class: "bt", type: "button", onclick: answer(false) }, "Keep balanced")));
   }
   const heavy = S.large && active() && S.large.of === active().id && S.status.stage === "reading" ? S.large.list : [];
   if (heavy.length) asked.push(h("div", { class: "tell", role: "note" }, h("b", null, heavy.length === 1 ? "One folder holds a lot of files. Do you want to search in it?" : "These folders hold a lot of files. Do you want to search in them?"),
-    h("p", null, "Without " + (heavy.length === 1 ? "it" : "them") + ", the rest is ready sooner. A folder you leave out stays on your disk, but Syami finds nothing in it. Settings can include it again."),
+    h("p", null, "Without " + (heavy.length === 1 ? "it" : "them") + ", the rest is ready sooner. You can add " + (heavy.length === 1 ? "it" : "them") + " back in Settings."),
     h("div", { class: "heavy" }, heavy.map(heavyFolder))));
   return asked;
 }
@@ -935,7 +935,7 @@ function heavyFolder(x) {
   const answer = job => () => { S.large.list = S.large.list.filter(y => y !== x); drawStatus(); guard(job()); };
   return h("div", null, h("div", null, h("b", null, x.name), h("p", { class: "soft" }, files(x.files) + ", " + (x.program ? "a program’s own folder" : "mostly " + x.mostly) + ". ", h("span", { title: x.path }, shortPath(x.path)))),
     h("div", { class: "row" }, h("button", { class: "lk", type: "button", "aria-label": "See the files in " + x.name, onclick: () => openList("folder", { path: x.path }, x.name) }, "See the files"),
-      h("button", { class: "bt", type: "button", "aria-label": "Leave out " + x.name, onclick: answer(() => call("exclude", { patterns: [x.path], here: true }).then(() => { S.rules = null; S.rulesAsked = false; toast("Left out " + x.name + ". Settings can include it again."); reload(); })) }, "Leave it out"),
+      h("button", { class: "bt", type: "button", "aria-label": "Leave out " + x.name, onclick: answer(() => call("exclude", { patterns: [x.path], here: true }).then(() => { S.rules = null; S.rulesAsked = false; toast("Left out " + x.name + "."); reload(); })) }, "Leave it out"),
       h("button", { class: "bt", type: "button", "aria-label": "Search in " + x.name, onclick: answer(() => call("keep_folder", { path: x.path })) }, "Keep it")));
 }
 async function findLarge() {
@@ -975,15 +975,15 @@ function startView() {
   const drop = f => { d.folders = d.folders.filter(x => x !== f); d.out = d.out.filter(p => d.folders.some(x => p.toLowerCase().startsWith(x.path.toLowerCase().replace(/\\?$/, "\\")))); draw(); };
   const leaveOut = kind => () => guard(call("pick_left_out", { kind, paths: d.folders.map(f => f.path), left_out: d.out }).then(out => { if (out) d.out = out; draw(); }));
   return h("div", null, h("h1", null, some ? "New workspace" : "Which files should I look after?"),
-    h("p", { class: "hint" }, "Pick the folders to include. Your files stay exactly where they are, everything stays on this computer, and nothing is read until you create the workspace."),
+    h("p", { class: "hint" }, "Your files stay where they are, on this computer."),
     h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
       d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
       h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: () => pickFolders().then(draw) }, d.folders.length ? "Add more folders" : "Choose folders")),
       d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out?"),
-          h("p", { class: "hint" }, "This is optional: skip it to include everything. What you leave out is not read or searched in this workspace. It stays on your disk, and other workspaces are not affected."),
+          h("p", { class: "hint" }, "Optional. Syami won’t read or search these in this workspace. They stay on your disk."),
           d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
           h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: leaveOut("folder") }, "Leave out folders…"), h("button", { class: "bt", type: "button", onclick: leaveOut("file") }, "Leave out files…")),
-          d.everywhere.length ? h("p", { class: "hint" }, "Also left out here, as in every workspace: ", h("span", { class: "mono" }, d.everywhere.map(r => r.text).join(", ")), ". Change that in Settings.") : null),
+          d.everywhere.length ? h("p", { class: "hint" }, "Left out of every workspace: ", h("span", { class: "mono" }, d.everywhere.map(r => r.text).join(", ")), ". Change that in Settings.") : null),
         h("div", { class: "row" }, h("button", { class: "go" }, "Create workspace"))] : null));
 }
 const pips = level => [h("span", { class: "pip", "aria-hidden": "true" }, [1, 2, 3].map(i => h("u", { class: i <= level ? "f" : "" }))), ["", "Low", "Medium", "High"][level]];
@@ -1073,7 +1073,7 @@ function line(t, r, at, ranked, paint, depth) {
     ondblclick: () => openFile(t, r),
     onkeydown: e => keys(t, at, r, e),
     ondragstart: e => { if (!t.sel.has(r.id)) { t.sel = new Set([r.id]); t.from = at; paint(true); } drag(e, t, picked(t), false); } },
-    t.tree ? null : h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": `calc(${indent(depth)} + 17px)` } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
+    t.tree ? null : h("div", { class: "n", role: "gridcell" }, r.n), h("div", { class: "nm", title: r.path + (r.read && r.read !== "content" ? "\n" + (READ[r.read] || READ.other)[1] : ""), role: "gridcell", vars: depth === undefined ? {} : { "padding-left": indent(depth) } }, sheet(r.ext), h("span", null, r.name)), cells.filter(Boolean).map(c => { c.setAttribute("role", "gridcell"); return c; }));
 }
 function choose(t, at, how) {
   const rows = t.list, x = rows[at], ids = (x.dir ? x.all : [fileOf(x)]).map(r => r.id), id = ids[0];
@@ -1127,7 +1127,7 @@ function heads(t) {
   return h("div", { class: "rh top" }, h("h1", null, t.title), t.kind === "search" ? h("button", { class: "bt", type: "button", onclick: () => { t.edit = true; draw(); focusSearch(); } }, "Edit search") : null);
 }
 function narrow(t) {
-  const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Shows only the listed files whose name or path contains this. Use * and ? as in Windows.", value: t.filter || "", spellcheck: "false",
+  const filter = h("input", { "aria-label": "Filter this list by name, extension or path", placeholder: "Filter: name, *.pdf, folder\\…", title: "Looks in the name and path. * and ? work as in Windows.", value: t.filter || "", spellcheck: "false",
     oninput: e => { t.filter = e.target.value; again(t); } });
   return h("div", { class: "rh" }, h("div", { class: "by", role: "group", "aria-label": "Filter this list" }, h("label", { class: "fl" }, icon("find", 14), filter), h("span", { id: "only" }, onlyButtons(t))),
     h("span", { id: "count" }, counted(t)));
@@ -1173,18 +1173,18 @@ function searchView(t) {
   const everywhere = h("button", { class: "bt", type: "button", onclick: () => find(t.title, true) }, "Search all workspaces");
   const wider = t.broader ? h("button", { class: "bt", type: "button", onclick: () => showInto(null, call("broader", { view_id: t.id })) }, "Search more widely") : null;
   if (!t.matches || !t.confident && !t.weak && !t.matches) return [searchBar(t.title), h("div", { class: "emp" }, h("h1", null, t.nothing || "No confident match"),
-    t.nothing ? null : h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " backs that up. " + (/\s/.test(t.title.trim()) ? "Try fewer words, or something" : "Try another word for it, or something") + " you remember from inside the file."), notes(t),
+    t.nothing ? null : h("p", null, "Nothing in " + (active() ? active().name : "this workspace") + " matches. " + (/\s/.test(t.title.trim()) ? "Try fewer words." : "Try another word.")), notes(t),
     h("div", { class: "row" }, wider, S.overview.workspaces.length > 1 ? everywhere : null),
     more > 0 ? h("div", { class: "near" }, h("h3", null, "Closest files, probably unrelated"), nearby(t, t.rows.slice(0, 5))) : null)];
   const best = t.rows[0];
-  return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches, best first") + (t.weak && more ? ", then " + num(more) + " weaker" : "") + ". This is a ranked search, not every file on the subject."),
+  return [heads(t), h("p", { class: "soft" }, (t.matches === 1 ? "1 match" : num(t.matches) + " matches") + (t.weak && more ? ", then " + num(more) + " weaker" : "")),
     chips(t), notes(t),
     t.elsewhere && t.elsewhere.length ? h("p", { class: "hint" }, "Also in other workspaces: " + t.elsewhere.map(([n, c]) => n + " (" + c + ")").join(", ") + ". ", h("button", { class: "lk", type: "button", onclick: () => find(t.title, true) }, "Search all")) : null,
     t.passage && !narrowed(t) ? h("div", { class: "best" }, h("div", { class: "nm" }, sheet(best.ext), h("b", { title: best.path }, best.name), h("span", { class: "soft" }, best.folder)),
       h("div", { class: "row" }, h("button", { class: "bt", type: "button", onclick: () => openFile(t, best) }, "Open"), h("button", { class: "bt", type: "button", onclick: () => openFile(t, best, true) }, "Show in Explorer")),
       h("blockquote", null, "“" + t.passage + "”")) : null,
     narrow(t), h("div", { id: "table" }, table(t)),
-    more > 0 && !t.weak && !narrowed(t) ? h("div", { class: "near" }, h("h3", null, "Weaker matches, in case it is one of these"), nearby(t, t.rows.slice(t.matches, t.matches + 10)),
+    more > 0 && !t.weak && !narrowed(t) ? h("div", { class: "near" }, h("h3", null, "Weaker matches"), nearby(t, t.rows.slice(t.matches, t.matches + 10)),
       more > 10 ? h("button", { class: "lk", type: "button", onclick: () => { t.weak = true; draw(); } }, "Show all " + num(more)) : null) : null,
     wider ? h("div", { class: "row", vars: { "margin-top": "16px" } }, wider) : null,
     pickBar(t)];
@@ -1199,7 +1199,7 @@ function questionView(t) {
 function listView(t) {
   if (t.questions && t.questions.length) return questionView(t);
   const n = t.rows.length;
-  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text. Syami grouped them by a guess; nothing was moved." : t.unfinished ? ". " + t.checked : "")), chips(t), notes(t), readingNotes(t),
+  return [heads(t), h("p", { class: "soft" }, files(n) + (t.theme ? " with similar text" : t.unfinished ? ". " + t.checked : "")), chips(t), notes(t), readingNotes(t),
     n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
@@ -1370,7 +1370,7 @@ function yes(t) {
 const madeBy = t => t.operations.filter(o => !o.from && o.to).map(o => shortPath(o.to));
 /* What limits a plan or has to be known before the yes; the same in the tab and on a card. */
 function cautions(t) {
-  return [t.stale ? h("p", { class: "no" }, "Not done: " + t.stale + ". This is the plan as things are now.") : null,
+  return [t.stale ? h("p", { class: "no" }, "Not done: " + t.stale + ". This is the new plan.") : null,
     t.warnings.map(w => h("p", null, "Note: " + w.text + (w.path ? "  " + w.path : ""))), t.blocking.map(w => h("p", { class: "no" }, "Can't do: " + w.text + (w.path ? "  " + w.path : "")))];
 }
 function leftOutNote(t) {
@@ -1393,11 +1393,11 @@ function leftIn(t) {
 function previewView(t) {
   if (t.plan) return planReview(t);
   const back = undoes(t), n = back ? t.operations.length : tickedOf(t).length, all = back ? n : t.steps.size, going = t.operations.filter(o => o.from && !o.to);
-  const lead = t.failed ? "This did not finish. History shows what was changed." : t.ended || (back ? "This puts every file back. Nothing has changed yet." : t.same ? "Each set holds the same file, whatever the names. Tick the copies that can go: one of each always stays. Nothing has changed yet." : "Nothing has changed yet.");
+  const lead = t.failed ? "This did not finish. History shows what was changed." : t.ended || (!back && t.same ? "Nothing has changed yet. Tick the copies that can go. One of each always stays." : "Nothing has changed yet.");
   return [h("h1", { class: "q" }, t.title), h("p", { class: "soft", vars: { "margin-top": "6px" } }, lead),
     back ? null : goesTo(t),
     live(t) ? h("div", { class: "acts row" }, yesNo(t, doing(t, n), n)) : null,
-    using(t), t.read_as ? h("p", { class: "hint" }, "Read as: " + t.read_as) : null, t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
+    using(t), readAs(t, "hint"), t.default_note ? h("p", { class: "hint" }, t.default_note) : null,
     t.programs ? h("p", { class: "hint" }, t.programs + " ", live(t) ? h("button", { class: "lk", type: "button", disabled: S.busy > 0, onclick: () => send(t.with_programs) }, "Include them") : null) : null, leftIn(t),
     h("div", { class: "note" }, cautions(t), going.map(o => h("p", null, "Also removed, once it is empty: " + shortPath(o.from)))), back ? null : leftOutNote(t),
     back || t.same || all < 2 ? null : h("div", { class: "selall" }, h("label", null, tickBox(t, "Select all", [...t.steps.keys()]), h("b", null, "Select all")), h("span", { class: "soft" }, num(n) + " of " + num(all) + " selected")),
@@ -1411,10 +1411,12 @@ const showButton = t => h("button", { class: "bt", type: "button", onclick: () =
 function reportView(t) {
   const done = t.done === t.operations.length, title = done && t.undoable ? didWhat(t.title) : t.title;
   if (t.plan && done && t.undoable) return planReport(t);
-  return [h("div", { class: "said" }, done ? h("i", { "aria-hidden": "true" }, icon("task", 14)) : null, h("h1", { class: "q" }, title)), h("p", { class: "soft", vars: { "margin-top": "6px" } }, done ? t.undoable ? t.same ? "One copy of each file is still there. " + t.undo_note : "The change is made. " + t.undo_note : "Everything is back where it was." : num(t.done) + " of " + num(t.operations.length) + " steps were done."),
+  return [h("div", { class: "said" }, done ? h("i", { "aria-hidden": "true" }, icon("task", 14)) : null, h("h1", { class: "q" }, title)), h("p", { class: "soft", vars: { "margin-top": "6px" } }, done ? t.undoable ? t.same ? "One copy of each file is still there. " + t.undo_note : t.undo_note : "Everything is back where it was." : num(t.done) + " of " + num(t.operations.length) + " steps were done."),
     h("div", { class: "row", vars: { margin: "16px 0" } }, reportButtons(t), done && t.undoable && t.operations.some(o => o.from && o.to && o.to !== BIN && o.ok) ? showButton(t) : null), t.both_exist ? h("p", { class: "note" }, "An item exists in both places. Finish recycles the original after checking the copy; Undo recycles the copy.") : null,
     using(t), t.same && t.ok ? pairs(t) : operations(t, true)];
 }
+/* How Syami understood the instruction. When it was a kind of file, only that: the title has the rest. */
+const readAs = (t, look) => { const all = /every match for (.+)$/.exec(t.read_as || ""); return !t.read_as ? null : h("p", look ? { class: look } : null, all ? "All matches for " + all[1].replace(/\bin:"([^"]*)"/g, "in $1") : "Read as: " + t.read_as); };
 const undoButton = job => h("button", { class: "bt full un", type: "button", disabled: S.busy > 0, onclick: job }, icon("hist"), "Undo");
 const reportButtons = t => [t.undoable ? undoButton(() => undo(t.task, false, t.id)) : null, t.both_exist ? h("button", { class: "bt", type: "button", disabled: S.busy > 0, onclick: () => undo(t.task, true, t.id) }, "Finish…") : null];
 /* A change in the chat. The newest message about it has the buttons; an older one keeps only its name. */
@@ -1427,11 +1429,11 @@ function card(m) {
   if (t.group) {
     const on = S.on === t.id, go_ = on ? null : h("button", { class: "lk", type: "button", onclick: () => go(t.id) }, "Go to its tab");
     if (t.kind === "report") return box(t.title, t.same && t.undoable && t.ok ? h("p", null, "One copy of each file is still there.") : null, h("div", { class: "row" }, reportButtons(t), go_));
-    return box(t.title, h("p", null, t.ended || (!live(t) ? "It can’t be done as it stands." : (on ? "On screen now." : "It waits for your yes.") + (undoes(t) ? "" : " " + files(tickedOf(t).length) + " ticked."))), go_ ? h("div", { class: "row" }, go_) : null);
+    return box(t.title, h("p", null, t.ended || (!live(t) ? "It can’t be done as it stands." : [on && !undoes(t) ? "" : on ? "On screen now." : "It waits for your yes.", undoes(t) ? "" : files(tickedOf(t).length) + " ticked."].filter(Boolean).join(" "))), go_ ? h("div", { class: "row" }, go_) : null);
   }
   if (t.kind === "report") return box(t.title, t.ok ? null : t.operations.filter(o => !o.ok).slice(0, 3).map(o => h("p", { class: "no" }, lastOf(o.from || o.to) + ": " + o.state + (o.detail ? ". " + o.detail : ""))), h("div", { class: "row" }, reportButtons(t)));
   const steps = t.operations.filter(o => o.from), news = madeBy(t), shown_ = undoes(t) ? steps.slice(0, 3) : steps;
-  return box(t.title, t.ended ? h("p", null, t.ended) : null, t.read_as ? h("p", null, "Read as: " + t.read_as) : null,
+  return box(t.title, t.ended ? h("p", null, t.ended) : null, readAs(t),
     shown_.map(o => h("div", { class: "step", title: o.from + (o.to ? "\n→ " + o.to : "") }, o.folder ? h("div", { class: "nm" }, icon("folder"), h("span", null, lastOf(o.from))) : fileName(lastOf(o.from === BIN ? o.to : o.from)),
       h("small", null, o.from === BIN ? "back to " + shortPath(upOf(o.to)) : "in " + shortPath(upOf(o.from))), o.to && o.to !== BIN && o.from !== BIN ? h("small", { class: "to" }, "→ " + (upOf(o.to).toLowerCase() === upOf(o.from).toLowerCase() ? lastOf(o.to) : shortPath(o.to))) : null)),
     steps.length > shown_.length ? h("p", null, "and " + num(steps.length - shown_.length) + " more") : null,
@@ -1439,10 +1441,14 @@ function card(m) {
     undoes(t) ? null : goesTo(t), live(t) ? h("div", { class: "row" }, yesNo(t, single(t, steps.length), 1)) : null);
 }
 const single = (t, n) => undoes(t) ? doing(t) : ({ move: "Move", copy: "Copy", rename: "Rename", batch_rename: "Rename", create_folder: "Create", recycle: "Move to the Recycle Bin" }[t.task] || "Yes") + (n > 1 && t.task !== "recycle" ? " " + (t.operations.some(o => o.folder) ? num(n) + " items" : files(n)) : "");
+const clearHistory = () => confirmBox("Clear the history?", "The changes in this list can’t be undone after this. Your files stay as they are.", "Keep it", "Clear history",
+  () => call("clear_history").then(x => { S.history = x; draw(); toast(x.length ? "Cleared, except what still needs your choice." : "The history is empty."); }), true);
 function historyView() {
-  if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows its plan first."), h("div", { class: "set" }, coming(4))]; }
-  return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows its plan first."),
-    S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, "#" + e.task + "  " + new Date(e.at * 1000).toLocaleString() + "  " + e.state + " (" + e.done + " of " + e.total + ")")),
+  const top = [h("div", { class: "hd2" }, h("h1", null, "History"), S.history && S.history.length ? h("button", { class: "bt", type: "button", onclick: clearHistory }, "Clear history…") : null), h("p", { class: "hint" }, "The last 30 days")];
+  if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return [...top, h("div", { class: "set" }, coming(4))]; }
+  return [...top,
+    S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, new Date(e.at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + (e.done < e.total ? ", " + num(e.done) + " of " + num(e.total) + " done" : ""))),
+      e.state === "Done" ? null : h("span", { class: "soft" }, e.state),
       e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
 }
 const segment = (options, now, pick) => h("div", { class: "seg" }, options.map(([v, label]) => h("button", { type: "button", "aria-pressed": String(v === now), onclick: () => pick(v) }, label)));
@@ -1471,18 +1477,18 @@ function workspaceView(t) {
   if (!t.data) { if (!t.asked) { t.asked = true; guard(call("workspace", { workspace_id: t.ws }).then(d => { t.data = t.last = d; }).finally(() => { t.asked = false; if (S.on === t.id && t.data) draw(); })); } if (!t.last) return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + "."), h("div", { class: "sec" }, h("h2", null, "Status"), h("div", { class: "cards" }, h("section", { class: "card wide", vars: { height: "190px" } }, coming(1)))), h("div", { class: "sec" }, h("h2", null, "Name"), h("div", { class: "set" }, coming(1)))]; }
   const d = t.data || t.last, ticks = t.ticks = new Set([...(t.ticks || [])].filter(p => d.folders.some(f => f.path === p)));
   const name = h("input", { type: "text", id: "wsname", "aria-label": "Workspace name", value: w.name, maxlength: 40, spellcheck: "false" });
-  const stop = () => { const paths = [...ticks]; confirmBox("Stop looking after " + (paths.length === 1 ? "this folder?" : num(paths.length) + " folders?"), paths.join("\n") + "\n\nThe files themselves are not touched. Search in " + w.name + " no longer finds them.",
+  const stop = () => { const paths = [...ticks]; confirmBox("Stop looking after " + (paths.length === 1 ? "this folder?" : num(paths.length) + " folders?"), paths.join("\n") + "\n\nSearch in " + w.name + " no longer finds these files. They stay on your disk.",
     "Keep", "Stop looking after", () => call("remove_folders", { paths, workspace_id: t.ws }).then(o => { ticks.clear(); newer(o); said("Done. The files were not touched.", o); }), true); };
   if (t.at_ && t.data) { const at = t.at_; t.at_ = null; setTimeout(() => { const el = at === "name" ? $("wsname") : $("out"); if (!el) return; if (at === "name") { el.focus(); el.select(); } else { el.scrollIntoView({ block: "start" }); const b = el.querySelector("button"); if (b) b.focus({ preventScroll: true }); } }); }
-  return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + (w.active ? ". This workspace is open." : ". "), w.active ? null : h("button", { class: "lk", type: "button", onclick: () => enter(w) }, "Open it")),
+  return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + (w.active ? "" : ". "), w.active ? null : h("button", { class: "lk", type: "button", onclick: () => enter(w) }, "Open it")),
     h("div", { class: "sec" }, h("h2", null, "Status"), h("div", { class: "cards" }, indexCard(d.status))),
     h("div", { class: "sec" }, h("h2", null, "Name"), h("div", { class: "set" },
       h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: name.value, workspace_id: t.ws }).then(o => { newer(o); toast("Renamed."); })); } }, h("label", { class: "fl" }, name), h("button", { class: "bt" }, "Rename"))))),
     h("div", { class: "sec" }, h("h2", null, "Folders"), h("div", { class: "set" }, d.folders.map(f => h("div", null, h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: ticks.has(f.path), onchange: e => { if (e.target.checked) ticks.add(f.path); else ticks.delete(f.path); draw(); } }), h("span", { class: "mono" }, f.path)))),
-      h("div", null, h("span", { class: "soft" }, d.folders.length ? "Files are read where they are. Nothing leaves this computer." : "No folder yet."), h("span", { class: "row" },
+      h("div", null, h("span", { class: "soft" }, d.folders.length ? "Nothing leaves this computer." : "No folder yet."), h("span", { class: "row" },
         ticks.size ? h("button", { class: "bt risk", type: "button", onclick: stop }, "Stop looking after " + (ticks.size === 1 ? "it…" : "these " + num(ticks.size) + "…")) : null, h("button", { class: "bt", type: "button", onclick: () => addFolders(t.ws) }, icon("plus", 14), "Add folders"))))),
-    leftOut("Left out of " + w.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", t.ws, d.folders.map(f => f.path), d.rules),
-    h("div", { class: "sec" }, h("h2", null, "Remove"), h("div", { class: "set" }, h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt risk", type: "button", onclick: () => removeWorkspace(t.ws) }, "Remove workspace…"))))];
+    leftOut("Left out of " + w.name, "Only in this workspace. The files stay on your disk.", t.ws, d.folders.map(f => f.path), d.rules),
+    h("div", { class: "sec" }, h("h2", null, "Remove"), h("div", { class: "set" }, h("div", null, h("span", { class: "soft" }, "Your files stay on your disk."), h("button", { class: "bt risk", type: "button", onclick: () => removeWorkspace(t.ws) }, "Remove workspace…"))))];
 }
 const coming = n => Array.from({ length: n }, (_, i) => h("div", { "aria-hidden": "true", vars: { "min-height": i ? "47px" : "49px" } }, bone([30, 22, 38][i % 3] + "%"), bone("120px")));
 /* The quick search: when its shortcut key works. Which keys it has is under Keyboard, with all the others. */
@@ -1513,7 +1519,7 @@ function keyboard() {
   return h("div", { class: "sec" }, h("h2", null, "Keyboard"),
     h("h3", null, "Search from anywhere"), h("div", { class: "set" },
       h("div", null, h("span", null, "Open or close it", q.works ? null : h("small", { class: "no" }, "Another program uses these keys. Choose others.")),
-        h("button", { class: "keys", type: "button", title: "Change these keys", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: () => { S.keying = true; draw(); }, onkeydown: S.keying ? listen : null, onblur: () => { if (S.keying) { S.keying = false; setTimeout(draw); } } },
+        h("button", { class: "keys", type: "button", title: "Change these keys", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: () => { S.keying = true; draw(); $("view").querySelector(".keys").focus({ preventScroll: true }); }, onkeydown: S.keying ? listen : null, onblur: () => setTimeout(() => { if (S.keying && !document.activeElement?.closest(".keys")) { S.keying = false; draw(); } }) },  // drawn anew, the button loses the focus and gets it back
           S.keying ? h("span", { class: "now" }, "Press the new keys…") : [keycaps(q.keys.replaceAll("+", " ")), icon("pen", 15)])),
       keyRows([["Enter", "Open the file"], ["Ctrl Enter", "Show it in File Explorer"], ["Tab", "Choose another workspace"], ["Esc", "Close it"]])),
     h("h3", null, "In Syami"), h("div", { class: "set" }, inside));
@@ -1535,7 +1541,7 @@ function settingsView() {
         of(w) ? h("span", { class: "soft" }, of(w).size) : null,
         h("button", { class: "ic", type: "button", title: "Settings of " + w.name, "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, icon("gear", 18)))),
       h("div", null, h("span", { class: "soft" }, all.length ? "" : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
-    leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
+    leftOut("Left out of every workspace", "For all workspaces, new ones too. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
     S.about ? h("div", { class: "sec" }, h("h2", null, "Models", info("Optional. They run only on this computer.")), h("div", { class: "cards" }, modelCard("language", "Everyday language", "Ask in your own words"), modelCard("visual", "Search in pictures", "Find photos by what they show")))
       : h("div", { class: "sec" }, h("h2", null, "Models"), h("div", { class: "cards", "aria-hidden": "true" }, [["Everyday language", "Ask in your own words"], ["Search in pictures", "Find photos by what they show"]].map(([name, why]) => h("section", { class: "card model" }, h("b", null, name), h("p", { class: "soft" }, why), h("div", { class: "get" }, bone("90px")))))),
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("div", { class: "cards" }, ["Search", "Storage"].map(name => h("section", { class: "card", vars: { height: name === "Search" ? "137px" : "270px" } }, h("h3", null, name), h("p", { class: "hint" }, "Checking…"))))),
@@ -1586,7 +1592,7 @@ function statusView(x) {
 /* Every figure Syami has about itself, in a tab of its own: nobody needs it to use Syami. */
 function technicalView() {
   if (!S.about) guard(call("about").then(x => { S.about = x; if (S.on === "technical") draw(); }));
-  return [h("h1", null, "Technical report"), h("p", { class: "hint" }, "For looking into a problem. Nothing here needs your attention."),
+  return [h("h1", null, "Technical report"), h("p", { class: "hint" }, "For looking into a problem"),
     S.about ? h("div", { class: "report" }, S.about.report.map(s => h("section", null, h("h2", null, s.title), h("dl", null, s.rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value))))))) : h("div", { class: "set" }, coming(6))];
 }
 const said = (what, o) => toast(what + (o.not_done.length ? " Not done: " + o.not_done.join(" ") : ""));
@@ -1648,7 +1654,7 @@ function drawContext() {
   $("context").replaceChildren(...(inside ? [h("div", { class: "cx" }, inside)] : []));
   $("attach").setAttribute("aria-expanded", String(S.menu));
   const ls = lists();
-  $("menu").replaceChildren(...(S.menu ? [h("div", { class: "pop" }, h("p", null, ls.length ? "Attach the files of an open tab" : "Open a search or a file type first. Its files can then be attached here."),
+  $("menu").replaceChildren(...(S.menu ? [h("div", { class: "pop" }, h("p", null, ls.length ? "Attach the files of an open tab" : "Open a search or a file type first."),
     ls.map(x => h("button", { class: "it", type: "button", onclick: () => attachTab(x) }, icon(ICONS[x.kind]), h("span", null, x.title), h("small", null, files(shown(x).length)))))] : []));
 }
 function message(m) {
@@ -1687,7 +1693,7 @@ function drawn(m) {
 function drawRight(keep) {
   const log = $("log"), end = keep ? null : log.scrollHeight - log.scrollTop - log.clientHeight < 80, top = log.scrollTop;
   // only what changed is replaced, so a screen reader reads out the new answer and not the whole conversation again
-  const want = S.log.length ? S.log.map(drawn) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. Attach a list or select files to say which ones. I show you the plan before anything changes." : "Create a workspace first. Then you can ask about your files here."))];
+  const want = S.log.length ? S.log.map(drawn) : [h("div", { class: "msg sy" }, h("p", null, active() ? "Ask about your files, or tell me what to do with them. You see the plan before anything changes." : "Create a workspace first."))];
   for (const old of [...log.children]) if (!want.includes(old)) old.remove();
   want.forEach((el, i) => { if (log.children[i] !== el) log.insertBefore(el, log.children[i] || null); });
   log.scrollTop = end ? log.scrollHeight : top;
@@ -1772,10 +1778,13 @@ document.addEventListener("keydown", e => {
     else if (key === "w") { e.preventDefault(); if (S.on !== "den") close(S.on); }
     else if (key === "a" && !e.target.closest("input,textarea,[data-at]")) { e.preventDefault(); if (isList(tab()) && $("picked")) selectAll(tab()); }
     else if (key === "tab") { e.preventDefault(); const all = ["den", ...strip().map(t => t.id)]; go(all[(all.indexOf(S.on) + (e.shiftKey ? all.length - 1 : 1)) % all.length]); }
+    else if (["+", "=", "-", "_", "0"].includes(key)) e.preventDefault();  // no zoom, see the wheel below
     else if (["o", "p", "s", "n", "t", "u", "r", "h", "d", "g", "f"].includes(key)) e.preventDefault();  // the browser's own; here they would leave the page
   } else if (key === "f5" || (e.altKey && (key === "arrowleft" || key === "arrowright"))) e.preventDefault();
   else if (key === "escape" && S.menu) { S.menu = false; drawContext(); $("attach").focus(); }
 });
+/* An app keeps its size: no zoom with Ctrl and the wheel, or a pinch on a touchpad (the same event). Windows can make everything larger. */
+document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 document.addEventListener("contextmenu", e => { if (!(e.target instanceof Element && e.target.closest("input,textarea"))) e.preventDefault(); });
 document.addEventListener("pointerdown", e => {
   if (!e.target.closest("#tabmenu")) shut();

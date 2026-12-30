@@ -54,9 +54,9 @@ function guide(p) {
   if (!f || !f.asked) return p.looking ? "Looking for them…" : "Which files is it about?";
   if (f.relax) return p.looking ? "Looking for them…" : "No file is left. Change a filter.";
   if (!f.count && !f.less.length) return "Nothing found. Try another word.";
-  if (!n) return f.count ? "Tick the files you want." : "Nothing fits for certain. Tick the files you want, or try another word.";
+  if (!n) return f.count ? "Tick the files you want." : "Nothing fits for certain. Tick the files you want.";
   const i = missing(p), s = p.acts[i];
-  if (i < 0) return !p.check ? "Working it out…" : p.check.able ? "Ready. Nothing changes until you have seen the whole plan." : p.check.problem ? p.check.left.length && /^(nothing_changes|missing)$/.test(p.check.problem.code) ? "Nothing can be done with " + (n > 1 ? "these files" : "this file") + ". The reason is below." : p.check.problem.code === "nothing_changes" && p.acts.length === 1 && p.acts[0].act === "move" ? (n > 1 ? "They are" : "It is") + " in that folder already." : p.check.problem.text : "This can’t be done.";
+  if (i < 0) return !p.check ? "Working it out…" : p.check.able ? "Ready to review." : p.check.problem ? p.check.left.length && /^(nothing_changes|missing)$/.test(p.check.problem.code) ? "Nothing can be done with " + (n > 1 ? "these files" : "this file") + ". The reason is below." : p.check.problem.code === "nothing_changes" && p.acts.length === 1 && p.acts[0].act === "move" ? (n > 1 ? "They are" : "It is") + " in that folder already." : p.check.problem.text : "This can’t be done.";
   const what = needs(p, i);
   if (what === "act") return i ? "What should happen to " + them(p, i) + " next?" : "Found " + files(n) + ". What should happen to " + (n > 1 ? "them" : "it") + "?";
   if (what === "bad") return "Windows doesn’t allow " + s.text.match(/[<>:"|?*\\/]/)[0] + " in a name.";
@@ -76,7 +76,7 @@ function remark(p) {
   if (s.act === "sort") return SORT_BY.find(x => x[0] === s.by)[2];
   if (s.act === "delete") return "You can get them back from the Recycle Bin.";
   const said = [];
-  if (s.act === "copy" && p.acts.slice(0, i).some(x => x.act === "rename")) said.push("The originals get the new names too. To keep their old names, choose Copy first, then Rename.");
+  if (s.act === "copy" && p.acts.slice(0, i).some(x => x.act === "rename")) said.push("The originals get the new names too. To keep the old ones, choose Copy first.");
   if (s.fresh && !lacks && !p.folders.some(f => f.name.toLowerCase() === name.toLowerCase())) said.push(name + " will be a new folder with " + (n === 1 ? "this file" : "these " + num(n) + " files") + " in it.");
   return said.join(" ");
 }
@@ -282,7 +282,7 @@ function planReview(t) {
   // the lines name only the files that change: one that is there already, or gone since, is not counted
   const counted = line => line.replace(/^(\w+) the (?:[\d,]+ )?(file|copie|copy)s?(?= )/, (all, verb, what) => verb + " the " + (t.plan.count > 1 ? num(t.plan.count) + (what === "file" ? " files" : " copies") : what === "file" ? "file" : "copy"));
   const n = t.plan.count, change = t.p ? h("button", { class: "lk", type: "button", disabled: !!t.working, onclick: () => backToPlan(t) }, "Change the plan") : null;
-  return [h("div", { class: "pn" }, h("h1", { class: "q" }, t.title), h("p", { class: "g" }, t.failed ? "This did not finish. History shows what was changed." : t.ended || (live(t) ? "Nothing has changed yet. Check the plan, then press the button." : "This can’t be done as it stands. Nothing has changed.")),
+  return [h("div", { class: "pn" }, h("h1", { class: "q" }, t.title), h("p", { class: "g" }, t.failed ? "This did not finish. History shows what was changed." : t.ended || (live(t) ? "Nothing has changed yet." : "This can’t be done as it stands.")),
     h("div", { class: "z" }, live(t) ? yesNo(t, t.title, n)[0] : null, change, h("button", { class: "lk", type: "button", disabled: !!t.working, onclick: () => t.p ? cancelPlan(t) : close(t.id) }, "Cancel")),
     h("div", { class: "note" }, cautions(t)),
     t.said ? h("ol", { class: "what" }, t.said.map(([line, fresh]) => h("li", null, counted(line) + (fresh ? ", a new folder" : "")))) : null,

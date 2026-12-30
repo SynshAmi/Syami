@@ -172,7 +172,7 @@ def test_a_format_word_deep_in_a_topic_phrase_is_not_a_type():
 
 def test_negated_type_is_kept_as_text_with_a_warning():
     p = plan("virtual memory paging, not the pdf")
-    assert not p.constraints and "pdf" in topic_words(p) and any("negat" in w for w in p.warnings)
+    assert not p.constraints and "pdf" in topic_words(p) and any("can't be left out" in w for w in p.warnings)
 
 
 # --- dates (§9, D-010, D-011, D-029) ------------------------------------------------------------------
@@ -273,8 +273,8 @@ def test_operators_are_hard_and_malformed_ones_stay_text():
     assert only(p, Field.CREATED).value == DateRange(date(2026, 1, 1), date(2026, 2, 28))
     assert all(c.enforcement is Enforcement.HARD and c.evidence.source == "operator" for c in p.constraints)
     bad = plan("size:huge raft")
-    assert not bad.constraints and "huge" in bad.topic.lexical_text and any("malformed" in w for w in bad.warnings)
-    assert any("not supported" in w for w in plan("before:2026 raft -draft").warnings)
+    assert not bad.constraints and "huge" in bad.topic.lexical_text and any("is not a filter" in w for w in bad.warnings)
+    assert any("left out with a minus" in w for w in plan("before:2026 raft -draft").warnings)
 
 
 def test_name_operator_follows_its_gate():

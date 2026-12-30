@@ -71,7 +71,7 @@ _HANDLE = re.compile(r"\br\d+\b", re.I)
 _COMMANDS_SAID = re.compile(r"\bR\d+ is a complete list of the extra copies\.|\bNothing changes unless you ask: e\.g\.")
 _NUMBERED = re.compile(r"\b(?:\d+|first|second|third|fourth|fifth|last|top)\b", re.I)
 _DESTINATION = re.compile(r"\"[^\"]*\"|\s(?:to|into|in|as|with)\s.*$", re.I)  # digits there number no files
-HELP = """Search for files in the box in the centre. Ask me here about what is in them, or tell me what to do with them:
+HELP = """Ask me about your files, or tell me what to do with them:
 
 "which of these mention GPS?"
 "move these to Research"
@@ -79,7 +79,7 @@ HELP = """Search for files in the box in the centre. Ask me here about what is i
 "find duplicates"
 "undo"
 
-Attach a list, or select files, to say which ones. I always show a preview first, and only your yes runs it."""
+Attach a list or select files to say which ones. You see the plan before anything changes."""
 # Offered as buttons under the help and after "I can't do that"; each is tested to work in any workspace
 TRIES = ("Largest files", "Files modified this week", "Find duplicates", "Clean up")
 # Said on the page itself, where they are about the files and not about which Syami process does the work
@@ -897,7 +897,7 @@ class DesktopSession:
             return self._send(self.coordinator.about_path(text, last.about), None, last, lists)
         if tab is not None and tab.pending is not None and tab.data.get("same") and request.kind is RequestKind.TASK and not named \
                 and refers_back(text):  # "delete them", said beside the identical files
-            return {**_reply("They are on this page. Tick the copies that can go, then press the button. Nothing has changed yet."), "open": self.show(tab.id)}
+            return {**_reply("Tick the copies that can go, then press the button."), "open": self.show(tab.id)}
         if request.kind is RequestKind.TASK and not named:
             showing_files = any(self._shown_ids(v) for v in self._lists(lists))  # a search that found nothing is no list to mean
             with nullcontext() if showing_files else self.coordinator.without_results():  # "everything", with no list open
@@ -947,7 +947,7 @@ class DesktopSession:
             if shown:
                 options.append(self._fix(view, shown, True))
         if not options:
-            return _reply("Which files do you mean? Search for them or open a file type, then attach the ones you want.")
+            return _reply("Which files do you mean? Open a search or a file type, then attach them.")
         self._which = _Which(self._new_id("q"), text, tuple(options))
         return {**_reply("Which files do you mean?"),
                 "which": {"id": self._which.id, "options": [self._set_data(o) for o in options]}}
@@ -1152,13 +1152,13 @@ class DesktopSession:
         now = files.file_refs(self._db, ids)
         chosen = FileSet(self._new_id("s"), f"files about {outcome.subject}", tuple(now[i] for i in ids if i in now))
         if not chosen.files:
-            return _reply(f"The files about {subject} are already there, so there is nothing to do.")
+            return _reply(f"The files about {subject} are already there.")
         bound = replace(self._bind([chosen], "selected"), parts=tuple(p for p in parts if p["paths"]))
         reply = self._send(outcome.then, bound)
         if "open" in reply:
             none = f"There are no {safe_text(outcome.none_of)} here. " if outcome.none_of else ""
             sure = "The clear matches are ticked." if parts[0]["paths"] else "None is ticked, because no match is strong."
-            reply["text"] = f"{none}These files look related to {subject}. {sure} Tick what belongs. Nothing has changed yet."
+            reply["text"] = f"{none}These files look related to {subject}. {sure} Nothing has changed yet."
         reply.pop("used", None)
         if outcome.exact:
             reply["again"] = {"label": f"Only files of the type {subject}", "text": outcome.exact}
@@ -1303,7 +1303,7 @@ class DesktopSession:
         if view is None:
             old, holds = self._instead_of(outcome.pending, source, data["approvable"])
             if holds is not None:
-                return {**_reply("That folder is already part of this plan, which waits for your yes. Nothing has changed yet."), "open": self.show(holds.id)}
+                return {**_reply("That folder is already part of this plan. It waits for your yes."), "open": self.show(holds.id)}
             if over is not None and data["approvable"] and over not in old:
                 old.insert(0, over)
             view = old[0] if old else self._add(View(self._new_id("v"), "preview", data["token"], "", self._active_id()))
@@ -1329,10 +1329,9 @@ class DesktopSession:
         data |= {"source": list(source), "title": safe_text(view.title)}
         view.data, view.pending = data, outcome.pending if data["approvable"] else None
         view.plan, view.source = outcome.pending, source
-        here = "It's in its tab. Tick what belongs. " if data["group"] and undoes is None else "Here's the plan. "
-        text = "This plan already waits for your yes. Nothing has changed yet." if same else \
-            "Here's the new plan. It replaces the one that was waiting. Nothing has changed yet." if replaced else \
-            f"{here}Nothing has changed yet." if data["approvable"] or data["none"] else \
+        text = "This plan already waits for your yes." if same else \
+            "Here's the new plan. It replaces the old one. Nothing has changed yet." if replaced else \
+            "Here's the plan. Nothing has changed yet." if data["approvable"] or data["none"] else \
             "This can't be done as it stands. The plan says why. Nothing has changed."
         if data["stale"]:
             text = f"Not done: {data['stale']}. Check the new plan."
@@ -1602,6 +1601,11 @@ class DesktopSession:
 
     def history(self) -> list[dict[str, Any]]:
         return present.history(self.coordinator.tasks.history(100))
+
+    def clear_history(self) -> list[dict[str, Any]]:
+        """What is left: a change that still needs the user's choice is kept."""
+        self.coordinator.tasks.clear_history()
+        return self.history()
 
     def show_change(self, view_id: str) -> dict[str, Any]:
         """The first thing a finished change moved or made, in File Explorer."""
@@ -1904,10 +1908,8 @@ def theme_title(words: str, samples: Sequence[str]) -> str:
 def _no_themes(found: grouping.Found) -> str:
     least = grouping.MIN_THEMES * grouping.MIN_ITEMS
     if found.reason == "few":
-        return (f"Themes need at least {least} files with different readable text. This workspace has "
-                f"{found.compared or 'none'}.")
-    return (f"Syami compared the text of {found.compared:,} different files or code folders and found no groups that "
-            "stand out clearly, so it shows none.")
+        return f"Themes need at least {least} files with different text. This workspace has {found.compared or 'none'}."
+    return "No clear groups in these files."
 
 
 def _short(path: str) -> str:

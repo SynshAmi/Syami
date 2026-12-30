@@ -35,7 +35,7 @@ def test_a_plan_from_the_first_word_to_the_undo(app):  # noqa: F811
     write(app, "#val", "a:b")
     says(app, "Windows doesn’t allow : in a name.")
     write(app, "#val", "Part")
-    says(app, "Ready. Nothing changes until you have seen the whole plan.")
+    says(app, "Ready to review.")
     click(app, "+ Add another action")
     says(app, "What should happen to the 3 files next?")
     assert app.js("[...document.querySelectorAll('.sg button')].map(b => b.textContent)") == ["Move", "Copy", "Sort"]
@@ -73,7 +73,7 @@ def test_a_plan_can_be_changed_and_cancelled(app):  # noqa: F811
     app.js("$('review').click()")
     app.until("tab().kind === 'preview' && !S.busy")
     click(app, "Change the plan")
-    says(app, "Ready. Nothing changes until you have seen the whole plan.")
+    says(app, "Ready to review.")
     assert app.js("$('clue').value") == "kalman"
     click(app, "Cancel")
     assert app.js("S.log.at(-1).text") == "Plan cancelled. Nothing was changed." and app.js("S.tabs.map(t => t.kind)") == ["home"]

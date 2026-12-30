@@ -326,7 +326,7 @@ def test_the_same_undo_waiting_in_both_runs_once(tmp_path, notes, opened):
     late = approve(desktop, waiting)
     assert late["error"] and "already undone" in late["text"]
     assert not late["open"]["approvable"]
-    assert (notes / "raft.txt").exists() and len(desktop.call("history")) == 2
+    assert (notes / "raft.txt").exists() and [x["state"] for x in desktop.call("history")] == ["Undone"]
 
 
 def test_two_approvals_for_one_file_at_the_same_moment_move_it_once(tmp_path, notes, opened, syami_home):

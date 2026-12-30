@@ -408,7 +408,7 @@ def test_the_window_says_it_installs_it_and_leaves_for_it(tmp_path, syami_home, 
         app.js("poll()")
         app.until("document.querySelector('#update .bt')")
         card = app.js("document.getElementById('update').innerText")
-        assert "Syami 1.2.0 is available" in card and "You have 1.0.0" in card and "<b>Better</b>" in card
+        assert "Syami 1.2.0 is available" in card and "<b>Better</b>" in card
         app.js("[...document.querySelectorAll('#update button')].find(b => b.textContent === 'Later').click()")
         assert app.js("document.getElementById('update').childElementCount") == 0
         app.js("find('kalman')")  # and everything goes on

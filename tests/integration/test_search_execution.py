@@ -379,7 +379,7 @@ def test_a_rebuild_without_an_active_index_is_labelled(shared, monkeypatch):
 def test_labels_and_warnings(shared):
     response = shared.search("only txt about kalman size:huge")
     assert [(c.field, c.enforcement, c.span) for c in response.interpretation] == [("type", "hard", "txt")]
-    assert any("malformed operator" in w for w in response.warnings)
+    assert any("is not a filter" in w for w in response.warnings)
     assert shared.search("...").state is ResponseState.NO_RESULTS
 
 

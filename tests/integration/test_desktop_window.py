@@ -380,7 +380,7 @@ def test_closing_while_files_are_indexed_asks_and_no_keeps_the_window(app, monke
     _press_close(app)
     app.until("document.querySelector('#ask[open]')")
     words = app.js("document.querySelector('#ask').textContent")
-    assert "Closing Syami stops the indexing" in words and "resumes from where it left off" in words
+    assert "What should happen to it when Syami closes?" in words and "It goes on from there when you open Syami again" in words
     assert app.js("[...document.querySelectorAll('#ask button b')].map(b => b.textContent)") == [
         "Keep Syami open", "Continue indexing in the background and exit", "Stop indexing and exit"]
     assert app.js("document.activeElement.textContent").startswith("Keep Syami open")  # Enter alone never exits
@@ -478,7 +478,7 @@ def test_a_new_workspace_shows_what_it_leaves_out_and_the_settings_keep_the_two_
     app.until("document.querySelector('#view form')")
     assert "Leave anything out" not in app.js("$('view').textContent")
     app.js(press % "Choose folders")
-    app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('This is optional') && $('view').textContent.includes('*.bak')")
+    app.until("$('view').textContent.includes('Leave anything out?') && $('view').textContent.includes('Optional.') && $('view').textContent.includes('*.bak')")
     app.js(press % "Leave out folders")
     app.until("S.draft.out.length === 1")
     app.js("document.querySelector('[aria-label^=\"Don’t include\"]').click()")  # the folder goes, and what was left out of it
@@ -790,7 +790,7 @@ def test_nothing_says_working_once_a_change_its_undo_or_a_failure_is_over(app, m
     assert app.js("S.on") == done and app.js("tab().title").startswith("Undone: ")
     assert not app.js("[...document.querySelectorAll('.vw button, #log button')].some(b => b.textContent === 'Undo')")
     app.js("local('history', 'History')")
-    app.until("S.history && S.history.length === 2")
+    app.until("S.history && S.history.length === 1")
     assert "Undone" in app.js("$('view').textContent")
 
     app.js("send('delete kalman_0.md')")

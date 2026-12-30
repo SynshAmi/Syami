@@ -115,7 +115,7 @@ def test_too_few_themes_show_none(make, env):
     for subject in ("Rent", "Biology"):
         desktop.exclude(str(env.root / subject))
     found = desktop.themes()
-    assert not found["themes"] and "found no groups that stand out clearly" in found["why"]
+    assert not found["themes"] and "No clear groups" in found["why"]
     with pytest.raises(DesktopError):
         desktop.theme("nothing")
 

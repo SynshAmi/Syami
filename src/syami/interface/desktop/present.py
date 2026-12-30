@@ -111,7 +111,7 @@ def found(made: ResultSet, count: int, weaker: int = 0) -> str:
                 f"The {said} is {safe_text(best.filename)}, {fact}."
         return f"{where}{lead}{count:,} files, {said} first. The {said} is {safe_text(best.filename)}, {fact}."
     noun = ("file" if count == 1 else "files") if made.kind == "complete" else "match" if count == 1 else "matches"
-    others = " Weaker matches are in its tab, in case you mean another file." if weaker else ""
+    others = " Weaker matches are in its tab." if weaker else ""
     if count == 1 and noun == "match":
         return f"{where}The best match is {safe_text(best.filename)}.{others}"
     return f"{where}{count:,} {noun}.{others}"
@@ -139,14 +139,13 @@ def same_files(group: Any) -> dict[str, Any]:
 
 def duplicates_line(report: Any, left_out: str) -> str:
     sets, copies = len(report.groups), len(report.copies)
-    line = f"I found {sets:,} set{'' if sets == 1 else 's'} of identical files. Keeping one of each would free {human_size(report.reclaimable)} " \
-           f"({copies:,} extra cop{'y' if copies == 1 else 'ies'}). Nothing changes without your yes."
+    line = f"I found {sets:,} set{'' if sets == 1 else 's'} of identical files. The {f'{copies:,} extra copies take' if copies > 1 else 'extra copy takes'} up " \
+           f"{human_size(report.reclaimable)}."
     return " ".join(p for p in (line, left_out) if p)
 
 
 def programs_left_out(count: int) -> str:
-    return "" if not count else f"{count:,} file{'' if count == 1 else 's'} inside program folders {'was' if count == 1 else 'were'} left out, " \
-                                "because programs can stop working without them."
+    return "" if not count else f"{count:,} file{'' if count == 1 else 's'} inside program folders {'was' if count == 1 else 'were'} left out."
 
 
 def left_in_programs(left: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
@@ -382,6 +381,10 @@ def report(done: TaskReport) -> dict[str, Any]:
 
 
 def history(entries: Iterable[Any]) -> list[dict[str, Any]]:
+    """Changes, newest first. An undo that went through is not one of its own: the change it took back says "Undone"."""
+    entries = list(entries)
+    undone = {e.task_id for e in entries if e.state is TaskState.UNDONE}
+    entries = [e for e in entries if not (e.undo_of in undone and e.state is TaskState.DONE)]
     return [{"task": e.task_id, "text": safe_text(e.description), "at": e.created_at,
              "state": _TASK_STATE.get(e.state, e.state.value), "done": e.done, "total": e.operations,
              "undo": e.task_type.value not in ("undo", "finish") and e.done > 0

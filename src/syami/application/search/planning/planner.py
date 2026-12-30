@@ -320,22 +320,22 @@ class _Planning:
                 continue  # inside a quoted phrase the words are text, operators included (D-127)
             name, value = match.group(1).lower(), (match.group(2) or "")
             if name == "name" and not NAME_OPERATOR_ENABLED:
-                self.warnings.append("operator 'name:' is not supported in V1 (D-036); kept as text")
+                self.warnings.append("'name:' is not a filter here, so it is searched as text")
                 continue
             parsed = self._operator_value(name, value.strip("\"'"))
             if parsed is None:
-                self.warnings.append(f"malformed operator '{match.group(0)}' kept as text")
+                self.warnings.append(f"'{match.group(0)}' is not a filter, so it is searched as text")
                 continue
             field, constraint_value = parsed
             self.add(field, constraint_value, Interpretation.EXPLICIT, match.start(), match.end(),
                      f"operator:{name}", source="operator", restrictiveness=Restrictiveness.RESTRICTIVE,
                      **({"field_stated": True} if field in DATE_FIELDS else {}))
         for match in _UNSUPPORTED_OPERATOR.finditer(self.text):
-            self.warnings.append(f"operator '{match.group(1).lower()}:' is not supported in V1 (D-008); kept as text")
+            self.warnings.append(f"'{match.group(1).lower()}:' is not a filter here, so it is searched as text")
         if _EXCLUSION.search(self.text):
-            self.warnings.append("exclusion (-term) is not supported in V1 (D-008); kept as text")
+            self.warnings.append("Words can't be left out with a minus sign")
         if re.search(r"\s(?:OR|NOT)\s", self.text):
-            self.warnings.append("OR and NOT are not supported in V1 (D-008); kept as text")
+            self.warnings.append("OR and NOT are searched as words")
 
     def _operator_value(self, name: str, value: str):
         if not value:
@@ -410,11 +410,11 @@ class _Planning:
     def quoted_phrases(self) -> None:
         candidates = self.quote_candidates()
         if sum(1 for i, ch in enumerate(self.text) if ch == '"' and self.free(i, i + 1)) % 2:
-            self.warnings.append("unbalanced double quote kept as text")
+            self.warnings.append("A quotation mark is missing its pair")
         seen: set[str] = set()
         for a, b in sorted(candidates):
             if not self.free(a, b + 1):  # around text an earlier stage took (a command prefix): the quotes are text
-                self.warnings.append("quotes around a command kept as text")
+                self.warnings.append("The quotation marks are searched as text")
                 continue
             inner = self.text[a + 1:b]
             stripped = inner.strip()
@@ -541,7 +541,7 @@ class _Planning:
                 count = 1
             self.sort = Sort("created" if word == "oldest" else "size", word not in _SMALLEST_FIRST, word, count)
             if word in ("longest", "shortest"):
-                self.warnings.append("how long a video, a recording or a document is isn't known; ordered by size")
+                self.warnings.append("Ordered by size: Syami can't see how long a file plays or reads")
             self.take(match.start(), match.end(), "sort")
             for token in rest:
                 if token.lower in V.ORDER_WORDS:
@@ -616,9 +616,8 @@ class _Planning:
                 self.take(span_from, cue.end, "constraint")
             return True
         if any(v in V.ACCESS_WORDS for v in verbs):
-            self.warnings.append(f"'{self.text[span_from:cue.end]}' is not used as a filter: Windows does not reliably "
-                                 "record when files were opened or used. 'not modified since' finds files unchanged "
-                                 "since then")
+            self.warnings.append(f"'{self.text[span_from:cue.end]}' can't be used: Windows doesn't record when files were opened. "
+                                 "Try 'not modified since'")
             if self.free(span_from, cue.end):
                 self.take(span_from, cue.end, "constraint")
             return True
@@ -640,7 +639,7 @@ class _Planning:
     def dates(self) -> None:
         for cue in find_dates(self.text, self.reference, [(s.start, s.end) for s in self.taken]):
             if cue.kind == "vague":
-                self.warnings.append(f"vague date '{self.text[cue.start:cue.end]}' is not used as a filter (D-010)")
+                self.warnings.append(f"'{self.text[cue.start:cue.end]}' is not an exact date, so it doesn't limit the search")
                 continue
             if cue.kind == "bare_year":
                 year = re.search(r"(?:19|20)\d{2}", self.text[cue.start:cue.end])
@@ -656,7 +655,7 @@ class _Planning:
             if turned is not None:
                 cue = replace(cue, value=turned[1])
             elif self.negated(cue.start):
-                self.warnings.append(f"negated date '{self.text[cue.start:cue.end]}' kept as text (D-008)")
+                self.warnings.append(f"'{self.text[cue.start:cue.end]}' can't be left out of a search")
                 continue
             field, field_at = self._date_field(cue.start, cue.end)
             take_from, take_to = cue.start, cue.end
@@ -757,7 +756,7 @@ class _Planning:
                 else:
                     name = match.group(2)
                 if self.negated(match.start()):
-                    self.warnings.append(f"negated folder '{match.group(0)}' kept as text (D-008)")
+                    self.warnings.append(f"'{match.group(0)}' can't be left out of a search")
                     continue
                 self.add(Field.FOLDER, normalise(name).lower(), Interpretation.EXPLICIT, match.start(), match.end(), rule)
                 # "in the my_notes folder": the underscore name is the folder's, not a file identifier to look up
@@ -821,7 +820,7 @@ class _Planning:
                                                   "part of the topic"))
                 continue
             if self.negated(start):
-                self.warnings.append(f"negated type '{self.text[start:end]}' kept as text (negation unsupported, D-008)")
+                self.warnings.append(f"'{self.text[start:end]}' can't be left out of a search")
                 continue
             self.add(Field.TYPE, extensions, Interpretation(interpretation), start, end, f"type:{word}")
 

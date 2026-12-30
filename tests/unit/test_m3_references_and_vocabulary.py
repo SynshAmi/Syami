@@ -55,7 +55,7 @@ def test_not_modified_since_means_modified_before_the_period(text):
 def test_access_history_is_never_turned_into_a_date_condition(text):
     planned = plan(text)
     assert not [c for c in planned.constraints if c.field.value in ("modified", "created")]
-    assert any("does not reliably record" in w for w in planned.warnings)
+    assert any("doesn't record" in w for w in planned.warnings)
 
 
 def test_not_modified_since_label_reads_as_before():

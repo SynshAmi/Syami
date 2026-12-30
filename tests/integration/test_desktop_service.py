@@ -266,7 +266,7 @@ def test_approve_runs_the_plan_then_undo_has_its_own_preview(desktop, env):
     assert undo["open"]["kind"] == "preview" and (env.root / "New/raft.txt").exists()
     desktop.approve(undo["open"]["id"], undo["open"]["token"])
     assert (env.root / "Archive/raft.txt").exists()
-    assert desktop.history()[0]["task"] > done["open"]["task"]
+    assert desktop.history()[0]["task"] == done["open"]["task"] and desktop.history()[0]["state"] == "Undone"
 
 
 def test_each_approval_runs_only_its_own_preview_and_only_once(desktop, env):
@@ -802,7 +802,8 @@ def test_a_change_that_was_undone_says_so_in_its_own_tab_too(desktop, env):
     back = desktop.undo(done["open"]["task"])["open"]
     now = desktop.approve(back["id"], back["token"])["open"]
     assert now["id"] == back["id"] and now["title"].startswith("Undone: Copy") and not now["undoable"] and now["group"] == kept["group"]
-    assert desktop.history()[1]["state"] == "Undone" and not desktop.history()[1]["undo"]
+    assert [(e["state"], e["undo"]) for e in desktop.history()] == [("Undone", False)]  # one line, not one more for the undo
+    assert desktop.clear_history() == [] == desktop.history()
 
 
 def test_a_change_that_failed_ends_and_can_not_be_run_again(desktop, env, monkeypatch):
@@ -862,5 +863,5 @@ def test_duplicates_speak_of_the_window_not_of_typed_commands(desktop, env):
     env.write("Archive/raft copy.txt", "raft consensus elects a leader")
     env.index()
     reply = desktop.ask("find duplicates")
-    assert len(reply["open"]["same"][0]["files"]) == 2 and "Nothing changes without your yes" in reply["text"]
+    assert len(reply["open"]["same"][0]["files"]) == 2 and "identical files" in reply["text"]
     assert "<folder>" not in reply["text"] and "exclude <n>" not in reply["text"]

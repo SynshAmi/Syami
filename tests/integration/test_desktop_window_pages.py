@@ -427,6 +427,43 @@ def test_the_shortcut_key_is_chosen_by_pressing_it(app):
     app.until("!document.querySelector('.keys')")
 
 
+def test_the_shortcut_key_waits_for_new_keys_after_a_real_click(app):
+    """A mouse gives the button the focus; drawing it anew took that away and ended the waiting (2026-12-31)."""
+    app.session.shortcut = lambda s: True
+    app.js("local('settings', 'Settings')")
+    app.until("document.querySelector('.keys')")
+    app.js("document.querySelector('.keys').scrollIntoView({ block: 'center' })")
+    x, y = app.js("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector('.keys').getBoundingClientRect())")
+    for kind in ("mousePressed", "mouseReleased"):
+        app.window.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+    app.js("new Promise(done => setTimeout(done, 150))")
+    assert "Press the new keys" in app.js("document.querySelector('.keys').textContent")
+    app.window.call("Input.dispatchKeyEvent", {"type": "keyDown", "code": "KeyS", "key": "s", "modifiers": 3})
+    app.until("document.querySelector('.keys').textContent === 'CtrlAltS'")
+    app.js("document.querySelector('.keys').click(); document.activeElement.blur()")
+    app.until("document.querySelector('.keys').textContent === 'CtrlAltS' && !S.keying")
+
+
+def test_the_history_offers_undo_shows_what_was_undone_and_can_be_cleared(app):
+    app.js("""call = async m => m === 'history' ? [{ task: 3, text: 'Move 2 files', at: 1798600000, state: 'Done', done: 2, total: 2, undo: true, finish: false },
+        { task: 1, text: 'Copy 1 file', at: 1798500000, state: 'Undone', done: 1, total: 1, undo: false, finish: false }] : m === 'clear_history' ? [] : null; S.history = null; local('history', 'History')""")
+    app.until("document.querySelectorAll('.set b').length === 2")
+    rows = app.js("[...document.querySelectorAll('#view .set > div')].map(r => r.textContent)")
+    assert rows[0].endswith("Undo…") and rows[1].endswith("Undone") and "Done" not in rows[0]
+    press = "[...document.querySelectorAll('button')].find(b => b.offsetParent && b.textContent === %r).click()"
+    app.js(press % "Clear history…")
+    app.until("document.querySelector('dialog[open]')")
+    app.js(press % "Clear history")
+    app.until("document.querySelector('#view').textContent.includes('Nothing yet')")
+
+
+def test_the_app_does_not_zoom(app):
+    turned = "(() => { const e = new WheelEvent('wheel', { ctrlKey: %s, deltaY: 90, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; })()"
+    assert app.js(turned % "true") is True and app.js(turned % "false") is False  # a pinch on a touchpad is the same event
+    pressed = "['+', '=', '-', '0'].map(key => { const e = new KeyboardEvent('keydown', { key, ctrlKey: %s, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; })"
+    assert app.js(pressed % "true") == [True] * 4 and app.js(pressed % "false") == [False] * 4
+
+
 def test_only_what_undo_cannot_bring_back_is_red(app):
     app.js("workspacePage(S.overview.workspaces[0])")
     app.until("tab().data")

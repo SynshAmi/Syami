@@ -1,8 +1,8 @@
 @font-face{font-family:"Pixelify Sans";font-weight:600;src:url(assets/pixelify-sans-600.woff2) format("woff2")}
 @font-face{font-family:"Pixelify Sans";font-weight:700;src:url(assets/pixelify-sans-700.woff2) format("woff2")}
-@font-face{font-family:Figtree;font-weight:400;src:url(assets/figtree-400.woff2) format("woff2")}
-@font-face{font-family:Figtree;font-weight:600;src:url(assets/figtree-600.woff2) format("woff2")}
-@font-face{font-family:Figtree;font-weight:700;src:url(assets/figtree-700.woff2) format("woff2")}
+@font-face{font-family:Figtree;font-weight:400;src:url(assets/figtree-400.woff2) format("woff2");ascent-override:100%;descent-override:20%}
+@font-face{font-family:Figtree;font-weight:600;src:url(assets/figtree-600.woff2) format("woff2");ascent-override:100%;descent-override:20%}
+@font-face{font-family:Figtree;font-weight:700;src:url(assets/figtree-700.woff2) format("woff2");ascent-override:100%;descent-override:20%}
 @font-face{font-family:"IBM Plex Mono";font-weight:400;src:url(assets/IBMPlexMono-Regular.woff2) format("woff2")}
 
 /* Lantern. Three grey panels lie on a dark ground with a little purple in one corner; the only warm light is the dragon's flame, and it
@@ -51,9 +51,10 @@ h2{font:600 15px/1.3 Figtree,"Segoe UI",sans-serif}h3{font:600 14px/1.4 Figtree,
 .app.nl{--l:52px!important}.app.nr{--r:0px!important}.nr .rt,.atden .strip{display:none}
 
 /* buttons */
-.go{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 18px;font-weight:600;color:#241705;background:#E8A646;border-radius:99px;box-shadow:inset 0 1px 0 #ffffff40}
-.go:hover:not(:disabled){background:#F0B45C}
-.go.bad{background:var(--bad);box-shadow:none}:root[data-mode=light] .go.bad{color:#fff}
+/* The colours of the buttons: purple is the main step, plain is the rest, red deletes or removes. No other colour. */
+.go{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 14px;font-weight:600;white-space:nowrap;color:#fff;background:var(--purple);border-radius:99px}
+.go:hover:not(:disabled){background:color-mix(in srgb,var(--purple) 86%,#fff)}
+.go.bad{background:var(--bad);color:#2A0A10}.go.bad:hover:not(:disabled){background:color-mix(in srgb,var(--bad) 86%,#fff)}:root[data-mode=light] .go.bad{color:#fff}
 .bt{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:99px;white-space:nowrap}
 .bt:hover:not(:disabled){background:var(--plum)}
 .risk:not(:disabled){color:var(--bad)}.bt.risk{border-color:color-mix(in srgb,var(--bad) 55%,transparent);background:color-mix(in srgb,var(--bad) 9%,transparent)}.bt.risk:hover:not(:disabled),.it.risk:hover{background:color-mix(in srgb,var(--bad) 20%,transparent)}
@@ -84,7 +85,7 @@ h2{font:600 15px/1.3 Figtree,"Segoe UI",sans-serif}h3{font:600 14px/1.4 Figtree,
 .md{display:flex;flex-direction:column;position:relative;overflow:hidden}
 .strip{display:flex;height:44px;flex:none;border-bottom:1px solid var(--ln2)}
 .tabs{display:flex;align-items:center;gap:4px;flex:1;padding-left:6px;overflow-x:auto;scrollbar-width:none}.tools{display:flex;align-items:center;flex:none;padding:0 4px}
-.tools .ask{display:grid;place-items:center;width:44px;height:34px;border-radius:99px;background:var(--plum)}.tools .ask img{width:26px;height:26px}.tools .ask:hover{background:var(--purple)}.tools .ask:hover img{transform:translateY(-1px)}
+.tools .ask{display:grid;place-items:center;width:44px;height:34px;border-radius:99px}.tools .ask img{width:28px;height:28px;transition:transform .15s}.tools .ask:hover img{transform:translateY(-2px)}
 .tab{display:flex;align-items:center;flex:0 1 auto;min-width:132px;max-width:230px;border-radius:99px;color:var(--soft);height:32px}
 .tab>button:first-child{display:flex;align-items:center;gap:8px;height:100%;padding:0 6px 0 14px;overflow:hidden;white-space:nowrap;flex:1}
 .tab span{overflow:hidden;text-overflow:ellipsis}
@@ -178,7 +179,7 @@ kbd{font:400 12px "IBM Plex Mono",Consolas,monospace;color:var(--soft);border:1p
 .parts{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;margin-bottom:10px}.key{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:5px 26px;margin-bottom:14px}.key li{display:flex;align-items:center;gap:9px;font-size:13px}.key i{width:9px;height:9px;border-radius:3px;flex:none}.key b{margin-left:auto;font-weight:600}
 .sums{display:flex;flex-wrap:wrap;gap:8px 34px;margin:14px 0 12px}.sums b{font-size:24px;line-height:1.25}.sums+.parts{height:10px;max-width:820px}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:11px}
 .s0{background:var(--purple)}.s1{background:var(--k-word)}.s2{background:var(--k-spreadsheet)}.s3{background:var(--k-image)}.s4{background:var(--k-pdf)}.s5{background:var(--soft)}
-.model{padding-bottom:16px;display:grid;grid-template-rows:auto auto 1fr}.model>p{margin:2px 0 16px}.model .get{display:flex;align-items:center;gap:14px;min-height:34px;margin:0}.model .get>:first-child{margin-right:auto;min-width:0}.model .get>div{flex:1}.model .get .mk{display:inline-block;margin-right:8px}
+.model{padding-bottom:16px;display:grid;grid-template-rows:auto auto 1fr}.model>p{margin:2px 0 16px}.model .get{display:flex;align-items:center;gap:14px;min-height:34px;margin:0}.model .get>:first-child{margin-right:auto;min-width:0}.model .get>div:not(.seg){flex:1}.model .get .mk{display:inline-block;margin-right:8px}
 .r-ok,.c0{background:var(--purple)}.r-working,.c1{background:var(--p3)}.r-attention{background:var(--acc)}.c2{background:var(--p2)}.r-off,.c3{background:var(--shelf)}.c4{background:var(--soft)}
 .disk{border-top:1px solid var(--ln2);padding:12px 0 6px}.disk .mk{display:inline-block;margin-right:12px}.disk .bar i{background:var(--shelf)}
 .report{max-width:960px;margin-top:22px}.report section{margin-top:26px}
@@ -276,7 +277,7 @@ body{user-select:none}:is(input,textarea,pre,blockquote,.msg p,.op .mono,.note,.
 .th:not(.tr){display:flex;align-items:center;gap:12px;min-height:34px}.th:not(.tr) button{display:flex;align-items:center;gap:8px;min-width:0;min-height:34px;text-align:left}.th:not(.tr) b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.th:not(.tr) small{flex:none;color:var(--soft)}
 .ticks ul{margin:0;padding:0;list-style:none}.ticks li{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;align-items:center;min-height:34px;border-top:1px solid var(--ln2)}.ticks li>label{display:flex;align-items:center;gap:12px;min-width:0;min-height:34px}.ticks li:not(.on) .nm{color:var(--soft)}.ticks li>.soft{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .same em{font-style:normal;font-size:13px;color:var(--soft)}.same em.ok{color:var(--good)}.same em.no{color:var(--bad)}
-.cd{display:grid;gap:7px;margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.cd>b{overflow-wrap:anywhere}.cd p{font-size:13px}.cd .no{color:var(--bad)}.cd.off{color:var(--soft)}.cd .row{gap:8px;margin-top:2px}.cd .go{min-height:32px;padding:0 14px}
+.cd{display:grid;gap:7px;margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.cd>b{overflow-wrap:anywhere}.cd p{font-size:13px}.cd .no{color:var(--bad)}.cd.off{color:var(--soft)}.cd .row{gap:8px;margin-top:2px}
 /* where a plan's files go: the name of a new folder is a field */
 .to-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px}.to-row .at{overflow-wrap:anywhere}.name{display:flex;align-items:center;gap:10px;height:40px;padding:0 6px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);flex:0 1 300px}.name svg{flex:none;color:var(--acc)}.name input{flex:1;height:100%;border:0;background:none;outline:0;font-weight:600}.name b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.name small{flex:none;padding:3px 9px;border-radius:99px;background:var(--plum);color:var(--soft);font-size:12px}.name:focus-within{border-color:var(--focus)}.name.there{flex:0 1 auto;padding-right:14px;background:none}
 .cd .to-row{gap:7px 10px;margin:2px 0}.cd .to-row>.soft:first-child{display:none}.cd .name{flex:1 1 100%}
