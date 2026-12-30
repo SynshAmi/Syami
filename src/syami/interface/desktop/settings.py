@@ -19,6 +19,7 @@ DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "dragon_home": Tru
                             "model_asked": False,  # whether the first start's question about the language model was answered
                             "speed_asked": False,  # whether the notice about reading gently was answered
                             "quick": "open", "quick_keys": "Ctrl+Shift+Space",  # the quick search: off, while Syami is open, or always
+                            "rooms": 1,  # how many workspaces there were: the window's first moment has a place for each
                             "large_kept": []}  # large folders the user wants read, as short hashes: this file holds no names
 WIDTHS = {"left_width": (180, 360), "right_width": (320, 560), "window_width": (640, 10_000), "window_height": (400, 10_000)}
 
@@ -53,6 +54,8 @@ def _valid(key: str, value: Any) -> bool:
     if key in WIDTHS:
         low, high = WIDTHS[key]
         return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+    if key == "rooms":
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 99
     if key == "large_kept":
         return isinstance(value, list) and len(value) <= 500 and all(isinstance(v, str) and len(v) <= 16 for v in value)
     return key in DEFAULTS and isinstance(value, bool)

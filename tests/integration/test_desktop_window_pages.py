@@ -427,6 +427,31 @@ def test_the_shortcut_key_is_chosen_by_pressing_it(app):
     app.until("!document.querySelector('.keys')")
 
 
+def test_only_what_undo_cannot_bring_back_is_red(app):
+    app.js("workspacePage(S.overview.workspaces[0])")
+    app.until("tab().data")
+    red = "[...document.querySelectorAll('.risk, .lost')].map(b => b.textContent)"
+    assert app.js(red) == ["Remove workspace…"]
+    app.js("document.querySelector('.risk').click()")
+    app.until("document.getElementById('ask')")
+    assert app.js("[...document.querySelectorAll('#ask .lost')].map(b => b.textContent)") == ["Remove workspace"]
+    outline = "getComputedStyle(document.activeElement).outlineStyle"
+    assert app.js("document.activeElement.textContent") == "Keep it" and app.js(outline) == "none"
+    app.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true}))")
+    assert app.js(outline) == "solid"  # who moves with the keyboard sees where they are
+    app.js("document.querySelector('#ask button').click()")
+    app.js("document.querySelector('.set input[type=checkbox]').click()")
+    assert app.js(red) == ["Stop looking after it…", "Remove workspace…"]
+
+
+def test_the_technical_report_has_a_tab_of_its_own(app):
+    app.js("local('settings', 'Settings')")
+    app.until("S.about")
+    assert not app.js("document.querySelector('.report')")
+    app.js("[...document.querySelectorAll('#view .sec')].at(-1).querySelector('.set > div:last-child button').click()")
+    app.until("S.on === 'technical' && document.querySelectorAll('.report section').length > 2")
+
+
 def test_the_slash_list_in_the_chat(app):
     write = "(t => { const s = document.getElementById('say'); s.focus(); s.value = t; s.dispatchEvent(new Event('input')); })(%s)"
     press = "document.getElementById('say').dispatchEvent(new KeyboardEvent('keydown', {key: %s, bubbles: true, cancelable: true}))"

@@ -228,8 +228,10 @@ class DesktopSession:
         self.clear()  # a page that loads again shows no conversation, so none is remembered
         with self._lock:
             self._views.clear()
-        saved = settings.load()
-        return {"settings": saved, "overview": self.overview(), "status": self.status(),
+        saved, overview = settings.load(), self.overview()
+        if (rooms := min(len(overview["workspaces"]), 99)) != saved["rooms"]:
+            settings.save({"rooms": rooms})
+        return {"settings": saved, "overview": overview, "status": self.status(),
                 "offer": None if saved["model_asked"] else self._offer()}
 
     def close(self, timeout: float = 30.0) -> bool:

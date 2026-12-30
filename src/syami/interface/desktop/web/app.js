@@ -62,6 +62,7 @@ function svg(attrs, ...paths) {
 function path(d) { const el = document.createElementNS(SVG, "path"); el.setAttribute("d", d); return el; }
 const G = { home: "M2 7.5 8 2.5l6 5V14H2z", folder: "M1.5 3.5h5l1.5 2h6.5v8h-13z", plus: "M8 3v10M3 8h10", x: "M4 4l8 8M12 4l-8 8",
   left: "M1.5 2.5h13v11h-13zM6 2.5v11", right: "M1.5 2.5h13v11h-13zM10 2.5v11", hist: "M8 4.5V8l2.5 2M2.5 8a5.5 5.5 0 1 0 1.8-4M2.5 2v3h3",
+  pen: "M3 13l.7-3L10.600 3.100l2.300 2.300L6 12.300zM9.200 4.500l2.300 2.300",
   gear: "M6.7 3.3L6.9 1.5L9.1 1.5L9.3 3.3L10.4 3.7L11.8 2.6L13.4 4.2L12.3 5.6L12.7 6.7L14.5 6.9L14.5 9.1L12.7 9.3L12.3 10.4L13.4 11.8L11.8 13.4L10.4 12.3L9.3 12.7L9.1 14.5L6.9 14.5L6.7 12.7L5.6 12.3L4.2 13.4L2.6 11.8L3.7 10.4L3.3 9.3L1.5 9.1L1.5 6.9L3.3 6.7L3.7 5.6L2.6 4.2L4.2 2.6L5.6 3.7ZM10.1 8a2.1 2.1 0 1 1-4.2 0 2.1 2.1 0 0 1 4.2 0", find: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14",
   send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", broom: "M14 2 9.2 6.8M7 5l4 4M7 5C5.5 7.500 4 8.500 1.500 9l5.500 5.500C7.500 12 8.500 10.500 11 9M4.200 11.700 6 10", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
 const icon = (name, size) => svg({ width: size || 16, height: size || 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "square" }, path(G[name]));
@@ -113,7 +114,7 @@ const guard = job => Promise.resolve(job).catch(error => { toast(error.message);
 
 // ---------- state
 const DEN = { id: "den", kind: "den", title: "Syami" };  // the app's home: nothing of a workspace is shown there
-const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: [] }, settings: {}, attached: [], log: [], menu: false,
+const S = { tabs: [], on: "den", overview: null, status: { text: "", notices: [] }, settings: { mode: "system", left_open: true, right_open: true, left_width: 236, right_width: 372, dragon: true, dragon_home: true }, attached: [], log: [], menu: false,
   opened: null, trail: [], sides: new Map(), going: null, moves: 0, busy: 0, working: "", draft: null, small: false };
 const tab = () => S.tabs.find(t => t.id === S.on) || DEN;
 /* Every tab but Settings, History and the like belongs to a workspace (`space`), its overview first among them. The workspace
@@ -268,14 +269,14 @@ function tabMenu(e, t) {
 function workspaceMenu(e, w) {
   const row = e.currentTarget;
   menuAt(e, "Workspace: " + w.name, [["Open", S.on === "home" + w.id ? null : () => enter(w)], ["Rename…", () => workspacePage(w, "name")], ["Add folders…", () => addFolders(w.id)],
-    ["Leave something out…", () => workspacePage(w, "out")], ["Workspace settings", () => workspacePage(w)], ["Remove workspace…", () => removeWorkspace(w.id)]], () => row.isConnected && row.focus());
+    ["Leave something out…", () => workspacePage(w, "out")], ["Workspace settings", () => workspacePage(w)], ["Remove workspace…", () => removeWorkspace(w.id), undefined, true]], () => row.isConnected && row.focus());
 }
 function menuAt(e, label, ways, back) {
   e.preventDefault();
   e.stopPropagation();
   shut();
-  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": label }, ways.map(([name, job, chosen]) =>  // `chosen` is given where one of them holds now
-    h("button", { class: "it", type: "button", role: chosen === undefined ? "menuitem" : "menuitemradio", "aria-checked": chosen === undefined ? null : String(chosen), tabindex: "-1", disabled: !job, onclick: () => { shut(); job(); } }, h("span", null, name), chosen ? icon("task", 14) : null)));
+  const box = h("div", { class: "ctx", id: "tabmenu", role: "menu", "aria-label": label }, ways.map(([name, job, chosen, risk]) =>  // `chosen` is given where one of them holds now
+    h("button", { class: risk ? "it risk" : "it", type: "button", role: chosen === undefined ? "menuitem" : "menuitemradio", "aria-checked": chosen === undefined ? null : String(chosen), tabindex: "-1", disabled: !job, onclick: () => { shut(); job(); } }, h("span", null, name), chosen ? icon("task", 14) : null)));
   box.addEventListener("keydown", key => {
     const all = [...box.querySelectorAll("button:enabled")], here = all.indexOf(document.activeElement);
     const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: all.length - 1 }[key.key];
@@ -327,7 +328,7 @@ async function openList(method, args, title) {
   if (known && known.kind === "load") return go(known.id);
   const id = known ? known.id : "load" + (++loads);
   opened.set(key, id);
-  if (!known) add({ id, kind: "load", title, list: true, space: here() });
+  if (!known) add({ id, kind: "load", title, list: true, folder: method === "folder", space: here() });
   go(id, true);
   const view = await showInto(id, call(method, args), !!known);
   if (view) opened.set(key, view.id);
@@ -563,16 +564,18 @@ async function openFile(t, row, explorer) {
 /* A question over the page. `buttons` gets `then`: what a button does is close the question, and then its job. */
 function askBox(title, text, buttons) {
   const old = $("ask"); if (old) old.remove();
-  const box = h("dialog", { id: "ask", class: "dlg", "aria-labelledby": "asktitle", "aria-describedby": "asktext" },
+  const box = h("dialog", { id: "ask", class: "dlg still", "aria-labelledby": "asktitle", "aria-describedby": "asktext" },
     h("h1", { class: "q", id: "asktitle" }, title), h("p", { id: "asktext" }, text),
     buttons(job => () => { box.close(); if (job) guard(job()); }));
   box.addEventListener("close", () => box.remove());
+  box.addEventListener("keydown", () => box.classList.remove("still"));  // the outline is for who moves with the keyboard
   document.body.append(box);
   box.showModal();
   return box;
 }
-const confirmBox = (title, text, no, yes, job) => askBox(title, text, then => h("div", { class: "row" },
-  h("button", { class: "bt", type: "button", autofocus: true, onclick: then() }, no), h("button", { class: "bt", type: "button", onclick: then(job) }, yes)));
+/* `lost`: Undo cannot bring it back, so the button that does it is red. Red stands for nothing else. */
+const confirmBox = (title, text, no, yes, job, lost) => askBox(title, text, then => h("div", { class: "row" },
+  h("button", { class: "bt", type: "button", autofocus: true, onclick: then() }, no), h("button", { class: lost ? "bt lost" : "bt", type: "button", onclick: then(job) }, yes)));
 const warn = w => confirmBox("Open " + w.name + "?", "It is a " + (w.extension || "risky") + " file: " + w.reason + ". Open it only if you know where it came from.",
   "Don't open", "Open anyway", () => call("open_anyway", { token: w.token }).then(d => toast("Opened " + d.opened)));
 const removeWorkspace = id => guard(call("remove_workspace", { workspace_id: id }).then(w => confirmBox("Remove the workspace " + w.name + "?",
@@ -583,7 +586,7 @@ const removeWorkspace = id => guard(call("remove_workspace", { workspace_id: id 
     if (open) { swap(o.active); S.on = "den"; }  // another one was open: it stays
     adopt(o);
     draw();
-    toast("The workspace was removed. Your files were not touched."); }))));
+    toast("The workspace was removed. Your files were not touched."); }), true)));
 function decide(t, yes) {
   t.working = true;
   draw();
@@ -683,12 +686,15 @@ function hints(w) {
   const known = w.id === here() ? active() : (S.sides.get(w.id) || {}).overview, some = known ? known.examples : [];
   return h("div", { class: "egs" }, some.length ? [h("span", null, "For example"), some.slice(0, 3).map(x => h("button", { class: "lk", type: "button", onclick: () => findIn(w, x) }, x))] : null);
 }
+/* Where something is still on its way: a quiet bar of its size and in its place, so that nothing moves when it comes. */
+const bone = width => h("i", { class: "sk", "aria-hidden": "true", vars: { width } });
 /* The first thing the window shows: a search box and the way into each workspace, or how to begin where there is none yet. */
 function denView() {
   const o = S.overview, some = o && o.workspaces.length;
   if (o && !some) return firstView();
   const [hello, ask] = greeting(), top = [h("h1", null, hello), h("p", { class: "sub" }, o ? ask : "Getting ready…")];
-  if (!o) return h("div", { class: "start" }, h("div", { class: "col" }, top));
+  if (!o) return h("div", { class: "start" }, h("div", { class: "col" }, h("div", { class: "greet" }, top, perch = perch || Perch()), h("div", { class: "fs big", "aria-hidden": "true" }, icon("find", 18), bone("40%")),
+    h("div", { class: "egs" }, bone("46%")), h("h2", null, "Workspaces"), h("div", { class: "doors", "aria-hidden": "true" }, Array.from({ length: S.rooms + 1 }, (_, i) => h("div", null, icon("folder", 18), bone([28, 22, 34][i % 3] + "%"))))));
   const w = target(), choose = e => menuAt(e, "Search in", o.workspaces.map(x => [x.name, () => { S.place = x.id; draw(); focusSearch(); }, x === w]), () => $("view").querySelector(".where").focus());
   if (active() && w.id === active().id && !active().counted) findExamples();
   perch = perch || Perch();
@@ -1197,7 +1203,15 @@ function listView(t) {
     n ? [narrow(t), h("div", { id: "table" }, table(t)), pickBar(t)] : null];
 }
 function loadView(t) {
-  return [t.list ? h("h1", null, t.title) : searchBar(t.title), h("div", { class: "rh" }, h("p", { class: "soft", role: "status" }, t.list ? "Opening the list…" : "Looking through " + (active() ? files(active().files) : "your files") + "…")), h("div", { "aria-hidden": "true" }, [72, 54, 80, 61, 47].map(w => h("div", { class: "sk", vars: { width: w + "%" } })))];
+  const cols = t.folder ? ["Name", "Modified", "Size"] : t.list ? ["#", "Name", "Folder", "Modified", "Size"] : ["#", "Name", "Folder", "Modified", "Match", "Why"], names = [42, 31, 54, 38, 47, 29, 44, 35];
+  const cell = (c, i) => c === "Name" ? h("div", { class: "nm", vars: { "padding-left": t.folder ? indent(1) : null } }, bone("16px"), bone(names[i] + "%")) : h("div", { class: { Folder: "e", Modified: t.list ? "" : "d", Size: "d", Why: "w", "#": "n" }[c] || "" }, bone(c === "#" ? "12px" : "64%"));
+  return [h("div", { class: "rh top" }, h("h1", null, t.title), t.list ? null : h("button", { class: "bt", type: "button", disabled: true }, "Edit search")),
+    h("p", { class: "soft", role: "status" }, t.list ? "Opening the list…" : "Looking through " + (active() ? files(active().files) : "your files") + "…"),
+    t.list ? null : h("div", { class: "best", "aria-hidden": "true" }, h("div", { class: "nm" }, bone("16px"), bone("34%")), h("div", { class: "row" }, h("button", { class: "bt", type: "button", disabled: true }, "Open"), h("button", { class: "bt", type: "button", disabled: true }, "Show in Explorer")), h("blockquote", { vars: { height: "24px" } }, bone("72%"))),
+    h("div", { class: "rh", "aria-hidden": "true" }, h("div", { class: "by" }, h("div", { class: "fl" }, icon("find", 14), h("span", { vars: { width: "170px" } })))),
+    h("div", { id: "table", "aria-hidden": "true" }, h("div", { class: t.folder ? "tree" : t.list ? "plain" : "ranked" }, h("div", { class: "tr th" }, cols.map(c => h("div", { class: { Folder: "e", Modified: t.list ? "" : "d", Size: "d", Why: "w", "#": "n" }[c] || "" }, c))),
+      t.folder ? h("div", { class: "tr dir", "aria-expanded": "true" }, h("div", { class: "nm", vars: { "padding-left": indent(0) } }, h("i", { class: "tw" }), icon("folder"), h("span", null, t.title))) : null,
+      names.map((_, i) => h("div", { class: "tr" }, cols.map(c => cell(c, i))))))];
 }
 
 // where a file goes, with its name picked out of the exact path
@@ -1426,7 +1440,7 @@ function card(m) {
 }
 const single = (t, n) => undoes(t) ? doing(t) : ({ move: "Move", copy: "Copy", rename: "Rename", batch_rename: "Rename", create_folder: "Create", recycle: "Move to the Recycle Bin" }[t.task] || "Yes") + (n > 1 && t.task !== "recycle" ? " " + (t.operations.some(o => o.folder) ? num(n) + " items" : files(n)) : "");
 function historyView() {
-  if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return h("p", { class: "soft" }, "Loading…"); }
+  if (!S.history) { guard(call("history").then(x => { S.history = x; if (S.on === "history") draw(); })); return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows its plan first."), h("div", { class: "set" }, coming(4))]; }
   return [h("h1", null, "History"), h("p", { class: "hint" }, "What Syami changed, kept for 30 days. Undo shows its plan first."),
     S.history.length ? h("div", { class: "set" }, S.history.map(e => h("div", null, h("div", null, h("b", null, e.text), h("p", { class: "soft" }, "#" + e.task + "  " + new Date(e.at * 1000).toLocaleString() + "  " + e.state + " (" + e.done + " of " + e.total + ")")),
       e.finish ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task, true) }, "Finish…") : null, e.undo ? h("button", { class: "bt", type: "button", onclick: () => undo(e.task) }, "Undo…") : null))) : h("p", { vars: { "margin-top": "18px" } }, "Nothing yet. Changes you approve are listed here.")];
@@ -1454,11 +1468,11 @@ function workspaceView(t) {
   const w = S.overview.workspaces.find(x => x.id === t.ws);
   if (!w) return [h("h1", null, "This workspace was removed")];
   t.title = w.name + ", settings";
-  if (!t.data) { if (!t.asked) { t.asked = true; guard(call("workspace", { workspace_id: t.ws }).then(d => { t.data = t.last = d; }).finally(() => { t.asked = false; if (S.on === t.id && t.data) draw(); })); } if (!t.last) return [h("h1", null, w.name), h("p", { class: "hint" }, "One moment…")]; }
+  if (!t.data) { if (!t.asked) { t.asked = true; guard(call("workspace", { workspace_id: t.ws }).then(d => { t.data = t.last = d; }).finally(() => { t.asked = false; if (S.on === t.id && t.data) draw(); })); } if (!t.last) return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + "."), h("div", { class: "sec" }, h("h2", null, "Status"), h("div", { class: "cards" }, h("section", { class: "card wide", vars: { height: "190px" } }, coming(1)))), h("div", { class: "sec" }, h("h2", null, "Name"), h("div", { class: "set" }, coming(1)))]; }
   const d = t.data || t.last, ticks = t.ticks = new Set([...(t.ticks || [])].filter(p => d.folders.some(f => f.path === p)));
   const name = h("input", { type: "text", id: "wsname", "aria-label": "Workspace name", value: w.name, maxlength: 40, spellcheck: "false" });
   const stop = () => { const paths = [...ticks]; confirmBox("Stop looking after " + (paths.length === 1 ? "this folder?" : num(paths.length) + " folders?"), paths.join("\n") + "\n\nThe files themselves are not touched. Search in " + w.name + " no longer finds them.",
-    "Keep", "Stop looking after", () => call("remove_folders", { paths, workspace_id: t.ws }).then(o => { ticks.clear(); newer(o); said("Done. The files were not touched.", o); })); };
+    "Keep", "Stop looking after", () => call("remove_folders", { paths, workspace_id: t.ws }).then(o => { ticks.clear(); newer(o); said("Done. The files were not touched.", o); }), true); };
   if (t.at_ && t.data) { const at = t.at_; t.at_ = null; setTimeout(() => { const el = at === "name" ? $("wsname") : $("out"); if (!el) return; if (at === "name") { el.focus(); el.select(); } else { el.scrollIntoView({ block: "start" }); const b = el.querySelector("button"); if (b) b.focus({ preventScroll: true }); } }); }
   return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + (w.active ? ". This workspace is open." : ". "), w.active ? null : h("button", { class: "lk", type: "button", onclick: () => enter(w) }, "Open it")),
     h("div", { class: "sec" }, h("h2", null, "Status"), h("div", { class: "cards" }, indexCard(d.status))),
@@ -1466,30 +1480,43 @@ function workspaceView(t) {
       h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: name.value, workspace_id: t.ws }).then(o => { newer(o); toast("Renamed."); })); } }, h("label", { class: "fl" }, name), h("button", { class: "bt" }, "Rename"))))),
     h("div", { class: "sec" }, h("h2", null, "Folders"), h("div", { class: "set" }, d.folders.map(f => h("div", null, h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: ticks.has(f.path), onchange: e => { if (e.target.checked) ticks.add(f.path); else ticks.delete(f.path); draw(); } }), h("span", { class: "mono" }, f.path)))),
       h("div", null, h("span", { class: "soft" }, d.folders.length ? "Files are read where they are. Nothing leaves this computer." : "No folder yet."), h("span", { class: "row" },
-        ticks.size ? h("button", { class: "bt", type: "button", onclick: stop }, "Stop looking after " + (ticks.size === 1 ? "it…" : "these " + num(ticks.size) + "…")) : null, h("button", { class: "bt", type: "button", onclick: () => addFolders(t.ws) }, icon("plus", 14), "Add folders"))))),
+        ticks.size ? h("button", { class: "bt risk", type: "button", onclick: stop }, "Stop looking after " + (ticks.size === 1 ? "it…" : "these " + num(ticks.size) + "…")) : null, h("button", { class: "bt", type: "button", onclick: () => addFolders(t.ws) }, icon("plus", 14), "Add folders"))))),
     leftOut("Left out of " + w.name, "Only in this workspace. Files left out disappear from its search and open lists at once. They stay on your disk.", t.ws, d.folders.map(f => f.path), d.rules),
-    h("div", { class: "sec" }, h("h2", null, "Remove"), h("div", { class: "set" }, h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt", type: "button", onclick: () => removeWorkspace(t.ws) }, "Remove workspace…"))))];
+    h("div", { class: "sec" }, h("h2", null, "Remove"), h("div", { class: "set" }, h("div", null, h("span", { class: "soft" }, "Removing a workspace never touches its files."), h("button", { class: "bt risk", type: "button", onclick: () => removeWorkspace(t.ws) }, "Remove workspace…"))))];
 }
-/* The quick search: when its shortcut key works, and which it is. */
+const coming = n => Array.from({ length: n }, (_, i) => h("div", { "aria-hidden": "true", vars: { "min-height": i ? "47px" : "49px" } }, bone([30, 22, 38][i % 3] + "%"), bone("120px")));
+/* The quick search: when its shortcut key works. Which keys it has is under Keyboard, with all the others. */
+const setQuick = changes => guard(call("quick", changes).then(x => { S.quick = x; }).finally(() => { S.keying = false; if (S.on === "settings") draw(); }));
 function quickSettings() {
   const q = S.quick;
   if (!q) { S.quick = {}; guard(call("quick").then(x => { S.quick = x; if (S.on === "settings") draw(); })); }
-  if (!q || !q.can) return null;
-  const set = changes => guard(call("quick", changes).then(x => { S.quick = x; }).finally(() => { S.keying = false; if (S.on === "settings") draw(); }));
+  if (q && q.can === false) return null;
+  if (!q || !q.can) return h("div", { class: "sec" }, h("h2", null, "Search from anywhere"), h("div", { class: "set" }, coming(1)));
+  return h("div", { class: "sec" }, h("h2", null, "Search from anywhere", info((q.mode === "off" ? "When it is on, press " : "Press ") + q.keys + " in any program to find and open a file. Change the keys under Keyboard.")), h("div", { class: "set" },
+    h("div", null, h("span", null, "Shortcut key works", info("Always: Syami starts with Windows, and its icon stays by the clock (or behind the ^ arrow).")),
+      segment([["off", "Off"], ["open", "While Syami is open"], ["always", "Always"]], q.mode, v => setQuick({ mode: v })))));
+}
+/* "Ctrl K" as two keys; a comma stands between keys that each do it. */
+const keycaps = keys => h("span", { class: "caps" }, keys.split(", ").map(one => h("span", null, one.split(" ").map(k => h("kbd", null, k)))));
+const keyRows = list => list.map(([keys, does]) => h("div", null, h("span", null, does), keycaps(keys)));
+function keyboard() {
+  const q = S.quick, inside = keyRows([["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Tab", "Finish a word in the chat: mo becomes move"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]]);
+  if (!q || !q.can || q.mode === "off") return h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, inside));
   const listen = e => {
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === "Escape") { S.keying = false; return draw(); }
     const key = /^Key[A-Z]$|^Digit\d$/.test(e.code) ? e.code.at(-1) : e.code === "Space" ? "Space" : /^F([1-9]|1[0-2])$/.test(e.code) ? e.code : null;
-    if (key) set({ keys: [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+") });
+    if (key) setQuick({ keys: [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+") });
   };
-  return h("div", { class: "sec" }, h("h2", null, "Search from anywhere", info("Press " + q.keys + " in any program. A small search opens on top of it: type, press Enter, and the file opens. The last row shows all results in Syami.")), h("div", { class: "set" },
-    h("div", null, h("span", null, "Shortcut key works", info("Always: Syami starts with Windows and stays ready when its window is closed. Its icon is by the clock, and Quit is there too.")),
-      segment([["off", "Off"], ["open", "While Syami is open"], ["always", "Always"]], q.mode, v => set({ mode: v }))),
-    q.mode === "off" ? null : h("div", null, h("span", null, "Shortcut key", q.works ? null : h("small", { class: "no" }, "Another program uses these keys. Choose others.")),
-      h("button", { class: "bt keys", type: "button", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: e => { S.keying = true; draw(); }, onkeydown: S.keying ? listen : null, onblur: () => { if (S.keying) { S.keying = false; setTimeout(draw); } } },
-        S.keying ? "Press the new keys…" : q.keys.split("+").map(k => h("kbd", null, k))))));
+  return h("div", { class: "sec" }, h("h2", null, "Keyboard"),
+    h("h3", null, "Search from anywhere"), h("div", { class: "set" },
+      h("div", null, h("span", null, "Open or close it", q.works ? null : h("small", { class: "no" }, "Another program uses these keys. Choose others.")),
+        h("button", { class: "keys", type: "button", title: "Change these keys", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: () => { S.keying = true; draw(); }, onkeydown: S.keying ? listen : null, onblur: () => { if (S.keying) { S.keying = false; setTimeout(draw); } } },
+          S.keying ? h("span", { class: "now" }, "Press the new keys…") : [keycaps(q.keys.replaceAll("+", " ")), icon("pen", 15)])),
+      keyRows([["Enter", "Open the file"], ["Ctrl Enter", "Show it in File Explorer"], ["Tab", "Choose another workspace"], ["Esc", "Close it"]])),
+    h("h3", null, "In Syami"), h("div", { class: "set" }, inside));
 }
 function settingsView() {
   if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("language").then(x => { S.language = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
@@ -1501,23 +1528,25 @@ function settingsView() {
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
       h("div", null, h("span", null, "Show the dragon"), h("span", { class: "row", role: "group", "aria-label": "Show the dragon" }, [["dragon_home", "On the home page"], ["dragon", "In the chat"]].map(([key, where]) => h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: S.settings[key], onchange: e => setting({ [key]: e.target.checked }) }), where)))),
       h("div", null, h("span", null, "Themes on the overview", info("Groups of files with similar text.")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
-    h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Right-click a workspace here or at the left for the same settings.") : null),
-      sums ? [h("div", { class: "sums" }, [[num(sums.together.files), all.length === 1 ? "files" : "files in " + num(all.length) + " workspaces"], [sums.together.size, "on your disk"], [num(sums.together.ready), "ready to search"]].map(([n, what]) => h("div", null, h("b", null, n), h("p", { class: "soft" }, what)))),
+    h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Tip: right-click a workspace for its settings.") : null),
+      !sums && all.length ? [h("div", { class: "sums", "aria-hidden": "true" }, [90, 70, 80].map(w => h("div", null, h("b", null, "\u00a0"), h("div", { vars: { height: "20px", "padding-top": "1px" } }, bone(w + "px"))))), all.length > 1 ? h("div", { class: "parts" }, bone("100%")) : null] : sums ? [h("div", { class: "sums" }, [[num(sums.together.files), all.length === 1 ? "files" : "files in " + num(all.length) + " workspaces"], [sums.together.size, "on your disk"], [num(sums.together.ready), "ready to search"]].map(([n, what]) => h("div", null, h("b", null, n), h("p", { class: "soft" }, what)))),
         all.length > 1 ? h("div", { class: "parts", "aria-hidden": "true" }, all.map((w, n) => h("i", { class: "s" + n % 6, vars: { flex: Math.max((of(w) || {}).bytes / (sums.workspaces.reduce((t, x) => t + x.bytes, 0) || 1) || 0, .006) + " 1 0" } }))) : null] : null,
       h("div", { class: "set" }, all.map((w, n) => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, all.length > 1 ? h("i", { class: "dot s" + n % 6, "aria-hidden": "true" }) : null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
         of(w) ? h("span", { class: "soft" }, of(w).size) : null,
         h("button", { class: "ic", type: "button", title: "Settings of " + w.name, "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, icon("gear", 18)))),
       h("div", null, h("span", { class: "soft" }, all.length ? "" : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
     leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
-    S.about ? h("div", { class: "sec" }, h("h2", null, "Models", info("Optional, and only on this computer. Syami works without them.")), h("div", { class: "cards" }, modelCard("language", "Everyday language", "Ask in your own words"), modelCard("visual", "Search in pictures", "Find photos by what they show"))) : null,
-    h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
+    S.about ? h("div", { class: "sec" }, h("h2", null, "Models", info("Optional. They run only on this computer.")), h("div", { class: "cards" }, modelCard("language", "Everyday language", "Ask in your own words"), modelCard("visual", "Search in pictures", "Find photos by what they show")))
+      : h("div", { class: "sec" }, h("h2", null, "Models"), h("div", { class: "cards", "aria-hidden": "true" }, [["Everyday language", "Ask in your own words"], ["Search in pictures", "Find photos by what they show"]].map(([name, why]) => h("section", { class: "card model" }, h("b", null, name), h("p", { class: "soft" }, why), h("div", { class: "get" }, bone("90px")))))),
+    h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("div", { class: "cards" }, ["Search", "Storage"].map(name => h("section", { class: "card", vars: { height: name === "Search" ? "137px" : "270px" } }, h("h3", null, name), h("p", { class: "hint" }, "Checking…"))))),
     h("div", { class: "sec" }, h("h2", null, "Indexing"), h("div", { class: "set" },
-      h("div", null, h("span", null, "Indexing speed", info("Balanced is slower while you work or on battery, and faster when the computer is idle. Fast is always full speed; other apps may slow down.")),
+      h("div", null, h("span", null, "Indexing speed", info("Balanced slows down while you work or on battery. Fast never does.")),
         segment([["gentle", "Balanced"], ["fast", "Fast"]], S.speed, v => guard(call("speed", { do: v }).then(x => { S.speed = x.speed; setting({ speed_asked: true }); draw(); poll(); })))))),
-    S.up && S.up.can ? h("div", { class: "sec" }, h("h2", null, "Updates"), h("div", { class: "set" },
-      h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
-      h("div", null, h("span", null, "Look for a newer version", info("Asks GitHub. Nothing about you or your files is sent.")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); })))))) : null,
-    h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Tab", "Finish a word in the chat: mo becomes move"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
+    keyboard(),
+    h("div", { class: "sec" }, h("h2", null, "About"), h("div", { class: "set" },
+      S.up && S.up.can ? [h("div", null, h("span", null, "Syami " + S.up.now), h("button", { class: "bt", type: "button", onclick: lookForUpdate }, "Check for updates")),
+        h("div", null, h("span", null, "Look for a newer version", info("Asks GitHub. Nothing about you or your files is sent.")), segment([[true, "On"], [false, "Off"]], S.up.checking, v => guard(call("update", { do: v ? "on" : "off" }).then(x => { S.up = x; draw(); }))))] : null,
+      h("div", null, h("span", null, "Technical report", h("small", null, "For looking into a problem")), h("button", { class: "bt", type: "button", onclick: () => local("technical", "Technical report") }, "Open"))))];
 }
 const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
 const lookAgain = () => guard(Promise.all([call("about"), call("language")]).then(([x, l]) => { S.about = x; S.language = l; if (S.on === "settings") draw(); }));
@@ -1552,16 +1581,19 @@ function statusView(x) {
       parts(s.parts.map((p, n) => ({ name: p.name, size: p.bytes, text: p.size, cls: "c" + n }))),
       h("div", { class: "disk" }, h("p", null, mark(s.tone), h("b", null, s.free + " free"), s.total ? " of " + s.total + " on " + s.drive : " on " + s.drive), s.full === null ? null : h("div", { class: "bar", "aria-hidden": "true" }, h("i", { vars: { width: s.full + "%" } })), h("small", null, "Syami always leaves at least " + s.reserve + " free.")),
       s.notes.map(n => h("p", { class: "hint" }, n))] : h("p", { class: "hint" }, "Storage couldn’t be measured. Details are in Syami’s log.")),
-    ),
-    h("details", { class: "report", open: S.report, ontoggle: e => { S.report = e.target.open; } }, h("summary", null, "Technical report"),
-      h("p", { class: "hint" }, "For looking into a problem. Nothing here needs your attention."),
-      x.report.map(s => h("section", null, h("h3", null, s.title), h("dl", null, s.rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value)))))))];
+    )];
+}
+/* Every figure Syami has about itself, in a tab of its own: nobody needs it to use Syami. */
+function technicalView() {
+  if (!S.about) guard(call("about").then(x => { S.about = x; if (S.on === "technical") draw(); }));
+  return [h("h1", null, "Technical report"), h("p", { class: "hint" }, "For looking into a problem. Nothing here needs your attention."),
+    S.about ? h("div", { class: "report" }, S.about.report.map(s => h("section", null, h("h2", null, s.title), h("dl", null, s.rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value))))))) : h("div", { class: "set" }, coming(6))];
 }
 const said = (what, o) => toast(what + (o.not_done.length ? " Not done: " + o.not_done.join(" ") : ""));
 const newer = o => { adopt(o); for (const t of S.tabs) if (t.kind === "workspace") t.data = null; draw(); poll(); };
 const addFolders = id => guard(call("pick_folders").then(got => got && call("add_folders", { paths: got.folders.map(f => f.path), workspace_id: id }).then(o => { newer(o); o.not_done.push(...got.not_done); said((o.done === 1 ? "1 folder" : num(o.done) + " folders") + " added.", o); })));
-const VIEWS = { den: denView, home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, workspace: workspaceView, create: startView };
-const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", workspace: "gear", create: "plus" };
+const VIEWS = { den: denView, home: homeView, search: searchView, list: listView, load: loadView, preview: previewView, report: reportView, history: historyView, settings: settingsView, technical: technicalView, workspace: workspaceView, create: startView };
+const ICONS = { home: "home", search: "find", load: "find", list: "folder", preview: "task", report: "task", history: "hist", settings: "gear", technical: "task", workspace: "gear", create: "plus" };
 
 // ---------- drawing
 function drawTabs() {
@@ -1575,7 +1607,7 @@ function drawTabs() {
     focusTab();
   };
   bar.replaceChildren(...all.map(t => h("div", { role: "presentation", class: "tab" + (t.kind === "home" ? " home" : "") + (t.id === S.on ? " on" : ""), draggable: isList(t) ? "true" : null, ondragstart: e => drag(e, t, shown(t), true), onauxclick: e => { if (e.button === 1) close(t.id); }, oncontextmenu: e => tabMenu(e, t) },
-    h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title + (whose(t) ? "\nIn " + whose(t) : ""), onclick: () => go(t.id) }, icon(ICONS[t.kind]), h("span", null, t.title), whose(t) ? h("small", null, whose(t)) : null),
+    h("button", { type: "button", role: "tab", id: "tab-" + t.id, "aria-controls": "view", tabindex: t.id === S.on ? null : "-1", onkeydown: step, "aria-selected": String(t.id === S.on), title: t.title + (whose(t) ? "\nIn " + whose(t) : ""), onclick: () => go(t.id) }, icon(t.kind === "load" && t.list ? "folder" : ICONS[t.kind]), h("span", null, t.title), whose(t) ? h("small", null, whose(t)) : null),
     h("button", { class: "x", type: "button", tabindex: "-1", title: "Close", "aria-label": "Close " + t.title, onclick: () => close(t.id) }, icon("x", 12)))));
   const view = $("view");
   if (S.on === "den") { view.removeAttribute("aria-labelledby"); view.setAttribute("aria-label", "Syami's home"); } else { view.removeAttribute("aria-label"); view.setAttribute("aria-labelledby", "tab-" + S.on); }
@@ -1590,7 +1622,7 @@ function drawLeft() {
     h("div", { class: "brand" }, h("button", { class: "logo", type: "button", title: "Syami’s home", "aria-label": "Syami’s home", "aria-current": S.on === "den" ? "true" : null, onclick: () => go("den") }, h("img", { src: "assets/icon.png", alt: "" }), h("span", null, "syami")), S.small ? null : h("button", { class: "ic", type: "button", "aria-label": "Show or hide the sidebar", title: "Show or hide the sidebar (Ctrl B)", onclick: toggleLeft }, icon("left"))),
     h("div", { class: "cap" }, h("span", null, "Workspaces"), h("button", { class: "ic", type: "button", "aria-label": "New workspace", title: "New workspace", onclick: () => local("create", "New workspace") }, icon("plus"))),
     ...(o ? o.workspaces.flatMap(w => [h("button", { class: "it", type: "button", title: w.name, "aria-current": String(w.active && S.on !== "den"), onclick: () => enter(w), oncontextmenu: e => workspaceMenu(e, w) }, icon("folder"), h("span", null, w.name), h("small", null, num(w.files))),
-      ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }, f.name) }, h("span", null, f.name))) : [])]) : []),
+      ...(w.active && a && S.on !== "den" ? a.folders.map(f => h("button", { class: "it sub", type: "button", title: f.path, onclick: () => openList("folder", { path: f.path }, f.name) }, h("span", null, f.name))) : [])]) : Array.from({ length: S.rooms }, (_, i) => h("div", { class: "it", "aria-hidden": "true" }, icon("folder"), bone([62, 48, 70][i % 3] + "%")))),
     h("div", { class: "end" }, h("button", { class: "it", type: "button", title: "History", onclick: () => { S.history = null; local("history", "History"); } }, icon("hist"), h("span", null, "History")),
       h("button", { class: "it", type: "button", title: "Settings", onclick: () => { S.rules = null; S.rulesAsked = false; local("settings", "Settings"); } }, icon("gear"), h("span", null, "Settings"))));
   $("left").scrollTop = top;
@@ -1611,7 +1643,7 @@ function drawContext() {
       S.attached.length > 1 ? h("p", { class: "sum" }, files(all.size) + " in all" + (sum > all.size ? ", " + num(sum - all.size) + " counted once" : "")) : null, open ? names(open) : null];
   } else if (active()) {
     const one = isList(t) && shown(t).length ? (sel.length ? [sel.length === 1 ? sel[0].name : "Selected in " + t.title, sel.length, () => attach(t, sel, false)] : [t.title, shown(t).length, () => attachTab(t)]) : null;
-    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one && (sel.length || pointed(t)) ? one[0] : t.kind === "preview" ? "This plan" : "All of " + active().name), one && one[1] > 1 && (sel.length || pointed(t)) ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin lk", type: "button", onclick: one[2] }, sel.length || pointed(t) ? "Attach" : "Attach this list") : null);
+    inside = h("div", { class: "chip see", title: "What Syami can see now. It changes with the tab." }, h("div", null, icon("eye", 13), h("b", null, one && (sel.length || pointed(t)) ? one[0] : t.kind === "preview" ? "This plan" : "All of " + active().name), one && one[1] > 1 && (sel.length || pointed(t)) ? h("span", null, files(one[1])) : null), one ? h("button", { class: "pin", type: "button", onclick: one[2] }, icon("plus", 12), sel.length || pointed(t) ? "Attach" : "Attach this list") : null);
   }
   $("context").replaceChildren(...(inside ? [h("div", { class: "cx" }, inside)] : []));
   $("attach").setAttribute("aria-expanded", String(S.menu));
@@ -1892,7 +1924,12 @@ async function boot() {
   } catch (error) { toast(error.message); }
 }
 /* The window is there before Syami can answer: in its colours, and it says what is going on. */
-if (/^\?(dark|light)$/.test(location.search)) document.documentElement.dataset.mode = location.search.slice(1);
-else if (!matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.mode = "light";
+const looks = location.search.slice(1).split("&");
+if (/^(dark|light)$/.test(looks[0])) S.settings.mode = looks[0];
+if (looks.length > 3) Object.assign(S.settings, { left_open: looks[1] !== "0", left_width: +looks[1] || 236, dragon_home: looks[3] === "1" });
+S.rooms = looks.length > 2 ? +looks[2] : 1;
+look();
+drawLeft();
+$("view").replaceChildren(...[S.rooms ? denView() : ""].flat());
 $("bar").replaceChildren(h("span", null, "Getting ready…"));
 if (window.syamiSend) boot();

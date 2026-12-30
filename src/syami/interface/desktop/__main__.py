@@ -134,11 +134,12 @@ def _window() -> Any:
     from syami.interface.desktop.window import Window
 
     saved = settings.load()
-    return Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"], mode=saved["mode"])
+    return Window.opened(size=(saved["window_width"], saved["window_height"]), maximized=saved["maximized"],
+                         first=f"{saved['mode']}&{saved['left_width'] if saved['left_open'] else 0}&{saved['rooms']}&{int(saved['dragon_home'])}")
 
 
 class _Ready:
-    """The shortcut key and its quick search, and Syami without a window: what is waited for then."""
+    """The shortcut key and its quick search, the icon by the clock, and Syami without a window: what is waited for then."""
 
     def __init__(self, session: Any) -> None:
         from syami.interface.desktop.hotkey import Calls
@@ -148,11 +149,25 @@ class _Ready:
         self.window: Any = None  # the one that is open, and what tells its page something
         self.send: Callable[[dict[str, Any]], None] | None = None
         self._quick = Quick(Finder(session.places, session.look_up, session.open_found, _look, self._show_all))
-        self._calls = Calls(self._quick.press, lambda: self._asked.put("open"), lambda: self._asked.put("quit"))
+        self._calls = Calls(self._quick.press, self._open, self._quit)
+        self.over = False  # "Quit Syami" was chosen while the window was open
         self._keys: str | None = None
         self._works = self._starts = False
         session.shortcut = self.use
         self.use(settings_now())
+
+    def _open(self) -> None:
+        if self.window is not None:
+            self.window.to_front()
+        else:
+            self._asked.put("open")
+
+    def _quit(self) -> None:
+        if self.window is not None:
+            self.over = True
+            self.window.end()
+        else:
+            self._asked.put("quit")
 
     def _show_all(self, text: str, workspace_id: int | None) -> None:
         """The same search in Syami's window. Runs in the quick search, which is in front: only it may hand that on."""
@@ -173,6 +188,7 @@ class _Ready:
             self._keys, self._works = keys, self._calls.use(keys)
         always = wanted["quick"] == "always"
         if always != self._starts:
+            self._calls.show_icon(always)
             try:
                 start_with_windows(always)
                 self._starts = always
@@ -187,11 +203,9 @@ class _Ready:
         while not self._asked.empty():
             self._asked.get_nowait()
         bell = Doorbell(lambda: self._asked.put("open"))
-        self._calls.show_icon(True)
         try:
             return self._asked.get() == "open"
         finally:
-            self._calls.show_icon(False)
             bell.close()
 
     def close(self) -> None:
@@ -281,10 +295,11 @@ def _show(opening: _Opening, hidden: bool = False) -> int:
             hidden = False
             if session.updating:
                 return 0
-            if session.stays() and ready.wait():
+            if session.stays() and not ready.over and ready.wait():
                 session.left = False
             elif _may_leave(session):
                 return 0
+            ready.over = False
     except WindowUnavailable as error:
         _say(str(error))
         return 1

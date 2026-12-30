@@ -78,10 +78,10 @@ With Syami Desktop open, press **Ctrl+Shift+Space** in any program. A small sear
 **Settings > Search from anywhere** says when the key works:
 
 - **While Syami is open** (as it is set at first).
-- **Always**: Syami starts with Windows, without its window, and stays ready when you close the window. Its icon is by the clock: a click opens Syami, and a right click has **Quit Syami**. Indexing goes on too, so closing the window doesn't ask about it.
+- **Always**: Syami starts with Windows, without its window, and stays ready when you close the window. Its icon is by the clock (Windows may keep it behind the ^ arrow; drag it out to always see it): a click opens Syami, and a right click has **Quit Syami**. Indexing goes on too, so closing the window doesn't ask about it.
 - **Off**.
 
-There you can also press other keys: Ctrl, Alt or the Windows key together with a letter, a digit, Space or F1 to F12. If another program already uses them, Syami says so.
+**Settings > Keyboard** lists every key. The pencil beside the first one changes it: click it and press Ctrl, Alt or the Windows key together with a letter, a digit, Space or F1 to F12. If another program already uses them, Syami says so.
 
 The greeting appears at once and Syami gets ready in the background, so the **first search of a session can take a few seconds longer** (about 2 s on a laptop).
 

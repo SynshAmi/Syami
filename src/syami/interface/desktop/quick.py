@@ -133,7 +133,7 @@ class _Window:
         self._menu: _Menu | None = None
         self._zones: list[tuple[tuple[int, int, int, int], Callable[[], None]]] = []
         self._drag: tuple[int, int] | None = None
-        self._over_folder = False
+        self._over: Callable[[], None] | None = None  # the small button the pointer is on
         self.shown = self.front = self._on_top = False
         self._user = user = ctypes.WinDLL("user32")
         user.GetAncestor.argtypes, user.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
@@ -217,6 +217,7 @@ class _Window:
         self.board = board = tk.Canvas(root, bg=look["under"], highlightthickness=0, bd=0)
         board.place(x=0, y=0, relwidth=1, relheight=1)
         board.bind("<Motion>", self._pointed)
+        board.bind("<Leave>", lambda _: self._over is not None and (setattr(self, "_over", None), self._draw()))
         board.bind("<Button-1>", self._pressed)
         board.bind("<B1-Motion>", self._dragged)
         board.bind("<Double-Button-1>", lambda e: self._in_words(e.x, e.y) and (self.words.select_range(0, "end"), self._mirror()))
@@ -272,6 +273,7 @@ class _Window:
 
     def hide(self) -> None:
         self.shown = self.front = False
+        self._over = None
         self._number += 1  # an answer still on its way is for nobody
         for waiting in (self._later, self._blink):
             if waiting is not None:
@@ -384,10 +386,10 @@ class _Window:
         if self._menu is not None:
             return
         row, job = self._row(e.y), self._zone(e.x, e.y)
-        folder = job == self._in_explorer
+        over = job if job in (self._in_explorer, self.hide) else None
         self.board.configure(cursor="hand2" if job is not None or row is not None else "xterm" if self._in_words(e.x, e.y) else "")
-        if folder != self._over_folder:
-            self._over_folder = folder
+        if over != self._over:
+            self._over = over
             self._draw()
         if row is not None:
             self._choose(row)
@@ -486,8 +488,9 @@ class _Window:
         middle = px(HEAD) // 2
         icon("find", px(20), middle, 19, look["soft"])
         end = wide - px(12) - px(32)
-        button(end, middle, px(32), self.hide, None)
-        icon("close", end + px(8), middle, 16, look["soft"])
+        closing = self._over == self.hide
+        button(end, middle, px(32), self.hide, *(look["patch"] if closing else (None,)))
+        icon("close", end + px(8), middle, 16, look["text" if closing else "soft"])
         if len(self._places) > 1:
             name = _short(self._places[self._at][1], 24)
             width = self._strong.measure(name) + px(45)
@@ -514,7 +517,7 @@ class _Window:
             page = art.sheet(look["text_file" if one.group == "text" else one.group if one.group in look else "other"], look["ink"], self._scale)
             glass.paste(page, (px(22), middle - page.height // 2), page)
             texts.append((px(52), middle - px(9), _cut(one.name, self._names, room), self._names, look["text"], "w"))
-            below = "Show in Explorer" if on and self._over_folder else one.folder
+            below = "Show in Explorer" if on and self._over == self._in_explorer else one.folder
             texts.append((px(52), middle + px(11), _cut(below, self._small, room, front=True), self._small, look["t2"] if on else look["soft"], "w"))
         if files:  # the last row: the same search as a tab in Syami
             top = listed + px(8)

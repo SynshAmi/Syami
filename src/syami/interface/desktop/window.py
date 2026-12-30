@@ -99,9 +99,9 @@ def _profile() -> Path:
 
 class Window:
     def __init__(self, *, page: Path = PAGE, size: tuple[int, int] = (1280, 820), maximized: bool = False,
-                 flags: tuple[str, ...] = (), mode: str = "system"):
+                 flags: tuple[str, ...] = (), first: str = "system"):
         self._on_message: Callable[[str], None] | None = None
-        self._home = f"{page.as_uri()}?{mode}"  # light or dark: known before Syami can answer the page
+        self._home = f"{page.as_uri()}?{first}"  # its colours and measures: known before Syami can answer the page
         self._profile = _profile()
         self._waiting: dict[int, tuple[threading.Event, list]] = {}
         self._count = 0

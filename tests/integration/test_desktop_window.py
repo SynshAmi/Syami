@@ -564,6 +564,31 @@ def test_the_dragon_opens_the_assistant_again(app):
 TREE = "[...document.querySelectorAll('.body .tr')].map(e => e.getAttribute('aria-level') + ' ' + e.querySelector('.nm').textContent)"
 
 
+PLACES = """(names => names.map(n => { const r = document.querySelector(n).getBoundingClientRect(); return [n, Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }))"""
+
+
+@pytest.mark.parametrize("ask, done, parts", [
+    ("openList('folder', {path: active().folders[0].path}, 'F')", "tab().tree", ["#view h1", "#view .soft", ".fl", ".th", "#table .dir"]),
+    ("find('kalman')", "tab().kind === 'search'", ["#view h1", "#view .soft", "#view .best", ".fl", ".th"])])
+def test_what_waits_has_the_shape_of_what_comes(app, ask, done, parts):
+    """The placeholders were narrower than the page after them, so everything jumped (2026-12-31)."""
+    app.js("window.real = call; call = async (...a) => { const r = await real(...a); if (['folder', 'search'].includes(a[0])) await new Promise(go => window.go_ = go); return r; }; 0")
+    app.js(f"void ({ask})")
+    app.until("window.go_ && document.querySelector('#table .sk')")
+    waiting = app.js(f"{PLACES}({json.dumps(parts)})")
+    app.js("go_(); 0")
+    app.until(f"{done} && !document.querySelector('#table .sk')")
+    now = app.js(f"{PLACES}({json.dumps(parts)})")
+    assert all(a[0] == b[0] and max(abs(x - y) for x, y in zip(a[1:], b[1:])) <= 2 for a, b in zip(waiting, now)), (waiting, now)
+
+
+def test_the_window_has_its_saved_measures_before_syami_answers(app):
+    app.js("window.kept = [S.overview, S.settings]; S.overview = null; S.on = 'den'; look(); drawLeft(); $('view').replaceChildren(denView()); 0")
+    before = app.js(f"{PLACES}(['#left', '#left .it', '.greet h1', '.fs.big', '.doors'])")
+    app.js("S.overview = kept[0]; draw(); 0")
+    assert app.js(f"{PLACES}(['#left', '#left .it', '.greet h1', '.fs.big', '.doors'])") == before
+
+
 def test_a_folder_opens_as_folders_in_folders(app):
     app.js("document.querySelector('.it.sub').click()")
     app.until("tab().tree && document.querySelector('.dir')")

@@ -6,4 +6,4 @@ if not exist "%~dp0tools\install_desktop.ps1" (
     pause
     exit /b 1
 )
-start "" powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\install_desktop.ps1"
+start "" /min powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\install_desktop.ps1"

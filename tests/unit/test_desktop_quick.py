@@ -210,6 +210,19 @@ def test_enter_never_opens_what_older_words_found(box):
     assert "Nothing found" in box.do(lambda w: w._note)
 
 
+def test_the_cross_answers_the_pointer_and_is_plain_again_after(box):
+    box.quick.press()
+    assert until(box.shown)
+
+    def point(w, x):
+        w._pointed(SimpleNamespace(x=x, y=w._px(20)))
+        return w._over == w.hide
+    assert box.do(lambda w: point(w, w._zones[0][0][0] + 5)) and not box.do(lambda w: point(w, w._words_at + 5))
+    box.do(lambda w: point(w, w._zones[0][0][0] + 5))
+    box.do(lambda w: w.hide())
+    assert box.do(lambda w: w._over) is None
+
+
 # --- Syami without a window -------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -232,7 +245,8 @@ def running(monkeypatch, syami_home):
     monkeypatch.setattr("syami.interface.desktop.hotkey.start_with_windows", lambda on: log.append(f"with windows {on}"))
     monkeypatch.setattr(start, "_window", Shown)
     monkeypatch.setattr(start, "_may_leave", lambda _: log.append("may leave") or state.leaves)
-    monkeypatch.setattr(start, "_Ready", lambda _: SimpleNamespace(wait=lambda: log.append("wait") or state.asks.pop(0), close=lambda: None))
+    state.ready = SimpleNamespace(wait=lambda: log.append("wait") or state.asks.pop(0), close=lambda: None, over=False)
+    monkeypatch.setattr(start, "_Ready", lambda _: state.ready)
     return state
 
 
@@ -244,6 +258,31 @@ def test_closing_the_window_leaves_syami_ready_and_it_opens_again(running):
 def test_started_with_windows_there_is_no_window_until_one_is_asked_for(running):
     assert start._show(start._Opening(False), hidden=True) == 0
     assert running.log == ["wait", "window", "wait", "may leave", "end"]
+
+
+def test_quit_by_the_clock_ends_syami_with_its_window_open(running):
+    running.ready.over = True
+    assert start._show(start._Opening()) == 0
+    assert running.log == ["window", "may leave", "end"]
+
+
+def test_the_icon_by_the_clock_is_there_with_always_whether_or_not_a_window_is_open(monkeypatch):
+    icon, front = [], []
+    monkeypatch.setattr("syami.interface.desktop.hotkey.Calls", lambda *a: SimpleNamespace(use=lambda k: True, show_icon=icon.append, close=lambda: None))
+
+    def refused(on):
+        raise OSError
+    monkeypatch.setattr("syami.interface.desktop.hotkey.start_with_windows", refused)
+    monkeypatch.setattr(start, "settings_now", lambda: {"quick": "always", "quick_keys": "Alt+F9"})
+    ready = start._Ready(SimpleNamespace(places=None, look_up=None, open_found=None, shortcut=None))
+    try:
+        assert icon == [True]
+        ready.window = SimpleNamespace(to_front=lambda: front.append("front"), end=lambda: front.append("end"))
+        ready._open()
+        ready._quit()
+        assert front == ["front", "end"] and ready.over and ready._asked.empty()
+    finally:
+        ready.close()
 
 
 def test_turned_off_it_no_longer_starts_with_windows(running):
