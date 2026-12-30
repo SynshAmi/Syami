@@ -83,7 +83,7 @@ def box():
     """A quick search over made-up files; everything done to it happens on its own thread."""
     asked, opened, all_of = [], [], []
     files = [Found(1, "lentils.docx", "Recipes", "word"), Found(2, "untitled.txt", "Recipes", "text")]
-    finder = Finder(lambda: ([(7, "Home"), (None, "all workspaces")], 0), lambda text, place: asked.append((text, place)) or (files if "soup" in text else []),
+    finder = Finder(lambda: ([(7, "Home"), (None, "All workspaces")], 0), lambda text, place: asked.append((text, place)) or (files if "soup" in text else []),
                     lambda one, explorer: opened.append((one, explorer)) or ("Not opened: it is gone." if one == 2 else ""), lambda: "dark",
                     lambda text, place: all_of.append((text, place)))
     quick = Quick(finder)
@@ -103,17 +103,63 @@ def box():
     assert not quick._thread.is_alive()
 
 
-def test_press_type_open_and_it_is_gone(box):
+def test_press_type_open_and_it_stays_until_it_is_closed(box):
     box.quick.press()
     assert until(box.shown)
     box.write("grandma soup")
     assert box.asked == [("grandma soup", 7)]
     box.do(lambda w: w._open())
-    assert until(lambda: not box.shown()) and box.opened == [(1, False)]
+    assert until(lambda: box.opened == [(1, False)]) and box.shown()
+    box.do(lambda w: w.hide())  # its cross, or Esc
+    assert not box.shown()
     box.quick.press()  # the same window, empty again
     assert until(box.shown) and box.do(lambda w: (w.words.get(), w._found)) == ("", [])
+    box.do(lambda w: setattr(w, "front", True))  # a test may not take the keyboard from whoever has it
     box.quick.press()
     assert until(lambda: not box.shown())
+
+
+def test_covered_by_another_window_the_key_brings_it_back_with_its_results(box):
+    box.quick.press()
+    assert until(box.shown)
+    box.write("soup")
+    box.do(lambda w: (setattr(w, "_since", 0), setattr(w.root, "focus_get", lambda: None), w._look_away()))
+    assert box.shown() and not box.do(lambda w: w.front)
+    box.quick.press()
+    assert until(lambda: box.do(lambda w: w.front)) and box.do(lambda w: (w.words.get(), len(w._found))) == ("soup", 2)
+
+
+def test_the_buttons_and_the_menu_of_a_file(box):
+    at = lambda w, row: SimpleNamespace(x=200, y=w._px(64 + 54 * row + 20), x_root=300, y_root=300, state=0)
+    box.quick.press()
+    assert until(box.shown)
+    box.write("soup")
+    box.do(lambda w: w._right(at(w, 1)))
+    assert box.do(lambda w: (w._chosen, [name for name, _, _ in w._menu._ways])) == (1, ["Open", "Show in Explorer"])
+    box.do(lambda w: (w._menu.key("<Down>"), w._menu.key("<Return>")))
+    assert until(lambda: box.opened == [(2, True)]) and box.do(lambda w: w._menu) is None
+    box.do(lambda w: (w._right(at(w, 0)), w._menu.key("<Escape>")))
+    assert box.shown() and box.do(lambda w: w._menu) is None
+    box.do(lambda w: w._right(at(w, 2)))  # the last row is no file
+    assert box.do(lambda w: w._menu) is None
+    middle = lambda zone: SimpleNamespace(x=(zone[0] + zone[2]) // 2, y=(zone[1] + zone[3]) // 2, x_root=0, y_root=0, state=0)
+    box.do(lambda w: w._pressed(middle(next(z for z, job in w._zones if job == w._place_menu))))
+    assert box.do(lambda w: [name for name, _, _ in w._menu._ways]) == ["Home", "All workspaces"]
+    box.do(lambda w: (w._menu._choose(1), w._menu._take()))
+    assert until(lambda: ("soup", None) in box.asked)
+    box.do(lambda w: w._pressed(middle(next(z for z, job in w._zones if job == w.hide))))
+    assert not box.shown()
+
+
+@pytest.mark.parametrize("look", ["dark", "light"])
+def test_the_glass_has_round_corners_and_a_shadow(look):
+    from syami.interface.desktop import quick_look
+
+    for scale in (1, 1.25, 2):
+        picture = quick_look.surround(look, round(690 * scale), round(64 * scale), scale)
+        see = lambda x, y: picture.getpixel((round(x * scale), round(y * scale)))[3]
+        assert picture.size == (round(690 * scale) + 2 * round(34 * scale), round(64 * scale) + 2 * round(34 * scale))
+        assert see(34 + 345, 34 + 32) == 255 and see(35, 35) < 255 and 0 < see(34 + 345, 34 + 64 + 4) < 255 and see(1, 1) < 5
 
 
 def test_it_ends_at_any_moment():

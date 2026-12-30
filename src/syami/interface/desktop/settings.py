@@ -14,7 +14,7 @@ from syami.interface.desktop.hotkey import parse
 logger = logging.getLogger(__name__)
 
 MODES = ("system", "dark", "light")
-DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "themes": True, "themes_open": True, "left_width": 236, "right_width": 372,
+DEFAULTS: dict[str, Any] = {"mode": "system", "dragon": True, "dragon_home": True, "themes": True, "themes_open": True, "left_width": 236, "right_width": 372,
                             "left_open": True, "right_open": True, "window_width": 1280, "window_height": 820, "maximized": False,
                             "model_asked": False,  # whether the first start's question about the language model was answered
                             "speed_asked": False,  # whether the notice about reading gently was answered
@@ -68,6 +68,8 @@ def load(path: Path | None = None) -> dict[str, Any]:
         logger.warning("The desktop settings could not be read (%s); using the defaults.", type(error).__name__)
         return dict(DEFAULTS)
     saved = raw if isinstance(raw, dict) else {}
+    if "dragon" in saved:  # until 1.0.1 one switch was for both
+        saved = {"dragon_home": saved["dragon"], **saved}
     return {**DEFAULTS, **{key: value for key, value in saved.items() if _valid(key, value)}}
 
 

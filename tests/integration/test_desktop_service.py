@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from pathlib import Path
 import time
 
 import pytest
@@ -706,7 +707,7 @@ def test_a_file_that_could_not_be_read_is_said_to_be(desktop, env):
     everything = desktop.folder(here["folders"][0]["path"])
     states = {r["name"]: r["read"] for r in everything["rows"]}
     assert states[names[0]] == "failed" and states[names[1]] == "waiting" and "content" in states.values()
-    page = desktop.about()["index"]
+    page = desktop.workspace(desktop.overview()["workspaces"][0]["id"])["status"]
     assert {c["name"]: c["files"] for c in page["counts"]}["Could not be read"] == 1
     assert page["summary"]["state"] == "Reading your files"  # one still waits
 
@@ -730,16 +731,36 @@ def test_every_example_search_finds_files(desktop):
 
 def test_the_status_page_has_its_sections_and_keeps_the_report(desktop):
     page = desktop.about()
-    assert page["index"]["summary"]["state"] == "Up to date" and page["index"]["folders"][0]["state"] == "Checked"
+    own = desktop.workspace(page["workspaces"][0]["id"])["status"]
+    assert own["summary"]["state"] == "Up to date" and own["folders"][0]["state"] == "Checked"
+    assert page["together"]["files"] == desktop.overview()["workspaces"][0]["files"] >= page["together"]["ready"] > 0
+    assert page["together"]["bytes"] == sum(f.stat().st_size for f in Path(own["folders"][0]["path"]).rglob("*") if f.is_file()) > 0
     assert [line["name"] for line in page["search"]] == ["Names, words and dates", "Search by meaning", "Everyday language",
                                                          "Search in pictures"]
-    primary = repr([page["index"], page["search"], page["storage"]]).lower()
+    primary = repr([own, page["search"], page["storage"]]).lower()
     assert not any(word in primary for word in ("vulkan", "cpu", "llama", "minilm"))  # how it runs: only in the report
     assert page["storage"]["used"] and page["storage"]["free"]
     report = {section["title"]: section["rows"] for section in page["report"]}
     assert list(report)[:4] == ["Indexing, all workspaces", "Folders", "Search", "Models and engines"]
     assert any("vulkan" in name for name, _ in report["Models and engines"]) and all(
         name and value for rows in report.values() for name, value in rows)
+
+
+def test_a_file_in_two_workspaces_counts_once_in_all_of_them_together(desktop):
+    first = desktop.about()["together"]
+    folder = desktop.overview()["workspaces"][0]["folders"][0]
+    desktop.create_workspace("The same again", [folder])
+    page = desktop.about()
+    assert [w["files"] for w in page["workspaces"]] == [first["files"]] * 2 and page["together"] == first
+
+
+def test_the_dragon_has_a_switch_for_each_place_and_the_old_one_meant_both(syami_home):
+    path = settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"dragon": false}', encoding="utf-8")
+    assert (settings.load()["dragon"], settings.load()["dragon_home"]) == (False, False)
+    settings.save({"dragon": True})
+    assert (settings.load()["dragon"], settings.load()["dragon_home"]) == (True, False)
 
 
 def test_the_window_closes_only_when_indexing_really_goes_on(desktop, monkeypatch):

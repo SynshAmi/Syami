@@ -1,6 +1,6 @@
 Fonts in this folder. All are under the SIL Open Font License, Version 1.1; its full text is in OFL.txt.
 
-Figtree (figtree-*.woff2)
+Figtree (figtree-*.woff2, and for the quick search figtree-*.ttf, there named "Syami Text")
   Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
   Reduced to the characters Syami uses.
 IBM Plex Mono (IBMPlexMono-*.woff2)

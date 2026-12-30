@@ -1,4 +1,4 @@
-"""The Status page: how Syami is doing, as plain data for the page. The facts are the ones `/status` and `/models` give;
+"""How Syami is doing, as plain data for Settings and for a workspace's own page. The facts are the ones `/status` and `/models` give;
 the page's sections, and which of them need attention, are decided here."""
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ OK, WORKING, ATTENTION, PROBLEM, OFF = "ok", "working", "attention", "problem", 
 MANY = 0.05  # more unread files than this share are worth a word on the page; fewer are only marked and counted
 
 
-def condition(status: StatusOutcome, models: ModelsOutcome, start: WorkspaceStart | None) -> dict[str, Any]:
-    return {"index": _index(status, start), "search": _abilities(status, models), "storage": _storage(status.storage),
+def condition(status: StatusOutcome, models: ModelsOutcome) -> dict[str, Any]:
+    return {"search": _abilities(status, models), "storage": _storage(status.storage),
             "report": _report(status, models)}
 
 
@@ -26,7 +26,7 @@ def _line(name: str, tone: str, state: str, note: str = "") -> dict[str, str]:
     return {"name": safe_text(name), "tone": tone, "state": safe_text(state), "note": safe_text(note)}
 
 
-def _index(status: StatusOutcome, start: WorkspaceStart | None) -> dict[str, Any]:
+def indexing(status: StatusOutcome, start: WorkspaceStart | None) -> dict[str, Any]:
     if start is None:
         return {"summary": _line("", OFF, "No workspace yet"), "folders": [], "counts": []}
     progress = start.progress
@@ -68,11 +68,9 @@ _LANGUAGE = {"off": (OFF, "Turned off", "Type /llm on in the chat to turn it on.
 _TONES = {"ok": OK, "warn": ATTENTION, "error": PROBLEM, "muted": OFF}
 
 
-_WITHOUT = {"language": "Optional. It lets you ask in your own words, and runs only on this computer.",
-            "visual": "Optional. It finds photos by what they show.",
-            "search": "Syami needs it to find files by what they mean."}
-_INSTALL = {"missing": ("Install model", ""), "incomplete": ("Finish installing", "Some of its files are missing."),
-            "damaged": ("Repair model", "Its files are damaged.")}
+_WITHOUT = {"search": "Syami needs it to find files by what they mean."}
+_INSTALL = {"missing": ("Install", ""), "incomplete": ("Finish", "Some of its files are missing."),
+            "damaged": ("Repair", "Its files are damaged.")}
 
 
 def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, Any]]:
@@ -84,7 +82,7 @@ def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, A
         tone = _TONES[style]
         state = "Ready" if part.state in ("installed", "shared") else state.capitalize()  # whose copy: in the report
         label, note = _INSTALL.get("missing" if part.state == "found" else part.state, ("", ""))
-        note = note or (_WITHOUT[part.pack] if label else "")
+        note = note or (_WITHOUT.get(part.pack, "") if label else "")
         if part.pack == "search":
             if status.embedding is ModelState.LOADING:
                 tone, state = WORKING, "Getting ready"
@@ -96,9 +94,9 @@ def _abilities(status: StatusOutcome, models: ModelsOutcome) -> list[dict[str, A
                 and status.llm.state.value in _LANGUAGE:
             tone, state, note = _LANGUAGE[status.llm.state.value]
             note = note or f"{status.llm.reason}. Search and commands work as usual."
-        line = _line(render.COMPONENT_WORDS[part.pack], tone, state, note)
+        line: dict[str, Any] = {**_line(render.COMPONENT_WORDS[part.pack], tone, state, note), "pack": part.pack}
         if label:  # the page shows a button; the command does the same
-            line["install"] = {"pack": part.pack, "label": label, "command": f"/models install {part.pack}",
+            line["install"] = {"pack": part.pack, "label": label,
                                "size": render._size(missing_bytes(models.models, part.pack))}
         lines.append(line)
     return lines

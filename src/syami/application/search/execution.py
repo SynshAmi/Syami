@@ -35,7 +35,7 @@ import unicodedata
 
 from syami.application.search import labels as L
 from syami.application.search.admission import admit_chunks, admit_filenames
-from syami.application.search.confidence import assess, query_terms
+from syami.application.search.confidence import assess, only_common_words, query_terms
 from syami.application.search.names import NameMatch, file_names, lift, match_names, words_of
 from syami.application.search.planning import QueryPlanner
 from syami.application.search.planning.vocabulary import VAGUE_SIZE_WORDS
@@ -579,6 +579,7 @@ class SearchCoordinator:
         topic = plan.topic.lexical_text
         terms = query_terms(plan)
         outcome.confident_count = 0
+        sections = []
         for group, items in ((ResultGroup.PRIMARY, first), (ResultGroup.ALTERNATIVE, alternatives),
                              (ResultGroup.PRIMARY, other)):
             section_start = len(outcome.results)
@@ -597,7 +598,8 @@ class SearchCoordinator:
                 result.evidence, result.passages = L.evidence(hits_by_doc.get(item.document_id, {}),
                                                               identity_evidence, phrases, self._satisfied(result))
                 outcome.results.append(result)
-            self._by_strength(terms, outcome, section_start, by_relevance=plan.sort is None, named=named)
+            sections.append(slice(section_start, len(outcome.results)))
+        self._by_strength(terms, outcome, sections, by_relevance=plan.sort is None, named=named)
 
         if broader:
             self._stale_group(plan, constraints, connection, store, phrases, U, stale, documents, outcome)
@@ -618,7 +620,7 @@ class SearchCoordinator:
         return hits
 
     @staticmethod
-    def _by_strength(terms: list[str], outcome: _Outcome, start: int, by_relevance: bool,
+    def _by_strength(terms: list[str], outcome: _Outcome, sections: Sequence[slice], by_relevance: bool,
                      named: Mapping[int, NameMatch] = MappingProxyType({})) -> None:
         """D-131: within one section (preferred, alternatives, other matches: their order is an invariant), the
         confident results first in their ranked order, then the weaker ones (the nearest neighbours a dense channel
@@ -626,16 +628,20 @@ class SearchCoordinator:
         says so (application/search/confidence.py, calibrated in eval/d131/calibrate.py).
         D-139: in a relevance order, confident results that only share words come after the other confident ones. One
         common word in a file's name wins both filename channels, and those votes outranked files about the topic."""
-        confident, words_only, weak = [], [], []  # in a relevance order "High" comes before "Medium": order and label agree
-        for result in outcome.results[start:]:
-            strength = assess(result, terms, named.get(result.document_id))
-            result.strength, result.strength_why = strength.label, strength.why
-            (weak if not strength.confident else words_only if by_relevance and strength.words_only
-             else confident).append(result)
-        if by_relevance:
-            confident.sort(key=lambda r: r.strength != "strong")
-        outcome.results[start:] = confident + words_only + weak
-        outcome.confident_count = (outcome.confident_count or 0) + len(confident) + len(words_only)
+        strengths = [assess(result, terms, named.get(result.document_id)) for result in outcome.results]
+        for i in only_common_words(strengths, terms):
+            strengths[i] = replace(strengths[i], confident=False, label="weak", why=("only the more common words",))
+        judged = list(zip(outcome.results, strengths))
+        for section in sections:
+            confident, words_only, weak = [], [], []  # in a relevance order "High" comes before "Medium": order and label agree
+            for result, strength in judged[section]:
+                result.strength, result.strength_why = strength.label, strength.why
+                (weak if not strength.confident else words_only if by_relevance and strength.words_only
+                 else confident).append(result)
+            if by_relevance:
+                confident.sort(key=lambda r: r.strength != "strong")
+            outcome.results[section] = confident + words_only + weak
+            outcome.confident_count = (outcome.confident_count or 0) + len(confident) + len(words_only)
 
     def _stale_group(self, plan, constraints, connection, store, phrases, U, stale, shown, outcome) -> None:
         """Matches of an earlier version of a file: opted-in broader search only, in their own

@@ -14,8 +14,10 @@ and a search with none says so. Among the confident ones, a file that only share
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+import math
 import re
 from typing import Any
 
@@ -82,6 +84,7 @@ def evidence_features(result: Any, terms: list[str], named: Any = None) -> dict:
     in_name = [t for t, p in zip(terms, patterns) if t in own or p.search(name)]
     found = [t for t, p in zip(terms, patterns) if t in in_name or t in above or p.search(haystack)]
     return {
+        "found": tuple(found),
         "identity": result.identity_tier not in (None, IdentityTier.NONE),
         "phrase": any(e.evidence_type is EvidenceType.QUOTE_MATCH for e in result.evidence),
         "coverage": round(len(found) / len(terms), 3) if terms else 0.0,
@@ -103,6 +106,7 @@ class Strength:
     label: str  # "strong" | "good" | "weak"
     why: tuple[str, ...]  # plain words: "its exact name", "all your words in its text", "close in meaning"
     words_only: bool = False  # a "good" result that shares words with the query but has no passage close in meaning
+    found: tuple[str, ...] = ()  # the query's words (stems) it has
 
 
 def assess(result: Any, terms: list[str], named: Any = None) -> Strength:
@@ -110,9 +114,9 @@ def assess(result: Any, terms: list[str], named: Any = None) -> Strength:
     f = evidence_features(result, terms, named)
     why: list[str] = []
     if f["identity"]:
-        return Strength(True, "strong", ("its exact name",))
+        return Strength(True, "strong", ("its exact name",), found=f["found"])
     if f["phrase"]:
-        return Strength(True, "strong", ("the exact phrase",))
+        return Strength(True, "strong", ("the exact phrase",), found=f["found"])
     if f["coverage"] >= 1.0 and f["terms"]:
         why.append("all your words" if f["terms"] > 1 else "your word")
     elif f["coverage"] >= MIN_COVERAGE:
@@ -126,7 +130,18 @@ def assess(result: Any, terms: list[str], named: Any = None) -> Strength:
     lexical = f["coverage"] >= MIN_COVERAGE
     semantic = f["content_cos"] >= MIN_CONTENT_COS
     if not (lexical or semantic):
-        return Strength(False, "weak", tuple(why) or ("only loosely related",))
+        return Strength(False, "weak", tuple(why) or ("only loosely related",), found=f["found"])
     strong = (f["coverage"] >= 1.0 and (semantic or f["name_coverage"] >= MIN_COVERAGE or f["folder_coverage"] >= 1.0)) or \
         f["content_cos"] >= STRONG_CONTENT_COS
-    return Strength(True, "strong" if strong else "good", tuple(why), words_only=not strong and not semantic)
+    return Strength(True, "strong" if strong else "good", tuple(why), words_only=not strong and not semantic, found=f["found"])
+
+
+def only_common_words(strengths: Sequence[Strength], terms: Sequence[str]) -> set[int]:
+    """The places in `strengths` of results that have only the ordinary words of the query, while another result has all
+    of its words. "jee mains" is about "jee": half of it is no match when that half is "main", which many files have.
+    A word counts by how few of the results have it (2026-12-30)."""
+    if len(terms) < 2 or not any(len(s.found) == len(terms) for s in strengths):
+        return set()
+    weight = {t: math.log(1 + len(strengths) / (1 + sum(t in s.found for s in strengths))) for t in terms}
+    enough = MIN_COVERAGE * sum(weight.values())
+    return {i for i, s in enumerate(strengths) if s.words_only and sum(weight[t] for t in s.found) < enough}

@@ -624,7 +624,7 @@ def test_the_dragon_can_be_carried_and_always_flies_home(app):
 
 def test_the_logo_goes_home_and_the_page_draws_its_new_parts(app):
     app.js("document.querySelector('[title=Settings]').click()")
-    app.until("document.querySelectorAll('.card').length === 3 && !document.querySelector('.parts:empty')")
+    app.until("document.querySelectorAll('.card').length === 4 && !document.querySelector('.parts:empty')")
     app.js("document.querySelector('.logo').click()")
     assert app.js("S.on") == "den"
     app.js("go('home')")
@@ -633,6 +633,28 @@ def test_the_logo_goes_home_and_the_page_draws_its_new_parts(app):
     assert "Each sheet" not in text and "Everything stays on this computer" not in text and "Another Syami window" not in text
     app.until("[...document.querySelectorAll('h2')].some(e => e.textContent === 'Themes')")
     assert app.js("document.querySelector('#dragon canvas').width") == 268
+
+
+def test_settings_has_totals_a_gear_a_card_for_each_model_and_the_dragons_switches(app):
+    app.js("local('settings', 'Settings')")
+    app.until("S.about && S.language && document.querySelectorAll('.model').length === 2 && document.querySelector('.sums')")
+    files = app.js("S.overview.workspaces[0].files")
+    assert app.js("document.querySelector('.sums b').textContent") == str(files)
+    # an installed language model has its switch in its own card, and what it says follows it
+    card = "document.querySelector('.model')"
+    app.js("S.about.search.find(l => l.pack === 'language').install = undefined; Object.assign(S.about.search.find(l => l.pack === 'language'), {state: 'Ready', tone: 'ok', note: ''});"
+           "S.language = {installed: true, on: true, words: 'Ready.'}; draw()")
+    assert app.js(card + ".querySelector('.get p').textContent") == "Installed" and app.js(card + ".querySelector('[aria-pressed=true]').textContent") == "On"
+    app.js("Object.assign(S.about.search.find(l => l.pack === 'language'), {state: 'Turned off', tone: 'off'}); S.language.on = false; draw()")
+    assert app.js(card + ".querySelector('.get p').textContent") == "Turned off" and app.js(card + ".querySelector('[aria-pressed=true]').textContent") == "Off"
+    # each place of the dragon by itself
+    app.js("[...document.querySelectorAll('.pickone')].find(l => l.textContent === 'On the home page').click()")
+    app.until("S.settings.dragon_home === false && S.settings.dragon === true")
+    app.js("go('den')")
+    assert app.js("getComputedStyle(document.querySelector('.perch')).display") == "none"
+    app.js("go('settings'); document.querySelector('[aria-label^=\"Settings of\"]').click()")
+    app.until("S.on.startsWith('ws') && document.querySelector('.card.wide .lead b')")
+    assert app.js("document.querySelector('.card.wide .lead b').textContent") == "Up to date"
 
 
 def test_the_page_is_known_however_the_drive_letter_is_written():
@@ -794,12 +816,13 @@ def test_the_first_start_asks_once_about_the_language_model(tmp_path, syami_home
         app.until("S.about && !!document.querySelector('[data-pack=language]')")
         line = app.js("document.querySelector('[data-pack=language]').textContent")
         if installs:
-            assert app.js("document.querySelector('[data-pack=language]').closest('li').lastElementChild.textContent") == "Installing"
+            assert line.endswith("Stop") and "Not installed" not in app.js("document.querySelector('.model').textContent")
+            assert app.js("getComputedStyle($('model')).display") == "none"  # said once on this page
             assert "5 of 10 MB" in line and "Installing the language model" in app.js("$('model').textContent")
-            app.js("window.stops = [...document.querySelectorAll('#model button, [data-pack=language] button')]; window.stops[2].focus()")
+            app.js("window.stops = [...document.querySelectorAll('#model button, [data-pack=language] button')]; window.stops[0].focus()")
             app.session._model = {**app.session._model, "text": "Getting the files: 7 of 10 MB", "share": .7}
             app.until("[$('model'), document.querySelector('[data-pack=language]')].every(e => e.textContent.includes('7 of 10 MB') && e.querySelector('.far i').style.width === '70%')")
-            assert app.js("window.stops.length === 3 && window.stops.every(b => b.isConnected) && document.activeElement === window.stops[2]")
+            assert app.js("window.stops.length === 3 && window.stops.every(b => b.isConnected) && document.activeElement === window.stops[0]")
             app.session._model = {"state": "failed", "pack": "language", "name": "language model", "text": "No connection.", "share": None}
             app.until("$('model').textContent.includes('Try again')")
             assert "No connection." in app.js("document.querySelector('[data-pack=language]').textContent")
@@ -807,7 +830,7 @@ def test_the_first_start_asks_once_about_the_language_model(tmp_path, syami_home
             app.js("poll()")
             app.until("$('model').textContent.includes('is installed')")
         else:
-            assert line.startswith("Install model") and "/models install language" in line and app.js("$('model').textContent") == ""
+            assert line.startswith("Not installed") and "Install, " in line and app.js("$('model').textContent") == ""
             app.js("document.querySelector('[data-pack=language] button').click()")
             app.until("$('model').textContent.includes('5 of 10 MB')")
             assert started == [("language", "install")]

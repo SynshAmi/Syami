@@ -291,3 +291,30 @@ def test_another_workspace_and_two_folders(work, desktop, tmp_path):  # noqa: F8
     assert desktop.plan_files("q", "java files", [])["count"] == 3
     made = desktop.plan_check("q", {"all": True}, [{"act": "move", "val": "Set", "fresh": True}])
     assert made["made"] == ["Code / Set"]  # beside the files, not in the empty folder
+
+
+def test_move_to_offers_folders_people_keep_files_in(work, desktop):  # noqa: F811
+    """Every folder was offered, a music program's 68 too (2026-12-30). A filter can still name any of them."""
+    for i in range(4):
+        (work.root / "Synth" / "Presets" / f"Bank{i}").mkdir(parents=True)
+        (work.root / "Synth" / "Presets" / f"Bank{i}" / "warm pad.vital").write_text("x")
+    (work.root / "Synth" / "readme.txt").write_text("a synthesizer")
+    (work.root / "Tool" / "bin").mkdir(parents=True)
+    (work.root / "Tool" / "tool.exe").write_bytes(b"MZ")
+    (work.root / "Tool" / "manual.txt").write_text("how to")
+    (work.root / "Empty").mkdir()
+    work.reindex()
+    desktop.coordinator._folders_seen = None  # the list is kept for five seconds
+    start = desktop.plan_start("q", desktop._active_id())
+    likely = {os.path.relpath(p, work.root).replace(os.sep, "/") for p in start["likely"]}
+    assert likely == {".", "Archive", "Notes", "Code", "Code/Old", "Inbox", "Study", "Empty"}
+    assert {"Synth", "Synth / Presets", "Tool"} <= {f["name"] for f in start["folders"]}
+
+
+def test_move_to_offers_the_folders_used_lately_first(work, desktop):  # noqa: F811
+    assert desktop.plan_start("q", desktop._active_id())["used"] == []
+    work.find("threads")
+    made = work.review({"act": "move", "val": str(work.root / "Study")})
+    desktop.approve(made["id"], made["token"])
+    start = desktop.plan_start("q", desktop._active_id())
+    assert start["used"] == [str(work.root / "Study")] and str(work.root / "Study") not in start["likely"]

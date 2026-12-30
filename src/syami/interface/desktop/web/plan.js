@@ -13,7 +13,7 @@ const act = () => ({ act: "", val: "", text: "", fresh: false, typed: false, by:
 
 function openPlan(clue) {
   const untouched = S.tabs.find(t => t.kind === "plan" && own(t) && !told(t.p) && !t.p.acts[0].act);
-  const p = untouched ? untouched.p : { id: "plan" + ++planned, space: here(), clue: "", for: null, filters: [], acts: [act()], open: 0, all: true, but: new Set(), more: new Set(), menu: false, wide: false, found: null, check: null, folders: [], types: [], looks: 0, works: 0 };
+  const p = untouched ? untouched.p : { id: "plan" + ++planned, space: here(), clue: "", for: null, filters: [], acts: [act()], open: 0, all: true, but: new Set(), more: new Set(), menu: false, wide: false, found: null, check: null, folders: [], used: [], likely: [], types: [], looks: 0, works: 0 };
   if (!untouched) add({ id: p.id, kind: "plan", space: p.space, title: "New plan", p });
   S.on = p.id;
   S.peek = null;
@@ -183,7 +183,7 @@ function goOn(p, e) {
 function planAction(p, s, i) {
   if (i !== p.open) return h("div", { class: "fd" }, h("b", { id: "line" + i }, sentence(p, i)), h("button", { class: "lk", type: "button", "aria-label": "Change action " + (i + 1), onclick: () => openAct(p, i) }, "Change"), p.acts.length > 1 ? h("button", { class: "lk", type: "button", "aria-label": "Remove action " + (i + 1), onclick: () => dropAct(p, i) }, "Remove") : null);
   const typed = (label, hint) => h("input", { class: "in", type: "text", id: "val", "data-at": "val", "aria-label": label, placeholder: hint, maxlength: 200, autocomplete: "off", spellcheck: "false", value: s.text, onkeydown: e => goOn(p, e), oninput: e => { s.text = e.target.value; s.typed = true; workOut(p, 250); } });
-  const folders = () => choice({ class: "in", id: "dest", "data-at": "dest", "aria-label": "Folder", onchange: e => toFolder(p, s, e.target.value) }, [["", "Choose a folder"], ["*", "New folder…"], ["?", "Another place…"], ...p.folders.map(f => [f.path, f.name])], s.fresh ? "*" : s.val);
+  const folders = () => choice({ class: "in", id: "dest", "data-at": "dest", "aria-label": "Folder", onchange: e => toFolder(p, s, e.target.value) }, [["", "Choose a folder"], ["*", "New folder…"], ["?", "Another place…"], ...[...new Set([...p.used, ...p.likely, ...(s.val && !s.fresh ? [s.val] : [])])].map(path => [path, (p.folders.find(f => f.path === path) || { name: shortPath(path) }).name])], s.fresh ? "*" : s.val);
   return [h("div", { class: "z" }, h("div", { class: "seg sg", role: "group", "aria-label": "Action" }, ACTIONS.filter(a => fits(withAct(p, i, a))).map(a => h("button", { type: "button", "aria-pressed": String(s.act === a), onclick: () => setAct(p, i, a) }, capital(a)))),
     p.acts.length > 1 ? h("button", { class: "lk", type: "button", "aria-label": "Remove action " + (i + 1), onclick: () => dropAct(p, i) }, "Remove") : null),
     s.act && s.act !== "delete" ? h("div", { class: "z to" }, h("b", { id: "who" }), s.act === "rename" ? [typed("New name", ""), h("span", { class: "soft", id: "tail" })] : s.act === "sort" ? choice({ class: "in", id: "by", "data-at": "by", "aria-label": "Sort by", onchange: e => { s.by = e.target.value; workOut(p, 0); } }, SORT_BY, s.by)

@@ -7,6 +7,7 @@ in exactly one group, so the groups add up to the workspace's total.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
 import os
@@ -180,6 +181,52 @@ class LargeFolder:
 
 LARGE_FOLDER_FILES = 150
 LARGE_FOLDER_SHARE = 0.06  # of the workspace's files
+def places_for_files(db_path, workspace: Workspace, folders: Sequence[str]) -> list[str]:
+    """Those of `folders` that people keep files in, for "move to": the workspace's folders and the ones right inside them.
+    Left out: programs, and folders where most files are of a kind only a program opens, such as a plugin's presets
+    (the owner's Documents offered 68 folders of two music programs, 2026-12-30)."""
+    from syami.application.programs import Programs
+
+    roots = [os.path.normcase(os.path.normpath(root.path)) for root in workspace.roots]
+    held: dict[str, list[int]] = {}  # folder -> its files, and how many of them only a program opens
+    connection = get_connection(db_path)
+    try:
+        predicate = workspace_predicate(connection, workspace)
+        for row in connection.execute(f"SELECT path, extension FROM documents WHERE deleted_at IS NULL AND ({predicate.sql})", predicate.params):
+            path, strange = os.path.normcase(row["path"]), group_of(row["extension"]) == OTHER[0]
+            for root in roots:
+                if path.startswith(root.rstrip(os.sep) + os.sep):
+                    parts = path[len(root.rstrip(os.sep)) + 1:].split(os.sep)[:-1]
+                    for deep in (1, 2):
+                        if len(parts) >= deep:
+                            count = held.setdefault(os.path.join(root, *parts[:deep]), [0, 0])
+                            count[0] += 1
+                            count[1] += strange
+    finally:
+        connection.close()
+    programs, good, out = Programs(root.path for root in workspace.roots), set(roots), []
+    for folder in folders:  # those nearest to the top first
+        key = os.path.normcase(os.path.normpath(folder))
+        if os.path.dirname(key) not in good or programs.folder_of(os.path.join(folder, "x")) is not None:
+            continue
+        files, strange = held.get(key, (0, 0))
+        if strange * 2 < files if files else _free_for_files(folder):
+            out.append(folder)
+            if os.path.dirname(key) in roots:
+                good.add(key)
+    return out
+
+
+def _free_for_files(folder: str) -> bool:
+    """Whether a folder without known files is empty, or has files of a usual kind that were not looked at yet."""
+    try:
+        with os.scandir(folder) as entries:
+            found = [entry.is_file() and group_of(os.path.splitext(entry.name)[1]) != OTHER[0] for entry in entries if entry.name.lower() != "desktop.ini"]
+    except OSError:
+        return False
+    return not found or any(found)
+
+
 MOST_LARGE_FOLDERS = 5
 NEARLY_ALL = 0.5  # a folder with more of the files than this is what the workspace is for: only the heavy parts inside it are named
 
@@ -305,17 +352,21 @@ def file_refs(db_path, document_ids, workspace: Workspace | None = None) -> dict
 def ready_files(db_path, workspaces) -> int:
     """How many files searches can find now, in all these workspaces together: not those still to be read, nor those that
     could not be read. A file in two of them counts once."""
+    return totals(db_path, workspaces)["ready"]
+
+
+def totals(db_path, workspaces) -> dict[str, int]:
+    """The files of all these workspaces together, each once: how many, their size on the disk, and how many searches can find."""
     from syami.application.status import category_of
 
     connection = get_connection(db_path)
     try:
         inside = [workspace_predicate(connection, workspace) for workspace in workspaces]
-        if not inside:
-            return 0
         rows = connection.execute(
-            "SELECT processing_status AS status, content_state AS state, COUNT(*) AS n FROM documents WHERE deleted_at IS NULL "
+            "SELECT processing_status AS status, content_state AS state, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM documents WHERE deleted_at IS NULL "
             f"AND ({' OR '.join(f'({p.sql})' for p in inside)}) GROUP BY processing_status, content_state",
-            [value for p in inside for value in p.params]).fetchall()
+            [value for p in inside for value in p.params]).fetchall() if inside else []
     finally:
         connection.close()
-    return sum(row["n"] for row in rows if category_of(row["status"], row["state"]) not in ("waiting", "failed"))
+    return {"files": sum(row["n"] for row in rows), "bytes": sum(row["bytes"] for row in rows),
+            "ready": sum(row["n"] for row in rows if category_of(row["status"], row["state"]) not in ("waiting", "failed"))}

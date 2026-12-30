@@ -1,8 +1,8 @@
-"""The quick search: a small window on top of whatever is open, there with a shortcut key and gone after the file is.
+"""The quick search: a small window on top of whatever is open, there with a shortcut key until it is closed.
 
-It is drawn with tkinter and not with Edge, because it must be there at once, also while Syami has no window. It has a
-thread of its own that sleeps while nobody searches. It only searches and opens, and
-hands a search on to Syami's window, where every change to files stays."""
+It is made with tkinter and not with Edge, because it must be there at once, also while Syami has no window; quick_look.py
+draws its glass. It has a thread of its own that sleeps while nobody searches. It only searches and opens, and hands a
+search on to Syami's window, where every change to files stays."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,17 +16,12 @@ import threading
 import time
 from typing import Any
 
+from syami.interface.desktop.quick_look import EDGE, HEAD, LAST, LOOKS, MARGIN, ROW, WIDTH
+
 logger = logging.getLogger(__name__)
 
-ROWS = 7
+ROWS = 6
 PAUSE = 220  # milliseconds without typing before it searches
-_LOOKS = {
-    "dark": {"bg": "#1E1D21", "line": "#3B3942", "text": "#F3F2F6", "soft": "#A6A3AF", "sel": "#3A2160", "chip": "#36343C", "bad": "#FF8E9E", "caret": "#A968FF", "link": "#CDA6FF",
-             "pdf": "#E57A7B", "word": "#74A5EE", "slides": "#E08A5E", "spreadsheet": "#62B988", "image": "#DDA04C", "code": "#A58CEB", "markdown": "#9BA1AF",
-             "text_file": "#B7B2C2", "media": "#5FB7BD", "other": "#85828E"},
-    "light": {"bg": "#FFFFFF", "line": "#D9D6E1", "text": "#1E1B26", "soft": "#645F70", "sel": "#EEE2FE", "chip": "#E9E6F0", "bad": "#B0203E", "caret": "#7A2BE2", "link": "#6519C7",
-              "pdf": "#CB4A50", "word": "#2F74D0", "slides": "#C2602F", "spreadsheet": "#2A8F58", "image": "#BF7A17", "code": "#7852D6", "markdown": "#727888",
-              "text_file": "#8A8499", "media": "#1F868D", "other": "#8E8A99"}}
 
 
 @dataclass(frozen=True)
@@ -72,7 +67,7 @@ class Quick:
         self._user.PostThreadMessageW(self._thread.native_id, 0x8000, 0, 0)  # WM_APP, to wake it
 
     def press(self) -> None:
-        """The shortcut key: the window, or away with it when it is there."""
+        """The shortcut key: the window, in front again if others cover it, or away with it."""
         self.do(self._toggle)
 
     def close(self) -> None:
@@ -82,10 +77,12 @@ class Quick:
     def _toggle(self) -> None:
         if self._window is None:
             self._window = _Window(self._finder, self.do)
-        if self._window.shown:
+        if not self._window.shown:
+            self._window.show()
+        elif self._window.front:
             self._window.hide()
         else:
-            self._window.show()
+            self._window.to_front()
 
     def _end(self) -> None:
         self._ends = True
@@ -118,26 +115,43 @@ class Quick:
 
 
 class _Window:
+    """One canvas shows everything. The words are typed into an ordinary entry that lies hidden behind it, so that every way of
+    typing Windows knows works; what it holds is drawn on the glass."""
+
     def __init__(self, finder: Finder, do: Callable[[Callable[[], None]], None]):
         import tkinter
 
-        self._tk, self._finder, self._do = tkinter, finder, do
+        from syami.interface.desktop import quick_look
+
+        self._tk, self._art, self._finder, self._do = tkinter, quick_look, finder, do
         self._jobs: queue.Queue[Callable[[], None] | None] = queue.Queue()
         self._made_for: tuple[Any, ...] | None = None
+        self._around: tuple[Any, ...] | None = None  # what the shell shows, and where
         self._number = 0
         self._later: str | None = None
-        self.shown = False
+        self._blink: str | None = None
+        self._menu: _Menu | None = None
+        self._zones: list[tuple[tuple[int, int, int, int], Callable[[], None]]] = []
+        self._drag: tuple[int, int] | None = None
+        self._over_folder = False
+        self.shown = self.front = self._on_top = False
+        self._user = user = ctypes.WinDLL("user32")
+        user.GetAncestor.argtypes, user.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
+        user.SetForegroundWindow.argtypes = [wt.HWND]
+        user.SetWindowPos.argtypes = [wt.HWND, wt.HWND, *[ctypes.c_int] * 4, wt.UINT]
+        self._letters = quick_look.fonts()
+        self._shell = quick_look.Shell()
         self.root = root = tkinter.Tk(className="Syami")
         root.withdraw()
         root.title("Syami search")
         root.overrideredirect(True)
-        root.attributes("-topmost", True)
         root.report_callback_exception = lambda kind, *_: logger.error("The quick search failed (%s).", kind.__name__)
         root.bind("<FocusOut>", lambda _: root.after(80, self._look_away))
+        root.bind("<FocusIn>", lambda _: self._is_front())
         for keys, job in {"<Escape>": self.hide, "<Down>": lambda: self._choose(self._chosen + 1), "<Up>": lambda: self._choose(self._chosen - 1),
                           "<Tab>": lambda: self._other_place(1), "<Shift-Tab>": lambda: self._other_place(-1), "<Return>": self._open,
-                          "<Control-Return>": lambda: self._open(explorer=True)}.items():
-            root.bind(keys, lambda _, job=job: (job(), "break")[1])
+                          "<Control-Return>": lambda: self._open(explorer=True), "<App>": self._file_menu, "<Shift-F10>": self._file_menu}.items():
+            root.bind(keys, lambda _, keys=keys, job=job: (self._menu.key(keys) if self._menu is not None else job(), "break")[1])
         threading.Thread(target=self._work, name="desktop-quick-search", daemon=True).start()
 
     def stay(self, jobs: Callable[[], None]) -> None:
@@ -145,7 +159,7 @@ class _Window:
         def look() -> None:
             jobs()
             if self.shown:
-                self._look = self.root.after(25, look)
+                self._look = self.root.after(25 if self.front else 100, look)
 
         look()
         if self.shown:
@@ -153,6 +167,7 @@ class _Window:
 
     def free(self) -> None:
         self._jobs.put(None)
+        self._shell.free()
         try:
             self.root.destroy()
         except self._tk.TclError:
@@ -167,95 +182,118 @@ class _Window:
         self._chosen, self._note = 0, ""
         self._said_for: tuple[str, int | None] | None = None  # what the list on screen is the answer to
         left, top, wide, high, scale = _screen()
-        made_for = (self._finder.look(), scale, wide, len(self._places) > 1)
+        made_for = (self._finder.look(), scale, wide)
         if made_for != self._made_for:
             self._build(*made_for)
             self._made_for = made_for
-        self._x, self._y = left + (wide - self._width) // 2, top + high // 5
+        px = self._px
+        most = px(HEAD + ROWS * ROW + LAST + 12)
+        self._x, self._y = left + (wide - self._width) // 2, top + max(px(12), min(high // 5, high - most))
         self.words.delete(0, "end")
-        self._name_place()
+        self.shown = True
         self._draw()
         self.root.deiconify()
         self.root.update_idletasks()
-        self.shown, self._since = True, time.monotonic()
-        self._to_front()
+        self._since = time.monotonic()
+        self.to_front()
 
-    def _build(self, look_: str, scale: float, wide: int, places: bool) -> None:
+    def _build(self, look_: str, scale: float, wide: int) -> None:
         from tkinter import font
 
         tk, root = self._tk, self.root
-        look = self._colours = _LOOKS[look_]
+        self._look_name, self._scale = look_, scale
+        look = self._colours = LOOKS[look_]
         self._px = px = lambda n: round(n * scale)
-        self._width = min(px(680), wide - px(24))
+        self._width = min(px(WIDTH), wide - px(24))
         for old in root.winfo_children():
             old.destroy()
-        plain = lambda size, family="Segoe UI": font.Font(root=root, family=family, size=-px(size))  # in pixels: this screen's scale is counted once
-        self._names, self._small = plain(15), plain(12)
-        self._kept = [plain(13, "Segoe UI Semibold"), plain(19)]
-        root.configure(bg=look["line"])
-        box = tk.Frame(root, bg=look["bg"], padx=px(10), pady=px(8))
-        box.pack(fill="both", expand=True, padx=1, pady=1)
-        top_row = tk.Frame(box, bg=look["bg"], height=px(48))
-        top_row.pack(fill="x")
-        top_row.pack_propagate(False)
-        glass = tk.Canvas(top_row, width=px(34), height=px(48), bg=look["bg"], highlightthickness=0)
-        glass.create_oval(px(11), px(16), px(22), px(27), outline=look["soft"], width=px(2))
-        glass.create_line(px(21), px(26), px(26), px(31), fill=look["soft"], width=px(2), capstyle="round")
-        glass.pack(side="left")
-        self.place = tk.Label(top_row, bg=look["chip"], fg=look["text"], font=self._kept[0], padx=px(12), pady=px(5), cursor="hand2")
-        self.place.bind("<Button-1>", lambda _: self._other_place(1))
-        if places:
-            self.place.pack(side="right", padx=px(6))
-        self.words = tk.Entry(top_row, bg=look["bg"], fg=look["text"], insertbackground=look["caret"], insertwidth=px(2), relief="flat", bd=0, highlightthickness=0,
-                              font=self._kept[1], selectbackground=look["sel"], selectforeground=look["text"])
-        self.words.pack(side="left", fill="both", expand=True, padx=(px(6), px(8)))
+        made = lambda size, family: font.Font(root=root, family=family, size=-px(size))  # in pixels: this screen's scale is counted once
+        plain, strong = self._letters
+        self._names, self._small, self._strong, self._typing = made(14.5, strong), made(12.5, plain), made(13.5, strong), made(20, plain)
+        root.configure(bg=look["under"])
+        self.words = tk.Entry(root, relief="flat", bd=0, highlightthickness=0, font=self._typing)
+        self.words.bind("<Key>", lambda _: root.after_idle(self._mirror))
         self.words.bind("<KeyRelease>", lambda _: self._typed())
-        self.list = tk.Canvas(box, bg=look["bg"], highlightthickness=0, height=0, width=self._width - px(22))
-        self.list.pack(fill="x")
-        self.list.bind("<Motion>", lambda e: self._choose(e.y // px(44)))
-        self.list.bind("<Button-1>", lambda e: self._open(explorer=bool(e.state & 4)))
-        gap = " " * 8
-        tk.Label(box, bg=look["bg"], fg=look["soft"], font=self._small, anchor="w", padx=px(12), pady=px(5),
-                 text=gap.join(["Enter  open", "Ctrl Enter  show in Explorer", *(["Tab  other workspace"] if places else []), "Esc  close"])).pack(fill="x")
+        self.board = board = tk.Canvas(root, bg=look["under"], highlightthickness=0, bd=0)
+        board.place(x=0, y=0, relwidth=1, relheight=1)
+        board.bind("<Motion>", self._pointed)
+        board.bind("<Button-1>", self._pressed)
+        board.bind("<B1-Motion>", self._dragged)
+        board.bind("<Double-Button-1>", lambda e: self._in_words(e.x, e.y) and (self.words.select_range(0, "end"), self._mirror()))
+        board.bind("<ButtonRelease-1>", lambda _: setattr(self, "_drag", None))
+        board.bind("<Button-3>", self._right)
 
-    def _to_front(self) -> None:
-        user32 = ctypes.WinDLL("user32")
-        user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
-        user32.SetForegroundWindow.argtypes = [wt.HWND]
-        hwnd = user32.GetAncestor(self.root.winfo_id(), 2)
-        corners = ctypes.c_int(2)  # rounded, as Windows 11 rounds its own; Windows 10 has none
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(wt.HWND(hwnd), 33, ctypes.byref(corners), 4)
-        user32.SetForegroundWindow(hwnd)
+    def _hwnd(self) -> int:
+        return self._user.GetAncestor(self.root.winfo_id(), 2)
+
+    def _stack(self, after: int | None = None) -> None:
+        """The text's window where it is, or `after` another (-1: over everything, -2: over the ordinary windows, else behind that one); the shell right behind it."""
+        only_order = 0x13  # not moved, not resized, not made active
+        if after is not None:
+            self._user.SetWindowPos(self._hwnd(), after, 0, 0, 0, 0, only_order)
+            self._on_top = after == -1
+        self._user.SetWindowPos(self._shell.hwnd, self._hwnd(), 0, 0, 0, 0, only_order)
+
+    def to_front(self) -> None:
+        self._stack(-1)
+        self._user.SetForegroundWindow(self._hwnd())
         self.root.focus_force()
         self.words.focus_set()
+        self.words.select_range(0, "end")
+        self._is_front()
+
+    def _is_front(self) -> None:
+        if not self.shown:
+            return
+        self.front = True
+        self._stack()
+        self._mirror()
 
     def _look_away(self) -> None:
-        """Another window was clicked. In its first moments it may not have the keyboard yet."""
+        """Another window has the keyboard now: this one stays, behind it. In its first moments it may not have the keyboard yet."""
         if self.shown and time.monotonic() - self._since > 0.4 and self.root.focus_get() is None:
-            self.hide()
+            self.front = False
+            self._no_menu()
+            if self._on_top:
+                self._stack(self._behind())
+            self._mirror()
+
+    def _behind(self) -> int:
+        """The window in front now, to go behind. Not the desktop, which is behind everything, nor one that is over everything
+        for a moment, such as the picture one cuts a screenshot from: this one is still there after it."""
+        user, name = self._user, ctypes.create_unicode_buffer(64)
+        user.GetForegroundWindow.restype = wt.HWND
+        user.GetClassNameW.argtypes, user.GetWindowLongW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int], [wt.HWND, ctypes.c_int]
+        other = user.GetForegroundWindow()
+        if not other or user.GetWindowLongW(other, -20) & 8:
+            return -2
+        user.GetClassNameW(other, name, 64)
+        return -2 if name.value in ("Progman", "WorkerW") else other
 
     def hide(self) -> None:
-        self.shown = False
+        self.shown = self.front = False
         self._number += 1  # an answer still on its way is for nobody
-        if self._later is not None:
-            self.root.after_cancel(self._later)
-            self._later = None
+        for waiting in (self._later, self._blink):
+            if waiting is not None:
+                self.root.after_cancel(waiting)
+        self._later = self._blink = None
+        self._no_menu()
+        self._shell.hide()
+        self._around = None
         self.root.withdraw()
         self.root.update_idletasks()
         self.root.quit()
 
     def _answer(self, number: int, asked: tuple[str, int | None], found: list[Found], note: str) -> None:
         if number == self._number:
+            self._no_menu()
             self._said_for, self._found, self._note, self._chosen = asked, found, note, 0
             self._draw()
 
     def _opened(self, number: int, wrong: str) -> None:
-        if number != self._number:
-            return
-        if not wrong:
-            return self.hide()
-        self._note = wrong
-        self._draw()
+        if number == self._number and wrong != self._note:
+            self._note = wrong
+            self._draw()
 
     def _work(self) -> None:
         jobs = self._jobs
@@ -268,6 +306,7 @@ class _Window:
         return " ".join(self.words.get().split()), self._places[self._at][0] if self._places else None
 
     def _typed(self) -> None:
+        self._mirror()
         if self._now() == self._said_for:
             return
         if self._later is not None:
@@ -287,7 +326,7 @@ class _Window:
                 return  # typed on meanwhile
             try:
                 found = self._finder.search(*asked)[:ROWS]
-                note = "" if found else "Nothing found. Try other words" + (", or Tab for another workspace." if len(self._places) > 1 else ".")
+                note = "" if found else "Nothing found. Try other words" + (", or another workspace." if len(self._places) > 1 else ".")
             except Exception as error:
                 logger.error("The quick search failed (%s).", type(error).__name__)
                 found, note = [], "The search didn’t work. Open Syami to see more."
@@ -296,9 +335,12 @@ class _Window:
 
     def _other_place(self, step: int) -> None:
         if len(self._places) > 1:
-            self._at = (self._at + step) % len(self._places)
-            self._name_place()
-            self._search()
+            self._go_to((self._at + step) % len(self._places))
+
+    def _go_to(self, at: int) -> None:
+        self._at = at
+        self._draw()
+        self._search()
 
     def _open(self, explorer: bool = False) -> None:
         if self._now() != self._said_for:  # still being searched: only what is seen is opened with a second Enter
@@ -310,58 +352,293 @@ class _Window:
             self.hide()
         elif self._found:
             one, number = self._found[self._chosen].document_id, self._number
+            self._stack(-2)  # what opens now may cover it
 
             def job() -> None:
                 wrong = self._finder.open(one, explorer)
                 self._do(lambda: self._opened(number, wrong))
             self._jobs.put(job)
 
-    # --- drawing ----------------------------------------------------------------------------------------------------
+    # --- the mouse and the menus -----------------------------------------------------------------------------------------
 
-    def _name_place(self) -> None:
-        if self._places:
-            name = self._places[self._at][1]
-            self.place.configure(text="in " + (name if len(name) <= 24 else name[:23] + "…") + "  ▾")
+    def _row(self, y: int) -> int | None:
+        """The row at this height: a file, the last one, or none."""
+        px, y = self._px, y + self._px(EDGE)
+        if not self._found or y < px(HEAD):
+            return None
+        row = (y - px(HEAD)) // px(ROW)
+        return row if row < len(self._found) else len(self._found) if y < px(HEAD) + len(self._found) * px(ROW) + px(LAST) else None
+
+    def _zone(self, x: int, y: int) -> Callable[[], None] | None:
+        return next((job for (left, top, right, bottom), job in self._zones if left <= x < right and top <= y < bottom), None)
+
+    def _in_words(self, x: int, y: int) -> bool:
+        return y < self._px(HEAD - EDGE) and self._words_at <= x < self._words_at + self._words_room and self._zone(x, y) is None
+
+    def _letter(self, x: int) -> int:
+        """Between which letters of the words this is."""
+        first, text = self.words.index("@0"), self.words.get()
+        return min(range(first, len(text) + 1), key=lambda i: abs(self._typing.measure(text[first:i]) - (x - self._words_at)))
+
+    def _pointed(self, e: Any) -> None:
+        if self._menu is not None:
+            return
+        row, job = self._row(e.y), self._zone(e.x, e.y)
+        folder = job == self._in_explorer
+        self.board.configure(cursor="hand2" if job is not None or row is not None else "xterm" if self._in_words(e.x, e.y) else "")
+        if folder != self._over_folder:
+            self._over_folder = folder
+            self._draw()
+        if row is not None:
+            self._choose(row)
+
+    def _pressed(self, e: Any) -> None:
+        if self._menu is not None:
+            return self._no_menu()
+        self.words.focus_set()
+        row, job = self._row(e.y), self._zone(e.x, e.y)
+        if job is not None:
+            job()
+        elif row is not None:
+            self._choose(row)
+            self._open(explorer=bool(e.state & 4))
+        elif self._in_words(e.x, e.y):
+            at = self._letter(e.x)
+            self.words.selection_clear()
+            self.words.icursor(at)
+            self.words.selection_from(at)
+            self._mirror()
+            if e.x > self._words_at + self._typing.measure(self.words.get()) + self._px(12):
+                self._drag = (e.x_root - self._x, e.y_root - self._y)
+        elif e.y < self._px(HEAD):
+            self._drag = (e.x_root - self._x, e.y_root - self._y)
+
+    def _dragged(self, e: Any) -> None:
+        """The free part of the first line moves the window; in the words it selects."""
+        if self._drag is not None:
+            self._x, self._y = e.x_root - self._drag[0], e.y_root - self._drag[1]
+            self._put()
+        elif self._in_words(e.x, e.y):
+            self.words.selection_to(self._letter(e.x))
+            self._mirror()
+
+    def _right(self, e: Any) -> None:
+        self._no_menu()
+        row = self._row(e.y)
+        if row is not None and row < len(self._found):
+            self._choose(row)
+            self._file_menu((e.x_root, e.y_root))
+
+    def _file_menu(self, at: tuple[int, int] | None = None) -> None:
+        if self._chosen < len(self._found):
+            px, origin = self._px, (self._x + self._px(60), self._y + self._px(HEAD + self._chosen * ROW + 44))
+            self._menu = _Menu(self, at or origin, [("Open", self._open, False), ("Show in Explorer", self._in_explorer, False)], px(190))
+
+    def _place_menu(self) -> None:
+        wide = max(self._px(200), max(self._strong.measure(_short(name, 34)) for _, name in self._places) + self._px(64))
+        self._menu = _Menu(self, (self._x + self._width - self._px(52) - wide, self._y + self._px(HEAD - 12)),
+                           [(_short(name, 34), lambda i=i: self._go_to(i), i == self._at) for i, (_, name) in enumerate(self._places)], wide)
+
+    def _no_menu(self) -> None:
+        if self._menu is not None:
+            menu, self._menu = self._menu, None
+            menu.close()
+
+    def _in_explorer(self) -> None:
+        self._open(explorer=True)
+
+    # --- drawing ----------------------------------------------------------------------------------------------------
 
     def _choose(self, row: int) -> None:
         if self._found and 0 <= row <= len(self._found) and row != self._chosen:
             self._chosen = row
             self._draw()
 
+    def _put(self) -> None:
+        """Both windows to their place."""
+        px, edge = self._px, self._px(EDGE)
+        self.root.geometry(f"{self._width - 2 * edge}x{self._high - 2 * edge}+{self._x + edge}+{self._y + edge}")
+        around = (self._look_name, self._width, self._high, self._scale), self._x, self._y
+        if around != self._around:  # not for every row the pointer passes
+            self._around = around
+            self._shell.show(self._art.surround(*around[0]), self._x - px(MARGIN), self._y - px(MARGIN))
+
     def _draw(self) -> None:
-        board, look, px, wide = self.list, self._colours, self._px, self._width - self._px(22)
+        art, board, look, px, wide = self._art, self.board, self._colours, self._px, self._width
+        files, edge = self._found, px(EDGE)
+        listed = px(HEAD) + len(files) * px(ROW)
+        note = px(44) if self._note else 0
+        self._high = high = listed + (px(LAST) if files else 0) + note
+        glass = art.glass(self._look_name, wide, high, self._scale).copy()
+        texts: list[tuple[int, int, str, Any, str, str]] = []  # where, what, letters, colour, anchor
+        self._zones = []
+
+        def icon(name: str, x: int, middle: int, size: float, colour: str) -> None:
+            one = art.icon(name, px(size), colour)
+            glass.paste(one, (x, middle - one.height // 2), one)
+
+        def button(x: int, middle: int, width: int, job: Callable[[], None], colour: str | None, much: float = 1) -> None:
+            box = (x, middle - px(16), x + width, middle + px(16))
+            if colour is not None:
+                art.patch(glass, box, px(16), colour, much)
+            self._zones.append(((box[0] - edge, box[1] - edge, box[2] - edge, box[3] - edge), job))
+
+        middle = px(HEAD) // 2
+        icon("find", px(20), middle, 19, look["soft"])
+        end = wide - px(12) - px(32)
+        button(end, middle, px(32), self.hide, None)
+        icon("close", end + px(8), middle, 16, look["soft"])
+        if len(self._places) > 1:
+            name = _short(self._places[self._at][1], 24)
+            width = self._strong.measure(name) + px(45)
+            end -= width + px(10)
+            button(end, middle, width, self._place_menu, *look["chip"])
+            icon("down", end + width - px(26), middle, 13, look["t2"])
+            texts.append((end + px(15), middle, name, self._strong, look["t2"], "w"))
+        self._words_at, self._words_room = px(53) - edge, end - px(12) - px(53)
+
+        for row, one in enumerate(files):
+            top, middle, room = px(HEAD) + row * px(ROW), px(HEAD) + row * px(ROW) + px(ROW) // 2, wide - px(76)
+            on = row == self._chosen
+            if on:
+                art.patch(glass, (px(8), top, wide - px(8), top + px(ROW)), px(12), look["sel"])
+                width = self._strong.measure("Open") + px(48)
+                at = wide - px(18) - px(32)
+                button(at, middle, px(32), self._in_explorer, *look["patch"])
+                icon("folder", at + px(8), middle, 16, look["text"])
+                at -= width + px(6)
+                button(at, middle, width, self._open, look["purple"])
+                icon("open", at + px(13), middle, 15, "#FFFFFF")
+                texts.append((at + px(34), middle, "Open", self._strong, "#FFFFFF", "w"))
+                room = at - px(66)
+            page = art.sheet(look["text_file" if one.group == "text" else one.group if one.group in look else "other"], look["ink"], self._scale)
+            glass.paste(page, (px(22), middle - page.height // 2), page)
+            texts.append((px(52), middle - px(9), _cut(one.name, self._names, room), self._names, look["text"], "w"))
+            below = "Show in Explorer" if on and self._over_folder else one.folder
+            texts.append((px(52), middle + px(11), _cut(below, self._small, room, front=True), self._small, look["t2"] if on else look["soft"], "w"))
+        if files:  # the last row: the same search as a tab in Syami
+            top = listed + px(8)
+            art.patch(glass, (0, top, wide, top + max(1, px(1))), 0, "#FFFFFF" if self._look_name == "dark" else "#5A4C7A", .12)
+            middle = top + px(25)
+            if self._chosen == len(files):
+                art.patch(glass, (px(8), middle - px(19), wide - px(8), middle + px(19)), px(12), look["sel"])
+            texts.append((px(22), middle, "See all results in Syami", self._strong, look["link"], "w"))
+            icon("go", wide - px(38), middle, 16, look["link"])
+        if note:
+            texts.append((px(22), high - note // 2 - px(4), _cut(self._note, self._small, wide - px(44)), self._small, look["bad"] if files else look["soft"], "w"))
+
+        raw = glass.crop((edge, edge, wide - edge, high - edge))
+        self._picture = self._tk.PhotoImage(master=self.root, data=b"P6 %d %d 255 " % raw.size + raw.tobytes(), format="ppm")
         board.delete("all")
-        names, small = self._names, self._small
-        for row, one in enumerate(self._found):
-            top, middle = row * px(44), row * px(44) + px(22)
-            if row == self._chosen:
-                _rounded(board, 0, top, wide, top + px(44), px(8), look["sel"])
-            colour = look["text_file" if one.group == "text" else one.group if one.group in look else "other"]
-            board.create_polygon(px(14), middle - px(9), px(23), middle - px(9), px(28), middle - px(4), px(28), middle + px(9), px(14), middle + px(9), fill=colour)
-            for line in (0, 4):
-                board.create_line(px(17), middle + px(line), px(25), middle + px(line), fill=look["bg"], width=max(1, px(1)))
-            folder = _cut(one.folder, small, wide * 2 // 5, front=True)
-            room = wide - px(40) - px(26) - small.measure(folder) - px(14)
-            board.create_text(px(40), middle, text=_cut(one.name, names, room), anchor="w", font=names, fill=look["text"])
-            board.create_text(wide - px(14), middle, text=folder, anchor="e", font=small, fill=look["soft"])
-        high = len(self._found) * px(44)
-        if self._found:  # the last row: the same search as a tab in Syami
-            board.create_line(px(14), high + px(4), wide - px(14), high + px(4), fill=look["line"])
-            if self._chosen == len(self._found):
-                _rounded(board, 0, high + px(8), wide, high + px(46), px(8), look["sel"])
-            board.create_text(px(14), high + px(27), text="See all results in Syami", anchor="w", font=self._kept[0], fill=look["link"])
-            high += px(50)
-        if self._note:
-            board.create_text(px(14), high + px(20), text=self._note, anchor="w", font=small, fill=look["bad"] if self._found else look["soft"], width=wide - px(28))
-            high += px(40)
-        board.configure(height=high)
-        self.root.update_idletasks()
-        self.root.geometry(f"{self._width}x{self.root.winfo_reqheight()}+{self._x}+{self._y}")
+        board.create_image(0, 0, image=self._picture, anchor="nw")
+        for x, y, text, letters, colour, anchor in texts:
+            board.create_text(x - edge, y - edge, text=text, font=letters, fill=colour, anchor=anchor)
+        self.words.place(x=self._words_at, y=px(HEAD) // 2 - edge - px(15), width=self._words_room, height=px(30))
+        self.root.tk.call("raise", str(board))  # over the entry
+        self._put()
+        self._mirror()
+
+    def _mirror(self) -> None:
+        """What the hidden entry holds, on the glass: the words, what is selected, and where one types."""
+        if not self.shown:
+            return
+        board, look, px, words = self.board, self._colours, self._px, self.words
+        if self._blink is not None:
+            self.root.after_cancel(self._blink)
+            self._blink = None
+        board.delete("words")
+        words.update_idletasks()
+        text, first, middle = words.get(), words.index("@0"), px(HEAD) // 2 - px(EDGE)
+        x = lambda i: self._words_at + self._typing.measure(text[first:max(i, first)])
+        last = len(text)
+        while last > first and x(last) - self._words_at > self._words_room:
+            last -= 1
+        if not text:
+            board.create_text(self._words_at + px(3), middle, text="Search your files", font=self._typing, fill=look["soft"], anchor="w", tags="words")
+        elif words.selection_present():
+            board.create_rectangle(x(words.index("sel.first")), middle - px(14), min(x(words.index("sel.last")), self._words_at + self._words_room), middle + px(14),
+                                   fill=look["sel"], width=0, tags="words")
+        board.create_text(self._words_at, middle, text=text[first:last], font=self._typing, fill=look["text"], anchor="w", tags="words")
+        if self.front:
+            at = x(words.index("insert")) + px(1)
+            caret = board.create_rectangle(at, middle - px(12), at + max(2, px(2)), middle + px(12), fill=look["caret"], width=0, tags="words")
+
+            def blink(on: bool = True) -> None:
+                board.itemconfigure(caret, state="normal" if on else "hidden")
+                self._blink = self.root.after(530, blink, not on)
+            blink()
 
 
-def _rounded(board: Any, x: int, y: int, right: int, bottom: int, r: int, colour: str) -> None:
-    points = [x + r, y, right - r, y, right, y, right, y + r, right, bottom - r, right, bottom, right - r, bottom, x + r, bottom, x, bottom, x, bottom - r, x, y + r, x, y]
-    board.create_polygon([p for i in range(0, len(points), 2) for p in points[i:i + 2]], smooth=True, fill=colour)
+class _Menu:
+    """A short list to choose from, over the quick search. It never takes the keyboard: the keys come from there."""
+
+    def __init__(self, owner: _Window, at: tuple[int, int], ways: list[tuple[str, Callable[[], None], bool]], wide: int):
+        self._owner, self._ways, self._wide, self._chosen = owner, ways, wide, next((i for i, w in enumerate(ways) if w[2]), 0)
+        px, tk, look = owner._px, owner._tk, owner._colours
+        self._row, high = px(36), len(ways) * px(36) + px(12)
+        self.top = top = tk.Toplevel(owner.root, bg=look["menu"])
+        top.withdraw()
+        top.overrideredirect(True)
+        self._board = board = tk.Canvas(top, width=wide, height=high, bg=look["menu"], highlightthickness=0, bd=0)
+        board.pack()
+        left, up, free_wide, free_high, _ = _screen()
+        x, y = min(at[0], left + free_wide - wide - 4), min(at[1], up + free_high - high - 4)
+        top.geometry(f"{wide}x{high}+{x}+{y}")
+        board.bind("<Motion>", lambda e: self._choose((e.y - px(6)) // self._row))
+        board.bind("<ButtonRelease-1>", lambda e: self._take())
+        self._draw()
+        top.update_idletasks()
+        user, hwnd = owner._user, owner._user.GetAncestor(top.winfo_id(), 2)
+        user.GetWindowLongPtrW.argtypes, user.GetWindowLongPtrW.restype = [wt.HWND, ctypes.c_int], ctypes.c_ssize_t
+        user.SetWindowLongPtrW.argtypes = [wt.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        user.SetWindowLongPtrW(hwnd, -20, user.GetWindowLongPtrW(hwnd, -20) | 0x8000000)  # a click does not make it the active window
+        line = int(look["line"][5:7] + look["line"][3:5] + look["line"][1:3], 16)
+        for what, value in ((33, 2), (34, line)):  # round corners and their edge on Windows 11; Windows 10 has neither
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(wt.HWND(hwnd), what, ctypes.byref(ctypes.c_int(value)), 4)
+        user.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x53)  # over everything, shown, not active
+
+    def _choose(self, row: int) -> None:
+        if 0 <= row < len(self._ways) and row != self._chosen:
+            self._chosen = row
+            self._draw()
+
+    def _take(self) -> None:
+        job = self._ways[self._chosen][1]
+        self._owner._no_menu()
+        job()
+
+    def key(self, keys: str) -> None:
+        if keys in ("<Down>", "<Tab>", "<Up>", "<Shift-Tab>"):
+            self._choose((self._chosen + (1 if keys in ("<Down>", "<Tab>") else -1)) % len(self._ways))
+        elif keys == "<Return>":
+            self._take()
+        else:
+            self._owner._no_menu()
+
+    def _draw(self) -> None:
+        owner, board, px, look = self._owner, self._board, self._owner._px, self._owner._colours
+        from PIL import Image
+
+        paper = Image.new("RGB", (self._wide, len(self._ways) * self._row + px(12)), look["menu"])
+        top = px(6) + self._chosen * self._row
+        owner._art.patch(paper, (px(6), top, self._wide - px(6), top + self._row), px(8), look["sel"])
+        self._picture = owner._tk.PhotoImage(master=board, data=b"P6 %d %d 255 " % paper.size + paper.tobytes(), format="ppm")
+        board.delete("all")
+        board.create_image(0, 0, image=self._picture, anchor="nw")
+        for row, (name, _, chosen) in enumerate(self._ways):
+            middle = px(6) + row * self._row + self._row // 2
+            board.create_text(px(18), middle, text=name, font=owner._strong, fill=look["text"], anchor="w")
+            if chosen:
+                r = px(3)
+                board.create_oval(self._wide - px(22) - r, middle - r, self._wide - px(22) + r, middle + r, fill=look["link"], width=0)
+
+    def close(self) -> None:
+        self.top.destroy()
+        self.__dict__.clear()
+
+
+def _short(name: str, most: int) -> str:
+    return name if len(name) <= most else name[:most - 1] + "…"
 
 
 def _cut(text: str, font: Any, room: int, front: bool = False) -> str:

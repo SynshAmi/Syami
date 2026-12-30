@@ -59,7 +59,7 @@ from syami.interface.render import folder_label, human_size
 from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
 from syami.application.commands import spoken
-from syami.interface.desktop.condition import condition
+from syami.interface.desktop.condition import condition, indexing
 from syami.interface.desktop.hotkey import everyday
 from syami.interface.desktop.quick import Found
 from syami.interface.progress import describe
@@ -1501,7 +1501,12 @@ class DesktopSession:
             self._plans[plan] = _Plan(workspace, tuple(roots))
         folders = [{"name": present.plan_place(path, roots), "path": path} for _, path in self.coordinator.plan_folders()]
         folders.sort(key=lambda f: f["name"].casefold())
-        return {"folders": [*({"name": present.plan_place(r, roots), "path": r} for r in roots), *folders], "types": self._plan_types(own)}
+        known = {f["path"] for f in folders}
+        used = [path for path in self.coordinator.tasks.recent_folders() if path not in roots][:3]
+        likely = set(files.places_for_files(self._db, own, [path for _, path in self.coordinator.plan_folders()]))
+        return {"folders": [*({"name": present.plan_place(r, roots), "path": r} for r in roots), *folders,
+                            *({"name": present.plan_place(p, roots), "path": p} for p in used if p not in known)],
+                "used": used, "likely": [*roots, *(f["path"] for f in folders if f["path"] in likely and f["path"] not in used)], "types": self._plan_types(own)}
 
     def _plan_types(self, own: Any) -> list[dict[str, str]]:
         endings = files.extensions(self._db, own)
@@ -1616,7 +1621,7 @@ class DesktopSession:
         """The workspaces the quick search can look in, the open one chosen; with several, all of them together too."""
         listed: list[tuple[int | None, str]] = [(s.workspace.id, safe_text(s.workspace.name)) for s in self.coordinator.workspace_summaries()]
         at = next((i for i, (one, _) in enumerate(listed) if one == self._active_id()), 0)
-        return ([*listed, (None, "all workspaces")] if len(listed) > 1 else listed), at
+        return ([*listed, (None, "All workspaces")] if len(listed) > 1 else listed), at
 
     def look_up(self, text: str, workspace_id: int | None) -> list[Found]:
         roots = tuple(r.path for s in self.coordinator.workspace_summaries() for r in s.workspace.roots if workspace_id in (None, s.workspace.id))
@@ -1813,7 +1818,8 @@ class DesktopSession:
         found = self._numbered(workspace_id)[1]
         return {"id": found.id, "name": safe_text(found.name),
                 "folders": [{"path": safe_text(r.path), "name": safe_text(os.path.basename(r.path.rstrip("\\/")) or r.path)} for r in found.roots],
-                "rules": [r for r in self._rules() if r["workspace"] == found.id]}
+                "rules": [r for r in self._rules() if r["workspace"] == found.id],
+                "status": indexing(self._command("status"), self.coordinator.workspace_start(True, found))}
 
     def add_folders(self, paths: Sequence[str], workspace_id: int | None = None) -> dict[str, Any]:
         """Add these folders to a workspace. One that can't be added is said, with the reason, and doesn't stop the rest."""
@@ -1871,8 +1877,14 @@ class DesktopSession:
         return {"installed": now.state.value != "not_installed", "on": bool(now.enabled), "words": present.language_words(now, room)}
 
     def about(self) -> dict[str, Any]:
-        """What the Status page shows."""
-        return condition(self._command("status"), self._command("models"), self.coordinator.workspace_start(True))
+        """What Settings says about all workspaces, the models and the storage."""
+        spaces = [s.workspace for s in self.coordinator.workspace_summaries()]
+        each = [{"id": w.id, **files.totals(self._db, [w])} for w in spaces]
+        for one in each:
+            one["size"] = render._size(one["bytes"])
+        together = files.totals(self._db, spaces)
+        return {**condition(self._command("status"), self._command("models")), "workspaces": each,
+                "together": {**together, "size": render._size(together["bytes"])}}
 
 
 def _checked(progress: Any) -> float | None:

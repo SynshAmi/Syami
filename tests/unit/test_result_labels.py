@@ -79,8 +79,26 @@ def test_a_file_sharing_one_word_in_its_name_does_not_outrank_files_about_the_to
 
     def order(by_relevance):
         outcome: Any = SimpleNamespace(results=list(ranked), confident_count=0)
-        SearchCoordinator._by_strength(terms, outcome, 0, by_relevance)
+        SearchCoordinator._by_strength(terms, outcome, [slice(0, 4)], by_relevance)
         return [r.document.filename for r in outcome.results], outcome.confident_count
 
     assert order(True) == (["uav.pdf", "data.md", "Winter_Project_Shortlist.md", "cake.txt"], 3)
     assert order(False) == (["Winter_Project_Shortlist.md", "uav.pdf", "data.md", "cake.txt"], 3)
+
+
+def test_half_of_a_search_is_no_match_when_it_is_the_half_many_files_have():
+    """ "jee mains" listed main.wav: one of two words was "most of your words" (2026-12-30)."""
+    def order(query, *results):
+        outcome: Any = SimpleNamespace(results=list(results), confident_count=0)
+        SearchCoordinator._by_strength(query_terms(plan(query)), outcome, [slice(0, len(results))], True)
+        return [r.document.filename for r in outcome.results][:outcome.confident_count]
+
+    common = [result(name=f"main_{i}.wav", text="", cos=0.0) for i in range(6)]
+    form = result(name="orchid main form.pdf", text="", cos=0.2)
+    other = result(name="orchid advice.pdf", text="", cos=0.1)
+    assert order("orchid mains", *common, form, other) == ["orchid main form.pdf", "orchid advice.pdf"]
+    # with no file that has every word, half of them is still the best there is
+    assert len(order("orchid mains", *common, other)) == 7
+    # and a file about the topic stays, whatever words it has
+    near = result(name="main hall.pdf", text="", cos=0.45)
+    assert "main hall.pdf" in order("orchid mains", *common, form, near)

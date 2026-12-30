@@ -62,7 +62,7 @@ function svg(attrs, ...paths) {
 function path(d) { const el = document.createElementNS(SVG, "path"); el.setAttribute("d", d); return el; }
 const G = { home: "M2 7.5 8 2.5l6 5V14H2z", folder: "M1.5 3.5h5l1.5 2h6.5v8h-13z", plus: "M8 3v10M3 8h10", x: "M4 4l8 8M12 4l-8 8",
   left: "M1.5 2.5h13v11h-13zM6 2.5v11", right: "M1.5 2.5h13v11h-13zM10 2.5v11", hist: "M8 4.5V8l2.5 2M2.5 8a5.5 5.5 0 1 0 1.8-4M2.5 2v3h3",
-  gear: "M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7M9 2.8h3.4v3.4H9zM3 9.8h3.4v3.4H3z", find: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14",
+  gear: "M6.7 3.3L6.9 1.5L9.1 1.5L9.3 3.3L10.4 3.7L11.8 2.6L13.4 4.2L12.3 5.6L12.7 6.7L14.5 6.9L14.5 9.1L12.7 9.3L12.3 10.4L13.4 11.8L11.8 13.4L10.4 12.3L9.3 12.7L9.1 14.5L6.9 14.5L6.7 12.7L5.6 12.3L4.2 13.4L2.6 11.8L3.7 10.4L3.3 9.3L1.5 9.1L1.5 6.9L3.3 6.7L3.7 5.6L2.6 4.2L4.2 2.6L5.6 3.7ZM10.1 8a2.1 2.1 0 1 1-4.2 0 2.1 2.1 0 0 1 4.2 0", find: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14",
   send: "M8 13V3M4 7l4-4 4 4", arr: "M3 8h10M9 4l4 4-4 4", task: "M3 8.5l3 3 7-7", broom: "M14 2 9.2 6.8M7 5l4 4M7 5C5.5 7.500 4 8.500 1.500 9l5.500 5.500C7.500 12 8.500 10.500 11 9M4.200 11.700 6 10", eye: "M1.5 8S4 4 8 4s6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8M8 6.8v2.4" };
 const icon = (name, size) => svg({ width: size || 16, height: size || 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "square" }, path(G[name]));
 const PAGE = { pdf: "M3 5h5v1H3zM3 7h5v1H3zM3 9h3v1H3z", image: "M3 9l2-3 1 1 1-2 2 4zM3 4h1v1H3z", markdown: "M3 5h1v5H3zM5 6h1v1H5zM7 5h1v5H7z",
@@ -514,16 +514,14 @@ function drawModel() {
   for (const el of document.querySelectorAll("[data-pack]")) getModel(el);
   if (was && !S.installing && S.about) lookAgain();  // the status says it is there now
 }
-/* Beside a model's line in Settings: the button that installs it, or how far that is. */
+/* The last line of a model's card in Settings: whether it is there and the button that installs it, or how far that is. */
 function getModel(el) {
   const m = S.status.model || {}, way = el.way, mine = m.pack === way.pack ? m : {};
-  const state = el.closest("li");
-  if (state) state.lastElementChild.textContent = mine.state === "working" ? "Installing" : way.state;
   if (further(el, mine)) return;
-  el.replaceChildren(...(mine.state === "working" ? [...far(m), h("div", { class: "row", vars: { "margin-top": "8px" } }, h("button", { class: "bt", type: "button", onclick: stopInstall }, "Stop"))]
-    : [mine.state === "failed" || mine.state === "stopped" ? h("p", { class: mine.state === "failed" ? "hint no" : "", vars: { "margin-bottom": "8px" } }, m.text) : "",
-      h("div", { class: "row" }, h("button", { class: "bt", type: "button", disabled: m.state === "working", onclick: () => install(way.pack) }, mine.state === "failed" ? "Try again" : mine.state === "stopped" ? "Go on" : way.label), h("p", null, way.size + " to download")),
-      h("small", null, "Or type ", h("code", null, way.command), " in the chat.")]));
+  const broke = mine.state === "failed", halted = mine.state === "stopped";
+  el.replaceChildren(...(mine.state === "working" ? [h("div", null, ...far(m)), h("button", { class: "bt", type: "button", onclick: stopInstall }, "Stop")]
+    : [h("p", { class: broke ? "no" : "soft" }, broke || halted ? m.text : way.state),
+      h("button", { class: "bt", type: "button", disabled: m.state === "working", onclick: () => install(way.pack) }, (broke ? "Try again" : halted ? "Go on" : way.label) + ", " + way.size)]));
   further(el, mine);
 }
 const modelWay = way => { const el = h("div", { class: "get", "data-pack": way.pack }); el.way = way; getModel(el); return el; };
@@ -615,6 +613,8 @@ function look() {
   app.classList.toggle("atden", S.on === "den");  // no workspace is open there: no tabs, nothing to ask about
   app.classList.toggle("nr", !s.right_open || S.on === "den");
   app.classList.toggle("nodragon", !s.dragon);
+  app.classList.toggle("atset", S.on === "settings");  // the model's own card says how far it is
+  app.classList.toggle("homealone", !s.dragon_home);
   app.style.setProperty("--l", s.left_width + "px");
   app.style.setProperty("--r", Math.min(s.right_width, Math.max(Math.min(320, innerWidth * .42), innerWidth - 52 - 420)) + "px");
 }
@@ -1461,6 +1461,7 @@ function workspaceView(t) {
     "Keep", "Stop looking after", () => call("remove_folders", { paths, workspace_id: t.ws }).then(o => { ticks.clear(); newer(o); said("Done. The files were not touched.", o); })); };
   if (t.at_ && t.data) { const at = t.at_; t.at_ = null; setTimeout(() => { const el = at === "name" ? $("wsname") : $("out"); if (!el) return; if (at === "name") { el.focus(); el.select(); } else { el.scrollIntoView({ block: "start" }); const b = el.querySelector("button"); if (b) b.focus({ preventScroll: true }); } }); }
   return [h("h1", null, w.name), h("p", { class: "soft", vars: { "margin-top": "6px" } }, files(w.files) + (w.active ? ". This workspace is open." : ". "), w.active ? null : h("button", { class: "lk", type: "button", onclick: () => enter(w) }, "Open it")),
+    h("div", { class: "sec" }, h("h2", null, "Status"), h("div", { class: "cards" }, indexCard(d.status))),
     h("div", { class: "sec" }, h("h2", null, "Name"), h("div", { class: "set" },
       h("div", null, h("form", { class: "form inline", onsubmit: e => { e.preventDefault(); guard(call("rename_workspace", { name: name.value, workspace_id: t.ws }).then(o => { newer(o); toast("Renamed."); })); } }, h("label", { class: "fl" }, name), h("button", { class: "bt" }, "Rename"))))),
     h("div", { class: "sec" }, h("h2", null, "Folders"), h("div", { class: "set" }, d.folders.map(f => h("div", null, h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: ticks.has(f.path), onchange: e => { if (e.target.checked) ticks.add(f.path); else ticks.delete(f.path); draw(); } }), h("span", { class: "mono" }, f.path)))),
@@ -1492,20 +1493,23 @@ function quickSettings() {
 }
 function settingsView() {
   if (!S.rules && !S.rulesAsked) { S.rulesAsked = true; guard(call("update", { do: "show" }).then(x => { S.up = x; if (S.on === "settings") draw(); })); guard(call("language").then(x => { S.language = x; if (S.on === "settings") draw(); })); guard(call("exclusions").then(r => { S.rules = r.rules; return call("about"); }).then(x => { S.about = x; if (S.on === "settings") draw(); })); }
-  const all = S.overview.workspaces, model = S.language;
+  const all = S.overview.workspaces, sums = S.about && all.length ? S.about : null, of = w => sums && sums.workspaces.find(x => x.id === w.id);
   if (!S.speed) guard(call("speed").then(x => { S.speed = x.speed; if (S.on === "settings") draw(); }));
   return [h("h1", null, "Settings"),
     quickSettings(),
     h("div", { class: "sec" }, h("h2", null, "Appearance"), h("div", { class: "set" },
       h("div", null, h("span", null, "Colours"), segment([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]], S.settings.mode, v => { setting({ mode: v }); draw(); })),
-      h("div", null, h("span", null, "Dragon beside the chat box"), segment([[true, "Show"], [false, "Hide"]], S.settings.dragon, v => { setting({ dragon: v }); draw(); })),
+      h("div", null, h("span", null, "Show the dragon"), h("span", { class: "row", role: "group", "aria-label": "Show the dragon" }, [["dragon_home", "On the home page"], ["dragon", "In the chat"]].map(([key, where]) => h("label", { class: "pickone" }, h("input", { type: "checkbox", checked: S.settings[key], onchange: e => setting({ [key]: e.target.checked }) }), where)))),
       h("div", null, h("span", null, "Themes on the overview", info("Groups of files with similar text.")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
-    h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Right-click a workspace here or at the left for the same settings.") : null), h("div", { class: "set" }, all.map(w => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
-        h("button", { class: "bt", type: "button", "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, "Folders, name and more…"))),
+    h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Right-click a workspace here or at the left for the same settings.") : null),
+      sums ? [h("div", { class: "sums" }, [[num(sums.together.files), all.length === 1 ? "files" : "files in " + num(all.length) + " workspaces"], [sums.together.size, "on your disk"], [num(sums.together.ready), "ready to search"]].map(([n, what]) => h("div", null, h("b", null, n), h("p", { class: "soft" }, what)))),
+        all.length > 1 ? h("div", { class: "parts", "aria-hidden": "true" }, all.map((w, n) => h("i", { class: "s" + n % 6, vars: { flex: Math.max((of(w) || {}).bytes / (sums.workspaces.reduce((t, x) => t + x.bytes, 0) || 1) || 0, .006) + " 1 0" } }))) : null] : null,
+      h("div", { class: "set" }, all.map((w, n) => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, all.length > 1 ? h("i", { class: "dot s" + n % 6, "aria-hidden": "true" }) : null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
+        of(w) ? h("span", { class: "soft" }, of(w).size) : null,
+        h("button", { class: "ic", type: "button", title: "Settings of " + w.name, "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, icon("gear", 18)))),
       h("div", null, h("span", { class: "soft" }, all.length ? "" : "No workspace yet."), h("button", { class: "bt", type: "button", onclick: () => local("create", "New workspace") }, icon("plus", 14), "New workspace")))),
     leftOut("Left out of every workspace", "In all your workspaces, and in those you create later. The files stay on your disk.", null, [...new Set(all.flatMap(w => w.folders))], (S.rules || []).filter(r => r.own && r.everywhere)),
-    model ? h("div", { class: "sec" }, h("h2", null, "Language model"), h("div", { class: "set" }, h("div", null, h("span", null, "Understand everyday language", info(model.words)),
-      model.installed ? segment([["on", "On"], ["off", "Off"]], model.on ? "on" : "off", v => guard(call("language", { do: v }).then(x => { S.language = x; draw(); lookAgain(); }))) : h("span", { class: "soft" }, "Not installed")))) : null,
+    S.about ? h("div", { class: "sec" }, h("h2", null, "Models", info("Optional, and only on this computer. Syami works without them.")), h("div", { class: "cards" }, modelCard("language", "Everyday language", "Ask in your own words"), modelCard("visual", "Search in pictures", "Find photos by what they show"))) : null,
     h("div", { class: "sec" }, h("div", { class: "hd2" }, h("h2", null, "Status"), h("button", { class: "bt", type: "button", onclick: lookAgain }, "Check again")), S.about ? statusView(S.about) : h("p", { class: "hint" }, "Checking…")),
     h("div", { class: "sec" }, h("h2", null, "Indexing"), h("div", { class: "set" },
       h("div", null, h("span", null, "Indexing speed", info("Balanced is slower while you work or on battery, and faster when the computer is idle. Fast is always full speed; other apps may slow down.")),
@@ -1516,7 +1520,7 @@ function settingsView() {
     h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, [["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Tab", "Finish a word in the chat: mo becomes move"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]].map(([k, v]) => h("div", null, h("span", null, v), h("kbd", null, k)))))];
 }
 const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
-const lookAgain = () => guard(call("about").then(x => { S.about = x; if (S.on === "settings") draw(); }));
+const lookAgain = () => guard(Promise.all([call("about"), call("language")]).then(([x, l]) => { S.about = x; S.language = l; if (S.on === "settings") draw(); }));
 const mark = tone => h("i", { class: "mk " + tone, "aria-hidden": "true" });
 /* A bar of parts with its key; the numbers are always written out, never only drawn. */
 function parts(list) {
@@ -1524,14 +1528,26 @@ function parts(list) {
   return [h("div", { class: "parts", "aria-hidden": "true" }, list.filter(p => p.size).map(p => h("i", { class: p.cls, vars: { flex: Math.max(p.size / all, .006) + " 1 0" } }))),
     h("ul", { class: "key" }, list.map(p => h("li", null, h("i", { class: p.cls, "aria-hidden": "true" }), h("span", null, p.name), h("b", null, p.text))))];
 }
+/* One model: what it is for, and in its last line everything about it, from "Not installed" to the switch. */
+function modelCard(pack, name, why) {
+  const line = S.about.search.find(l => l.pack === pack), words = S.language, on = pack === "language" && words && words.installed;
+  return h("section", { class: "card model" }, h("b", null, name, on ? info(words.words) : null), h("p", { class: "soft" }, why),
+    line.install ? modelWay({ ...line.install, state: line.note || line.state })
+      : h("div", { class: "get" }, h("p", null, mark(line.tone), on && words.on && line.tone !== "problem" ? "Installed" : line.state === "Ready" ? "Installed" : line.state),
+        on ? segment([["on", "On"], ["off", "Off"]], words.on ? "on" : "off", v => guard(call("language", { do: v }).then(lookAgain))) : null),
+    !line.install && line.tone === "problem" && line.note ? h("small", { class: "no" }, line.note) : null);
+}
+/* How one workspace is doing, on its own page. */
+function indexCard(i) {
+  return h("section", { class: "card wide" }, h("div", { class: "lead" }, mark(i.summary.tone), h("div", null, h("b", null, i.summary.state), i.summary.note ? h("p", { class: "soft" }, i.summary.note) : null)),
+    i.counts.length ? parts(i.counts.map(c => ({ name: c.name, size: c.files, text: num(c.files), cls: "r-" + c.tone }))) : null,
+    i.folders.length ? h("ul", { class: "lines" }, i.folders.map(f => h("li", null, mark(f.tone), h("div", null, h("span", { class: "mono" }, f.path), h("small", null, files(f.files) + (f.checked ? ", last looked through " + new Date(f.checked * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""))), h("b", null, f.state)))) : null);
+}
 function statusView(x) {
-  const rows = list => h("ul", { class: "lines" }, list.map(l => h("li", null, mark(l.tone), h("div", null, h("span", null, l.name), l.note ? h("small", null, l.note) : null, l.install ? modelWay({ ...l.install, state: l.state }) : null), h("b", null, l.install && (S.status.model || {}).state === "working" && S.status.model.pack === l.install.pack ? "Installing" : l.state))));
-  const i = x.index, s = x.storage;
+  const rows = list => h("ul", { class: "lines" }, list.map(l => h("li", null, mark(l.tone), h("div", null, h("span", null, l.name), l.note ? h("small", null, l.note) : null, l.install ? modelWay({ ...l.install, state: l.state }) : null), l.install ? null : h("b", null, l.state))));
+  const s = x.storage;
   return [h("div", { class: "cards" },
-    h("section", { class: "card wide" }, h("h3", null, "Workspace and indexing"), h("div", { class: "lead" }, mark(i.summary.tone), h("div", null, h("b", null, i.summary.state), i.summary.note ? h("p", { class: "soft" }, i.summary.note) : null)),
-      i.counts.length ? parts(i.counts.map(c => ({ name: c.name, size: c.files, text: num(c.files), cls: "r-" + c.tone }))) : null,
-      i.folders.length ? h("ul", { class: "lines" }, i.folders.map(f => h("li", null, mark(f.tone), h("div", null, h("span", { class: "mono" }, f.path), h("small", null, files(f.files) + (f.checked ? ", last looked through " + new Date(f.checked * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""))), h("b", null, f.state)))) : null),
-    h("section", { class: "card" }, h("h3", null, "Search and models"), rows(x.search)),
+    h("section", { class: "card" }, h("h3", null, "Search"), rows(x.search.filter(l => l.pack !== "language" && l.pack !== "visual"))),
     h("section", { class: "card" }, h("h3", null, "Storage"), s ? [h("div", { class: "lead" }, h("div", null, h("b", null, s.used), h("p", { class: "soft" }, "used by Syami" + (s.complete ? "" : " (some of it couldn’t be measured)")))),
       parts(s.parts.map((p, n) => ({ name: p.name, size: p.bytes, text: p.size, cls: "c" + n }))),
       h("div", { class: "disk" }, h("p", null, mark(s.tone), h("b", null, s.free + " free"), s.total ? " of " + s.total + " on " + s.drive : " on " + s.drive), s.full === null ? null : h("div", { class: "bar", "aria-hidden": "true" }, h("i", { vars: { width: s.full + "%" } })), h("small", null, "Syami always leaves at least " + s.reserve + " free.")),

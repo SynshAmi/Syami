@@ -119,12 +119,11 @@ def test_a_model_that_ollama_already_has_is_not_counted_as_a_download(world, tmp
     assert world.ended()["state"] == "done" and len(world.asked) == 1  # only the program that runs it
 
 
-def test_settings_offers_a_button_first_and_the_command_as_another_way(world):
+def test_settings_offers_a_button_with_the_size(world):
     world.desktop.start()
     line = world.line()
     assert line["state"] == "Not installed" and "/models" not in line["note"]
-    assert line["install"] == {"pack": "language", "label": "Install model", "command": "/models install language",
-                               "size": line["install"]["size"]}
+    assert line["install"] == {"pack": "language", "label": "Install", "size": line["install"]["size"]}
     assert world.line("Search in pictures")["install"]["pack"] == "visual"
 
 
