@@ -69,7 +69,7 @@ main>section{padding-top:var(--gap);scroll-margin-top:calc(56px - var(--gap))}  
 /* Questions */
 .qa{display:grid;grid-template-columns:360px minmax(0,1fr);gap:72px}
 details{border-bottom:1px solid var(--line)}summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
-.qa summary,.more summary{display:flex;justify-content:space-between;gap:20px;padding:21px 0;font-weight:600}.qa summary::after,.more summary::after{content:"+";font-weight:400;color:var(--soft)}.qa [open]>summary::after,.more [open]>summary::after{content:"–"}
+.qa summary,.more summary{display:flex;justify-content:space-between;gap:20px;padding:21px 0;font-weight:600}.qa summary::after,.more summary::after{content:"";flex:none;align-self:center;width:9px;height:9px;margin:-4px 4px 0 0;border:solid var(--soft);border-width:0 2px 2px 0;rotate:45deg;transition:rotate .18s ease-out,margin .18s ease-out}.qa [open]>summary::after,.more [open]>summary::after{rotate:225deg;margin-top:4px}
 .qa details p{max-width:580px;margin-top:-10px;padding-bottom:22px;font-size:17px;color:var(--t2)}
 
 /* Download, in the dragon's cave */
