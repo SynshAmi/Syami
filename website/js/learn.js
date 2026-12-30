@@ -16,15 +16,17 @@
     ['Leave', 'c-quit', 'Off you go', 'You know enough to use me now. The rest is here whenever you’re curious.', 'happy', null],
   ];
   const DESKTOP = [
-    ['Home', 'd-home', 'My front door', 'Pick a workspace and come in. The logo always brings you back here.', 'happy', null],
+    ['Home', 'd-home', 'My front door', 'Type here to search, or open a workspace. The logo always brings you back.', 'happy', null],
     ['Overview', 'd-overview', 'The lay of the land', 'What you have, sorted by type. A good place to start when you don’t know what you’re after.', 'look', 'folder'],
     ['Search', 'd-search', 'Now ask me something', 'Don’t worry about the file’s name. Tell me what you remember, however you’d say it.', 'curious', 'lens'],
+    ['Anywhere', 'd-quick', 'Call me from anywhere', 'Three keys, a few words, and your file is open. You don’t have to come to my window.', 'happy', 'lens'],
     ['Folders', 'd-folders', 'Or walk there', 'If you’d rather look around yourself, your folders are all here.', 'idle', 'folder'],
     ['Ask', 'd-attach', 'Put me to work', 'Give me the files, then the job. No guessing which ones you meant.', 'look', 'page'],
-    ['Change', 'd-preview', 'Your word, not mine', 'I show the plan and wait. Nothing moves before your yes.', 'proud', 'folder'],
+    ['Plan', 'd-plan', 'Or just pick', 'Pick the files, pick what to do. No sentence needed.', 'curious', 'folder'],
+    ['Change', 'd-preview', 'Your word, not mine', 'I show you the list and wait. Nothing moves before you click.', 'proud', 'folder'],
     ['Undo', 'd-history', 'Oops is fine', 'I write down everything I do, so I can put it back.', 'happy', 'folder'],
     ['Themes', 'd-themes', 'I noticed something', 'These files seem to belong together. I could be wrong, so I leave them where they are.', 'curious', 'page'],
-    ['Settings', 'd-status', 'Under the hood', 'That’s the whole window. If something seems off, look here first.', 'idle', null],
+    ['Settings', 'd-status', 'Make me yours', 'That’s the whole app. If something seems off, look here first.', 'idle', null],
   ];
   let LESSONS;
   const lesson = $('lesson'), commands = $('commands'), modes = $('learn-mode'), card = $('lesson-card'), bubble = $('lesson-bubble'), next = $('lesson-next'), back = $('lesson-back'), strip = $('lesson-stops'), pet = SyamiDragon($('lesson-pet'));

@@ -1,4 +1,4 @@
-/* Guided setup: one step at a time, in the tour's stage. The written version in the page is the full content and works
+/* Guided setup: one step at a time, The written version in the page is the full content and works
    without this file. The "see" lines quote Syami's own setup.cmd, tools/setup_syami.py, tools/install_python.ps1,
    tools/install_desktop.ps1 and
    interface/onboarding.py: recheck them when those change. */
@@ -15,7 +15,7 @@
       <p>Not sure? Open Windows <b>Settings</b>, then <b>System</b> and <b>About</b>.</p>`],
     ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
       <h3>Download Syami</h3>
-      <a class="btn" href="${zip}" target="_blank" rel="noopener noreferrer">Download Syami 1.0.0</a>
+      <a class="btn" href="${zip}">Download Syami 1.0.0</a>
       <p>If you’re on the GitHub page instead, take the file with this exact name. You don’t want the ones called “Source code”.</p>
       ${see(`<pre>${file}</pre><p>in your Downloads folder</p>`)}`],
     ['Unzip', 'Pick me a home', 'Somewhere you won’t move it. If you do, just run setup again from the new place.', 'curious', 'folder', `
@@ -51,10 +51,10 @@
   ];
   // the Desktop app: the same steps, with what is different about them
   const DESKTOP = STEPS.map(s => [...s]);
-  DESKTOP[0][5] = DESKTOP[0][5].replace('<div><dt>Internet', '<div><dt>Microsoft Edge</dt><dd>Part of Windows. I use it to draw my window, and nothing else.</dd></div><div><dt>Internet');
+  DESKTOP[0][5] = DESKTOP[0][5].replace('<div><dt>Internet', '<div><dt>Microsoft Edge</dt><dd>Part of Windows. My window runs on it.</dd></div><div><dt>Internet');
   DESKTOP[1] = ['Download', 'Grab my ZIP', 'One file, 84 MB. I’m small for a dragon.', 'happy', 'folder', `
       <h3>Download Syami Desktop</h3>
-      <a class="btn" href="${app}" target="_blank" rel="noopener noreferrer">Download Syami Desktop 1.0.0</a>
+      <a class="btn" href="${app}">Download Syami Desktop 1.0.0</a>
       <p>If you’re on the GitHub page instead, take the file with this exact name. The one without “Desktop” is the command line.</p>
       ${see(`<pre>${named(app)}</pre><p>in your Downloads folder</p>`)}`];
   DESKTOP[2] = ['Unzip', 'Open the box', 'Anywhere will do. You can throw the box away once I’ve moved in.', 'curious', 'folder', `
@@ -75,10 +75,10 @@
   DESKTOP[5] = ['Start', 'Come on in', 'No commands. I’m in the Start menu like everyone else.', 'happy', null, `
       <h3>Open Syami</h3>
       <ol><li>Choose <b>Open Syami</b>. Next time, open the Start menu, type <b>Syami</b> and press Enter.</li></ol>
-      ${see('<p>My home, with me in it, and a button: <b>Set up a workspace</b>.</p>')}`];
+      ${see('<p><b>Welcome to Syami</b> and a button: <b>Choose folders</b>.</p>')}`];
   DESKTOP[6][5] = `
       <h3>Choose what it can read</h3>
-      <ol><li>Choose <b>Set up a workspace</b>, then <b>Choose a folder</b>. You can add more.</li><li>Give it a name, such as College.</li>
+      <ol><li>Click <b>Choose folders</b> and pick one. You can add more.</li><li>Give it a name, such as College.</li>
       <li>Choose <b>Create workspace</b>. Nothing is read before that.</li></ol>
       ${see('<p>The overview of your workspace, filling up as I read. You can search right away.</p>')}
       <p>Close the window early, and I ask whether to finish in the background. Next, <a href="#learn">look around the app</a> with me.</p>`;
@@ -111,6 +111,6 @@
   function reveal(hash) { const el = /^#s-[a-z]+$/.test(hash) && document.querySelector(hash); if (!el) return; if (written.contains(el)) mode(true); else if (el.tagName === 'DETAILS') el.open = true; return el; }
   document.addEventListener('click', e => { const a = e.target.closest('a[href^="#s-"]'); if (a) reveal(a.getAttribute('href')); });
   addEventListener('hashchange', () => { const el = reveal(location.hash); if (el) el.scrollIntoView(); });
-  const load = ui => { now = ui === 'desktop' ? DESKTOP : STEPS; show(at, false); };
+  const load = ui => { now = ui === 'desktop' ? DESKTOP : STEPS; stops.forEach((li, i) => { li.firstChild.textContent = now[i][0]; }); show(at, false); };
   modes.hidden = false; mode(false); load(SyamiChoice.now); SyamiChoice.heard(load); const el = reveal(location.hash); if (el) el.scrollIntoView();
 })();

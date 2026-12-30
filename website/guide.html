@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syami guide: set it up and learn to use it</title>
+<meta name="description" content="How to install Syami on Windows 10 or 11, and how to use it, one step at a time.">
+<meta name="theme-color" content="#161519">
+<meta property="og:title" content="Syami guide">
+<meta property="og:description" content="Set it up and learn to use it, one step at a time.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://syami.pages.dev/guide.html">
+<meta property="og:image" content="https://syami.pages.dev/assets/og.png?v=4">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="preload" href="assets/fonts/figtree-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero guidetop">
+  <div class="wrap">
+    <nav class="nav" aria-label="Main">
+      <a class="logo" href="./"><img src="assets/favicon.png" alt="" width="30" height="30">syami</a>
+      <button class="menu" type="button" aria-expanded="false" aria-controls="links" hidden>Menu</button>
+      <div class="links" id="links">
+        <a href="./#features">Features</a>
+        <a href="./#videos">Videos</a>
+        <a href="./#questions">Questions</a>
+        <a href="guide.html" aria-current="page">Guide</a>
+        <a href="https://github.com/SynshAmi/Syami">GitHub</a>
+      </div>
+      <a class="btn small" href="./#download">Download</a>
+    </nav>
+    <div class="pitch">
+      <h1>Guide</h1>
+      <p class="sub">First set Syami up. Then learn to use it, one step at a time.</p>
+      <div class="actions"><a class="btn quiet" href="#setup">Set it up</a><a class="btn quiet" href="#learn">Learn to use it</a></div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="setup" id="setup">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2>Set it up</h2>
+        <p>It takes a few minutes. Most of that is waiting for the download.</p>
+      </div>
+      <div class="switches">
+      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
+      <div class="switch" id="setup-mode" role="group" aria-label="How to set up" hidden>
+        <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
+        <button type="button" data-mode="free" aria-pressed="false">I’ll do it myself</button>
+      </div>
+      </div>
+    </div>
+
+    <div class="stage" id="walk" hidden>
+      <div class="card" id="step-card"></div>
+      <div class="guide">
+        <div class="bubble" id="step-bubble" aria-live="polite"><h3 id="step-title"></h3><p id="step-text"></p></div>
+        <button class="pet" id="step-pet" type="button" aria-label="Syami the dragon"></button>
+      </div>
+      <div class="steer">
+        <button class="btn quiet" id="step-back" type="button">Back</button>
+        <button class="btn" id="step-next" type="button">Next</button>
+        <ol class="stops" id="step-stops" aria-label="Setup steps"></ol>
+      </div>
+    </div>
+
+    <div class="cols" id="written">
+      <aside class="rail">
+        <ol id="rail">
+          <li><a href="#s-check">Check your PC</a></li>
+          <li><a href="#s-download">Download and unzip</a></li>
+          <li><a href="#s-run">Run setup</a></li>
+          <li><a href="#s-start">Start Syami</a></li>
+        </ol>
+      </aside>
+
+      <div class="steps">
+        <section id="s-check">
+          <h3>Check your PC</h3>
+          <dl class="needs">
+            <div><dt>Windows</dt><dd>10 or 11, 64-bit</dd></div>
+            <div><dt>Memory</dt><dd>8 GB. No graphics card needed.</dd></div>
+            <div><dt>Free disk space</dt><dd>About 11 GB. Syami takes 0.6 GB, and stops reading files when less than 10 GB is left.</dd></div>
+            <div><dt>Python 3.12</dt><dd>Nothing to do. If it’s missing, setup offers to install it. Prefer to do it yourself? Get <a href="https://www.python.org/downloads/release/python-31210/">Python 3.12.10</a>, the 64-bit installer.</dd></div>
+            <div data-for="desktop"><dt>Microsoft Edge</dt><dd>Part of Windows. Syami’s window runs on it. It can’t reach the internet from there.</dd></div>
+            <div><dt>Internet</dt><dd>Only to set up and update. Everything else works offline.</dd></div>
+          </dl>
+        </section>
+
+        <section id="s-download">
+          <h3>Download and unzip</h3>
+          <div data-for="desktop">
+          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip">Download Syami Desktop 1.0.0</a> <span class="beside"><code>Syami-Desktop-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <ol>
+            <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
+            <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
+          </ol>
+          </div>
+          <div data-for="cli">
+          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip">Download Syami 1.0.0</a> <span class="beside"><code>Syami-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <ol>
+            <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
+            <li>Right-click it again, choose <b>Extract All</b> and pick a place to keep it, such as <code>Documents</code>.</li>
+          </ol>
+          <p>You get a folder called <code>syami-1.0.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
+          </div>
+        </section>
+
+        <section id="s-run">
+          <h3>Run setup</h3>
+          <div data-for="desktop">
+          <p>Open the unzipped folder and double-click <code>install-desktop.cmd</code>. Windows may show it as just “install-desktop”. If it asks for permission, choose <b>Run</b>.</p>
+          <ol>
+            <li>A small window says what it will install and where. Tick the shortcuts you want.</li>
+            <li>Choose <b>Install</b>. It downloads about 150 MB, which takes a few minutes. If Python 3.12 is missing, it comes from python.org and leaves any other Python alone.</li>
+            <li>When it says <b>Syami Desktop is ready</b>, choose <b>Open Syami</b>.</li>
+          </ol>
+          <p>It’s installed for your Windows account only, without administrator rights. To remove it later, open Windows <b>Settings</b>, then <b>Apps</b>.</p>
+          </div>
+          <div data-for="cli">
+          <p>Open the Syami folder and double-click <code>setup.cmd</code>. Windows may show it as just “setup”. If it asks for permission, choose <b>Run</b>. It downloads about 150 MB, which takes a few minutes.</p>
+          <p>Setup asks a few things along the way. Type your answer and press Enter:</p>
+          <dl class="asks">
+            <div><dt>Install Python 3.12.10 now?</dt><dd><b>yes</b>. Only asked if you don’t have it. It comes from python.org and leaves any other Python alone.</dd></div>
+            <div><dt>Install uv now?</dt><dd><b>yes</b>. Only asked if it’s missing. It’s the tool that installs the rest.</dd></div>
+            <div><dt>Add it?</dt><dd><b>yes</b>. This lets you start Syami from any terminal.</dd></div>
+            <div><dt>Install it now?</dt><dd>Asked twice, once for each <a href="#s-models">optional extra</a>. Just press <b>Enter</b> to skip. You can add them later.</dd></div>
+          </dl>
+          <p>When you see <b>Setup complete</b>, you’re done here.</p>
+          </div>
+        </section>
+
+        <section id="s-start">
+          <h3>Start Syami</h3>
+          <div data-for="desktop">
+          <p>Open the Start menu, type <b>Syami</b> and press Enter.</p>
+          <figure><a href="assets/shots/d-create.webp"><img src="assets/shots/d-create.webp" width="1700" height="1015" loading="lazy" alt="A new workspace called Study with one folder, buttons to leave out folders or files, and the button Create workspace."></a><figcaption>Setting up the first workspace</figcaption></figure>
+          <ol>
+            <li>Click <b>Choose folders</b> and pick one you know well. You can add more.</li>
+            <li>To skip something inside it, click <b>Leave out folders</b> or <b>Leave out files</b>.</li>
+            <li>Give it a name and choose <b>Create workspace</b>. Syami reads nothing before that.</li>
+            <li>Type what you remember about a file in the search box. That’s it, you’re searching.</li>
+          </ol>
+          <p>You can search while Syami is still reading. If you close the window before it’s done, it asks: keep it open, finish in the background, or stop and go on from there next time. Already use the command line? Your workspaces are there. Next, <a href="#learn">look around the app</a>.</p>
+          </div>
+          <div data-for="cli">
+          <p>Open a <b>new</b> PowerShell window and type:</p>
+          <pre class="cmd"><code>syami lockin</code></pre>
+          <p>Or double-click <code>syami.cmd</code> in the Syami folder. Windows may show it as just “syami”. The one called “setup” is only for installing.</p>
+          <figure><a href="assets/shots/first-run.webp"><img src="assets/shots/first-run.webp" width="1385" height="760" loading="lazy" alt="Syami’s first start: “Which files should I get ready for searching?” with four choices: specific folders, common locations, the whole user folder, or not now."></a><figcaption>What you’ll see the first time</figcaption></figure>
+          <ol>
+            <li>Choose <b>Specific folders</b> and pick one you know well.</li>
+            <li>Syami asks whether to leave anything out. Press Enter for no, or choose files and folders it shouldn’t read.</li>
+            <li>Give it a name, such as College, check the summary, then type <b>yes</b>. Syami reads nothing before that.</li>
+            <li>Type something you remember about a file. That’s it, you’re searching.</li>
+          </ol>
+          <p>Syami keeps reading while it’s open. Type <code>/status</code> to see how far it is, <code>/help</code> for everything it can do and <code>/quit</code> to leave. Next, <a href="#learn">learn the commands</a>.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="more" id="more">
+      <h3>If you need help</h3>
+      <details id="s-trouble">
+        <summary>Something went wrong</summary>
+        <dl class="fixes">
+          <div><dt>Setup can’t find or install Python 3.12</dt><dd>Install it yourself: open <a href="https://www.python.org/downloads/release/python-31210/">Python 3.12.10</a>, choose “Windows installer (64-bit)” and tick <b>Add python.exe to PATH</b>. Newer versions, like 3.13, won’t do. Then run <code>setup.cmd</code> again.</dd></div>
+          <div><dt>Setup stopped halfway</dt><dd>It’s usually the network. Run <code>setup.cmd</code> again and it carries on. The details are in <code>setup.log</code>, in the same folder.</dd></div>
+          <div><dt>“syami” is not recognised</dt><dd>Open a new terminal. Still nothing? Run <code>setup.cmd</code> again and type yes to “Add it?”. Double-clicking <code>syami.cmd</code> always works.</dd></div>
+          <div><dt>The Desktop installer stopped</dt><dd>It says why. Choose <b>Try again</b>, or double-click <code>install-desktop.cmd</code> again: it carries on where it stopped.</dd></div>
+          <div><dt>An update didn’t work</dt><dd>The version you had is still there. Close every Syami window and try again. “Update check unavailable” means GitHub couldn’t be reached; Syami works as usual.</dd></div>
+          <div><dt>Not enough space</dt><dd>Setup needs about 3 GB free on the drive with the Syami folder.</dd></div>
+          <div><dt>A search finds nothing</dt><dd>Syami may still be reading. Check <code>/status</code> and leave it open until all files are ready.</dd></div>
+          <div><dt>“Limited search” or “not set up”</dt><dd>The search model is missing. Run <code>setup.cmd</code> again. Names, words and dates still work meanwhile.</dd></div>
+          <div><dt>Reading is paused</dt><dd>Your drive has less than 10 GB free. Make room, then type <code>/scan</code>.</dd></div>
+          <div><dt>Text in pictures isn’t found</dt><dd>Windows needs a display language with text recognition (OCR). Add one in Settings, under Time &amp; language. Then take the folder out of Syami and add it back.</dd></div>
+          <div><dt>A delete is refused</dt><dd>The preview says why. Deleting needs an internal NTFS drive, with the Recycle Bin on and enough room in it.</dd></div>
+        </dl>
+        <p>To check the whole installation, open PowerShell in the Syami folder and run this. It changes nothing.</p>
+        <pre class="cmd"><code>.\setup.cmd --check</code></pre>
+        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#8-troubleshooting">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
+      </details>
+      <details id="s-models">
+        <summary>Add the optional extras</summary>
+        <p>Syami works fine without these. In the Desktop app, press <b>Install model</b> in Settings (it also asks about the language model once, at the first start). Or type the command inside Syami; the command line’s setup also offers them. If you have both versions, install each extra once: they share it.</p>
+        <div class="extras">
+          <div>
+            <h4>Language model</h4>
+            <p>Ask in your own words, in English or Hinglish. It runs on your PC and still needs your yes for every change.</p>
+            <p><b>2.7 GB to download,</b> or about 24 MB if Ollama already has the same model, <code>qwen3.5:4b</code>. Needs about 6 GB free while installing, and 3 GB of free memory to run. Best skipped on PCs with 8 GB of memory or less. The first answer can take 20 to 40 seconds, later ones a few.</p>
+            <pre class="cmd"><code>/models install language</code></pre>
+          </div>
+          <div>
+            <h4>Visual search</h4>
+            <p>Find photos by what’s in them, such as <code>photos of a beach</code>. Text in pictures already works without it.</p>
+            <p><b>610 MB to download.</b> Syami then looks through your pictures in the background. It works best in English, and some matches will be wrong.</p>
+            <pre class="cmd"><code>/models install visual</code></pre>
+          </div>
+        </div>
+      </details>
+      <details id="s-verify">
+        <summary>Check the download is genuine</summary>
+        <p>Open PowerShell in the folder with the ZIP and run:</p>
+        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="desktop">8b67000db922a8efaa51d3ca45f2f3d701e58c98ea078c0918315440eb3ed3fd</code></p></div>
+        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="cli">c940c7322ea5721aec98a7e8a3a9b8eedbb1ae5d7cdfc130bd5ced59fb9a3f6b</code></p></div>
+        <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
+      </details>
+      <details id="s-later">
+        <summary>Update or remove Syami</summary>
+        <p data-for="desktop"><b>To update,</b> choose <b>Update now</b> when Syami tells you about a new version, or look for one in its settings. Syami closes, updates and opens again by itself. Your workspaces, history, settings and models stay.</p>
+        <div data-for="cli"><p><b>To update,</b> type this in a terminal, after leaving Syami. It installs the newest version in place. Your workspaces, history, settings and models stay.</p>
+        <pre class="cmd"><code>syami update</code></pre></div>
+        <p>If anything goes wrong, the version you had is put back.</p>
+        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up">remove it like this</a>.</p>
+        <p><b>To remove the Desktop app,</b> open Windows <b>Settings</b>, then <b>Apps</b>, and uninstall <b>Syami Desktop</b> there; the folder you unzipped is only the download, and you can delete it. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
+        <dl class="fixes">
+          <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
+          <div><dt>Delete Syami application data?</dt><dd><b>yes</b> also removes its workspaces, index, settings, downloaded models and task history for both versions, since they share it, and <code>/undo</code> can no longer reverse earlier changes. Press <b>Enter</b> to keep them for the other version, or for next time.</dd></div>
+        </dl>
+        <p>Your own files are never touched, and files you added to the Syami folder stay, unless they’re inside a folder Syami made itself. Python and uv stay too, since other programs may use them. If setup installed Python just for Syami, you can remove it in Windows <b>Settings</b>, under <b>Apps</b>.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="learn" id="learn">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2>Learn to use it</h2>
+        <p data-for="desktop">The app’s window, one part at a time.</p>
+        <p data-for="cli">What you can type, one command at a time.</p>
+      </div>
+      <div class="switches">
+      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
+      <div class="switch" id="learn-mode" role="group" aria-label="How to learn the commands" hidden>
+        <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
+        <button type="button" data-mode="free" aria-pressed="false">I’ll look around</button>
+      </div>
+      </div>
+    </div>
+
+    <div class="stage" id="lesson" hidden>
+      <div class="card" id="lesson-card"></div>
+      <div class="guide">
+        <div class="bubble" id="lesson-bubble" aria-live="polite"><h3 id="lesson-title"></h3><p id="lesson-text"></p></div>
+        <button class="pet" id="lesson-pet" type="button" aria-label="Syami the dragon"></button>
+      </div>
+      <div class="steer">
+        <button class="btn quiet" id="lesson-back" type="button">Back</button>
+        <button class="btn" id="lesson-next" type="button">Next</button>
+        <ol class="stops" id="lesson-stops" aria-label="Lessons"></ol>
+      </div>
+    </div>
+
+    <div class="cols" id="commands">
+      <aside class="rail">
+        <ul id="topics">
+          <li data-for="desktop"><a href="#w-home">Home and workspaces</a></li>
+          <li data-for="desktop"><a href="#w-search">Search</a></li>
+          <li data-for="desktop"><a href="#w-folders">Folders</a></li>
+          <li data-for="desktop"><a href="#w-ask">Ask Syami</a></li>
+          <li data-for="desktop"><a href="#w-change">Change files</a></li>
+          <li data-for="desktop"><a href="#w-more">Themes and settings</a></li>
+          <li data-for="cli"><a href="#l-start">Start and leave</a></li>
+          <li data-for="cli"><a href="#l-folders">Choose folders</a></li>
+          <li data-for="cli"><a href="#l-ready">Get files ready</a></li>
+          <li data-for="cli"><a href="#l-search">Search</a></li>
+          <li data-for="cli"><a href="#l-results">Use the results</a></li>
+          <li data-for="cli"><a href="#l-change">Change files</a></li>
+          <li data-for="cli"><a href="#l-undo">Undo</a></li>
+          <li data-for="cli"><a href="#l-tidy">Tidy up</a></li>
+          <li data-for="cli"><a href="#l-more">Extras</a></li>
+        </ul>
+      </aside>
+      <div class="steps">
+        <section id="w-home" data-for="desktop">
+          <h3>Home and workspaces</h3>
+          <details id="d-home">
+            <summary><strong>Syami’s home</strong><span>Search, or open a workspace</span></summary>
+            <figure><a href="assets/shots/d-home.webp"><img src="assets/shots/d-home.webp" width="1700" height="1015" loading="lazy" alt="Syami’s first page: the dragon on the search box, and the workspace My folders with 54 files."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>The first thing you see. Type here to search right away. Your workspaces are below, and in the sidebar on the left.</dd></div>
+              <div><dt>What you can do</dt><dd>Open a workspace, or click <b>New workspace</b> and choose its folders. The Syami logo brings you back.</dd></div>
+              <div><dt>Good to know</dt><dd>A workspace made in the terminal is here too, and the other way round.</dd></div>
+            </dl>
+          </details>
+          <details id="d-overview">
+            <summary><strong>The overview</strong><span>See what a workspace holds</span></summary>
+            <figure><a href="assets/shots/d-overview.webp"><img src="assets/shots/d-overview.webp" width="1700" height="1015" loading="lazy" alt="The overview of My folders: a search box, 54 files, and a pile for each type of file."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>How many files there are, how many can be searched by their contents, and a pile for each type.</dd></div>
+              <div><dt>What you can do</dt><dd>Click a pile to list its files. Search from the box at the top, or press <b>Ctrl K</b> anywhere.</dd></div>
+              <div><dt>Good to know</dt><dd>While Syami is still reading, the overview shows how far it is.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="w-search" data-for="desktop">
+          <h3>Search</h3>
+          <details id="d-search">
+            <summary><strong>Search and tabs</strong><span>Describe the file</span></summary>
+            <figure><a href="assets/shots/d-search.webp"><img src="assets/shots/d-search.webp" width="1700" height="1015" loading="lazy" alt="Searching for “robot that follows a line” finds line_sensor.docx and three more files. The sentence that matched is on top."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>The same search as in the terminal: names, words, dates and meaning, best match first.</dd></div>
+              <div><dt>What you can do</dt><dd>Read the passage that fits, open the file, or show it in File Explorer. Each search, list and plan has its own tab.</dd></div>
+              <div><dt>Good to know</dt><dd>Click to select a file, <b>Shift</b> or <b>Ctrl</b> for more, and double-click to open one.</dd></div>
+            </dl>
+          </details>
+          <details id="d-quick">
+            <summary><strong>Search from any program</strong><span>Without opening the window</span></summary>
+            <figure><a href="assets/shots/quick.webp"><img src="assets/shots/quick.webp" width="1356" height="650" loading="lazy" alt="The small search window. “wheels of the robot” finds four files."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>A small search window that opens on top of any program.</dd></div>
+              <div><dt>What you can do</dt><dd>Press <b>Ctrl Shift Space</b>, type a few words and press <b>Enter</b> to open the file. <b>Esc</b> closes it.</dd></div>
+              <div><dt>Good to know</dt><dd>It works while Syami is open. In Settings you can change the keys, let it work always, or turn it off.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="w-folders" data-for="desktop">
+          <h3>Folders</h3>
+          <details id="d-folders">
+            <summary><strong>Folders</strong><span>Browse as in File Explorer</span></summary>
+            <figure><a href="assets/shots/d-folders.webp"><img src="assets/shots/d-folders.webp" width="1700" height="1015" loading="lazy" alt="The folder Work with its folders: Clubs, Hostel, Inbox, Internship, Pictures, Projects and Study."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>Choose a folder under the workspace in the sidebar. Its folders unfold where they are on your disk.</dd></div>
+              <div><dt>What you can do</dt><dd>Filter by name, <code>*.pdf</code> or part of a path. Select files, or everything in a folder at once.</dd></div>
+              <div><dt>Good to know</dt><dd>The filter looks at names and paths. To look inside files, use the search box.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="w-ask" data-for="desktop">
+          <h3>Ask Syami</h3>
+          <details id="d-attach">
+            <summary><strong>The assistant and attachments</strong><span>Ask, or give a task</span></summary>
+            <figure><a href="assets/shots/d-attach.webp"><img src="assets/shots/d-attach.webp" width="1700" height="1015" loading="lazy" alt="Four found files attached to the chat, with “move these to Robot archive” typed below them."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>The column on the right. It answers questions about your files and takes tasks.</dd></div>
+              <div><dt>What you can do</dt><dd>Attach a selection, a list or a tab, by button or by dragging it there. Then write, for example, <code>move these to Archive</code>.</dd></div>
+              <div><dt>Good to know</dt><dd>What you attach is exactly what a task uses, unless you name other files. Conversations aren’t saved.</dd></div>
+            </dl>
+          </details>
+          <details id="d-plan">
+            <summary><strong>Pick the options with <code>/plan</code></strong><span>Without writing a sentence</span></summary>
+            <figure><a href="assets/shots/d-plan.webp"><img src="assets/shots/d-plan.webp" width="1700" height="1015" loading="lazy" alt="A new plan for the word files in Study, with the actions Move, Copy, Rename, Sort and Delete, and five files ticked."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>A page where you pick the files and what to do with them. Type <code>/plan</code> in the chat to open it.</dd></div>
+              <div><dt>What you can do</dt><dd>Say which files, add a filter if you need one, and pick Move, Copy, Rename, Sort or Delete.</dd></div>
+              <div><dt>Good to know</dt><dd>You still see the full list before anything changes.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="w-change" data-for="desktop">
+          <h3>Change files</h3>
+          <details id="d-preview">
+            <summary><strong>Checking a change</strong><span>Look first, then click</span></summary>
+            <figure><a href="assets/shots/d-preview.webp"><img src="assets/shots/d-preview.webp" width="1700" height="1015" loading="lazy" alt="The plan “Sort 13 files by type” with three new folders, ticks for the files, and the buttons Sort 13 files and Cancel."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>Every change opens as a list first, with each file and where it goes.</dd></div>
+              <div><dt>What you can do</dt><dd>Untick what you want to leave. Then click the button that says what will happen, such as <b>Sort 13 files</b>, or <b>Cancel</b>. Typing <b>yes</b> or <b>no</b> works too.</dd></div>
+              <div><dt>Good to know</dt><dd>If a file changed in the meantime, you get a new list instead.</dd></div>
+            </dl>
+          </details>
+          <details id="d-history">
+            <summary><strong>History</strong><span>Take something back</span></summary>
+            <figure><a href="assets/shots/d-history.webp"><img src="assets/shots/d-history.webp" width="1700" height="1015" loading="lazy" alt="History lists “Sort 13 files by type” with an Undo button."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>Everything Syami changed in the last 30 days, from the window or the terminal.</dd></div>
+              <div><dt>What you can do</dt><dd>Choose <b>Undo</b>. You see what goes back where before anything moves.</dd></div>
+              <div><dt>Good to know</dt><dd>Undo needs the file’s old place to be free.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="w-more" data-for="desktop">
+          <h3>Themes and settings</h3>
+          <details id="d-themes">
+            <summary><strong>Themes</strong><span>Files that belong together</span></summary>
+            <dl>
+              <div><dt>What it is</dt><dd>Groups of files with similar text, at the bottom of the overview. No file is moved.</dd></div>
+              <div><dt>What you can do</dt><dd>Open one as a list, close the section, or hide a theme. You can bring hidden ones back.</dd></div>
+              <div><dt>Good to know</dt><dd>They’re guesses, and they need enough files with different text. Settings can turn them off.</dd></div>
+            </dl>
+          </details>
+          <details id="d-status">
+            <summary><strong>Settings</strong><span>Change how Syami works</span></summary>
+            <figure><a href="assets/shots/d-settings.webp"><img src="assets/shots/d-settings.webp" width="1700" height="1015" loading="lazy" alt="Settings: the shortcut key, colours, the dragon, themes, and the workspaces with their size."></a></figure>
+            <dl>
+              <div><dt>What it is</dt><dd>Colours, the shortcut key, workspaces, what to leave out, extra models, updates, and all keys in one list.</dd></div>
+              <div><dt>What you can do</dt><dd>See whether your files are read and how much space Syami takes. Add the language or picture model with <b>Install</b>.</dd></div>
+              <div><dt>Good to know</dt><dd>Models and workspaces are shared with the command line version.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-start" data-for="cli">
+          <h3>Start and leave</h3>
+          <details id="c-lockin">
+            <summary><code>syami lockin</code><span>Start Syami</span></summary>
+            <pre class="term" tabindex="0">Good afternoon! Welcome back. Ready when you are.
+Restored workspace Hoard
+  C:\Hoard
+  20 files found: 20 searchable by their contents</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>Whenever you want to find or tidy something. Type it in PowerShell or any other terminal.</dd></div>
+              <div><dt>What happens</dt><dd>It opens your workspace and waits for you to type. The very first time, it asks which folders to look after.</dd></div>
+              <div><dt>Good to know</dt><dd>Not recognised? Double-click <code>syami.cmd</code> in the Syami folder instead. You can have several Syami windows open. They change files one after another.</dd></div>
+            </dl>
+          </details>
+          <details id="c-help">
+            <summary><code>/help</code><span>See everything you can type</span></summary>
+            <pre class="term" tabindex="0"><b>/help</b>
+Tell me what you remember about a file (words in it, its name,
+type, folder or dates) and I'll find it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you forget how something is written.</dd></div>
+              <div><dt>What happens</dt><dd>A list of commands, each with a short example, then the exact filters.</dd></div>
+              <div><dt>Good to know</dt><dd>Commands that start with <code>/</code> are fixed. Almost everything else you can type the way you’d say it.</dd></div>
+            </dl>
+          </details>
+          <details id="c-quit">
+            <summary><code>/quit</code><span>Leave Syami</span></summary>
+            <pre class="term" tabindex="0"><b>/quit</b></pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you’re done. Pressing Ctrl+C twice works too, and <code>/clear</code> just empties the screen.</dd></div>
+              <div><dt>What happens</dt><dd>It closes. If it’s still preparing your files, it asks whether to go on in the background: <code>yes</code> closes Syami, and the work ends by itself; <code>no</code> keeps Syami open.</dd></div>
+              <div><dt>Good to know</dt><dd>It’s safe to leave while files are still being read. Syami carries on from there next time.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-folders" data-for="cli">
+          <h3>Choose folders</h3>
+          <details id="c-add">
+            <summary><code>/folders add</code><span>Give Syami a folder to look after</span></summary>
+            <pre class="term" tabindex="0"><b>/folders add C:\Hoard</b>
+Added C:\Hoard to Hoard
+Preparing it for search in the background; /status shows progress.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>You choose your first folders when you set up. Use this to add more.</dd></div>
+              <div><dt>What happens</dt><dd>Without a path, a normal Windows folder window opens. Syami then reads the folder in the background.</dd></div>
+              <div><dt>Good to know</dt><dd>Windows, program and app data folders are always refused.</dd></div>
+            </dl>
+          </details>
+          <details id="c-folders">
+            <summary><code>/folders</code><span>See or remove your folders</span></summary>
+            <pre class="term" tabindex="0"><b>/folders</b>
+1   C:\Hoard        20 files
+
+<b>/folders remove 1</b>
+Removed C:\Hoard from Syami (20 files). Your files are untouched.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>To check where Syami is looking, or to take a folder out.</dd></div>
+              <div><dt>What happens</dt><dd>Removing a folder only makes Syami forget it. Nothing on your disk changes.</dd></div>
+              <div><dt>Good to know</dt><dd>Want the folders inside it? Type <code>list folders</code>, or <code>what is inside College?</code></dd></div>
+            </dl>
+          </details>
+          <details id="c-workspaces">
+            <summary><code>/workspaces</code><span>Keep separate sets of folders</span></summary>
+            <pre class="term" tabindex="0"><b>/workspaces new Thesis</b>
+Created Thesis and switched to it. Add folders with /folders add &lt;path&gt;.
+
+<b>/workspaces use Hoard</b>
+Switched to Hoard.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you’d like College and Home searched separately.</dd></div>
+              <div><dt>What happens</dt><dd>On its own, <code>/workspaces</code> opens a menu. Searches look in the active workspace.</dd></div>
+              <div><dt>Good to know</dt><dd><code>/workspaces remove Thesis</code> asks first, and leaves your files alone.</dd></div>
+            </dl>
+          </details>
+          <details id="c-exclude">
+            <summary><code>/exclusions add D:\Private</code><span>Keep Syami out of somewhere</span></summary>
+            <pre class="term" tabindex="0"><b>/exclusions why C:\Windows</b>
+C:\Windows is left out by windows_and_programs, a safety exclusion (always on)</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>For a folder or a kind of file it should never read.</dd></div>
+              <div><dt>What happens</dt><dd>It works at once: what you leave out is no longer searched, and no more of it is read. A file being read at that moment is finished, then thrown away. Your files stay where they are. <code>/exclusions</code> lists every rule, and <code>/exclusions why</code> tells you which one leaves a path out.</dd></div>
+              <div><dt>Good to know</dt><dd>Types work too: <code>/exclusions add *.iso</code>. <code>list folders</code> still shows a left-out folder, marked as such. Keys, passwords and <code>.env</code> files are always left out.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-ready" data-for="cli">
+          <h3>Get files ready</h3>
+          <details id="c-status">
+            <summary><code>/status</code><span>See how far the reading is</span></summary>
+            <pre class="term" tabindex="0"><b>/status</b>
+Files              20 found
+Searchable         20 by their contents
+Progress           all files are ready
+Search by meaning  ready</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>After adding a folder, or when a search misses something you know is there.</dd></div>
+              <div><dt>What happens</dt><dd>Reading starts by itself. You can search meanwhile, and results grow as it goes.</dd></div>
+              <div><dt>Good to know</dt><dd>The first time takes minutes for a few hundred documents, and hours for tens of thousands. Reading pauses when your drive has less than 10 GB free.</dd></div>
+            </dl>
+          </details>
+          <details id="c-scan">
+            <summary><code>/scan</code><span>Look for new files now</span></summary>
+            <pre class="term" tabindex="0"><b>/scan</b>
+Looking for new and changed files in the background.
+/status shows progress.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>You’ve just saved something and want to find it right away.</dd></div>
+              <div><dt>What happens</dt><dd>Syami checks your folders for anything new, changed, moved or deleted.</dd></div>
+              <div><dt>Good to know</dt><dd>You rarely need it. This also happens at every start, and every 30 minutes while Syami is open.</dd></div>
+            </dl>
+          </details>
+          <details id="c-pause">
+            <summary><code>/pause</code><span>Give your PC a rest</span></summary>
+            <pre class="term" tabindex="0"><b>/pause</b>
+Paused preparing files for search. /resume continues.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When the reading slows down something else you’re doing.</dd></div>
+              <div><dt>What happens</dt><dd>Reading stops until you type <code>/resume</code>. Searching still works.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-search" data-for="cli">
+          <h3>Search</h3>
+          <details id="c-search">
+            <summary><code>how the drone works out where it is</code><span>Describe what you remember</span></summary>
+            <pre class="term" tabindex="0"><b>how the drone works out where it is</b>
+R1 · Hoard · 2 matches
+1   drone_project_report.docx   high · name, content
+2   state_estimator.py          high · name, content</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>Always start here. Say what the file was about, a word in it, or part of its name.</dd></div>
+              <div><dt>What happens</dt><dd>The best match comes first. “High”, “medium” or “low” says how strong the evidence is. R1 is the name of this list, so you can come back to it.</dd></div>
+              <div><dt>Good to know</dt><dd>There’s no command to learn. It also finds text in screenshots and scans, like <code>invoice 4471</code>.</dd></div>
+            </dl>
+          </details>
+          <details id="c-dates">
+            <summary><code>notes modified last year</code><span>Add a type or a date</span></summary>
+            <pre class="term" tabindex="0"><b>notes modified last year</b>
+Understood: modified 2025-01-01 to 2025-12-31 (“last year”)
+1   btree_indexes.md         2025-06-15
+2   kalman_filter_notes.md   2025-06-15</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you remember roughly when, or what kind of file it was.</dd></div>
+              <div><dt>What happens</dt><dd>The “Understood” line shows how it read your words, so you can spot a mix-up.</dd></div>
+              <div><dt>Good to know</dt><dd>Try <code>pdfs from last month</code>, <code>files modified today</code> or <code>all txt files</code>.</dd></div>
+            </dl>
+          </details>
+          <details id="c-filters">
+            <summary><code>type:docx in:College</code><span>Be exact with filters</span></summary>
+            <pre class="term" tabindex="0"><b>type:docx in:College</b>
+R7 · complete list · Hoard · 2 results
+1   lab_report_final.docx
+2   drone_project_report.docx</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When describing it isn’t precise enough.</dd></div>
+              <div><dt>What happens</dt><dd>You get every file that fits, not just the best ones. Mix filters with ordinary words if you like.</dd></div>
+              <div><dt>Good to know</dt><dd>The others: <code>name:report</code>, <code>size:&gt;10mb</code>, <code>modified:&lt;2024</code>, <code>created:2024-05</code> and <code>empty files</code>.</dd></div>
+            </dl>
+          </details>
+          <details id="c-phrase">
+            <summary><code>"replicated log"</code><span>Find exact words</span></summary>
+            <pre class="term" tabindex="0"><b>"replicated log"</b>
+R11 · Hoard · 1 match
+1   raft_consensus.md   high · name, content, phrase</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you remember a phrase word for word.</dd></div>
+              <div><dt>What happens</dt><dd>Only files with those words, in that order.</dd></div>
+              <div><dt>Good to know</dt><dd>Keep it short. A phrase that runs over a line break can be missed.</dd></div>
+            </dl>
+          </details>
+          <details id="c-all">
+            <summary><code>/search all kalman</code><span>Search every workspace</span></summary>
+            <pre class="term" tabindex="0"><b>/search all kalman</b>
+R4 · all workspaces · 2 matches
+1   kalman_filter_notes.md   high · name, content
+2   state_estimator.py       high · name, content</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you can’t remember which workspace it’s in.</dd></div>
+              <div><dt>What happens</dt><dd>One search across everything Syami looks after. You stay in the workspace you were in.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-results" data-for="cli">
+          <h3>Use the results</h3>
+          <details id="c-why">
+            <summary><code>what matches?</code><span>Ask why a file is there</span></summary>
+            <pre class="term" tabindex="0"><b>what matches?</b>
+ 1  drone_project_report.docx
+      paragraph 1: Our quadcopter works out its own position
+      in flight by blending GPS fixes with inertial readings.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When a result surprises you, or you want the passage itself.</dd></div>
+              <div><dt>What happens</dt><dd>The passage behind each result, with its page or line when Syami knows it.</dd></div>
+              <div><dt>Good to know</dt><dd>You can ask about one file too: <code>what does 1 say about hovering?</code></dd></div>
+            </dl>
+          </details>
+          <details id="c-open">
+            <summary><code>open 1</code><span>Open a result</span></summary>
+            <pre class="term" tabindex="0"><b>details 1</b>
+R1.1  drone_project_report.docx
+Path      C:\Hoard\College\drone_project_report.docx
+Size      35.9 KB</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>You’ve found it. Use the number from the list.</dd></div>
+              <div><dt>What happens</dt><dd><code>open 1</code> uses the file’s normal program. <code>details 1</code> tells you about it first, and <code>show 1 in Explorer</code> opens its folder.</dd></div>
+              <div><dt>Good to know</dt><dd>Risky types, such as programs, ask first or are blocked.</dd></div>
+            </dl>
+          </details>
+          <details id="c-next">
+            <summary><code>next</code><span>See more results</span></summary>
+            <pre class="term" tabindex="0">Showing 1–10 of 20. next turns the page.
+
+<b>next</b></pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When there’s more than one page.</dd></div>
+              <div><dt>What happens</dt><dd><code>next</code> and <code>previous</code> turn the page. <code>more</code> also shows files that match less closely.</dd></div>
+              <div><dt>Good to know</dt><dd>Numbers carry on across pages, so <code>open 12</code> works from anywhere.</dd></div>
+            </dl>
+          </details>
+          <details id="c-narrow">
+            <summary><code>only the docx in R1</code><span>Narrow a list down</span></summary>
+            <pre class="term" tabindex="0"><b>only the docx in R1</b>
+R2 · from R1 · docx · Hoard · 3 matches
+1   drone_project_report.docx
+2   lab_report_final.docx
+3   lab_report_final (1).docx</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When a search is nearly right.</dd></div>
+              <div><dt>What happens</dt><dd>A new, shorter list. The old one is still there under its own name.</dd></div>
+              <div><dt>Good to know</dt><dd><code>exclude 2</code> drops one result. If a search was too strict, <code>/broader</code> tries again more loosely.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-change" data-for="cli">
+          <h3>Change files</h3>
+          <details id="c-move">
+            <summary><code>move 1 to C:\Hoard\Archive</code><span>Move or copy files</span></summary>
+            <pre class="term" tabindex="0"><b>move 1 to C:\Hoard\Archive</b>
+Preview · Move 1 item to C:\Hoard\Archive
+1  create folder  Archive
+2  move           Screenshot 2026-11-20 184210.png
+Type yes to do exactly this, or no. Anything else cancels it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>To put what you found where it belongs. <code>copy</code> works the same way.</dd></div>
+              <div><dt>What happens</dt><dd>You see the plan. Nothing has moved yet.</dd></div>
+              <div><dt>Good to know</dt><dd>Several at once: <code>move 1-3 to D:\Archive</code>. Every match: <code>move all png files in Downloads to C:\Hoard\Pictures</code>. Syami never overwrites a file.</dd></div>
+            </dl>
+          </details>
+          <details id="c-yes">
+            <summary><code>yes</code><span>Approve the plan, or don’t</span></summary>
+            <pre class="term" tabindex="0"><b>yes</b>
+Task 1 · done
+  create folder Archive
+  move Screenshot 2026-11-20 184210.png → C:\Hoard\Archive\…
+/undo reverses it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>After reading a preview. This is the only thing that changes your files.</dd></div>
+              <div><dt>What happens</dt><dd>Syami does exactly what the preview said and lists each step.</dd></div>
+              <div><dt>Good to know</dt><dd><code>no</code>, or anything else, drops the plan. If a file changed in the meantime, you get a fresh preview instead.</dd></div>
+            </dl>
+          </details>
+          <details id="c-rename">
+            <summary><code>rename 1 to pendulum_lab</code><span>Rename a file</span></summary>
+            <pre class="term" tabindex="0"><b>rename lab_report_final.docx to pendulum_lab</b>
+Preview · Rename lab_report_final.docx to pendulum_lab.docx
+Type yes to do exactly this, or no. Anything else cancels it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When a name doesn’t say what’s inside.</dd></div>
+              <div><dt>What happens</dt><dd>A preview with the old and new name. Use a number from the list, or the file’s name.</dd></div>
+              <div><dt>Good to know</dt><dd>The file keeps its extension unless you type a new one.</dd></div>
+            </dl>
+          </details>
+          <details id="c-mkdir">
+            <summary><code>create folder C:\Hoard\Projects</code><span>Make a folder</span></summary>
+            <pre class="term" tabindex="0"><b>create folder C:\Hoard\Projects</b>
+Preview · Create folder C:\Hoard\Projects
+Type yes to do exactly this, or no. Anything else cancels it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>Before sorting things into it. Moving to a new folder also makes it for you.</dd></div>
+              <div><dt>What happens</dt><dd>A preview first, like every change.</dd></div>
+            </dl>
+          </details>
+          <details id="c-delete">
+            <summary><code>delete 1</code><span>Send a file to the Recycle Bin</span></summary>
+            <pre class="term" tabindex="0"><b>delete 1</b>
+Preview · Recycle 1 item
+1  to Recycle Bin  course_outline.txt
+Undo restores the items from the Recycle Bin while they are still there</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>To clear out what you don’t need.</dd></div>
+              <div><dt>What happens</dt><dd>After your yes, it’s in the Recycle Bin. Syami never deletes for good.</dd></div>
+              <div><dt>Good to know</dt><dd>It needs an internal NTFS drive with the Recycle Bin on. Otherwise Syami refuses and tells you why.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-undo" data-for="cli">
+          <h3>Undo</h3>
+          <details id="c-undo">
+            <summary><code>/undo</code><span>Take back the last change</span></summary>
+            <pre class="term" tabindex="0"><b>/undo</b>
+Preview · Undo task 1: Move 1 item to C:\Hoard\Archive
+1  move                 Screenshot 2026-11-20 184210.png
+2  remove empty folder  Archive\
+Type yes to do exactly this, or no. Anything else cancels it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>You said yes, then thought better of it.</dd></div>
+              <div><dt>What happens</dt><dd>Going back is a change too, so you see a plan and say yes.</dd></div>
+              <div><dt>Good to know</dt><dd>It works for 30 days, unless something has taken the file’s old place or you’ve emptied the Recycle Bin. You can’t undo an undo.</dd></div>
+            </dl>
+          </details>
+          <details id="c-history">
+            <summary><code>/history</code><span>See what Syami has done</span></summary>
+            <pre class="term" tabindex="0"><b>/history</b>
+#  when              task                             result
+1  2026-12-23 15:57  Move 1 item to C:\Hoard\Archive  done (2/2)</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>To find an older change and reverse it.</dd></div>
+              <div><dt>What happens</dt><dd>Each task has a number. <code>/undo 1</code> reverses that one.</dd></div>
+              <div><dt>Good to know</dt><dd>Lost power in the middle of something? Syami checks at the next start. If a move to another drive was cut short, <code>/finish 1</code> completes it.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-tidy" data-for="cli">
+          <h3>Tidy up</h3>
+          <details id="c-sort">
+            <summary><code>sort C:\Hoard\Downloads by type</code><span>Sort a messy folder</span></summary>
+            <pre class="term" tabindex="0"><b>sort C:\Hoard\Downloads by type</b>
+Preview · Sort 8 files by type (3 new folders)
+ 1  create folder  Documents
+ 2  move           course_outline.txt
+ 3  create folder  Images
+ 4  move           IMG_2041.png
+ …</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>For that one folder. You know the one.</dd></div>
+              <div><dt>What happens</dt><dd>Every new folder, and where each file would go. Then it waits for your yes.</dd></div>
+              <div><dt>Good to know</dt><dd>Also by extension, year, month or size. <code>organise</code> with a folder’s name asks you which. “Downloads” on its own means your real Downloads folder.</dd></div>
+            </dl>
+          </details>
+          <details id="c-batch">
+            <summary><code>number them as Scan</code><span>Rename a whole batch</span></summary>
+            <pre class="term" tabindex="0"><b>number them as Scan</b>
+Preview · Rename 3 items: number as 'Scan 01', 'Scan 02', ...
+1  rename  IMG_2041.png → Scan 01.png
+2  rename  Screenshot 2026-11-02 101544.png → Scan 02.png
+3  rename  Screenshot 2026-11-20 184210.png → Scan 03.png</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>For a pile of files called IMG_2041. List them first, with <code>all png files</code>.</dd></div>
+              <div><dt>What happens</dt><dd>Old and new names, side by side, before anything changes.</dd></div>
+              <div><dt>Good to know</dt><dd>Also <code>add prefix 2026- to 1-2</code>, <code>add suffix _final to R2</code>, <code>add date to 1-3</code> and <code>replace IMG with Trip in R3</code>.</dd></div>
+            </dl>
+          </details>
+          <details id="c-dupes">
+            <summary><code>find duplicates</code><span>Find exact copies</span></summary>
+            <pre class="term" tabindex="0"><b>find duplicates</b>
+Duplicates · Hoard · 2 groups, 2 extra copies
+35.8 KB each  keep C:\Hoard\College\lab_report_final.docx  (oldest)
+   R15.1  C:\Hoard\Downloads\lab_report_final (1).docx</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When things have been downloaded twice.</dd></div>
+              <div><dt>What happens</dt><dd>Only a list. The oldest copy is marked to keep, and the extras are yours to move or delete.</dd></div>
+              <div><dt>Good to know</dt><dd>To act on the extras, use the list’s name: <code>delete all of R15</code>. That gets a preview too.</dd></div>
+            </dl>
+          </details>
+          <details id="c-cleanup">
+            <summary><code>clean up</code><span>See what takes up space</span></summary>
+            <pre class="term" tabindex="0"><b>clean up</b>
+Clean-up · Hoard
+  none  files of 100 MB or more
+  none  files not modified for 2 years
+  R3    2 extra copies of duplicate files  (40.7 KB)</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When the drive is filling up.</dd></div>
+              <div><dt>What happens</dt><dd>Large files, old files and extra copies, each as a list you can use.</dd></div>
+              <div><dt>Good to know</dt><dd>It only looks. Nothing goes unless you ask, and say yes.</dd></div>
+            </dl>
+          </details>
+        </section>
+        <section id="l-more" data-for="cli">
+          <h3>Extras</h3>
+          <details id="c-memory">
+            <summary><code>keep your replies short from now on</code><span>Tell it how you like things</span></summary>
+            <pre class="term" tabindex="0"><b>keep your replies short from now on</b>
+Memory updated: short replies. /memory shows it.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When it talks too much, or jokes too much.</dd></div>
+              <div><dt>What happens</dt><dd>It remembers. <code>/memory</code> shows what’s saved, and <code>/memory forget reply_length</code> drops it.</dd></div>
+              <div><dt>Good to know</dt><dd>Without “from now on” it only lasts for this session. <code>/mascot off</code> hides the dragon. Ouch.</dd></div>
+            </dl>
+          </details>
+          <details id="c-models">
+            <summary><code>/models</code><span>See or add the optional models</span></summary>
+            <pre class="term" tabindex="0"><b>/models install visual</b>
+Install visual search?
+  It finds photos by what they show ("photos of a beach", "similar to 3").
+Type yes to install, or no.</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>If you want photo search, or to ask in looser words.</dd></div>
+              <div><dt>What happens</dt><dd>It shows the download size and asks before fetching anything.</dd></div>
+              <div><dt>Good to know</dt><dd><code>/models install language</code> adds the language model. It’s 2.7 GB and best skipped with 8 GB of memory or less.</dd></div>
+            </dl>
+          </details>
+          <details id="c-photos">
+            <summary><code>/visual a lake with mountains</code><span>Find photos by what they show</span></summary>
+            <pre class="term" tabindex="0"><b>/visual a lake with mountains</b>
+R6 · from visual matches for "a lake with mountains" · Hoard
+1   IMG_2113.jpg   what the picture shows
+2   IMG_2122.jpg   what the picture shows
+3   IMG_2107.jpg   what the picture shows</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When the file is just called IMG_2113.jpg.</dd></div>
+              <div><dt>What happens</dt><dd>The best match comes first, and looser guesses may follow. <code>photos of a lake</code> works too, and <code>similar to 1</code> finds pictures like that one.</dd></div>
+              <div><dt>Good to know</dt><dd>Needs the visual model. After installing it, give Syami a few minutes to look at your pictures.</dd></div>
+            </dl>
+          </details>
+          <details id="c-llm">
+            <summary><code>C:\Hoard\Downloads ko type ke hisaab se sort kar do</code><span>Ask in your own words</span></summary>
+            <pre class="term" tabindex="0"><b>C:\Hoard\Downloads ko type ke hisaab se sort kar do</b>
+Read as: sort C:\Hoard\Downloads by type
+Preview · Sort 8 files by type (3 new folders)</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>When you’d rather not think about the wording. English and Hinglish both work.</dd></div>
+              <div><dt>What happens</dt><dd>“Read as” shows what it understood, followed by the usual preview.</dd></div>
+              <div><dt>Good to know</dt><dd>Needs the language model. <code>/llm off</code> turns it off, and <code>/llm</code> shows how it’s doing. The first answer can take 20 to 40 seconds.</dd></div>
+            </dl>
+          </details>
+          <details id="c-cli">
+            <summary><code>syami search drone report</code><span>Search without opening Syami</span></summary>
+            <pre class="term" tabindex="0">PS&gt; syami search drone report
+R1 · Hoard · 3 matches
+1 drone_project_report.docx
+  Hoard › College · docx · 2026-12-23 · high · name, content</pre>
+            <dl>
+              <div><dt>When to use it</dt><dd>For one quick search, straight from PowerShell.</dd></div>
+              <div><dt>What happens</dt><dd>It prints the results and you’re back in PowerShell. It searches files Syami has already read.</dd></div>
+              <div><dt>Good to know</dt><dd>Writing a script? Add <code>--json</code>.</dd></div>
+            </dl>
+          </details>
+        </section>
+      </div>
+    </div>
+    <p class="also" data-for="desktop">The screenshots are of the Desktop app, with a folder of invented files.</p>
+    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md">user guide</a> goes deeper.</p>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>Syami is free and open source</span>
+    <a href="guide.html">Guide</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/RELEASE_NOTES.md">Release notes</a>
+    <a href="https://github.com/SynshAmi/Syami/issues">Report a problem</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/THIRD_PARTY_NOTICES.md">Licences</a>
+    <a href="https://github.com/SynshAmi/Syami">GitHub</a>
+    <div class="social">
+      <a href="https://x.com/synsh_syami" aria-label="Syami on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+      <a href="https://www.instagram.com/synsh_syami/" aria-label="Syami on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.3-3.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg></a>
+      <a href="https://www.youtube.com/@synsh_syami" aria-label="Syami on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 4.7c2-.5 14-.5 16 0 1.300.4 2 1.200 2.300 2.500.5 2.600.5 7 0 9.600-.3 1.300-1 2.100-2.300 2.500-2 .5-14 .5-16 0-1.300-.4-2-1.200-2.300-2.500-.5-2.600-.5-7 0-9.600C2 5.900 2.700 5.100 4 4.700zM10 8.500v7l6-3.500z"/></svg></a>
+    </div>
+  </div>
+</footer>
+<dialog class="viewer" id="viewer" aria-label="Picture"><form method="dialog"><button class="btn quiet small">Close</button></form><div class="scroll" tabindex="0"><img alt=""></div><p></p></dialog>
+<p class="sr" id="note" role="status"></p>
+<script defer src="js/choice.js"></script>
+<script defer src="js/dragon.js"></script>
+<script defer src="js/setup.js"></script>
+<script defer src="js/learn.js"></script>
+<script defer src="js/site.js"></script>
+</body>
+</html>
