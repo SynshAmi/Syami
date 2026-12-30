@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import uuid
 
 import pytest
@@ -41,6 +42,7 @@ class Install:
         self.write(self.mine / "thesis.txt")
         self.menu = base / "start menu"
         self.icons = base / "desktop"
+        self.close_wait = 0
         self.menu.mkdir()
         self.icons.mkdir()
 
@@ -59,7 +61,7 @@ class Install:
         script = str(self.root / "tools" / "uninstall.ps1").replace("'", "''")
         harness = self.local.parent / "harness.ps1"
         harness.write_text(f". '{script}'\n$EnvironmentKey = '{key}'\n"
-                           f"$StartMenu = '{self.menu}'\n$DesktopIcons = '{self.icons}'\n$AppsKey = '{apps}'\n$RunKey = '{run}'\nexit (Invoke-Main)\n", encoding="utf-8-sig")
+                           f"$StartMenu = '{self.menu}'\n$DesktopIcons = '{self.icons}'\n$AppsKey = '{apps}'\n$RunKey = '{run}'\n$CloseWait = {self.close_wait}\nexit (Invoke-Main)\n", encoding="utf-8-sig")
         done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
                               input="".join(a + "\n" for a in answers), env=self.env(**extra), cwd=self.local.parent,
                               capture_output=True, text=True, timeout=120)
@@ -188,6 +190,16 @@ def test_nothing_changes_while_syami_uses_the_data(installed):
     with open(installed.data / "index.lock", "a+b"):
         code, out = installed.run("yes", "yes")
     assert code == 1 and "Syami is running" in out and installed.files() == before
+
+
+def test_a_syami_that_is_just_closing_is_waited_for(installed):
+    installed.close_wait = 30
+    held = open(installed.data / "index.lock", "a+b")
+    closing = threading.Timer(4, held.close)
+    closing.start()
+    code, out = installed.run("yes", "yes")
+    closing.join()
+    assert code == 0 and "Waiting for Syami to close" in out and "Syami is running" not in out, out
 
 
 def test_a_file_in_use_is_reported_and_a_second_run_finishes(installed):

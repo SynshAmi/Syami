@@ -179,6 +179,19 @@ function Remove-IfEmpty([string]$Folder) {
     try { Remove-Folder $Folder; return $true } catch { return $false }
 }
 
+$CloseWait = 15  # seconds: Syami needs a moment to close after its window or its icon has gone
+
+function Test-StaysOpen {
+    $until = (Get-Date).AddSeconds($CloseWait)
+    $said = $false
+    while (Get-RunningSyami) {
+        if ((Get-Date) -ge $until) { return $true }
+        if (-not $said) { Say 'Waiting for Syami to close...'; $said = $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
 function Get-RunningSyami {
     # A Syami program running from this folder or its data, or any window (this copy or another) using the data.
     foreach ($process in Get-Process) {
@@ -228,7 +241,7 @@ function Invoke-Main {
         Say 'You can delete this unzipped folder and the ZIP yourself, like any other files.'
         return 1
     }
-    if (Get-RunningSyami) {
+    if (Test-StaysOpen) {
         Say 'Syami is running. Close every Syami window (type /quit in it), then run uninstall.cmd again.'
         Say 'If its icon is by the clock, click that with the right button and choose Quit.'
         Say 'Nothing was changed.'

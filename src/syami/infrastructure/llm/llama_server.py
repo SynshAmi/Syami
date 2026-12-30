@@ -126,6 +126,8 @@ class LlamaServer:
         self._request_timeout = request_timeout
         self._port_attempts = port_attempts
         self._running: _Running | None = None
+        self._launched: JobProcess | None = None  # also while it still starts
+        self._ended = False
         self._lock = threading.RLock()
 
     # --- lifecycle -----------------------------------------------------------------------------
@@ -173,6 +175,9 @@ class LlamaServer:
                                    stderr=subprocess.STDOUT)
         except OSError as error:
             raise StartFailed(f"the server could not be started ({type(error).__name__})") from error
+        self._launched = process
+        if self._ended:
+            process.process.kill()
         running = _Running(process, port, key)
         threading.Thread(target=self._drain, args=(running,), name="SyamiLLMOutput", daemon=True).start()
         return running
@@ -211,6 +216,13 @@ class LlamaServer:
         if running is not None:
             running.process.stop()
             logger.info("LLM server stopped.")
+
+    def end_now(self) -> None:
+        """End the process without waiting for a start or a request that is running (they hold the lock, up to a minute
+        on a CPU); those fail. `stop` afterwards tidies up. It can't be started again."""
+        self._ended = True
+        if (launched := self._launched) is not None and launched.poll() is None:
+            launched.process.kill()
 
     # --- requests --------------------------------------------------------------------------------
 

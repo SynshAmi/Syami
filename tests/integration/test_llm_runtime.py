@@ -375,6 +375,33 @@ def test_turning_it_on_at_8_gb_shows_the_warning_and_asks(model, env, tmp_path):
     assert turn(session, "yes").changed == "on" and runtime.enabled()
 
 
+@pytest.mark.parametrize("busy", ["FAKE_LLM_STARTUP", "FAKE_LLM_SLOW"])
+def test_closing_never_waits_for_the_model(busy, env, model, tmp_path):
+    """It waited for a load or an answer, up to a minute: an update said that Syami was still open."""
+    env(**{busy: 40})
+    runtime = make_runtime(model, tmp_path)
+    failed = []
+
+    def ask():
+        try:
+            runtime.chat([{"role": "user", "content": "hi"}])
+        except LLMUnavailable as error:
+            failed.append(error)
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    assert wait_for(lambda: runtime._newest is not None and runtime._newest._launched is not None)
+    launched = runtime._newest._launched
+    time.sleep(2)  # well into the load or the first request
+    began = time.monotonic()
+    runtime.shutdown()
+    asking.join(10)
+    assert time.monotonic() - began < 5 and not asking.is_alive() and failed
+    assert wait_for(lambda: not alive(launched.pid))
+    with pytest.raises(LLMUnavailable):
+        runtime.ensure_ready()  # nothing starts it again
+
+
 # --- the real server (opt-in) ----------------------------------------------------------------------------
 
 LIVE = os.environ.get("SYAMI_LLM_LIVE") == "1"

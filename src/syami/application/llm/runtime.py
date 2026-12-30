@@ -146,6 +146,7 @@ class LLMRuntime:
         self._lock = threading.RLock()
         self._usage: dict[str, tuple[int, float]] = {}
         self._server: LlamaServer | None = None
+        self._newest: LlamaServer | None = None  # the one that starts or runs
         self._state = LLMState.IDLE
         self._reason: str | None = None
         self._device: str | None = None
@@ -215,6 +216,8 @@ class LLMRuntime:
     def ensure_ready(self) -> LlamaServer:
         """The running server, starting it if needed. Raises LLMUnavailable with a plain reason."""
         with self._lock:
+            if self._stop.is_set():
+                raise LLMUnavailable(LLMState.UNAVAILABLE, "Syami is closing")
             if self._server is not None and self._server.alive:
                 self._last_used = self._clock()
                 return self._server
@@ -231,7 +234,9 @@ class LLMRuntime:
             spec = self._spec(installation, settings)
             self._check_memory(installation, spec.device)
             self._state, self._reason = LLMState.LOADING, None
-            server = self._factory(spec)
+            server = self._newest = self._factory(spec)
+            if self._stop.is_set():  # it was set while this one was made, so `shutdown` may have missed it
+                raise LLMUnavailable(LLMState.UNAVAILABLE, "Syami is closing")
             try:
                 began = self._clock()
                 server.start()
@@ -242,7 +247,8 @@ class LLMRuntime:
                 server.stop()
                 self._failed_at = self._clock()
                 self._state, self._reason = LLMState.UNAVAILABLE, error.reason
-                logger.warning("The language model could not start (%s).", type(error).__name__)
+                if not self._stop.is_set():
+                    logger.warning("The language model could not start (%s).", type(error).__name__)
                 raise LLMUnavailable(LLMState.UNAVAILABLE, error.reason) from error
             self._server, self._state = server, LLMState.READY
             self._device = spec.device.description if spec.device else "CPU"
@@ -348,7 +354,8 @@ class LLMRuntime:
                     self._last_used = self._clock()
                 return result
             except ServerCrashed as error:
-                logger.warning("The language model's server stopped during a request; restarting it.")
+                if not self._stop.is_set():
+                    logger.warning("The language model's server stopped during a request; restarting it.")
                 with self._lock:
                     self._server = None
                 if attempt == 2:
@@ -383,7 +390,11 @@ class LLMRuntime:
         return True
 
     def shutdown(self) -> None:
+        """Syami closes: at once, also while the model loads or answers. Waiting for that kept Syami alive, unseen, for up
+        to a minute, and an update or uninstall then said it was still open."""
         self._stop.set()
+        if (newest := self._newest) is not None:
+            newest.end_now()
         self.unload()
 
     def _start_watcher(self) -> None:

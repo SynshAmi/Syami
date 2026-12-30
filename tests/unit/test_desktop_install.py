@@ -79,12 +79,27 @@ def test_an_open_syami_is_not_replaced(release, tmp_path):
     waiting = shutil.copyfile(Path(r"C:\Windows\System32\PING.EXE"), target / "syami.exe")
     running = subprocess.Popen([str(waiting), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
     try:
+        code, out = install(release, target, "-Wait", "1")
+    finally:
+        running.kill()
+        running.wait()
+    assert code == 1 and "Syami is still open" in out
+    assert (target / "RELEASE.txt").read_text() == "old"
+
+
+def test_a_syami_that_is_just_closing_is_waited_for(release, tmp_path):
+    target = tmp_path / "Syami Desktop"
+    target.mkdir()
+    (target / "RELEASE.txt").write_text("old")
+    waiting = shutil.copyfile(Path(r"C:\Windows\System32\PING.EXE"), target / "syami.exe")
+    running = subprocess.Popen([str(waiting), "-n", "7", "127.0.0.1"], stdout=subprocess.DEVNULL)  # ends by itself
+    try:
         code, out = install(release, target)
     finally:
         running.kill()
         running.wait()
-    assert code == 1 and "Syami is open" in out
-    assert (target / "RELEASE.txt").read_text() == "old"
+    assert code == 0 and "Waiting for Syami to close" in out, out
+    assert (target / "RELEASE.txt").read_text() == "new"
 
 
 def test_a_failed_setup_says_why_and_can_be_repeated(release, tmp_path):

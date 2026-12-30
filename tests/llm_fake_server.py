@@ -6,6 +6,7 @@ Environment (all optional):
 - FAKE_LLM_PORT_TAKEN_ONCE: a marker path. The first start (no marker yet) prints a bind error and
   exits with code 1, as llama-server does when its port is taken.
 - FAKE_LLM_CRASH_ONCE: a marker path. The first request whose text is "crash" ends the process.
+- FAKE_LLM_SLOW: seconds every request takes, as a prompt does on a processor.
 - FAKE_LLM_STARTUP: seconds before /health reports ready.
 """
 import argparse
@@ -61,6 +62,7 @@ def main() -> None:
                 self._send(401, {"error": "invalid api key"})
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+            time.sleep(float(os.environ.get("FAKE_LLM_SLOW", "0")))
             text = body["messages"][-1]["content"] if body.get("messages") else ""
             crash = os.environ.get("FAKE_LLM_CRASH_ONCE")
             if text == "crash" and crash and not os.path.exists(crash):

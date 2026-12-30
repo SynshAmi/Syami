@@ -11,11 +11,12 @@ It never touches the `syami` command, another copy of Syami, or Syami's index, h
 shares (%LOCALAPPDATA%\Syami).
 
     -Quiet   do it without the window (the window runs this too). -StartMenu, -DesktopIcon: the shortcuts to add
+    -Wait    seconds to wait for an open Syami to close
     -Target, -StartMenuFolder, -DesktopFolder, -AppsKey   other places, for tests
 Exit codes with -Quiet: 0 installed; 1 not installed (it says why; it can be run again).
 #>
 param(
-    [switch]$Quiet, [switch]$StartMenu, [switch]$DesktopIcon,
+    [switch]$Quiet, [switch]$StartMenu, [switch]$DesktopIcon, [int]$Wait = 90,
     [string]$Target = (Join-Path $env:LOCALAPPDATA 'Programs\Syami Desktop'),
     [string]$StartMenuFolder = [Environment]::GetFolderPath('Programs'),
     [string]$DesktopFolder = [Environment]::GetFolderPath('Desktop'),
@@ -47,6 +48,25 @@ function Copy-Program {
     if ($LASTEXITCODE -ge 8) { throw 'Its files could not be copied.' }
 }
 
+function Test-Open {
+    foreach ($process in Get-Process) {
+        $file = try { $process.Path } catch { $null }
+        if ($file -and $file.StartsWith("$Target\", 'OrdinalIgnoreCase')) { return $true }
+    }
+    return $false
+}
+
+function Wait-Closed {
+    # Syami needs a moment to close, and 1.0.0 up to a minute after its window or its icon has gone.
+    $until = (Get-Date).AddSeconds($Wait)
+    $said = $false
+    while (Test-Open) {
+        if ((Get-Date) -ge $until) { throw 'Syami is still open. Close its window (or, if its icon is by the clock, click that with the right button and choose Quit) and try again.' }
+        if (-not $said) { Write-Host 'Waiting for Syami to close'; $said = $true }
+        Start-Sleep -Milliseconds 300
+    }
+}
+
 function Install-Program {
     if (-not (Test-Path -LiteralPath (Join-Path $Source 'RELEASE.txt')) -or (Test-Path -LiteralPath (Join-Path $Source '.git'))) {
         throw 'This is not a folder unzipped from a Syami release.'
@@ -56,10 +76,7 @@ function Install-Program {
             -not (Test-Path -LiteralPath (Join-Path $Target 'RELEASE.txt'))) {
             throw "$Target already holds files that are not Syami's."
         }
-        foreach ($process in Get-Process) {
-            $file = try { $process.Path } catch { $null }
-            if ($file -and $file.StartsWith("$Target\", 'OrdinalIgnoreCase')) { throw 'Syami is open. Close its window (or, if its icon is by the clock, click that with the right button and choose Quit) and try again.' }
-        }
+        Wait-Closed
         Write-Host 'Copying the program'
         Copy-Program
     }
@@ -129,7 +146,10 @@ $timer.Add_Tick({
     if (-not $script:work.HasExited) {
         $step = $lines | Where-Object { $_ -match '^\S' } | Select-Object -Last 1
         if (-not $step) { return }
-        $say.Text = "$step...`n`nThis takes a few minutes the first time. Please keep this window open."
+        $say.Text = "$step...`n`n" + $(if ($step -like 'Waiting for Syami*') {
+            'If Syami is open, close its window. If its icon is by the clock, click that with the right button and choose Quit.' +
+            "`n`nThe update then goes on by itself."
+        } else { 'This takes a few minutes the first time. Please keep this window open.' })
         return
     }
     $timer.Stop()
