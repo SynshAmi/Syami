@@ -27,10 +27,9 @@
       <button class="menu" type="button" aria-expanded="false" aria-controls="links" hidden>Menu</button>
       <div class="links" id="links">
         <a href="./#features">Features</a>
-        <a href="./#videos">Videos</a>
         <a href="./#questions">Questions</a>
         <a href="guide.html" aria-current="page">Guide</a>
-        <a href="https://github.com/SynshAmi/Syami">GitHub</a>
+        <a href="https://github.com/SynshAmi/Syami" target="_blank" rel="noopener">GitHub</a>
       </div>
       <a class="btn small" href="./#download">Download</a>
     </nav>
@@ -89,7 +88,7 @@
             <div><dt>Windows</dt><dd>10 or 11, 64-bit</dd></div>
             <div><dt>Memory</dt><dd>8 GB. No graphics card needed.</dd></div>
             <div><dt>Free disk space</dt><dd>About 11 GB. Syami takes 0.6 GB, and stops reading files when less than 10 GB is left.</dd></div>
-            <div><dt>Python 3.12</dt><dd>Nothing to do. If it’s missing, setup offers to install it. Prefer to do it yourself? Get <a href="https://www.python.org/downloads/release/python-31210/">Python 3.12.10</a>, the 64-bit installer.</dd></div>
+            <div><dt>Python 3.12</dt><dd>Nothing to do. If it’s missing, setup offers to install it. Prefer to do it yourself? Get <a href="https://www.python.org/downloads/release/python-31210/" target="_blank" rel="noopener">Python 3.12.10</a>, the 64-bit installer.</dd></div>
             <div data-for="desktop"><dt>Microsoft Edge</dt><dd>Part of Windows. Syami’s window runs on it. It can’t reach the internet from there.</dd></div>
             <div><dt>Internet</dt><dd>Only to set up and update. Everything else works offline.</dd></div>
           </dl>
@@ -173,7 +172,7 @@
       <details id="s-trouble">
         <summary>Something went wrong</summary>
         <dl class="fixes">
-          <div><dt>Setup can’t find or install Python 3.12</dt><dd>Install it yourself: open <a href="https://www.python.org/downloads/release/python-31210/">Python 3.12.10</a>, choose “Windows installer (64-bit)” and tick <b>Add python.exe to PATH</b>. Newer versions, like 3.13, won’t do. Then run <code>setup.cmd</code> again.</dd></div>
+          <div><dt>Setup can’t find or install Python 3.12</dt><dd>Install it yourself: open <a href="https://www.python.org/downloads/release/python-31210/" target="_blank" rel="noopener">Python 3.12.10</a>, choose “Windows installer (64-bit)” and tick <b>Add python.exe to PATH</b>. Newer versions, like 3.13, won’t do. Then run <code>setup.cmd</code> again.</dd></div>
           <div><dt>Setup stopped halfway</dt><dd>It’s usually the network. Run <code>setup.cmd</code> again and it carries on. The details are in <code>setup.log</code>, in the same folder.</dd></div>
           <div><dt>“syami” is not recognised</dt><dd>Open a new terminal. Still nothing? Run <code>setup.cmd</code> again and type yes to “Add it?”. Double-clicking <code>syami.cmd</code> always works.</dd></div>
           <div><dt>The Desktop installer stopped</dt><dd>It says why. Choose <b>Try again</b>, or double-click <code>install-desktop.cmd</code> again: it carries on where it stopped.</dd></div>
@@ -187,7 +186,7 @@
         </dl>
         <p>To check the whole installation, open PowerShell in the Syami folder and run this. It changes nothing.</p>
         <pre class="cmd"><code>.\setup.cmd --check</code></pre>
-        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#8-troubleshooting">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
+        <p>Still stuck? Try the <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#8-troubleshooting" target="_blank" rel="noopener">full troubleshooting list</a>, or <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener">open an issue</a> with the end of <code>setup.log</code>. Take out any file names you’d rather not share.</p>
       </details>
       <details id="s-models">
         <summary>Add the optional extras</summary>
@@ -222,7 +221,7 @@
         <div data-for="cli"><p><b>To update,</b> type this in a terminal, after leaving Syami. It installs the newest version in place. Your workspaces, history, settings and models stay.</p>
         <pre class="cmd"><code>syami update</code></pre></div>
         <p>If anything goes wrong, the version you had is put back.</p>
-        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up">remove it like this</a>.</p>
+        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up" target="_blank" rel="noopener">remove it like this</a>.</p>
         <p><b>To remove the Desktop app,</b> open Windows <b>Settings</b>, then <b>Apps</b>, and uninstall <b>Syami Desktop</b> there; the folder you unzipped is only the download, and you can delete it. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
@@ -843,7 +842,7 @@ R1 · Hoard · 3 matches
       </div>
     </div>
     <p class="also" data-for="desktop">The screenshots are of the Desktop app, with a folder of invented files.</p>
-    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md">user guide</a> goes deeper.</p>
+    <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md" target="_blank" rel="noopener">user guide</a> goes deeper.</p>
   </div>
 </section>
 </main>
@@ -852,14 +851,14 @@ R1 · Hoard · 3 matches
   <div class="wrap">
     <span>Syami is free and open source</span>
     <a href="guide.html">Guide</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/master/RELEASE_NOTES.md">Release notes</a>
-    <a href="https://github.com/SynshAmi/Syami/issues">Report a problem</a>
-    <a href="https://github.com/SynshAmi/Syami/blob/master/THIRD_PARTY_NOTICES.md">Licences</a>
-    <a href="https://github.com/SynshAmi/Syami">GitHub</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/RELEASE_NOTES.md" target="_blank" rel="noopener">Release notes</a>
+    <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener">Report a problem</a>
+    <a href="https://github.com/SynshAmi/Syami/blob/master/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Licences</a>
+    <a href="https://github.com/SynshAmi/Syami" target="_blank" rel="noopener">GitHub</a>
     <div class="social">
-      <a href="https://x.com/synsh_syami" aria-label="Syami on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
-      <a href="https://www.instagram.com/synsh_syami/" aria-label="Syami on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.3-3.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg></a>
-      <a href="https://www.youtube.com/@synsh_syami" aria-label="Syami on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 4.7c2-.5 14-.5 16 0 1.300.4 2 1.200 2.300 2.500.5 2.600.5 7 0 9.600-.3 1.300-1 2.100-2.300 2.500-2 .5-14 .5-16 0-1.300-.4-2-1.200-2.300-2.500-.5-2.600-.5-7 0-9.600C2 5.900 2.700 5.100 4 4.700zM10 8.500v7l6-3.500z"/></svg></a>
+      <a href="https://x.com/synsh_syami" target="_blank" rel="noopener" aria-label="Syami on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+      <a href="https://www.instagram.com/synsh_syami/" target="_blank" rel="noopener" aria-label="Syami on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.3-3.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg></a>
+      <a href="https://www.youtube.com/@synsh_syami" target="_blank" rel="noopener" aria-label="Syami on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 4.7c2-.5 14-.5 16 0 1.300.4 2 1.200 2.300 2.500.5 2.600.5 7 0 9.600-.3 1.300-1 2.100-2.300 2.500-2 .5-14 .5-16 0-1.300-.4-2-1.200-2.300-2.500-.5-2.600-.5-7 0-9.600C2 5.900 2.700 5.100 4 4.700zM10 8.500v7l6-3.500z"/></svg></a>
     </div>
   </div>
 </footer>

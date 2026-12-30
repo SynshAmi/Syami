@@ -16,11 +16,11 @@ Then open <http://localhost:8080>.
 
 | File | Holds |
 |---|---|
-| `index.html` | The front page: what Syami does, a small demo, questions, download |
+| `index.html` | The front page: what Syami does, questions, download |
 | `guide.html` | The guide: setting it up, then the lessons. All text is here, once |
 | `css/site.css` | Everything about the look. The colours are the Desktop app's own dark ones |
 | `js/site.js` | Both pages: the menu, the dragon, copy buttons, larger pictures, arrow keys for Back and Next |
-| `js/try.js` | The demo and its 12 made-up files |
+| `js/den.js` | The cave and the hoard at the end of the front page, relit by one number. `cave()` in `js/site.js` puts the dragon there |
 | `js/choice.js` | Guide: Desktop app or Command line, remembered. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
 | `js/setup.js` | Guide: the guided setup, one card per step. The written version is in `guide.html` |
 | `js/learn.js` | Guide: the lessons (`CLI`, `DESKTOP`) and one topic at a time. A lesson names the entry in `guide.html` it shows |

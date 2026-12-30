@@ -9,6 +9,28 @@
   document.addEventListener('click', e => { if (!e.target.closest('.nav')) open(false); });
 
   if ($('pet')) SyamiDragon($('pet'));
+  if ($('den')) cave();
+
+  /* The end of the front page: the dragon on its hoard. It talks when clicked, can be carried, and falls asleep when left
+     alone for a while; the cave is as bright as its flame. */
+  function cave() {
+    const place = document.querySelector('.get'), seat = place.querySelector('.seat'), bubble = $('den-bubble');
+    const LINES = ['Careful, that’s a filing system.', 'Yes, I remember where you put it.', 'I don’t touch a thing until you say yes.', 'Four thousand files, and you named them all “final”.'];
+    let line = 0, hush = 0, doze = 0, seen = false;
+    const pet = SyamiDragon($('den-pet'), { bubble, onclick(d) { if (d.state === 'sleep') { wake(); return false; } say(LINES[line++ % LINES.length]); stir(); } });
+    const den = SyamiDen($('den'), $('den-front'), () => ({ x: seat.offsetLeft, y: seat.offsetTop, scale: pet.scale }));
+    function say(text) {
+      bubble.textContent = text; bubble.hidden = false; bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop');
+      const s = pet.scale, w = bubble.offsetWidth, head = seat.offsetLeft - 4 * s, left = Math.max(14, Math.min(place.clientWidth - w - 14, head - w * .6));
+      bubble.style.left = left + 'px'; bubble.style.top = seat.offsetTop - 200 * s - bubble.offsetHeight - 18 + 'px'; bubble.style.setProperty('--tail', Math.max(16, Math.min(w - 34, head - left - 9)) + 'px');
+      clearTimeout(hush); hush = setTimeout(() => { bubble.hidden = true; }, 4200);
+    }
+    function wake() { pet.set('idle'); pet.react('proud', 1200); den.light(1); say('I’m up! What did you lose?'); stir(); }
+    function stir() { clearTimeout(doze); doze = setTimeout(() => { if (!seen || document.hidden) return stir(); bubble.hidden = true; pet.set('sleep'); den.light(0, 1500); }, 45000); }
+    new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; if (seen) stir(); }).observe(place);
+    place.addEventListener('pointermove', () => { if (pet.state !== 'sleep') stir(); }, { passive: true });
+    den.light(1, 0);
+  }
 
   // the download starts, and the page shows what to do with it
   const steps = document.querySelector('.get');
