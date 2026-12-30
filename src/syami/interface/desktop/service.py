@@ -60,6 +60,7 @@ from syami.interface.background import continue_in_background
 from syami.interface.desktop import present, settings
 from syami.application.commands import spoken
 from syami.interface.desktop.condition import condition
+from syami.interface.desktop.hotkey import everyday
 from syami.interface.desktop.quick import Found
 from syami.interface.progress import describe
 
@@ -202,6 +203,7 @@ class DesktopSession:
         self._model: dict[str, Any] = {}  # the model being installed and how far it is, or how that ended
         self._model_stop = threading.Event()
         self._model_thread: threading.Thread | None = None
+        self._asked_for: dict[str, Any] | None = None
         self.shortcut: Callable[[dict[str, Any]], bool] | None = None  # puts the quick search's settings to work; whether the key is ours
         self.updating = False  # prepared: the update is finished once this process has ended
         self._cleared: dict[int | None, int] = {}  # by workspace: lists up to this handle number are from before its chat was last cleared
@@ -1621,6 +1623,15 @@ class DesktopSession:
         return [Found(r.document_id, safe_text(r.document.filename), folder_label(r.document.path, roots), files.group_of(r.document.extension))
                 for r in self.coordinator.look_up(text, workspace_id) if r.document is not None]
 
+    def ask_for(self, text: str, workspace_id: int | None) -> None:
+        """A search from the quick search, for the page to show in a tab: now, or as soon as there is a window."""
+        self._asked_for = {"text": text, "workspace": workspace_id}
+
+    def asked_for(self) -> dict[str, Any] | None:
+        """That search, once."""
+        asked, self._asked_for = self._asked_for, None
+        return asked
+
     def open_found(self, document_id: int, explorer: bool = False) -> str:
         """What went wrong, or nothing."""
         outcome = self.coordinator.open_document(document_id, explorer)
@@ -1636,6 +1647,8 @@ class DesktopSession:
             return {"can": False}
         if mode is not None or keys is not None:
             changes = {**({"quick": mode} if mode is not None else {}), **({"quick_keys": keys} if keys is not None else {})}
+            if keys is not None and everyday(keys):
+                raise DesktopError(f"Other programs use {keys} themselves. Add Shift or Alt, or choose other keys.")
             before = settings.load()
             try:
                 after = settings.save(changes)

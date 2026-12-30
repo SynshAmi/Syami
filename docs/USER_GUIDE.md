@@ -73,7 +73,7 @@ It doesn't ask when nothing is being prepared, when you paused it with `/pause`,
 
 ### Searching from any program
 
-With Syami Desktop open, press **Ctrl+Shift+Space** in any program. A small search opens on top of it: type what you remember, press Enter, and the file opens. Ctrl+Enter shows it in File Explorer, Tab searches another workspace, Esc closes it. It only searches and opens; files are moved, renamed or deleted in Syami's window.
+With Syami Desktop open, press **Ctrl+Shift+Space** in any program. A small search opens on top of it: type what you remember, press Enter, and the file opens. Ctrl+Enter shows it in File Explorer, Tab searches another workspace, Esc closes it. The last row, **See all results in Syami**, opens the same search as a tab in Syami's window. It only searches and opens; files are moved, renamed or deleted in Syami's window.
 
 **Settings > Search from anywhere** says when the key works:
 
@@ -307,7 +307,7 @@ Type yes to do exactly this, or no. Anything else cancels it.
 
 | Command | Effect |
 |---|---|
-| `/undo` (or `undo`) | undo the latest task: previewed, then `yes` |
+| `/undo` (or `undo`) | undo the latest change of the workspace you are in: previewed, then `yes`. History has the changes of all workspaces |
 | `/undo 3` | undo task 3 |
 | `/history` | the tasks of the last 30 days and their results |
 | `/history clear` | clear the visible history |

@@ -2,7 +2,7 @@
 /* /plan: a page of its own to choose the files, narrow them and say what should happen, one thing after the other. Syami's side finds
    the files and works the plan out (service.py, plan_*); this page says what is still missing and shows what would come of it.
    Everything chosen is kept in `t.p`, which the page, its review and the result share. Loaded after app.js. */
-const ACTIONS = ["move", "copy", "rename", "sort", "delete"], UNITS = ["day", "week", "month", "year"], SIZES = ["KB", "MB", "GB"], FIRST = 8;
+const ACTIONS = ["move", "copy", "rename", "sort", "delete"], UNITS = ["day", "week", "month", "year"], SIZES = ["KB", "MB", "GB"], FIRST = 100;
 const KINDS = [["date", "Date"], ["size", "Size"], ["folder", "Folder"], ["type", "Type"], ["name", "Leave out"]];
 const SORT_BY = [["type", "type", "One folder for each type, such as Images and Documents."], ["name", "name, A to Z", "One folder for each first letter. Numbers go into 0-9."],
   ["year", "year", "One folder for each year the files were last changed."], ["size", "size", "Folders called Small, Medium and Large."]];
@@ -191,11 +191,11 @@ function planAction(p, s, i) {
 }
 function planView(t) {
   const p = t.p, left = KINDS.filter(([kind]) => kind === "name" || kind === "size" || !p.filters.some(x => x.t === kind)).filter(([kind]) => kind !== "type" || p.types.length);
-  const page = h("div", { class: "pn" }, h("h1", { class: "q" }, "New plan"), h("p", { class: "g", id: "g", "aria-live": "polite" }),
-    h("div", { class: "w" }, h("label", { for: "clue" }, "Files"), h("div", null, h("input", { class: "in big", type: "text", id: "clue", "data-at": "clue", "aria-label": "Files", placeholder: "Java files, wifi password, my university", maxlength: 500, autocomplete: "off", spellcheck: "false", value: p.clue, onkeydown: e => goOn(p, e), oninput: e => { p.clue = e.target.value; lookFor(p, 250); } }), h("p", { class: "say2", id: "read" }))),
+  const page = h("div", { class: "pn two" }, h("h1", { class: "q" }, "New plan"), h("p", { class: "g", id: "g", "aria-live": "polite" }),
+    h("div", { class: "lefty" }, h("div", { class: "w" }, h("label", { for: "clue" }, "Files"), h("div", null, h("input", { class: "in big", type: "text", id: "clue", "data-at": "clue", "aria-label": "Files", placeholder: "Java files, wifi password, my university", maxlength: 500, autocomplete: "off", spellcheck: "false", value: p.clue, onkeydown: e => goOn(p, e), oninput: e => { p.clue = e.target.value; lookFor(p, 250); } }), h("p", { class: "say2", id: "read" }))),
     h("div", { id: "rest" }, h("div", { class: "w" }, h("span", null, "Filters"), h("div", { class: "z" }, p.filters.map((x, k) => planFilter(p, x, k)), p.menu ? left.map(([kind, label]) => h("button", { class: "bt", type: "button", "data-add": kind, onclick: () => addFilter(p, kind) }, label)) : h("button", { class: "lk", type: "button", onclick: () => { p.menu = true; draw(); $("view").querySelector("[data-add]").focus(); } }, "+ Add a filter"))),
-      p.acts.map((s, i) => h("div", { class: "w" }, h("span", null, i ? "Then" : "Action"), h("div", null, planAction(p, s, i))))),
-    h("div", { id: "found" }), h("div", { class: "end", id: "end" }));
+      p.acts.map((s, i) => h("div", { class: "w" }, h("span", null, i ? "Then" : "Action"), h("div", null, planAction(p, s, i))))), h("div", { class: "end", id: "end" })),
+    h("div", { class: "side", id: "found", role: "group", "aria-label": "The files", onscroll: e => { p.top = e.target.scrollTop; } }));
   fillPlan(page, p);
   return [page];
 }
@@ -215,25 +215,32 @@ function fillPlan(page, p) {
   }
   say("who", s.act === "sort" ? "Sort " + (n ? them(p, p.open) + " " : "") + "into folders by" : s.act && s.act !== "delete" ? !n ? capital(s.act) + " to" : capital(s.act) + " " + (s.act === "rename" && one && !copied(p, p.open) ? one.name : them(p, p.open)) + " to" : "");
   say("note", remark(p));
-  at("found").replaceChildren(...planList(p));
-  at("end").replaceChildren(...[able(p) || p.check && p.check.able && p.working_ ? [h("button", { class: "bt full", type: "button", id: "review", disabled: !able(p), onclick: () => planReviewNow(p) }, "Review plan"),
-    ACTIONS.some(a => fits([...p.acts.map(x => x.act), a])) ? h("button", { class: "lk", type: "button", onclick: () => { p.acts.push(act()); p.open = p.acts.length - 1; p.check = null; draw(); $("view").querySelector(".sg button").focus(); workOut(p, 0); } }, "+ Add another action") : null] : null,
-    told(p) || p.acts[0].act ? h("button", { class: "lk", type: "button", onclick: () => cancelPlan(tab()) }, "Cancel") : null].flat().filter(Boolean));
+  const side = at("found"), seen = p.drawn;
+  side.replaceChildren(...planList(p));
+  if (p.drawn !== seen) p.top = 0;
+  queueMicrotask(() => { side.scrollTop = p.top || 0; });  // where the user had scrolled to, also on a page drawn anew
+  p.offered = able(p) || !!p.offered && (p.looking || p.working_) && missing(p) < 0 && n > 0;  // the buttons stay, and wait, while it is worked out again
+  at("end").replaceChildren(...[p.offered ? [h("button", { class: "bt full", type: "button", id: "review", disabled: !able(p), onclick: () => planReviewNow(p) }, "Review plan"),
+    ACTIONS.some(a => fits([...p.acts.map(x => x.act), a])) ? h("button", { class: "lk", type: "button", onclick: () => { p.acts.push(act()); p.open = p.acts.length - 1; p.check = null; draw(); $("view").querySelector(".sg button").focus(); workOut(p, 0); } }, "+ Add another action") : null,
+    h("button", { class: "lk", type: "button", onclick: () => cancelPlan(tab()) }, "Cancel")] : null].flat().filter(Boolean));
 }
 function planList(p) {
-  const f = p.found;
-  if (!f || !f.asked || !told(p)) return [];
-  if (f.relax) return p.looking || f.relax[0] < 0 ? [] : [h("p", { class: "hint" }, h("button", { class: "lk", type: "button", onclick: () => dropFilter(p, f.relax[0]) }, "Remove “" + wordsOf(p, p.filters[f.relax[0]]) + "” (" + files(f.relax[1]) + ")"))];
-  if (!f.count && !f.less.length) return [];
+  const f = p.found, none = (...what) => [h("div", { class: "none" }, h("div", null, what))];
+  if (!told(p) || !p.looking && (!f || !f.asked)) return none("The files you mean are listed here.");
+  if (p.looking && (!f || !f.asked || f.relax || !f.count && !f.less.length)) return [h("div", { class: "seek", "aria-hidden": "true" }, h("p", null, "Looking for " + (p.clue.trim() ? "“" + (p.clue.trim().length > 40 ? p.clue.trim().slice(0, 39) + "…" : p.clue.trim()) + "”" : "them") + "…"), [62, 48, 70, 55].map(w => h("i", { vars: { width: w + "%" } })))];
+  if (f.relax) return f.relax[0] < 0 ? none("No files.") : none("No file fits all the filters.", h("p", null, h("button", { class: "lk", type: "button", onclick: () => dropFilter(p, f.relax[0]) }, "Remove “" + wordsOf(p, p.filters[f.relax[0]]) + "” (" + files(f.relax[1]) + ")")));
+  if (!f.count && !f.less.length) return none("No files found.");
+  const fresh = p.drawn !== f;  // a new list comes in softly; a tick changes it in place
+  p.drawn = f;
   const ends = new Map(p.check ? p.check.ends.map(e => [e.id, e.end]) : []), n = ticked(p), all = f.count + f.less.length, only = p.acts.length === 1 && p.acts[0].act === "move";
   const row = (r, on, flip) => h("li", { class: on ? "on" : "" }, h("label", null, h("input", { type: "checkbox", "aria-label": r.name + ", in " + r.folder, checked: on, onchange: () => { flip(); p.check = null; workOut(p, 150); } }), fileName(r.name)),
     h("span", { class: "soft" }, on && p.check && !p.check.problem ? ends.get(r.id) || (p.check.ends.length < p.check.count ? r.folder : only ? "already there" : "stays as it is") : r.folder + ", " + r.size));
   const flip = (set, id) => () => { if (set.has(id)) set.delete(id); else set.add(id); };
   const shown_ = p.wide ? f.sure : f.sure.slice(0, FIRST), box = h("input", { type: "checkbox", id: "every", "aria-label": "Select all", checked: n === all, onchange: e => { p.all = e.target.checked; p.but = new Set(); p.more = new Set(e.target.checked ? f.less.map(r => r.id) : []); p.check = null; workOut(p, 0); } });
   box.indeterminate = n > 0 && n < all;
-  return [h("div", { class: "selall" }, h("label", null, box, h("b", null, "Select all")), h("span", { class: "soft" }, num(n) + " of " + num(all) + " selected")),
+  return [h("div", { class: "selall" + (fresh ? " new" : "") }, h("label", null, box, h("b", null, "Select all")), h("span", { class: "soft" }, num(n) + " of " + num(all) + " selected")),
     p.check && p.check.left.length ? h("div", { class: "note" }, p.check.left.slice(0, 3).map(x => h("p", null, x.name + ": " + x.text)), p.check.left.length > 3 ? h("p", null, "and " + num(p.check.left.length - 3) + " more that stay as they are") : null) : null,
-    h("div", { class: "ticks" }, f.count ? h("section", null, h("ul", null, shown_.map(r => row(r, p.all !== p.but.has(r.id), flip(p.but, r.id))),
+    h("div", { class: "ticks" + (fresh ? " new" : "") }, f.count ? h("section", null, h("ul", null, shown_.map(r => row(r, p.all !== p.but.has(r.id), flip(p.but, r.id))),
       f.sure.length > shown_.length ? h("li", null, h("button", { class: "lk", type: "button", onclick: () => { p.wide = true; planFresh(p); } }, "Show all " + num(f.sure.length))) : f.count > f.sure.length ? h("li", null, h("span", { class: "soft" }, "and " + num(f.count - f.sure.length) + " more")) : null)) : null,
       f.less.length ? [h("h4", null, "Less certain"), h("section", null, h("ul", null, f.less.map(r => row(r, p.more.has(r.id), flip(p.more, r.id)))))] : null)].filter(Boolean);
 }

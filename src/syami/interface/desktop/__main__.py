@@ -145,12 +145,25 @@ class _Ready:
         from syami.interface.desktop.quick import Finder, Quick
 
         self._session, self._asked = session, queue.Queue()
-        self._quick = Quick(Finder(session.places, session.look_up, session.open_found, _look))
+        self.window: Any = None  # the one that is open, and what tells its page something
+        self.send: Callable[[dict[str, Any]], None] | None = None
+        self._quick = Quick(Finder(session.places, session.look_up, session.open_found, _look, self._show_all))
         self._calls = Calls(self._quick.press, lambda: self._asked.put("open"), lambda: self._asked.put("quit"))
         self._keys: str | None = None
         self._works = self._starts = False
         session.shortcut = self.use
         self.use(settings_now())
+
+    def _show_all(self, text: str, workspace_id: int | None) -> None:
+        """The same search in Syami's window. Runs in the quick search, which is in front: only it may hand that on."""
+        self._session.ask_for(text, workspace_id)
+        window, send = self.window, self.send
+        if window is not None and send is not None:
+            send({"asked": True})
+            window.to_front()
+        else:
+            ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)  # the window it opens may come to the front
+            self._asked.put("open")
 
     def use(self, wanted: dict[str, Any]) -> bool:
         from syami.interface.desktop.hotkey import start_with_windows
@@ -256,11 +269,13 @@ def _show(opening: _Opening, hidden: bool = False) -> int:
                 session.on_leave = window.end
                 bridge = Bridge(session, window.send)
                 try:
+                    ready.window, ready.send = window, window.send
                     window.load(bridge.receive)
                     known = window.shape()
                     while not window.closed.wait(LOOK):
                         known = _remember(window.shape(), known)
                 finally:
+                    ready.window = ready.send = None
                     bridge.close()
                     window.close()
             hidden = False

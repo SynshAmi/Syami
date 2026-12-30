@@ -447,3 +447,33 @@ def test_it_is_renamed_in_a_folder_whose_name_says_to(session, env):
     turn(session, "rename it to consensus")
     turn(session, "yes")
     assert (env.root / "Trip to Goa" / "consensus.txt").exists()
+
+
+def test_undo_is_about_the_workspace_it_is_typed_in(session, env, tmp_path):
+    first, other = session.active_workspace(), tmp_path / "Other"
+    (other / "Deep").mkdir(parents=True)
+    (other / "bees.txt").write_text("notes about bees")
+    here, there, nowhere = env.root / "Made here", other / "Made there", tmp_path / "Made nowhere"
+
+    def make(folder):
+        turn(session, f'/mkdir "{folder}"')
+        turn(session, "yes")
+        assert folder.is_dir()
+
+    make(here)
+    second = session.create_workspace("Other", [str(other)])
+    second = getattr(second, "workspace", None) or session.active_workspace()
+    assert second.id != first.id and turn(session, "/undo").code == "undo_nothing_here"  # the last change is the first one's
+    make(there)
+    session.open_workspace(first.id)
+    turn(session, "undo")
+    turn(session, "yes")
+    assert not here.exists() and there.is_dir()  # though the other one's is newer
+    make(nowhere)  # in no workspace: any conversation can take it back
+    turn(session, "/undo")
+    turn(session, "yes")
+    assert not nowhere.exists() and turn(session, "/undo").code == "undo_nothing_here"
+    session.open_workspace(second.id)
+    turn(session, "/undo")
+    turn(session, "yes")
+    assert not there.exists() and turn(session, "/undo").code == "undo_not_possible"

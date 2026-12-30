@@ -254,6 +254,11 @@ class Window:
         # As if the user had acted: a page nobody has clicked in may not ask to stay open when its window is closed.
         self._quietly("Runtime.evaluate", {"expression": f"window.syamiReceive && syamiReceive({text})", "userGesture": True})
 
+    def to_front(self) -> None:
+        from syami.interface.desktop.hotkey import to_front
+
+        to_front(self._process.pid)
+
     def end(self) -> None:
         """Close the window without waiting for it (`closed` is set then)."""
         self._quietly("Browser.close", {}, page=False)

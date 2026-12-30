@@ -28,6 +28,7 @@ function receive(text) {
   const message = JSON.parse(text);
   if (message.activity) return activity(message.activity);
   if (message.closing) return closing();
+  if (message.asked) return takeAsked();
   const one = waiting.get(message.id);
   if (!one) return;
   waiting.delete(message.id);
@@ -646,7 +647,8 @@ function Den() {
 /* Syami on the search box, for the same reason one element. */
 let perch = null;
 function Perch() {
-  const el = h("div", { class: "dragon perch", "aria-hidden": "true" }), pet = SyamiDragon(el, () => pet.set("idle"));
+  const el = h("div", { class: "dragon perch", "aria-hidden": "true" }), pet = SyamiDragon(el, () => pet.set("idle"), true);
+  el.popover = "manual";  // carried, it is above everything: the page around it would cut it off
   return el;
 }
 const WORDS = {
@@ -664,11 +666,18 @@ function greeting() {
 }
 /* The workspace the start page searches: the one picked there, else the one used last. */
 const target = () => { const all = S.overview.workspaces; return all.find(w => w.id === S.place) || all.find(w => w.id === (active() || {}).id) || all[0]; };
-function findIn(w, text) {
+/* A search that was begun in the small window over other programs ("See all results in Syami"). */
+async function takeAsked() {
+  const asked = S.overview && await call("asked_for").catch(() => null), w = asked && (S.overview.workspaces.find(x => x.id === asked.workspace) || target());
+  if (!w) return;
+  for (const box of document.querySelectorAll("dialog[open]")) if (!S.leaving) box.close();
+  findIn(w, asked.text, asked.workspace === null);
+}
+function findIn(w, text, everywhere) {
   if (!text.trim()) return focusSearch();
   S.typed = "";
   const ready = w.id === here() ? S.going ? S.arriving : null : (enter(w), S.arriving);
-  find(text, false, ready);
+  find(text, everywhere, ready);
 }
 function hints(w) {
   const known = w.id === here() ? active() : (S.sides.get(w.id) || {}).overview, some = known ? known.examples : [];
@@ -813,7 +822,7 @@ function build() {
 function homeView() {
   const a = active();
   if (!a) return denView();
-  const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 12));
+  const most = Math.max(1, ...a.groups.map(g => g.files)), per = Math.max(1, Math.ceil(most / 10));  // ten sheets at most: spread apart they still end below "By type"
   const by = a.files - a.searchable - a.waiting - a.unread;
   if (!a.counted) findExamples();
   return [searchBar("", true),
@@ -1474,7 +1483,7 @@ function quickSettings() {
     const key = /^Key[A-Z]$|^Digit\d$/.test(e.code) ? e.code.at(-1) : e.code === "Space" ? "Space" : /^F([1-9]|1[0-2])$/.test(e.code) ? e.code : null;
     if (key) set({ keys: [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+") });
   };
-  return h("div", { class: "sec" }, h("h2", null, "Search from anywhere", info("Press the shortcut key in any program. A small search opens on top of it: type, press Enter, and the file opens.")), h("div", { class: "set" },
+  return h("div", { class: "sec" }, h("h2", null, "Search from anywhere", info("Press " + q.keys + " in any program. A small search opens on top of it: type, press Enter, and the file opens. The last row shows all results in Syami.")), h("div", { class: "set" },
     h("div", null, h("span", null, "Shortcut key works", info("Always: Syami starts with Windows and stays ready when its window is closed. Its icon is by the clock, and Quit is there too.")),
       segment([["off", "Off"], ["open", "While Syami is open"], ["always", "Always"]], q.mode, v => set({ mode: v }))),
     q.mode === "off" ? null : h("div", null, h("span", null, "Shortcut key", q.works ? null : h("small", { class: "no" }, "Another program uses these keys. Choose others.")),
@@ -1859,6 +1868,7 @@ async function boot() {
     S.status = first.status;
     for (const text of first.status.notices || []) S.log.push({ text });
     draw();
+    takeAsked();
     findThemes();
     findLarge();
     if (first.offer) offerModel(first.offer);

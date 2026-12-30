@@ -165,6 +165,7 @@ MESSAGES = {
     "list_not_complete": "Not a complete list: \"{text}\" {reason}. /list takes file details only, e.g. /list pdf files in Downloads modified:<2024. For anything else, search and pick results by number.",
     "list_rescan_failed": "Nothing was planned: this needs every matching file, and Syami couldn't look through your folders for new ones ({reason}). Try again, or /scan.",
     "undo_not_possible": "{reason}",
+    "undo_nothing_here": "There is nothing left to undo in {name}. The history has the changes in your other workspaces.",
     "tasks_locked": "Another Syami window is changing files at this moment, so nothing was done here. Say yes again when it has finished.",
     "update_available": "A new version of Syami is available: v{new}. You are currently running v{now}. Run 'syami update' in a terminal to install it.",
     "update_failed": "The last update was not installed, and Syami is as it was: {why}",

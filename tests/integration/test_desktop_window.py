@@ -896,3 +896,38 @@ def test_attached_files_stay_attached_when_the_instruction_is_refused(app):
     app.js("send('move these to Archive')")
     app.until("tab().kind === 'preview' && !S.busy")
     assert app.js("S.attached.length") == 0
+
+
+def test_a_full_stack_of_a_type_stays_below_its_title_when_it_spreads(app):
+    app.js("(()=>{ go('home'); active().groups[0].files = 153; draw(); })()")
+    app.until("document.querySelector('.pile i')")
+    lift = "(()=>{ const p = document.querySelector('.pile'), all = p.querySelectorAll('i'), top = all[0].getBoundingClientRect().top - p.querySelector('.sheets').getBoundingClientRect().top; return [all.length, top - ((all.length - 1) * 1.6 + 2)]; })()"
+    sheets, room = app.js(lift)
+    assert 8 <= sheets <= 10 and room > 0
+
+
+def test_the_dragon_of_the_start_page_can_be_carried_and_flies_home(app):
+    app.js("go('den')")
+    place = "(r => [Math.round(r.left), Math.round(r.top)])(document.querySelector('.perch').getBoundingClientRect())"
+    app.until("document.querySelector('.perch')")
+    x, y = seat = app.js(place)
+
+    def mouse(kind, x, y, held=1):
+        app.window.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": held, "clickCount": 1})
+
+    mouse("mousePressed", x + 60, y + 60)
+    mouse("mouseMoved", x + 40, y + 50)
+    mouse("mouseMoved", 60, 400)  # over the left side: nothing cuts it off
+    assert app.js(place) == [0, y + 340] or app.js(place)[0] < 60
+    assert app.js("document.querySelector('.perch').matches('.loose:popover-open') && document.elementFromPoint(60, 400).closest('.perch') !== null")
+    mouse("mouseReleased", 60, 400, 0)
+    app.until("!document.querySelector('.perch').matches('.loose, :popover-open')")
+    assert app.js(place) == seat
+
+
+def test_a_search_handed_on_by_the_quick_search_is_a_tab_here(app):
+    app.js("go('den')")
+    app.session.ask_for("kalman", None)
+    app.window.send({"asked": True})
+    app.until("tab().kind === 'search' || tab().kind === 'list'")
+    assert app.js("tab().title").lower() == "kalman" and app.session.asked_for() is None

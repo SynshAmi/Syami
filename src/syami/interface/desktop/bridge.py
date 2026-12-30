@@ -21,7 +21,7 @@ TURNS = frozenset({"start", "search", "answer", "broader", "clear", "group", "fo
                    "reject", "leave_out", "send_to", "name_folder", "show_change", "drop", "undo", "history", "open_file", "open_anyway", "pick_folder", "pick_folders", "pick_left_out", "create_workspace", "use_workspace", "add_folders",
                    "remove_folders", "language", "rename_workspace", "remove_workspace", "remove_workspace_now", "exclusions", "exclude", "include_again", "about", "plan_review"})
 READS = frozenset({"overview", "glance", "themes_kept", "status", "settings", "show", "close_view", "attach", "files_of", "workspace", "hide_theme",
-                   "restore_theme", "leave", "install_model", "speed", "keep_folder", "quick", "read_skipped"})
+                   "restore_theme", "leave", "install_model", "speed", "keep_folder", "quick", "read_skipped", "asked_for"})
 SLOW = frozenset({"themes", "large_folders"})
 LANES = {**dict.fromkeys(TURNS, "turns"), **dict.fromkeys(READS, "reads"), **dict.fromkeys(SLOW, "slow"),
          **dict.fromkeys(("plan_start", "plan_files", "plan_check", "plan_close"), "plan"),  # asked while the user types

@@ -1,8 +1,8 @@
 """The quick search: a small window on top of whatever is open, there with a shortcut key and gone after the file is.
 
 It is drawn with tkinter and not with Edge, because it must be there at once, also while Syami has no window. It has a
-thread of its own that sleeps while nobody searches. It only searches and opens: every change
-to files stays in Syami's window."""
+thread of its own that sleeps while nobody searches. It only searches and opens, and
+hands a search on to Syami's window, where every change to files stays."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -21,10 +21,10 @@ logger = logging.getLogger(__name__)
 ROWS = 7
 PAUSE = 220  # milliseconds without typing before it searches
 _LOOKS = {
-    "dark": {"bg": "#1E1D21", "line": "#3B3942", "text": "#F3F2F6", "soft": "#A6A3AF", "sel": "#3A2160", "chip": "#36343C", "bad": "#FF8E9E", "caret": "#A968FF",
+    "dark": {"bg": "#1E1D21", "line": "#3B3942", "text": "#F3F2F6", "soft": "#A6A3AF", "sel": "#3A2160", "chip": "#36343C", "bad": "#FF8E9E", "caret": "#A968FF", "link": "#CDA6FF",
              "pdf": "#E57A7B", "word": "#74A5EE", "slides": "#E08A5E", "spreadsheet": "#62B988", "image": "#DDA04C", "code": "#A58CEB", "markdown": "#9BA1AF",
              "text_file": "#B7B2C2", "media": "#5FB7BD", "other": "#85828E"},
-    "light": {"bg": "#FFFFFF", "line": "#D9D6E1", "text": "#1E1B26", "soft": "#645F70", "sel": "#EEE2FE", "chip": "#E9E6F0", "bad": "#B0203E", "caret": "#7A2BE2",
+    "light": {"bg": "#FFFFFF", "line": "#D9D6E1", "text": "#1E1B26", "soft": "#645F70", "sel": "#EEE2FE", "chip": "#E9E6F0", "bad": "#B0203E", "caret": "#7A2BE2", "link": "#6519C7",
               "pdf": "#CB4A50", "word": "#2F74D0", "slides": "#C2602F", "spreadsheet": "#2A8F58", "image": "#BF7A17", "code": "#7852D6", "markdown": "#727888",
               "text_file": "#8A8499", "media": "#1F868D", "other": "#8E8A99"}}
 
@@ -44,6 +44,7 @@ class Finder:
     search: Callable[[str, int | None], list[Found]]
     open: Callable[[int, bool], str]  # a file, or its place in File Explorer; what went wrong, else ""
     look: Callable[[], str]  # "dark" or "light"
+    show_all: Callable[[str, int | None], None]  # the search in Syami's own window; this one runs on the window's thread, and returns at once
 
 
 class Quick:
@@ -304,7 +305,10 @@ class _Window:
             if self._later is not None:
                 self.root.after_cancel(self._later)
             return self._search()
-        if self._found:
+        if self._found and self._chosen == len(self._found):
+            self._finder.show_all(*self._said_for)  # before it hides: the program in front may bring another there
+            self.hide()
+        elif self._found:
             one, number = self._found[self._chosen].document_id, self._number
 
             def job() -> None:
@@ -320,7 +324,7 @@ class _Window:
             self.place.configure(text="in " + (name if len(name) <= 24 else name[:23] + "…") + "  ▾")
 
     def _choose(self, row: int) -> None:
-        if self._found and 0 <= row < len(self._found) and row != self._chosen:
+        if self._found and 0 <= row <= len(self._found) and row != self._chosen:
             self._chosen = row
             self._draw()
 
@@ -341,6 +345,12 @@ class _Window:
             board.create_text(px(40), middle, text=_cut(one.name, names, room), anchor="w", font=names, fill=look["text"])
             board.create_text(wide - px(14), middle, text=folder, anchor="e", font=small, fill=look["soft"])
         high = len(self._found) * px(44)
+        if self._found:  # the last row: the same search as a tab in Syami
+            board.create_line(px(14), high + px(4), wide - px(14), high + px(4), fill=look["line"])
+            if self._chosen == len(self._found):
+                _rounded(board, 0, high + px(8), wide, high + px(46), px(8), look["sel"])
+            board.create_text(px(14), high + px(27), text="See all results in Syami", anchor="w", font=self._kept[0], fill=look["link"])
+            high += px(50)
         if self._note:
             board.create_text(px(14), high + px(20), text=self._note, anchor="w", font=small, fill=look["bad"] if self._found else look["soft"], width=wide - px(28))
             high += px(40)

@@ -81,10 +81,11 @@ def test_starting_with_windows_is_written_and_taken_back():
 @pytest.fixture
 def box():
     """A quick search over made-up files; everything done to it happens on its own thread."""
-    asked, opened = [], []
+    asked, opened, all_of = [], [], []
     files = [Found(1, "lentils.docx", "Recipes", "word"), Found(2, "untitled.txt", "Recipes", "text")]
     finder = Finder(lambda: ([(7, "Home"), (None, "all workspaces")], 0), lambda text, place: asked.append((text, place)) or (files if "soup" in text else []),
-                    lambda one, explorer: opened.append((one, explorer)) or ("Not opened: it is gone." if one == 2 else ""), lambda: "dark")
+                    lambda one, explorer: opened.append((one, explorer)) or ("Not opened: it is gone." if one == 2 else ""), lambda: "dark",
+                    lambda text, place: all_of.append((text, place)))
     quick = Quick(finder)
 
     def do(job):
@@ -97,7 +98,7 @@ def box():
         do(lambda w: (w.words.delete(0, "end"), w.words.insert(0, text), w._typed()))
         assert until(lambda: do(lambda w: w._said_for and w._said_for[0] == text))
 
-    yield SimpleNamespace(quick=quick, do=do, write=write, asked=asked, opened=opened, shown=lambda: quick.shown)
+    yield SimpleNamespace(quick=quick, do=do, write=write, asked=asked, opened=opened, all_of=all_of, shown=lambda: quick.shown)
     quick.close()
     assert not quick._thread.is_alive()
 
@@ -117,7 +118,7 @@ def test_press_type_open_and_it_is_gone(box):
 
 def test_it_ends_at_any_moment():
     """Closed right after the key, or while it searches: it used to wait for ever (2026-12-30)."""
-    slow = Finder(lambda: ([(1, "Home")], 0), lambda *_: time.sleep(0.2) or [], lambda *_: "", lambda: "light")
+    slow = Finder(lambda: ([(1, "Home")], 0), lambda *_: time.sleep(0.2) or [], lambda *_: "", lambda: "light", lambda *_: None)
     for wait in (0, 0, 0.05, 0.3):
         quick = Quick(slow)
         for _ in range(3):
@@ -134,6 +135,21 @@ def test_what_cannot_be_opened_is_said_and_the_window_stays(box):
     box.write("soup")
     box.do(lambda w: (w._choose(1), w._open(explorer=True)))
     assert until(lambda: box.do(lambda w: w._note) == "Not opened: it is gone.") and box.shown() and box.opened == [(2, True)]
+
+
+def test_the_last_row_shows_the_same_search_in_syami(box):
+    box.quick.press()
+    assert until(box.shown)
+    box.write("soup")
+    box.do(lambda w: [w._choose(w._chosen + 1) for _ in range(5)])  # down, past the last file
+    assert box.do(lambda w: w._chosen) == 2
+    box.do(lambda w: w._open())
+    assert until(lambda: not box.shown()) and box.all_of == [("soup", 7)] and box.opened == []
+    box.quick.press()
+    assert until(box.shown)
+    box.write("nothing")  # nothing to show there either
+    box.do(lambda w: (w._choose(0), w._open()))
+    assert box.shown() and len(box.all_of) == 1
 
 
 def test_enter_never_opens_what_older_words_found(box):
@@ -243,4 +259,22 @@ def test_the_settings_of_the_key(desktop):  # noqa: F811
     assert desktop.quick()["keys"] == used[-1] == "Ctrl+Alt+S"  # the one that worked is back
     with pytest.raises(DesktopError, match="Use Ctrl"):
         desktop.quick(keys="A")
+    for keys in ("Ctrl+J", "Ctrl+C", "Ctrl+1", "Alt+F4"):  # taken from every program, if it were allowed
+        with pytest.raises(DesktopError, match="Other programs use"):
+            desktop.quick(keys=keys)
+    assert desktop.quick(keys="Ctrl+Shift+J")["keys"] == "Ctrl+Shift+J"
     assert desktop.quick(mode="off")["mode"] == "off" and not desktop.stays()
+
+
+def test_a_search_goes_on_in_the_window_that_is_open_or_in_a_new_one(monkeypatch):
+    said, session = [], SimpleNamespace(places=None, look_up=None, open_found=None, ask_for=lambda *a: said.append(a), shortcut=None)
+    monkeypatch.setattr(start._Ready, "use", lambda self, wanted: True)
+    ready = start._Ready(session)
+    try:
+        ready._show_all("soup", 7)
+        assert said == [("soup", 7)] and ready._asked.get_nowait() == "open"
+        ready.window, ready.send = SimpleNamespace(to_front=lambda: said.append("front")), said.append
+        ready._show_all("soup", None)
+        assert said[1:] == [("soup", None), {"asked": True}, "front"] and ready._asked.empty()
+    finally:
+        ready.close()

@@ -2978,7 +2978,14 @@ class SessionCoordinator:
         if parsed.task_type in (TaskType.UNDO, TaskType.FINISH):
             if parsed.task_type is TaskType.FINISH and parsed.task_number is None:
                 return Message("task_help", {"message": "Name the task to finish, e.g. /finish 12 (see /history)."})
-            spec = TaskSpec(parsed.task_type, text=text, undo_task=parsed.task_number)
+            task = parsed.task_number
+            workspace = self.active_workspace()
+            if task is None and workspace is not None:  # the last change of the workspace whose conversation this is
+                task = self.tasks.journal.latest_task_of([r.path for r in workspace.roots],
+                                                         [r.path for w in ws.list_workspaces(self.db_path) if w.id != workspace.id for r in w.roots])
+                if task is None and self.tasks.journal.latest_task_id() is not None:
+                    return Message("undo_nothing_here", {"name": workspace.name})
+            spec = TaskSpec(parsed.task_type, text=text, undo_task=task)
         elif parsed.task_type is TaskType.CREATE_FOLDER:
             spec = TaskSpec(parsed.task_type, text=text, new_paths=parsed.new_paths)
         else:

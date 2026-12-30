@@ -56,6 +56,11 @@ def parse(keys: str) -> tuple[int, int] | None:
     return sum(_MODIFIERS[name] for name in held), code
 
 
+def everyday(keys: str) -> bool:
+    """Whether other programs need these keys themselves, like Ctrl+C or Alt+F4: Syami would take them away everywhere."""
+    return bool(re.fullmatch(r"Ctrl\+[A-Z0-9]|(Alt|Ctrl)\+F4", keys))
+
+
 def _windows() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
     user, shell, kernel = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32")
     user.DefWindowProcW.argtypes, user.DefWindowProcW.restype = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM], _LRESULT
@@ -218,6 +223,29 @@ class Doorbell:
         self._kernel.SetEvent(self._event)
         self._thread.join(3)
         self._kernel.CloseHandle(self._event)
+
+
+def to_front(process: int) -> None:
+    """The window of this program, in front. Windows allows it to the one the user is working with: call it from there."""
+    user, found = ctypes.WinDLL("user32"), []
+    each = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    user.EnumWindows.argtypes = [each, wt.LPARAM]
+    user.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+    user.IsWindowVisible.argtypes = user.IsIconic.argtypes = user.SetForegroundWindow.argtypes = user.GetWindowTextLengthW.argtypes = [wt.HWND]
+    user.ShowWindowAsync.argtypes = [wt.HWND, ctypes.c_int]
+
+    def look(hwnd: int, _: int) -> bool:
+        owner = wt.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == process and user.IsWindowVisible(hwnd) and user.GetWindowTextLengthW(hwnd):
+            found.append(hwnd)
+        return not found
+
+    user.EnumWindows(each(look), 0)
+    if found:
+        if user.IsIconic(found[0]):
+            user.ShowWindowAsync(found[0], 9)  # as it was before it was minimized
+        user.SetForegroundWindow(found[0])
 
 
 def ring() -> bool:

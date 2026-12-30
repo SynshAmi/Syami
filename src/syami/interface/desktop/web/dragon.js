@@ -77,13 +77,20 @@ function SyamiDragon(el, woken, loose) {
   let carry = null, carried = false, flight = 0;
   const at = { x: 0, y: 0 };
   function place(x, y) { at.x = x; at.y = y; el.style.transform = x || y ? `translate(${Math.round(x)}px,${Math.round(y)}px)` : ""; }
+  const lifted = up => {
+    if (!el.popover || !el.isConnected || el.matches(":popover-open") === up) return;
+    if (!up) return el.hidePopover();
+    const seat = el.getBoundingClientRect();
+    el.style.setProperty("--x", seat.left + "px"); el.style.setProperty("--y", seat.top + "px");
+    el.showPopover();
+  };
   function home() {
     if (!carry) return;
     const flew = carry.moved;
     carry = null;
     if (!flew) return;
     const x = at.x, y = at.y, far = Math.hypot(x, y), ms = Math.min(900, 320 + far * .7), start = performance.now();
-    const seated = () => { cancelAnimationFrame(flight); flight = 0; place(0, 0); el.classList.remove("loose"); show(base); };
+    const seated = () => { cancelAnimationFrame(flight); flight = 0; place(0, 0); lifted(false); el.classList.remove("loose"); show(base); };
     if (calm.matches || !document.hasFocus()) return seated();
     show("fly");
     (function step(t) {
@@ -107,9 +114,9 @@ function SyamiDragon(el, woken, loose) {
       if (!carry) return;
       const x = e.clientX - carry.x, y = e.clientY - carry.y;
       if (!carry.moved && Math.hypot(x, y) < 5) return;
-      if (!carry.moved) { carry.moved = carried = true; clearTimeout(timer); el.classList.add("loose"); show("held"); }
-      const seat = el.parentNode.getBoundingClientRect();
-      place(Math.min(innerWidth - seat.right + 40, Math.max(150 - seat.right, x)), Math.min(innerHeight - seat.bottom, Math.max(110 - seat.bottom, y)));
+      if (!carry.moved) { carry.moved = carried = true; clearTimeout(timer); lifted(true); el.classList.add("loose"); show("held"); }
+      const now = el.getBoundingClientRect(), right = now.right - at.x, bottom = now.bottom - at.y;  // of its seat
+      place(Math.min(innerWidth - right + 40, Math.max(150 - right, x)), Math.min(innerHeight - bottom, Math.max(110 - bottom, y)));
     });
     for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(end, home);
     addEventListener("blur", home);

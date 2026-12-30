@@ -13,12 +13,14 @@ Authoritative for task history and recovery; nothing about an operation lives on
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import os
 import sqlite3
 import time
 from pathlib import Path
 
+from syami.application.workspaces import inside
 from syami.domain.tasks import (
     IN_FLIGHT,
     NEEDS_USER,
@@ -81,6 +83,8 @@ class JournalTask:
 
 _IN_FLIGHT_SQL = ", ".join(f"'{s.value}'" for s in IN_FLIGHT)
 _KEEP_SQL = ", ".join(f"'{s.value}'" for s in IN_FLIGHT | NEEDS_USER)
+
+_UNDOABLE = f"undo_of IS NULL AND state NOT IN ('{TaskState.UNDONE.value}', '{TaskState.RUNNING.value}') AND task_type != '{TaskType.UNDO.value}'"
 
 
 class Journal:
@@ -223,14 +227,27 @@ class Journal:
         finally:
             connection.close()
 
+    def latest_task_of(self, here: Sequence[str], elsewhere: Sequence[str]) -> int | None:
+        """The most recent task the user can undo that belongs to the workspace with these folders: it changed something in
+        them, or in no workspace at all. `elsewhere`: the folders of the other workspaces."""
+        here, elsewhere = ([os.path.normcase(r) for r in roots] for roots in (here, elsewhere))
+        connection = self._connect()
+        try:
+            for row in connection.execute(f"SELECT id FROM tasks WHERE {_UNDOABLE} ORDER BY id DESC"):
+                paths = [os.path.normcase(p) for op in connection.execute("SELECT source, destination FROM task_operations WHERE task_id = ?", (row["id"],)) for p in op if p]
+                if any(inside(p, r) for p in paths for r in here) or not any(inside(p, r) for p in paths for r in elsewhere):
+                    return int(row["id"])
+            return None
+        finally:
+            connection.close()
+
     def latest_task_id(self, *, undoable_only: bool = True) -> int | None:
         """The most recent task the user can undo (not itself an undo, not already undone)."""
         connection = self._connect()
         try:
             sql = "SELECT id FROM tasks"
             if undoable_only:
-                sql += (f" WHERE undo_of IS NULL AND state NOT IN ('{TaskState.UNDONE.value}', "
-                        f"'{TaskState.RUNNING.value}') AND task_type != '{TaskType.UNDO.value}'")
+                sql += f" WHERE {_UNDOABLE}"
             row = connection.execute(sql + " ORDER BY id DESC LIMIT 1").fetchone()
             return int(row[0]) if row else None
         finally:

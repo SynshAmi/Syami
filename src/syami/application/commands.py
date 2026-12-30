@@ -43,7 +43,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("photos", "Find pictures by what they show", _FIND, ("Photos of", "?what they show"), hint="For example **mountains and snow**."),
     Command("search", "Search; with “all”, in every workspace", _FIND, ("Search", "?what you remember"), hint="For example **all tax papers**.", everyday=False),
     Command("broader", "The last search again, less strict", _FIND, everyday=False),
-    Command("undo", "Take back the last change", _SYAMI, said="undo"),
+    Command("undo", "Take back the last change in this workspace", _SYAMI, said="undo"),
     Command("history", "The changes of the last 30 days", _SYAMI),
     Command("leave-out", "Folders or files Syami should ignore", _SYAMI, ("Leave out", "?which folder or files"), hint="A folder, or an ending such as ***.iso**. Leave it empty to see the list.", bare=True),
     Command("scan", "Look for new files now", _SYAMI),

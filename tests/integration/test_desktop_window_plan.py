@@ -97,3 +97,15 @@ def test_tab_writes_and_never_sends(app):  # noqa: F811
     time.sleep(0.3)
     key(app, "Tab", 9)
     assert app.js("document.activeElement.id") != "say"  # nothing to complete: on to the next button, as always
+
+
+def test_the_files_and_the_choices_are_in_sight_together(app):  # noqa: F811
+    app.window.call("Emulation.setDeviceMetricsOverride", {"width": 1536, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+    app.js("send('/plan')")
+    app.until("tab().kind === 'plan' && $('clue')")
+    assert app.js("$('found').textContent") == "The files you mean are listed here." and app.js("$('end').children.length") == 0  # nothing to cancel yet
+    write(app, "#clue", "kalman")
+    says(app, "Found 3 files. What should happen to them?")
+    assert app.js("(() => { const a = $('clue').getBoundingClientRect(), b = $('found').getBoundingClientRect(); return b.left > a.right && b.top < a.bottom && b.width > 280; })()")
+    app.window.call("Emulation.setDeviceMetricsOverride", {"width": 1000, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+    assert app.js("$('found').getBoundingClientRect().top > $('end').getBoundingClientRect().top")  # narrow: below them
