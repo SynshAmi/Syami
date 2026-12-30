@@ -164,4 +164,12 @@ Open an issue on [GitHub Issues](https://github.com/SynshAmi/Syami/issues) with 
 
 ## License
 
-Syami is released under the [MIT License](LICENSE). Third-party components keep their own licences: the bundled search model (all-MiniLM-L6-v2) is Apache-2.0, with its `LICENSE.txt` and `NOTICE.txt` in `models\all-minilm-l6-v2\`; the optional downloads (the Qwen3.5 language model, llama.cpp, the CLIP image model), the fonts and the Python packages setup installs are under their own licences. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them all.
+Copyright (c) 2026 Suryansh Singh
+
+Syami's code is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, change and share it. If you share a changed version, its code must be open under the same licence. It comes without any warranty. Versions up to 1.0.0 were released under the MIT License and stay under it.
+
+As an additional permission under section 7 of that licence, you may combine Syami with the xlrd library (it reads old Excel files) and share the result, although part of xlrd is under terms that do not fit the GPL.
+
+**The name, the logo and the dragon** are not part of that licence. All rights to them are reserved: the name Syami, its logo and icon, and the dragon character, in pictures and as drawn by the code. You may share them as part of an unchanged Syami, and use them to write or talk about Syami. A changed version or another app needs its own name, logo and character.
+
+Third-party components keep their own licences: the bundled search model (all-MiniLM-L6-v2) is Apache-2.0, with its `LICENSE.txt` and `NOTICE.txt` in `models\all-minilm-l6-v2\`; the optional downloads (the Qwen3.5 language model, llama.cpp, the CLIP image model), the fonts and the Python packages setup installs are under their own licences. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them all.

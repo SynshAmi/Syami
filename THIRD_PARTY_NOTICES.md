@@ -1,6 +1,6 @@
 # Third-party notices
 
-Syami is released under the [MIT License](LICENSE). It includes or can download the work of others, listed here with their
+Syami is released under the [GNU General Public License, version 3](LICENSE); its [README](README.md#license) has the details. It includes or can download the work of others, listed here with their
 licences. Nothing here changes the licence of Syami's own code.
 
 ## Included in Syami's downloads
@@ -43,7 +43,8 @@ people.
 
 Setup installs these from their publishers (python.org, astral.sh and pypi.org); Syami's downloads don't contain them.
 `uv.lock` names each version. They are under permissive licences (MIT, BSD, Apache 2.0, PSF and similar); certifi and tqdm
-are partly under the Mozilla Public License 2.0. Each package's licence is installed with it, in `.venv\Lib\site-packages`, in
+are partly under the Mozilla Public License 2.0. Part of xlrd is under an older BSD-style licence by David Giffin: "This product
+includes software developed by David Giffin <david@giffin.org>." Each package's licence is installed with it, in `.venv\Lib\site-packages`, in
 the folder ending in `.dist-info`.
 
 ## The MIT License
