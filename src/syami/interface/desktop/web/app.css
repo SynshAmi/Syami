@@ -101,7 +101,7 @@ h2{font:600 15px/1.3 Figtree,"Segoe UI",sans-serif}h3{font:600 14px/1.4 Figtree,
 .fs input{flex:1;background:none;border:0;outline:0;font-size:16px;height:100%}input:placeholder-shown{text-overflow:ellipsis}input::placeholder,textarea::placeholder{color:var(--soft);opacity:1}
 kbd{font:400 12px "IBM Plex Mono",Consolas,monospace;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:2px 6px;white-space:nowrap}
 .fs .bt{border:0;min-height:34px}.fs.big{height:56px}.fs.big input{font-size:18px}
-.egs{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0 30px;padding-left:2px;font-size:13px;color:var(--soft)}.egs .lk{font-weight:400;color:var(--t2);min-height:26px}.egs .lk:hover{color:var(--text)}.egs>span{align-self:center}
+.egs{display:flex;flex-wrap:wrap;gap:6px 25px;margin:12px 0 30px;padding-left:2px;font-size:13px;color:var(--soft)}.egs .lk{font-weight:400;color:var(--t2);min-height:26px}.egs .lk:hover{color:var(--text)}.egs>span{align-self:center;margin-right:-10px}.egs{clip-path:inset(-6px -6px -6px -8px)}.egs .lk+.lk{position:relative}.egs .lk+.lk::before{content:"";position:absolute;left:-7px;top:6px;bottom:6px;width:1px;background:var(--line)}
 
 /* overview */
 .stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 34px;margin:12px 0 26px;color:var(--soft)}.stats b{color:var(--text)}.stats :is(div,button){display:flex;gap:7px;align-items:baseline}.stats b{font-size:18px;font-weight:600}.stats button svg{align-self:center;margin-left:-1px;color:var(--soft)}.stats button{position:relative}.stats button:hover::before{content:"";position:absolute;z-index:-1;inset:-2px -9px;border-radius:8px;background:var(--plum)}.stats{isolation:isolate}.stats button:hover svg{color:var(--text)}
@@ -231,7 +231,7 @@ textarea{display:block;position:relative;width:100%;height:64px;background:none;
 /* Syami's home: always the night in the cave, whatever the colours of the rest */
 /* the start page: one column on the slab, the same for the first time and for every day */
 .vw:has(>.start){padding:0}.start{min-height:100%;overflow:hidden;display:grid;place-items:center;padding:28px 24px 60px}.start .col{width:min(680px,100%)}
-.start h1{font-size:30px;margin:0 0 6px}.start .sub{color:var(--soft);margin:0 0 22px;font-size:15px}.start h2{margin:32px 0 10px;font-size:14px;color:var(--soft)}.start .fs{max-width:none}.start .egs{margin:12px 0 0;min-height:26px}
+.start h1{font-size:30px;margin:0 0 6px}.start .sub{color:var(--soft);margin:0 0 22px;font-size:15px}.start h2{margin:32px 0 10px;padding-left:18px;font-size:14px;color:var(--soft)}.start .fs{max-width:none}.start .egs{margin:12px 0 0;padding-left:18px;clip-path:inset(-6px -6px -6px 8px);min-height:26px}
 .greet{position:relative;min-height:90px;padding-right:150px;display:flex;flex-direction:column;justify-content:flex-end}
 .perch{position:absolute;right:26px;bottom:-4px;width:134px;height:118px;margin:0;z-index:1}.perch::before{content:"";position:absolute;inset:-70px -90px -60px;background:radial-gradient(closest-side,var(--glow),transparent);opacity:.55;z-index:-1;pointer-events:none;transition:transform .3s cubic-bezier(.2,.7,.3,1),opacity .6s}
 /* carried, its light shrinks to the flame and goes with it, as beside the chat; a popover then, so that nothing cuts it off */

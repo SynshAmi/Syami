@@ -727,6 +727,15 @@ def test_every_example_search_finds_files(desktop):
     examples = desktop.examples()["examples"]
     assert desktop.overview()["active"]["examples"] == examples and desktop.overview()["active"]["counted"]
     assert examples and all(desktop.search(text)["total"] for text in examples)
+    desktop._examples.clear()  # as after a new start: there at once, and counted again afterwards
+    active = desktop.overview()["active"]
+    assert active["examples"] == examples and active["counted"] is False and desktop.examples()["examples"] == examples
+    path = settings.settings_path().with_name("desktop-examples.json")
+    assert not set("abcdefghijklmnopqrstuvwxyz") & set(path.read_text(encoding="utf-8").lower())  # numbers, no names
+    desktop._examples.clear()
+    for damaged in ("nonsense", "[]", '{"1": 5}', '{"1": [[99, 0], [0, -5]]}'):
+        path.write_text(damaged, encoding="utf-8")
+        assert desktop.overview()["active"]["examples"] == []
 
 
 def test_the_status_page_has_its_sections_and_keeps_the_report(desktop):

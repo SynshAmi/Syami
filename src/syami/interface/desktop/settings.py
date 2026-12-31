@@ -44,6 +44,23 @@ def hidden_themes(changed: list[list[int]] | None = None) -> list[list[int]]:
         return []
 
 
+def kept_examples(changed: dict[str, list[list[int]]] | None = None) -> dict[str, list[list[int]]]:
+    """By workspace number: which of the example searches found files when last counted, as their places in the list of
+    them (no names). A damaged file keeps none."""
+    path = resolve_home() / "desktop-examples.json"
+    if changed is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_suffix(".json.new")
+        partial.write_text(json.dumps(changed), encoding="utf-8")
+        os.replace(partial, path)
+        return changed
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        return {str(k): [[int(a), int(b)] for a, b in v] for k, v in saved.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
 def _valid(key: str, value: Any) -> bool:
     if key == "mode":
         return value in MODES

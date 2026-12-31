@@ -239,6 +239,19 @@ def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
     assert time.monotonic() - began < 1 and overview["active"]["counted"] is False
     app.js("reload()")
     app.until("active().counted && active().examples.length && document.querySelector('.egs .lk')", 30)
+    app.session._examples.clear()  # the next start: the first page has them at once, before they are counted again
+    app.js("findExamples = () => {}; go('den'); 0")
+    assert app.js("call('overview').then(now => { adopt(now); draw(); return [active().counted, document.querySelectorAll('.start .egs .lk').length > 0]; })") == [False, True]
+
+
+def test_the_first_page_stands_on_one_line(app):  # noqa: F811
+    app.until("active().counted && active().examples.length", 30)
+    left = "(s => Math.round((r => r.left + parseFloat(getComputedStyle(r.e).paddingLeft))(Object.assign(document.querySelector(s).getBoundingClientRect(), { e: document.querySelector(s) }))))"
+    app.js("go('den'); 0")
+    app.until("document.querySelector('.start .egs .lk')")
+    assert app.js(f"{left}('.start h2') === {left}('.start .doors button') && {left}('.start h2') === {left}('.start .egs')")
+    lines = app.js("[...document.querySelectorAll('.start .egs .lk')].map(x => getComputedStyle(x, '::before').width)")
+    assert set(lines[1:]) <= {"1px"} and lines[0] != "1px"  # between the examples, not before the first
 
 
 def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811

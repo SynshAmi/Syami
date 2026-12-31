@@ -684,7 +684,7 @@ function findIn(w, text, everywhere) {
 }
 function hints(w) {
   const known = w.id === here() ? active() : (S.sides.get(w.id) || {}).overview, some = known ? known.examples : [];
-  return h("div", { class: "egs" }, some.length ? [h("span", null, "For example"), some.slice(0, 3).map(x => h("button", { class: "lk", type: "button", onclick: () => findIn(w, x) }, x))] : null);
+  return h("div", { class: "egs" }, some.length ? [h("span", null, "For example"), some.slice(0, 3).map(x => h("button", { class: "lk", type: "button", onclick: () => findIn(w, x) }, x))] : w.id === here() && known && !known.counted ? bone("46%") : null);
 }
 /* Where something is still on its way: a quiet bar of its size and in its place, so that nothing moves when it comes. */
 const bone = width => h("i", { class: "sk", "aria-hidden": "true", vars: { width } });

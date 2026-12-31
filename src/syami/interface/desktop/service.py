@@ -450,25 +450,40 @@ class DesktopSession:
     def _known_examples(self, start: Any) -> dict[str, Any]:
         """The example searches counted last. `counted`: still right; if not, the page asks for `examples` afterwards,
         because counting them took most of the time a change of workspace needed (2026-12-29)."""
-        state, made = self._examples.get(start.workspace.id, (None, []))
+        state, made = self._examples.get(start.workspace.id, (None, None))
+        if made is None:  # not counted since Syami started: what found files last time, so that the line is there at once
+            kept, folder = settings.kept_examples().get(str(start.workspace.id), []), self._example_folder(start)
+            made = [safe_text(_EXAMPLES[a][b].format(folder=folder)) for a, b in kept
+                    if 0 <= a < len(_EXAMPLES) and 0 <= b < len(_EXAMPLES[a]) and (folder or "{" not in _EXAMPLES[a][b])]
         return {"examples": made, "counted": state == self._example_state(start)}
+
+    @staticmethod
+    def _example_folder(start: Any) -> str:
+        folders = start.progress.folders
+        return os.path.basename(folders[0].path.rstrip("\\/")) if folders else ""
 
     def examples(self) -> dict[str, Any]:
         """Up to three searches that find files in the open workspace now."""
         start = self.coordinator.workspace_start(True)
         if start is None:
             return {"workspace": None, "examples": []}
-        folders, state = start.progress.folders, self._example_state(start)
+        folder, state = self._example_folder(start), self._example_state(start)
         if self._examples.get(start.workspace.id, (None,))[0] != state:
-            folder = os.path.basename(folders[0].path.rstrip("\\/")) if folders else ""
-            made = []
-            for choices in _EXAMPLES:
-                texts = [c.format(folder=folder) for c in choices if folder or "{" not in c]
-                made += [t for t in texts if self.coordinator.count_listed(t)][:1]
+            made: list[tuple[list[int], str]] = []
+            for a, choices in enumerate(_EXAMPLES):
+                texts = (([a, b], c.format(folder=folder)) for b, c in enumerate(choices) if folder or "{" not in c)
+                if len(made) < 3 and (first := next((t for t in texts if self.coordinator.count_listed(t[1])), None)):
+                    made.append(first)
             now = self.coordinator.active_workspace()
             if now is None or now.id != start.workspace.id:  # another was opened meanwhile: these counts are of both
                 return {"workspace": None, "examples": []}
-            self._examples[start.workspace.id] = (state, [safe_text(t) for t in made[:3]])
+            self._examples[start.workspace.id] = (state, [safe_text(text) for _, text in made])
+            kept, places = settings.kept_examples(), [place for place, _ in made]
+            if kept.get(str(start.workspace.id)) != places:
+                try:
+                    settings.kept_examples({**kept, str(start.workspace.id): places})
+                except OSError as error:  # they are only counted again next time
+                    logger.warning("The example searches could not be kept (%s).", type(error).__name__)
         return {"workspace": start.workspace.id, "examples": self._examples[start.workspace.id][1]}
 
     def status(self) -> dict[str, Any]:
