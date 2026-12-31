@@ -246,12 +246,29 @@ def test_the_overview_does_not_wait_for_its_example_searches(app, monkeypatch):
 
 def test_the_first_page_stands_on_one_line(app):  # noqa: F811
     app.until("active().counted && active().examples.length", 30)
-    left = "(s => Math.round((r => r.left + parseFloat(getComputedStyle(r.e).paddingLeft))(Object.assign(document.querySelector(s).getBoundingClientRect(), { e: document.querySelector(s) }))))"
+
+    def left(selector: str) -> str:
+        return f"(e => Math.round(e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)))(document.querySelector('{selector}'))"
+
     app.js("go('den'); 0")
     app.until("document.querySelector('.start .egs .lk')")
-    assert app.js(f"{left}('.start h2') === {left}('.start .doors button') && {left}('.start h2') === {left}('.start .egs')")
+    assert len({app.js(left(s)) for s in (".greet", ".start .egs", ".start h2", ".start .doors button")}) == 1
     lines = app.js("[...document.querySelectorAll('.start .egs .lk')].map(x => getComputedStyle(x, '::before').width)")
     assert set(lines[1:]) <= {"1px"} and lines[0] != "1px"  # between the examples, not before the first
+
+
+@pytest.mark.parametrize(("panel", "key", "inwards"), [("lf", "left_width", 300), ("rt", "right_width", 900)])
+def test_the_edge_of_a_panel_lights_up_only_while_it_is_dragged(app, panel, key, inwards):  # noqa: F811
+    app.js("setting({left_open: true, right_open: true}); go('home'); 0")
+    app.until(f"document.querySelector('.{panel} .grip').getBoundingClientRect().width")
+    line = f"getComputedStyle(document.querySelector('.{panel}')).boxShadow"
+    quiet, before = app.js(line), app.js(f"S.settings.{key}")
+    app.js(f"document.querySelector('.{panel} .grip').dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true }})); 0")
+    lit = app.js(line)
+    assert lit != quiet and app.js(f"getComputedStyle(document.querySelector('.{panel} .grip')).backgroundColor") == "rgba(0, 0, 0, 0)"
+    app.js(f"document.dispatchEvent(new PointerEvent('pointermove', {{ clientX: {inwards} }})); document.dispatchEvent(new PointerEvent('pointerup')); 0")
+    app.until(f"{line} === {quiet!r}")
+    assert app.js(f"S.settings.{key}") != before
 
 
 def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811

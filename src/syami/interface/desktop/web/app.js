@@ -1811,7 +1811,8 @@ document.addEventListener("pointerdown", e => {
   e.preventDefault();
   const side = grip.dataset.grip, key = side + "_width", [low, high] = side === "left" ? [180, 360] : [320, 560];
   const move = m => { S.settings[key] = Math.round(Math.min(high, Math.max(low, side === "left" ? m.clientX : innerWidth - m.clientX))); look(); };
-  const up = () => { document.removeEventListener("pointermove", move); setting({ [key]: S.settings[key] }); };
+  grip.classList.add("on");  // also while the pointer is ahead of the edge
+  const up = () => { document.removeEventListener("pointermove", move); grip.classList.remove("on"); setting({ [key]: S.settings[key] }); };
   document.addEventListener("pointermove", move);
   document.addEventListener("pointerup", up, { once: true });
 });
