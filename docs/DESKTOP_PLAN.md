@@ -1,7 +1,7 @@
 # Syami Desktop: design
 
 A window over the engine the command line already uses. It adds no second search, planner, task engine or index.
-It is built and part of version 1.0.0. This page explains how it works and why.
+It has been part of Syami since version 1.0.0. This page explains how it works and why.
 
 ## 1. Architecture and framework
 
@@ -48,7 +48,8 @@ pipes. There is no server and no open port, and it needs no new package. The pag
 | `src/syami/interface/desktop/present.py` | Typed outcomes as plain data, in the command line's words |
 | `src/syami/interface/desktop/bridge.py` | The named calls the page may make, and the three threads |
 | `src/syami/interface/desktop/window.py` | The Edge window |
-| `src/syami/interface/desktop/settings.py` | `desktop.json`: colours, dragon, sidebar widths, window size |
+| `src/syami/interface/desktop/quick.py`, `quick_look.py`, `hotkey.py` | The small search on top of other programs (a window of its own, drawn with tkinter), its look, and its shortcut key, tray icon and start with Windows |
+| `src/syami/interface/desktop/settings.py` | `desktop.json`: colours, dragon, sidebar widths, window size, shortcut key |
 | `src/syami/interface/desktop/web/` | The page; plain JavaScript, no framework and no build step |
 
 ## 3. How the page and the engine talk
@@ -154,7 +155,7 @@ open alone is refused, however the words were understood.
 
 ## 7. Previews, approval and undo
 
-A change becomes the engine's own preview in its own tab: every step with its exact source and destination. The gold
+A change becomes the engine's own preview in its own tab: every step with its exact source and destination. The purple
 button approves that preview by its token. A typed "yes" counts only while the preview is on screen. The engine checks
 the disk again before it runs; if something moved, nothing runs and a new preview appears. The report shows what
 happened to each file. Undo and finish are previews too. A running change is completed even if the window is closed.

@@ -1,6 +1,6 @@
 # Syami — User Query & Conversational Capability Guide
 
-This guide documents what Syami v1.0.0 supports, how to phrase requests for the best results, and what limitations remain, with the language model off and on. The ratings come from the project's automated tests and the multi-turn conversation evaluations run during development; they are not a guarantee for every wording.
+This guide documents what Syami v1.0.1 supports, how to phrase requests for the best results, and what limitations remain, with the language model off and on. The ratings come from the project's automated tests and the multi-turn conversation evaluations run during development; they are not a guarantee for every wording.
 
 Classifications:
 - **Supported**: Works consistently across varied phrasings.
@@ -24,6 +24,8 @@ Classifications:
 |---|---|---|---|
 | **Natural-language & project-context search** | **Supported** (Reliable) | **Supported** (Reliable) | `"Find documents about database indexing"`, `"I need the documents where I discussed how messages are delivered reliably"`, `"Find the notes about handling offline users and message queues"`. |
 | **Exact file-detail enumeration** | **Supported** (Reliable) | **Supported** (Reliable) | `"Find all my Markdown files"`, `"all markdown files in temp"`, `"every single one of my TXT files"`, `"PDF files located in University"`. Returns an uncapped `complete` list (~0.31 s on a warm 320-file workspace). |
+| **Dates and ages** | **Supported** (Reliable) | **Supported** (Reliable) | `"files older than a year"`, `"pdfs newer than 2 weeks"`, `"files not older than a month"`, `"files modified before 2024"`. Age goes by the last change. |
+| **Several kinds at once** | **Supported** (Reliable) | **Supported** (Reliable) | `"python and java files"`, `"pictures and music"`, `"the 3 largest files"`. |
 | **File count queries** | **Supported with limitations** | **Supported** (Reliable) | `"How many markdown files do I have?"`, `"what's the number of pics?"`. |
 
 ---
@@ -44,6 +46,8 @@ Classifications:
 | Capability | LLM Off | LLM On (`Qwen3.5 4B`) | Notes & Examples |
 |---|---|---|---|
 | **Compound search + create folder + move/copy** | **Supported with limitations** (Limited) | **Supported with limitations** (Limited) | `"move all markdown files in temp into a new folder called Temp_MD"`, `"copy all pdf files in University into a new folder called Uni_PDFs"`. Use `"to"` or `"into"` before the destination folder and `"modified in <year>"` / `"created in <year>"` for dates. |
+| **Step by step with `/plan`** | **Supported** (Reliable) | **Supported** (Reliable) | Choose the files, then filters, then one or more actions. Small typos are fine. The whole plan is shown first, and one undo takes all of it back. |
+| **Several limits in one sentence** | **Supported with limitations** (Limited) | **Supported with limitations** (Limited) | `"move all java files modified last month which are above 50 kb into Old Code"`, `"delete screenshots older than a year"`, `"move everything except md files to Archive"`. What isn't clear is asked. |
 | **Nested & explicit full-path destinations** | **Supported** (Reliable) | **Supported** (Reliable) | `'create folder "C:\\...\\University\\DBMS_Coursework\\Documentation"'`, `'copy 1 to "C:\\...\\Documentation"'`. |
 | **Previews, explicit approval, undo & safety** | **Supported** (Reliable) | **Supported** (Reliable) | Every change previews and requires `"yes"`; `"no"` cancels safely; protected paths (`C:\Windows`) and invalid folder names are blocked; `"undo that"` reverses completed moves/copies. |
 | **Ambiguity & duplicate-name clarification** | **Supported** (Reliable) | **Supported** (Reliable) | `"Move the project files"` asks for clarification instead of searching; `"organise temp"` asks how to sort; `"rename report.pdf to old_report.pdf"` → `"the one in Archive"` resolves the intended file. |
@@ -53,6 +57,7 @@ Classifications:
 
 ## 5. Practical Prompting Guidance
 
+- **Not sure how to say it?** Type `/` for the list of commands, or `/plan` to choose everything step by step.
 - **Be explicit with file type, folder, or topic:** `"Move all markdown files in Messaging App into a new folder called Messaging_Backup"`
 - **Use `"modified in <year>"` or `"created in <year>"`:** Bare years like `"2024 DOCX files"` are treated as ambiguous by design.
 - **Refer to earlier searches by handle (`R1`, `R2`):** `"Go back to R1 and narrow to 2025"` or `"details about R1.2"`.

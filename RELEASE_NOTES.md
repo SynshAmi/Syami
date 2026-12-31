@@ -1,36 +1,33 @@
-# Syami v1.0.0 Release Notes
+# Syami v1.0.1 Release Notes
 
-**Syami** is a local-first file search and organising assistant for Windows 10/11 (64-bit). It runs entirely on your computer, in a terminal or in a window of its own: no cloud service, no account, no telemetry.
+**Syami** finds and organises the files on your Windows 10/11 computer (64-bit), in a window of its own or in a terminal. Everything runs on your computer: no cloud service, no account, no telemetry.
 
 ## In short
 
-- Syami Desktop: the same search, assistant, previews and undo in a window
-- Syami tells you about new versions and installs them when you say so
-- Indexing can go on in the background after you close Syami
+- A new look, dark and light, with charts in color
+- Search from any app: press Ctrl+Shift+Space
+- /plan: choose files, filters and actions step by step
+- Everyday words: "pdfs not older than a year", "python and java files"
+- Faster to open, and gentler on your computer while it reads files
+- Syami is now under the GPLv3 licence
 
-## New in v1.0.0
+## New in v1.0.1
 
-- **Syami Desktop.** A window with your workspaces, search, file lists and the assistant side by side, in dark or light. It has its own download and installer, and uses the same workspaces, index, history and settings as the command line; both can be open at once.
-- **Updates.** Syami looks for a newer version when it starts and says so in one line; `syami update` (or **Update now** in the window) installs it in place. Nothing has to be deleted, unzipped or set up again, and your workspaces, index, settings and models stay. If anything fails, the version you had is put back. `syami update --off` stops the looking. The check asks GitHub for one small file and sends nothing about you or your files.
-- **Smaller, and quicker to answer.** The search and photo models now run without PyTorch: Syami's components take 0.4 GB of disk instead of 1.1 GB and about 150 MB to download, the first search after a start takes about 2 seconds instead of 14 (measured on one laptop), and an open Syami uses less than half the memory. The models, the results and existing indexes are the same.
-- **Indexing in the background.** If you leave while files are being read, Syami asks whether to go on in the background without a window. It ends by itself when the files are ready. To stop instead, choose that in the window, or type `/pause` in a terminal before leaving; the rest is read next time.
-- **Themes** (Desktop): files with similar text, suggested as groups you can hide.
-- **Search by meaning uses only the exact model it was made with.** A different revision that another program left on the computer is no longer used.
-- **`/status` and searches no longer wait for the language model to load.**
-- **Attached files are what a request is about.** With a file attached, `rename to Graphs-DMS`, `move this to Archive` or `delete` needs no file name; Syami asks only for what is missing. Files you name yourself always come first.
-- **The language model with one button** (Desktop): offered once at the first start and always in Settings, with its progress, while you go on working. Skipping it changes nothing else.
-- **Close several tabs at once** (Desktop): right-click a tab.
-- **Exclusions work at once,** on every search, photo search, list, duplicate and clean-up suggestion, in every window and after a restart. Only files already being read at that moment (a few at most) are read to their end, and the result is thrown away. Left-out folders still show in `list folders`, marked. Your files are never touched.
-- **Leave files or folders out before the first indexing.** The first start asks; Enter means no. Syami never leaves out a dataset on its own.
-- **Installing the language model keeps what works.** The model file is reused from Ollama or the Hugging Face cache if it is already there, each piece is installed on its own, running it again does only the rest, and a failure says which piece and why.
-- **The language model comes from Syami's own release page,** in two parts that Syami joins and checks. You need no Ollama and no account.
-- **Licences in one place:** `THIRD_PARTY_NOTICES.md` lists the models, fonts and components with their authors.
-- **Searches count only matches.** `more` still shows files that match less closely. The order of results is unchanged.
-- **Model downloads trust only the public certificate authorities in Python's `certifi` list.** A network or security program that inspects secure connections with its own certificate will make a model download fail, with that reason.
-- **Everyday files become searchable much sooner.** Syami now reads documents, notes and photos before bulk data, reads several files at once, and prepares photos for visual search alongside the rest. In our test on a mixed folder of 1,011 files, about half of the files were searchable after about 45 seconds; before this change, reaching that same halfway point took about 15 minutes. Indexing the whole folder still took about 18 minutes, the same as before: large generated data files take as long as ever, but now come last. Measured on one laptop; your times will differ.
-- **More generated clutter is left out by default:** folders marked as caches (`CACHEDIR.TAG`), and `cache`, `dist` and `build` folders inside a hidden tool folder. `/exclusions` shows both rules and can switch them off.
-- **Setup can install Python 3.12 for you.** If it is missing, `setup.cmd` offers the official installer, checks its published SHA-256 and signature, and installs it for your user only.
-- **A simple uninstall.** For the Desktop app, use Windows Settings > Apps; for the command line, double-click `uninstall.cmd` in its folder. It shows what it removes, asks first, and asks separately about your index, settings and models. Your own files are never touched.
+- **A new look** (Desktop), dark and light: one sheet of glass, a new start page, and a colour for every kind of file, in lists and in the charts.
+- **Search from any app** (Desktop). Ctrl+Shift+Space opens a small search on top of whatever you are doing. Enter opens the file; Ctrl+Enter shows it in File Explorer. Settings changes the keys, turns it off, or keeps it ready when the window is closed.
+- **`/plan`.** Choose the files, narrow them with filters, and pick one or more actions. You see every file before and after, nothing changes before you agree, and one undo takes all of it back. It works in the window and in the terminal.
+- **`/` lists the commands** as you type, and shows what is still missing. Tab completes.
+- **Everyday words, without the language model:** ages and dates (`files older than a year`), several kinds at once (`pictures and music`), several limits in one sentence (`move all java files modified last month which are above 50 kb into Old Code`), and `except`.
+- **Lists have filters** (Desktop): type, size and date above the list, and a click on a heading sorts it.
+- **Answers come where you expect them** (Desktop). A question is answered in the chat, one file is a card in the chat, and a group of files gets one tab with ticks. Each workspace keeps its own tabs and chat.
+- **Safer plans.** Files that belong to an installed program are left out, with a way to include them. Saved web pages stay whole. Big plans are shown by folder, and you can leave out any part.
+- **Duplicates in groups** (Desktop): every copy with its folder, and which one stays.
+- **Reading files is gentler.** Syami reads slowly while you use the computer and faster when you don't. Settings can change that. Very long files are read last, so the others don't wait.
+- **Faster:** the window opens sooner, workspaces switch at once, and searches answer while files are being read.
+- **Settings for every workspace** (Desktop), not only the open one, with totals, and one card for each model.
+- **Clear your history** in the window (Desktop). The terminal has `/history clear`.
+- **Fixed:** "Update now" starts at once; updating or removing Syami no longer fails because it is still closing; time estimates are far closer; sizes are counted as Windows counts them.
+- **Licence.** From this version on, Syami is under the **GNU General Public License, version 3**. You may still use, study, change and share it for free; a changed version that you share must be open too. The name, the logo and the dragon are not part of that licence. Versions up to 1.0.0 stay under the MIT License.
 
 ## Highlights
 
@@ -43,15 +40,17 @@
 
 ## Install
 
-**Command line:** download `Syami-v1.0.0-Windows.zip`, unblock it (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.0.0` folder. Then open a new terminal and type `syami lockin`.
+**Command line:** download `Syami-v1.0.1-Windows.zip`, unblock it (Properties → Unblock), extract it, and double-click `setup.cmd` in the `syami-1.0.1` folder. Then open a new terminal and type `syami lockin`.
 
-**Desktop:** download `Syami-Desktop-v1.0.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`. Syami is then in your Start menu.
+**Desktop:** download `Syami-Desktop-v1.0.1-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`. Syami is then in your Start menu.
 
 Each download's SHA-256 is published with it. Requirements: Windows 10/11 64-bit, Python 3.12 (64-bit; setup offers to install it), about 3 GB free disk during setup, 8 GB of RAM (about 3 GB more free for the language model), a network connection once for setup. Desktop also needs Microsoft Edge, which is part of Windows. Details: `docs/SETUP.md`.
 
 ## If you already have Syami
 
-Remove the old copy first (Desktop: Windows Settings > Apps; command line: its `uninstall.cmd`), and press Enter when it asks about your index, settings and models: they stay, and this version uses them. Then install as above. (v0.1.0 has no `uninstall.cmd`: run `.\setup.cmd --remove-command` in its folder, then delete that folder.) (An earlier copy cannot update itself; from this one on, `syami update` does it.)
+**1.0.0:** Syami offers the update by itself. Choose **Update now** in the window, or type `syami update` in a terminal. It downloads about 1 MB, and your workspaces, index, settings, history and models stay. If you use both Desktop and the command line, update both.
+
+**0.1.0** can't update itself. In its folder run `.\setup.cmd --remove-command`, delete that folder, and install 1.0.1 as above. Your index and settings are used again.
 
 ## Known Limitations
 
@@ -63,3 +62,7 @@ Remove the old copy first (Desktop: Windows Settings > Apps; command line: its `
 - Recycle Bin deletion and cross-drive moves require NTFS internal drives with the Recycle Bin enabled and enough free margin.
 - Background warm-up of the language model is skipped on systems with 8 GB of RAM or less; everything except free-form wording works without the model.
 - With the language model on, file and workspace folder names may reach the (local) model as session context; file contents found by search never enter its prompts.
+
+## What 1.0.0 brought
+
+The Desktop window, updates from inside Syami, indexing in the background, the language model with one button, exclusions that work at once, and models that run without PyTorch. Details: [release page of 1.0.0](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0).

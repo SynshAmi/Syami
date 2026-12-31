@@ -8,7 +8,7 @@ A fully local assistant for the files on your Windows computer. You talk to it i
 
 Nothing leaves your computer. There is no cloud service, no account and no telemetry. The AI models run locally.
 
-**[Website and setup guide](https://syami.pages.dev)** · **Download:** [command line](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) · [Desktop](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0)) · **Status:** v1.0.0 · Windows 10/11, 64-bit
+**[Website and setup guide](https://syami.pages.dev)** · **Download:** [command line](https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-v1.0.1-Windows.zip) · [Desktop](https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-Desktop-v1.0.1-Windows.zip) ([release page](https://github.com/SynshAmi/Syami/releases/tag/v1.0.1)) · **Status:** v1.0.1 · Windows 10/11, 64-bit
 
 | In its own window | In the terminal |
 |---|---|
@@ -50,6 +50,8 @@ Task 1 · move kalman_filter_notes.md → C:\Hoard\Archive\kalman_filter_notes.m
 - **OCR** of screenshots, photos of documents and scanned PDFs with Windows' built-in OCR. Nothing to install.
 - **Visual search** (optional model): `photos of a beach`, `similar to 3`.
 - **File tasks:** create folder, copy, move, rename, delete (always to the Recycle Bin), move across drives (copy, verify, recycle the original). Every change is previewed, needs your `yes`, is recorded, finishes safely after a crash, and can be undone (`/undo`, `/history`).
+- **Step by step:** `/plan` lets you choose the files, filters and actions one after the other, and shows every file before and after.
+- **From any program** (Desktop): press Ctrl+Shift+Space, type what you remember, and open the file.
 - **Organising:** sort by type, extension, year, month or size; batch rename; exact duplicates; guided clean-up.
 - **Workspaces:** named sets of folders, kept ready for search in the background while you work. Ask for an overview, a folder's contents or every file of a type.
 - **Conversation:** follow-ups on earlier results ("only the PDFs", "go back to R1"), a side question in the middle of a task and `resume`, corrections of a pending preview ("actually copy it instead").
@@ -102,16 +104,16 @@ The model is installed only if you choose it, and is on by default once installe
 
 ## Install and first run
 
-These are the steps for the command line. **For the window**, download `Syami-Desktop-v1.0.0-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`; Syami is then in your Start menu. Both use the same workspaces and index, so you can have either or both.
+These are the steps for the command line. **For the window**, download `Syami-Desktop-v1.0.1-Windows.zip`, unblock and extract it the same way, and double-click `install-desktop.cmd`; Syami is then in your Start menu. Both use the same workspaces and index, so you can have either or both.
 
-1. **Download** [`Syami-v1.0.0-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip.sha256) from the [v1.0.0 release](https://github.com/SynshAmi/Syami/releases/tag/v1.0.0). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
+1. **Download** [`Syami-v1.0.1-Windows.zip`](https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-v1.0.1-Windows.zip) and its [`.sha256` file](https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-v1.0.1-Windows.zip.sha256) from the [v1.0.1 release](https://github.com/SynshAmi/Syami/releases/tag/v1.0.1). Optionally check it in PowerShell: `Get-FileHash .\Syami-v1.0.1-Windows.zip -Algorithm SHA256` must print the SHA-256 published with the release.
 2. **Unblock and unzip.** Right-click the ZIP → **Properties** → tick **Unblock** if the box is there → OK. Then extract it into the folder where Syami should live (for example `Documents\Apps`). If Windows still asks whether to run a file from the internet, choose **Run**.
-3. **Double-click `setup.cmd`** in the extracted `syami-1.0.0` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
+3. **Double-click `setup.cmd`** in the extracted `syami-1.0.1` folder. It checks the computer, installs the pinned environment into the folder's `.venv` (a few minutes; it needs the network this once), and installs the search model from the copy included in the ZIP, checking every file against its published SHA-256 (no download). Then it offers the `syami` command for every terminal (type `yes`) and the optional extras, each with its size: the local language model and visual search. It never touches your Syami data.
 4. **Open a new terminal** anywhere and type **`syami lockin`** (or double-click `syami.cmd` in the folder). Choose the folders to index, and start searching.
 
 That is all: there is nothing to test or verify. Windows may show the files without their endings: **setup** installs Syami and is needed once; **syami** starts it every day.
 
-To update it later, type `syami update`: it installs the newest version in place and keeps your workspaces, index and settings.
+To update it later, type `syami update` (or press **Update now** in the window): it installs the newest version in place and keeps your workspaces, index and settings.
 
 To remove Syami, double-click `uninstall.cmd` in the same folder: it says what it removes and asks first. Syami Desktop installed from its own download is removed in Windows Settings > Apps instead.
 
