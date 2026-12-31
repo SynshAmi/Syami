@@ -32,7 +32,7 @@ Old links to `#setup`, `#learn` and single commands on the front page lead to th
 
 ## When a new version is released
 
-The pictures and the text show **1.0.1**, but the version number, links, sizes and checksums are still those of **v1.0.0**, because the 1.0.1 files don't exist yet. **Change them before this is published.** A push to `master` publishes the site at once, so **the new files must be on GitHub first** (docs/DEVELOPMENT.md, "Publish").
+The pictures, text, version number, links, sizes and checksums are those of **v1.0.1**. A push to `master` publishes the site at once, so **the new files must be on GitHub first** (docs/DEVELOPMENT.md, "Publish").
 
 Take screenshots on a neutral account or setup with invented files only. No personal account name, folder, file or device brand may show, and what the app displays is never altered.
 
@@ -43,6 +43,6 @@ Take screenshots on a neutral account or setup with invented files only. No pers
 
 ## Before publishing
 
-`og:image` is a full address (`https://syami.pages.dev/assets/og.png?v=4`), which link previews need. Change it if the site moves, and raise the number when the picture changes: apps keep the old one otherwise.
+`og:image` is a full address (`https://syami.pages.dev/assets/og.png?v=5`), which link previews need. Change it if the site moves, and raise the number when the picture changes: apps keep the old one otherwise.
 
 Fonts: Pixelify Sans, Figtree and IBM Plex Mono (IBM's own files), each under the SIL Open Font License 1.1. `assets/fonts/` holds the licence and the copyright notices; keep them beside the fonts.

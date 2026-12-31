@@ -97,19 +97,19 @@
         <section id="s-download">
           <h3>Download and unzip</h3>
           <div data-for="desktop">
-          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip">Download Syami Desktop 1.0.0</a> <span class="beside"><code>Syami-Desktop-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <p><a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-Desktop-v1.0.1-Windows.zip">Download Syami Desktop 1.0.1</a> <span class="beside"><code>Syami-Desktop-v1.0.1-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick any place. You can delete this folder once Syami is installed.</li>
           </ol>
           </div>
           <div data-for="cli">
-          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-v1.0.0-Windows.zip">Download Syami 1.0.0</a> <span class="beside"><code>Syami-v1.0.0-Windows.zip</code>, 84 MB</span></p>
+          <p><a class="btn" data-download="cli" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.1/Syami-v1.0.1-Windows.zip">Download Syami 1.0.1</a> <span class="beside"><code>Syami-v1.0.1-Windows.zip</code>, 84 MB</span></p>
           <ol>
             <li>Right-click the ZIP, choose <b>Properties</b>, tick <b>Unblock</b> if it’s there, then choose <b>OK</b>.</li>
             <li>Right-click it again, choose <b>Extract All</b> and pick a place to keep it, such as <code>Documents</code>.</li>
           </ol>
-          <p>You get a folder called <code>syami-1.0.0</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
+          <p>You get a folder called <code>syami-1.0.1</code>. That’s where Syami lives. If you ever move it, run setup again.</p>
           </div>
         </section>
 
@@ -209,10 +209,10 @@
       <details id="s-verify">
         <summary>Check the download is genuine</summary>
         <p>Open PowerShell in the folder with the ZIP and run:</p>
-        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="desktop">8b67000db922a8efaa51d3ca45f2f3d701e58c98ea078c0918315440eb3ed3fd</code></p></div>
-        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.0-Windows.zip -Algorithm SHA256</code></pre>
-        <p>The result should be <code class="hash" data-sha="cli">c940c7322ea5721aec98a7e8a3a9b8eedbb1ae5d7cdfc130bd5ced59fb9a3f6b</code></p></div>
+        <div data-for="desktop"><pre class="cmd"><code>Get-FileHash .\Syami-Desktop-v1.0.1-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="desktop">146fe8fb84ee6b999f2f8b1e8a173c1be93f3961f6e1813941c143408ad30957</code></p></div>
+        <div data-for="cli"><pre class="cmd"><code>Get-FileHash .\Syami-v1.0.1-Windows.zip -Algorithm SHA256</code></pre>
+        <p>The result should be <code class="hash" data-sha="cli">9402da530e2659c2de2518bc9bf7769112fd3aac7fdeb6154d416379257a387f</code></p></div>
         <p>Capitals or small letters make no difference. This finds a damaged or swapped file. Syami isn’t signed with a publisher certificate yet, so Windows may ask before it runs.</p>
       </details>
       <details id="s-later">
@@ -221,7 +221,7 @@
         <div data-for="cli"><p><b>To update,</b> type this in a terminal, after leaving Syami. It installs the newest version in place. Your workspaces, history, settings and models stay.</p>
         <pre class="cmd"><code>syami update</code></pre></div>
         <p>If anything goes wrong, the version you had is put back.</p>
-        <p data-for="cli"><b>Had an earlier copy?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up" target="_blank" rel="noopener">remove it like this</a>.</p>
+        <p data-for="cli"><b>Had a copy from before 1.0.0?</b> It can’t update itself. Remove it with its own <code>uninstall.cmd</code>, press Enter to keep your index, settings and models, and then set this one up. Version 0.1.0 has no such file: <a href="https://github.com/SynshAmi/Syami/blob/master/docs/SETUP.md#9-uninstall-and-clean-up" target="_blank" rel="noopener">remove it like this</a>.</p>
         <p><b>To remove the Desktop app,</b> open Windows <b>Settings</b>, then <b>Apps</b>, and uninstall <b>Syami Desktop</b> there; the folder you unzipped is only the download, and you can delete it. For the command line, close it, open its folder and double-click <code>uninstall.cmd</code>. It tells you what will go, then asks two things:</p>
         <dl class="fixes">
           <div><dt>Uninstall Syami?</dt><dd><b>yes</b> removes the program and the <code>syami</code> command.</dd></div>
