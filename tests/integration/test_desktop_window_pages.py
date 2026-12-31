@@ -281,6 +281,25 @@ def test_the_dragon_sits_on_the_line_in_every_place(app):  # noqa: F811
     assert app.js(over.format(".stat .dragon canvas", "#composer")) == 7
 
 
+def test_every_page_has_one_left_edge_and_one_right_edge(app):  # noqa: F811
+    edges = """(sels => { const text = n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+      const out = sels.map(([s, side]) => { const n = document.querySelector('#view ' + s); return Math.round(side === 'right' ? n.getBoundingClientRect().right : side ? n.getBoundingClientRect().left : text(n).left); });
+      return Math.max(...out) - Math.min(...out); })"""
+    app.js("local('settings', 'Settings'); 0")
+    app.until("document.querySelector('#view .cards') && document.querySelector('#view .set > div')")
+    assert app.js(edges + "([['h1'], ['h2'], ['.set > div > span']])") <= 1
+    assert app.js(edges + "([['.set', 'right'], ['.cards', 'right'], ['.set > div', 'right']])") <= 1
+    app.js("go('home'); 0")
+    app.until("document.querySelector('#view .fs') && document.querySelector('#view .stacks, #view h1')")
+    assert app.js("(() => { const v = document.querySelector('#view .fs').parentElement, c = getComputedStyle(v), r = v.getBoundingClientRect(); return Math.round(r.left + v.clientWidth - parseFloat(c.paddingRight) - document.querySelector('#view .fs').getBoundingClientRect().right); })()") <= 1
+    for opened in ("true", "false"):  # the small panel on the left changes nothing outside of it
+        app.js("setting({left_open: %s}); 0" % opened)
+        assert app.js("(() => { const n = document.createElement('div'); n.className = 'near'; n.innerHTML = '<h3>a</h3><button class=it><b>b</b></button>'; document.querySelector('#view').append(n); const at = [n, n.querySelector('b')].map(x => Math.round(x.getBoundingClientRect().left)); n.remove(); return at[0] - at[1]; })()") == 0
+    app.js("local('create', 'New workspace'); 0")
+    app.until("document.querySelectorAll('.duo > *').length === 2")
+    assert app.js(edges + "([['.duo input', 'box'], ['.duo button', 'box']])") <= 1 and app.js(edges + "([['.duo label b'], ['.duo div b']])") <= 1
+
+
 def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811
     env = app.env
     for i in range(3):
@@ -495,7 +514,7 @@ def test_the_part_of_a_bar_pointed_at_says_what_it_is(app):
 
 
 def test_the_themes_have_the_glass_of_the_first_page(app):
-    look = "(c => { const e = h('div', {class: c}, h('button')); document.body.append(e); const s = getComputedStyle(c === 'doors' ? e.firstChild : e), v = [s.backgroundImage, s.backgroundColor, s.boxShadow]; e.remove(); return v; })"
+    look = "(c => { const e = h('div', {class: c}, h('button')); e.style.pointerEvents = 'none'; document.body.append(e); const s = getComputedStyle(c === 'doors' ? e.firstChild : e), v = [s.backgroundImage, s.backgroundColor, s.boxShadow]; e.remove(); return v; })"
     for mode in ("dark", "light"):
         app.js(f"document.documentElement.dataset.mode = '{mode}'")
         assert app.js(look + "('doors')") == app.js(look + "('th1')")

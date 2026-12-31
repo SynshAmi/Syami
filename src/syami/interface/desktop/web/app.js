@@ -959,7 +959,7 @@ function startView() {
   const some = S.overview.workspaces.length > 0;
   const d = draft();
   if (!d.everywhere) { d.everywhere = []; guard(call("exclusions").then(r => { d.everywhere = r.rules.filter(x => x.own && x.everywhere); if (d.everywhere.length && S.draft === d && d.folders.length) draw(); })); }
-  const name = h("input", { type: "text", value: d.name, maxlength: 40, oninput: e => { d.name = e.target.value; } });
+  const name = h("input", { type: "text", value: d.name, maxlength: 40, placeholder: "For example, Study", oninput: e => { d.name = e.target.value; } });
   const make = e => { e.preventDefault(); guard(call("create_workspace", { name: d.name, paths: d.folders.map(f => f.path), left_out: d.out }).then(o => {
     S.draft = null;
     S.moves++;
@@ -976,9 +976,9 @@ function startView() {
   const leaveOut = kind => () => guard(call("pick_left_out", { kind, paths: d.folders.map(f => f.path), left_out: d.out }).then(out => { if (out) d.out = out; draw(); }));
   return h("div", null, h("h1", null, some ? "New workspace" : "Which files should I look after?"),
     h("p", { class: "hint" }, "Your files stay where they are, on this computer."),
-    h("form", { class: "form", onsubmit: make }, h("label", null, "Name", name),
-      d.folders.length ? h("div", { class: "set" }, d.folders.map(f => h("div", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x"))))) : null,
-      h("div", { class: "row" }, h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: () => pickFolders().then(draw) }, d.folders.length ? "Add more folders" : "Choose folders")),
+    h("form", { class: "form", onsubmit: make }, h("div", { class: "duo" }, h("label", null, h("b", null, "Name"), name),
+        h("div", null, h("b", null, "Folders"), h("div", null, d.folders.map(f => h("p", null, h("span", { class: "mono" }, f.path), h("button", { class: "ic", type: "button", "aria-label": "Don’t include " + f.name, onclick: () => drop(f) }, icon("x")))),
+          h("button", { class: d.folders.length ? "bt" : "go", type: "button", onclick: () => pickFolders().then(draw) }, d.folders.length ? "Add more folders" : "Choose folders")))),
       d.folders.length ? [h("section", { class: "out-of", "aria-label": "Leave out of this workspace" }, h("h2", null, "Leave anything out?"),
           h("p", { class: "hint" }, "Optional. Syami won’t read or search these in this workspace. They stay on your disk."),
           d.out.length ? h("div", { class: "set" }, d.out.map(p => h("div", null, h("span", { class: "mono" }, p), h("button", { class: "ic", type: "button", "aria-label": "Include again " + p, onclick: () => { d.out = d.out.filter(x => x !== p); draw(); } }, icon("x"))))) : null,
