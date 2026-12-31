@@ -1652,18 +1652,25 @@ class DesktopSession:
             return f"A {outcome.extension or 'risky'} file can change things on your computer, so it isn’t opened from here. Ctrl Enter shows it in its folder."
         return f"Not opened: {outcome.reason}."
 
-    def quick(self, mode: str | None = None, keys: str | None = None) -> dict[str, Any]:
-        """When the shortcut key works (`off`, `open`: while Syami is open, `always`) and which it is. `works`: Windows gave it to us."""
+    def quick(self, mode: str | None = None, keys: str | None = None, waiting: bool = False) -> dict[str, Any]:
+        """When the shortcut key works (`off`, `open`: while Syami is open, `always`) and which it is. `works`: Windows gave it to us.
+        `waiting`: new keys are about to be pressed, so the old ones rest until the next call; else Windows would keep them."""
         if self.shortcut is None:
             return {"can": False}
+        if waiting:
+            now = settings.load()
+            self.shortcut({**now, "quick_keys": None})
+            return {"can": True, "mode": now["quick"], "keys": now["quick_keys"], "works": True}
         if mode is not None or keys is not None:
             changes = {**({"quick": mode} if mode is not None else {}), **({"quick_keys": keys} if keys is not None else {})}
             if keys is not None and everyday(keys):
+                self.shortcut(settings.load())
                 raise DesktopError(f"Other programs use {keys} themselves. Add Shift or Alt, or choose other keys.")
             before = settings.load()
             try:
                 after = settings.save(changes)
             except ValueError as error:
+                self.shortcut(before)
                 raise DesktopError("Use Ctrl, Alt or the Windows key together with a letter, a digit, Space or F1 to F12.") from error
             if not self.shortcut(after) and keys is not None and after["quick"] != "off":
                 settings.save({"quick_keys": before["quick_keys"]})

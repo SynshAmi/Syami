@@ -292,6 +292,7 @@ def _show(opening: _Opening, hidden: bool = False) -> int:
                     ready.window = ready.send = None
                     bridge.close()
                     window.close()
+                    ready.use(settings_now())  # closed while new keys were awaited: the old ones work again
             hidden = False
             if session.updating:
                 return 0

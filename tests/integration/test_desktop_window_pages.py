@@ -427,6 +427,47 @@ def test_the_shortcut_key_is_chosen_by_pressing_it(app):
     app.until("!document.querySelector('.keys')")
 
 
+def test_new_keys_can_be_cancelled_and_the_old_ones_rest_meanwhile(app):
+    used = []
+    app.session.shortcut = lambda s: used.append(s["quick_keys"]) or True
+    app.js("local('settings', 'Settings')")
+    app.until("document.querySelector('.keys')")
+    cancel = "[...document.querySelectorAll('.set button')].find(b => b.textContent === 'Cancel')"
+    for stop in (cancel + ".click()", "document.querySelector('.keys').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))"):
+        app.js("document.querySelector('.keys').click()")
+        app.js("call('overview')")  # after the call before it
+        assert used[-1] is None and app.js("!!" + cancel)
+        app.js(stop)
+        app.js("call('overview')")
+        assert used[-1] == "Ctrl+Shift+Space" and app.js("document.querySelector('.keys').textContent") == "CtrlShiftSpace" and not app.js("!!" + cancel)
+
+
+def test_the_part_of_a_bar_pointed_at_says_what_it_is(app):
+    app.js("draw = () => {}; const v = document.getElementById('view'); v.replaceChildren(h('div', {class: 'card'}, h('div', {vars: {height: '80px'}}), parts([{name: 'Search data', size: 97, text: '970 MB', cls: 's0'}, {name: 'Logs', size: 0, text: '0 B', cls: 's1'}, {name: 'Lists and history', size: 3, text: '30 MB', cls: 's2'}])))")
+    x, y, right = app.js("(b => { const r = document.querySelector('.parts i:last-of-type').getBoundingClientRect(); return [r.x + r.width / 2, r.y - 4, b.right]; })(document.querySelector('.parts').getBoundingClientRect())")
+    app.window.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})  # just above it is near enough
+    app.until("getComputedStyle(document.querySelector('.parts i:last-of-type span')).opacity === '1'")
+    app.until("getComputedStyle(document.querySelector('.parts i')).opacity === '0.38'")
+    assert app.js("[...document.querySelectorAll('.parts i')].map(i => i.textContent)") == ["Search data970 MB", "Lists and history30 MB"]
+    assert app.js("document.querySelector('.parts i:last-of-type span').getBoundingClientRect().right") <= right + 1  # a narrow part at the end
+    app.window.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y + 200})
+    app.until("[...document.querySelectorAll('.parts i, .parts span')].every(e => getComputedStyle(e).opacity === (e.localName === 'i' ? '1' : '0'))")
+
+
+def test_the_themes_have_the_glass_of_the_first_page(app):
+    look = "(c => { const e = h('div', {class: c}, h('button')); document.body.append(e); const s = getComputedStyle(c === 'doors' ? e.firstChild : e), v = [s.backgroundImage, s.backgroundColor, s.boxShadow]; e.remove(); return v; })"
+    for mode in ("dark", "light"):
+        app.js(f"document.documentElement.dataset.mode = '{mode}'")
+        assert app.js(look + "('doors')") == app.js(look + "('th1')")
+
+
+def test_the_lines_of_a_section_are_all_the_same(app):
+    """The first one was clear and the others nearly invisible (2026-12-31)."""
+    app.js("local('settings', 'Settings')")
+    app.until("document.querySelectorAll('.set > div').length > 5")
+    assert app.js("new Set([...document.querySelectorAll('.set')].flatMap(s => [getComputedStyle(s).borderTopColor, ...[...s.children].map(r => getComputedStyle(r).borderBottomColor)])).size") == 1
+
+
 def test_the_shortcut_key_waits_for_new_keys_after_a_real_click(app):
     """A mouse gives the button the focus; drawing it anew took that away and ended the waiting (2026-12-31)."""
     app.session.shortcut = lambda s: True

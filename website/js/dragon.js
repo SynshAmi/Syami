@@ -38,7 +38,7 @@
   let pointer = null;
   addEventListener('pointermove', e => { if (e.pointerType !== 'touch') pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 
-  window.SyamiDragon = function (el, { state = 'idle', onclick, interactive = true, bubble, oncarry } = {}) {
+  window.SyamiDragon = function (el, { state = 'idle', onclick, interactive = true, bubble, oncarry, edge } = {}) {
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H; cv.setAttribute('aria-hidden', 'true');
     el.classList.add('dragon'); el.replaceChildren(cv);
@@ -79,7 +79,11 @@
         const reach = Math.min(1, d / 160); gx = dx / d * reach; gy = dy / d * reach;
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.imageSmoothingEnabled = false;
-      if (p.shadow > .1) {                                // a soft-edged contact shadow, dithered on the same grid
+      if (p.shadow > .1 && edge) {                     // on the edge of a picture: a thin soft shadow right under its feet
+        const rx = 74 * p.shadow + hop * 1.5; ctx.save(); ctx.translate(OX + 106, OY + 193); ctx.scale(1, .055);
+        const dark = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); dark.addColorStop(0, 'rgba(5,3,10,.85)'); dark.addColorStop(.55, 'rgba(5,3,10,.5)'); dark.addColorStop(1, 'rgba(5,3,10,0)');
+        ctx.fillStyle = dark; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
+      } else if (p.shadow > .1) {                         // a soft-edged contact shadow, dithered on the same grid
         ctx.globalAlpha = .6; ctx.fillStyle = '#07040E'; const ry = 7, rx = 78 * p.shadow + hop * 1.5;
         for (let y = -ry; y <= ry; y++) for (let x = -rx | 0; x <= rx; x++) { const q = (x * x) / (rx * rx) + (y * y) / (ry * ry); if (q < .72 || (q < 1 && (x + y & 1))) ctx.fillRect(OX + 108 + x, OY + 190 + y, 1, 1); }
         ctx.globalAlpha = 1;

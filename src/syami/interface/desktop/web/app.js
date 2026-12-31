@@ -1505,6 +1505,13 @@ function quickSettings() {
 /* "Ctrl K" as two keys; a comma stands between keys that each do it. */
 const keycaps = keys => h("span", { class: "caps" }, keys.split(", ").map(one => h("span", null, one.split(" ").map(k => h("kbd", null, k)))));
 const keyRows = list => list.map(([keys, does]) => h("div", null, h("span", null, does), keycaps(keys)));
+/* While new keys are awaited the old ones rest, so they can be pressed too. */
+function keying(on) {
+  S.keying = on;
+  draw();
+  if (on || S.on === "settings") $("view").querySelector(".keys")?.focus({ preventScroll: true });
+  guard(call("quick", on ? { waiting: true } : {}).then(x => { S.quick = x; }));
+}
 function keyboard() {
   const q = S.quick, inside = keyRows([["Ctrl K", "Search"], ["Ctrl J", "Ask Syami"], ["Tab", "Finish a word in the chat: mo becomes move"], ["Ctrl B", "Show or hide the left sidebar"], ["Ctrl W", "Close the tab"], ["Ctrl Tab", "Next tab"], ["← →, Delete", "Move between tabs, close one"], ["Space, Shift ↑ ↓, Ctrl A", "Select files in a list"], ["Enter", "Open the file"]]);
   if (!q || !q.can || q.mode === "off") return h("div", { class: "sec" }, h("h2", null, "Keyboard"), h("div", { class: "set" }, inside));
@@ -1512,15 +1519,16 @@ function keyboard() {
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Escape") { S.keying = false; return draw(); }
+    if (e.key === "Escape") return keying(false);
     const key = /^Key[A-Z]$|^Digit\d$/.test(e.code) ? e.code.at(-1) : e.code === "Space" ? "Space" : /^F([1-9]|1[0-2])$/.test(e.code) ? e.code : null;
     if (key) setQuick({ keys: [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+") });
   };
   return h("div", { class: "sec" }, h("h2", null, "Keyboard"),
     h("h3", null, "Search from anywhere"), h("div", { class: "set" },
       h("div", null, h("span", null, "Open or close it", q.works ? null : h("small", { class: "no" }, "Another program uses these keys. Choose others.")),
-        h("button", { class: "keys", type: "button", title: "Change these keys", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: () => { S.keying = true; draw(); $("view").querySelector(".keys").focus({ preventScroll: true }); }, onkeydown: S.keying ? listen : null, onblur: () => setTimeout(() => { if (S.keying && !document.activeElement?.closest(".keys")) { S.keying = false; draw(); } }) },  // drawn anew, the button loses the focus and gets it back
-          S.keying ? h("span", { class: "now" }, "Press the new keys…") : [keycaps(q.keys.replaceAll("+", " ")), icon("pen", 15)])),
+        h("button", { class: "keys", type: "button", title: "Change these keys", "aria-label": "Shortcut key: " + q.keys + ". Change it", onclick: () => { if (!S.keying) keying(true); }, onkeydown: S.keying ? listen : null, onblur: () => setTimeout(() => { if (S.keying && !(document.hasFocus() && document.activeElement?.closest(".keys"))) keying(false); }) },  // drawn anew, the button loses the focus and gets it back
+          S.keying ? h("span", { class: "now" }, "Press the new keys…") : [keycaps(q.keys.replaceAll("+", " ")), icon("pen", 15)]),
+        S.keying ? h("button", { class: "bt", type: "button", onpointerdown: e => e.preventDefault(), onclick: () => keying(false) }, "Cancel") : null),
       keyRows([["Enter", "Open the file"], ["Ctrl Enter", "Show it in File Explorer"], ["Tab", "Choose another workspace"], ["Esc", "Close it"]])),
     h("h3", null, "In Syami"), h("div", { class: "set" }, inside));
 }
@@ -1536,7 +1544,7 @@ function settingsView() {
       h("div", null, h("span", null, "Themes on the overview", info("Groups of files with similar text.")), segment([[true, "Show"], [false, "Hide"]], S.settings.themes, v => { S.themes = null; setting({ themes: v }).then(findThemes); draw(); })))),
     h("div", { class: "sec" }, h("h2", null, "Workspaces", all.length ? info("Tip: right-click a workspace for its settings.") : null),
       !sums && all.length ? [h("div", { class: "sums", "aria-hidden": "true" }, [90, 70, 80].map(w => h("div", null, h("b", null, "\u00a0"), h("div", { vars: { height: "20px", "padding-top": "1px" } }, bone(w + "px"))))), all.length > 1 ? h("div", { class: "parts" }, bone("100%")) : null] : sums ? [h("div", { class: "sums" }, [[num(sums.together.files), all.length === 1 ? "files" : "files in " + num(all.length) + " workspaces"], [sums.together.size, "on your disk"], [num(sums.together.ready), "ready to search"]].map(([n, what]) => h("div", null, h("b", null, n), h("p", { class: "soft" }, what)))),
-        all.length > 1 ? h("div", { class: "parts", "aria-hidden": "true" }, all.map((w, n) => h("i", { class: "s" + n % 6, vars: { flex: Math.max((of(w) || {}).bytes / (sums.workspaces.reduce((t, x) => t + x.bytes, 0) || 1) || 0, .006) + " 1 0" } }))) : null] : null,
+        all.length > 1 ? partsBar(all.map((w, n) => ({ name: w.name, size: (of(w) || {}).bytes || 0, text: (of(w) || {}).size || "", cls: "s" + n % 6 }))) : null] : null,
       h("div", { class: "set" }, all.map((w, n) => h("div", { oncontextmenu: e => workspaceMenu(e, w) }, h("span", null, all.length > 1 ? h("i", { class: "dot s" + n % 6, "aria-hidden": "true" }) : null, h("b", null, w.name), h("span", { class: "soft" }, "  " + files(w.files) + (w.folders.length === 1 ? " in 1 folder" : " in " + num(w.folders.length) + " folders") + (w.active ? ", open now" : ""))),
         of(w) ? h("span", { class: "soft" }, of(w).size) : null,
         h("button", { class: "ic", type: "button", title: "Settings of " + w.name, "aria-label": "Settings of " + w.name, onclick: () => workspacePage(w) }, icon("gear", 18)))),
@@ -1557,10 +1565,19 @@ function settingsView() {
 const lookForUpdate = () => guard(call("update", { do: "look" }).then(x => { S.up = x; S.later = null; S.status.update = x.update; if (x.update.state === "available") drawUpdate(); else toast("Syami " + x.now + " is the newest version."); }));
 const lookAgain = () => guard(Promise.all([call("about"), call("language")]).then(([x, l]) => { S.about = x; S.language = l; if (S.on === "settings") draw(); }));
 const mark = tone => h("i", { class: "mk " + tone, "aria-hidden": "true" });
-/* A bar of parts with its key; the numbers are always written out, never only drawn. */
+/* A bar of parts. The part pointed at stays bright and says what it is; its label (`--m`: the middle of the part) never leaves the bar. */
+function partsBar(list) {
+  const all = list.reduce((n, p) => n + p.size, 0) || 1, wide = list.map(p => Math.max(p.size / all, .006)), sum = wide.reduce((n, w) => n + w, 0);
+  let from = 0;
+  return h("div", { class: "parts", "aria-hidden": "true" }, list.map((p, n) => {
+    const w = wide[n] / sum, el = h("i", { class: p.cls, vars: { flex: w + " 1 0", "--a": from, "--w": w, "--m": from + w / 2 } }, h("span", null, h("b", null, p.name), p.text));
+    from += w;
+    return el;
+  }));
+}
+/* The bar with its key; the numbers are always written out, never only drawn. */
 function parts(list) {
-  const all = list.reduce((n, p) => n + p.size, 0) || 1;
-  return [h("div", { class: "parts", "aria-hidden": "true" }, list.filter(p => p.size).map(p => h("i", { class: p.cls, vars: { flex: Math.max(p.size / all, .006) + " 1 0" } }))),
+  return [partsBar(list.filter(p => p.size)),
     h("ul", { class: "key" }, list.map(p => h("li", null, h("i", { class: p.cls, "aria-hidden": "true" }), h("span", null, p.name), h("b", null, p.text))))];
 }
 /* One model: what it is for, and in its last line everything about it, from "Not installed" to the switch. */
@@ -1584,7 +1601,7 @@ function statusView(x) {
   return [h("div", { class: "cards" },
     h("section", { class: "card" }, h("h3", null, "Search"), rows(x.search.filter(l => l.pack !== "language" && l.pack !== "visual"))),
     h("section", { class: "card" }, h("h3", null, "Storage"), s ? [h("div", { class: "lead" }, h("div", null, h("b", null, s.used), h("p", { class: "soft" }, "used by Syami" + (s.complete ? "" : " (some of it couldn’t be measured)")))),
-      parts(s.parts.map((p, n) => ({ name: p.name, size: p.bytes, text: p.size, cls: "c" + n }))),
+      parts(s.parts.map((p, n) => ({ name: p.name, size: p.bytes, text: p.size, cls: "s" + n % 6 }))),
       h("div", { class: "disk" }, h("p", null, mark(s.tone), h("b", null, s.free + " free"), s.total ? " of " + s.total + " on " + s.drive : " on " + s.drive), s.full === null ? null : h("div", { class: "bar", "aria-hidden": "true" }, h("i", { vars: { width: s.full + "%" } })), h("small", null, "Syami always leaves at least " + s.reserve + " free.")),
       s.notes.map(n => h("p", { class: "hint" }, n))] : h("p", { class: "hint" }, "Storage couldn’t be measured. Details are in Syami’s log.")),
     )];

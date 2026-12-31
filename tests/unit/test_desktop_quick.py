@@ -245,7 +245,7 @@ def running(monkeypatch, syami_home):
     monkeypatch.setattr("syami.interface.desktop.hotkey.start_with_windows", lambda on: log.append(f"with windows {on}"))
     monkeypatch.setattr(start, "_window", Shown)
     monkeypatch.setattr(start, "_may_leave", lambda _: log.append("may leave") or state.leaves)
-    state.ready = SimpleNamespace(wait=lambda: log.append("wait") or state.asks.pop(0), close=lambda: None, over=False)
+    state.ready = SimpleNamespace(wait=lambda: log.append("wait") or state.asks.pop(0), use=lambda wanted: True, close=lambda: None, over=False)
     monkeypatch.setattr(start, "_Ready", lambda _: state.ready)
     return state
 
@@ -347,6 +347,15 @@ def test_the_settings_of_the_key(desktop):  # noqa: F811
     for keys in ("Ctrl+J", "Ctrl+C", "Ctrl+1", "Alt+F4"):  # taken from every program, if it were allowed
         with pytest.raises(DesktopError, match="Other programs use"):
             desktop.quick(keys=keys)
+    desktop.quick(waiting=True)
+    assert used[-1] is None and desktop.quick()["keys"] == used[-1] == "Ctrl+Alt+S"  # at rest while new ones are awaited; cancelled
+    for refused in ("A", "Ctrl+J", "Alt+F9"):
+        desktop.quick(waiting=True)
+        with pytest.raises(DesktopError):
+            desktop.quick(keys=refused)
+        assert used[-1] == "Ctrl+Alt+S"
+    desktop.quick(waiting=True)
+    assert desktop.quick(keys="Ctrl+Alt+S")["works"] and used[-1] == "Ctrl+Alt+S"  # the same again
     assert desktop.quick(keys="Ctrl+Shift+J")["keys"] == "Ctrl+Shift+J"
     assert desktop.quick(mode="off")["mode"] == "off" and not desktop.stays()
 

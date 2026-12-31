@@ -8,7 +8,7 @@
   addEventListener('keydown', e => { if (e.key === 'Escape' && links.classList.contains('open')) { open(false); menu.focus(); } });
   document.addEventListener('click', e => { if (!e.target.closest('.nav')) open(false); });
 
-  if ($('pet')) SyamiDragon($('pet'));
+  if ($('pet')) SyamiDragon($('pet'), { edge: true });
   if ($('den')) cave();
 
   /* The end of the front page: the dragon on its hoard. It talks when clicked, can be carried, and falls asleep when left

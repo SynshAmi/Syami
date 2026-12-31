@@ -49,7 +49,7 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .stand{position:relative}.stand::before{content:"";position:absolute;right:-60px;bottom:calc(100% - 190px);width:540px;height:430px;background:radial-gradient(closest-side,#e8a64624,transparent)}
 .window{position:relative;border-radius:14px;overflow:hidden;box-shadow:var(--edge),0 18px 50px #0008}.window img{width:100%}
 .swipe{display:none;margin-top:14px;font-size:15px;color:var(--soft)}
-#pet{--s:1;position:absolute;z-index:2;right:64px;bottom:calc(100% - 22px)}
+#pet{--s:1;position:absolute;z-index:2;right:64px;bottom:calc(100% - 14px)}
 .dragon{display:block;flex:none;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent}
 .dragon canvas{image-rendering:pixelated;pointer-events:none}.dragon:focus-visible{outline-offset:-8px;border-radius:14px}
 /* The dragon can be picked up (js/dragon.js): in the air it is drawn above the page, and its button keeps its place. */
@@ -131,7 +131,7 @@ figure a{display:block;border-radius:12px;overflow:hidden;box-shadow:var(--edge)
 }
 @media(max-width:700px){
   :root{--gap:88px}body{font-size:17px}h1,.guidetop h1{font-size:42px}h2{font-size:32px}.sub{font-size:18px}
-  .pitch{padding:40px 0 190px}.guidetop .pitch{padding:32px 0 0}#pet{--s:.6;right:8px;bottom:calc(100% - 13px)}.stand::before{right:-90px}
+  .pitch{padding:40px 0 190px}.guidetop .pitch{padding:32px 0 0}#pet{--s:.6;right:8px;bottom:calc(100% - 8px)}.stand::before{right:-90px}
   .window{margin-right:-24px;border-radius:14px 0 0 14px;overflow-x:auto;scrollbar-width:none}.window img{width:760px;max-width:none}.swipe{display:block}
   .get .fine a{display:block}main>.get{align-items:start;height:980px;padding-top:64px}.seat{left:52%;top:90%}#den-pet{--s:1.4}
   .foot span{width:100%}.social{width:100%;border:0;margin:0 0 0 -12px;padding:0}
