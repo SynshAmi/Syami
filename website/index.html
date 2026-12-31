@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Syami: find files by what you remember</title>
-<meta name="description" content="Forgot the file’s name? Tell Syami what it was about, and it finds the file on your Windows PC. It can also move, rename and sort your files, but it always asks you first. Free and open source.">
+<title>Syami: a smarter way to find, explore and manage your files</title>
+<meta name="description" content="Find files by what you remember. Move, rename and sort them by asking. Free and open source, and your files stay on your Windows PC.">
 <meta name="theme-color" content="#161519">
-<meta property="og:title" content="Syami: find files by what you remember">
-<meta property="og:description" content="Tell it what the file was about. Free, open source, and your files stay on your Windows PC.">
+<meta property="og:title" content="Syami: a smarter way to find, explore and manage your files">
+<meta property="og:description" content="Find files by what you remember. Free, open source, and your files stay on your Windows PC.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://syami.pages.dev/">
-<meta property="og:image" content="https://syami.pages.dev/assets/og.png?v=4">
+<meta property="og:image" content="https://syami.pages.dev/assets/og.png?v=5">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/icon.png">
@@ -38,8 +38,8 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
       <a class="btn small" href="#download">Download</a>
     </nav>
     <div class="pitch">
-      <h1>Find files by what you remember</h1>
-      <p class="sub">Forgot the file’s name? Tell Syami what it was about, and it finds the file. It can also move, rename and sort your files, but it always asks you first.</p>
+      <h1>A smarter way to find, explore and manage your files</h1>
+      <p class="sub">Find files by what you remember. Move, rename and sort them by asking.</p>
       <div class="actions">
         <a class="btn" data-download="desktop" href="https://github.com/SynshAmi/Syami/releases/download/v1.0.0/Syami-Desktop-v1.0.0-Windows.zip">Download for Windows</a>
         <a class="btn quiet" href="#features">See how it works</a>
@@ -61,11 +61,11 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
   <div class="wrap split">
     <div>
       <h2>Type what the file was about</h2>
-      <p>Syami reads your documents, slides, sheets and the text in your screenshots. It shows you the file and the part that matched.</p>
-      <p class="say">You can type things like</p>
+      <p>Syami looks inside your documents, slides, sheets and screenshots, and shows you the part that matched.</p>
+      <p class="say">For example</p>
       <ul class="lines"><li>how databases choose a query plan</li><li>rental agreement pdf from last month</li><li>screenshots with a ticket</li></ul>
     </div>
-    <picture><source media="(max-width:700px)" srcset="assets/shots/m-find.webp" width="772" height="1332"><img class="shot" src="assets/shots/find.webp" width="1226" height="960" loading="lazy" alt="The results for “how databases choose a query plan”: lecture_09.docx, and the sentence about query optimisation inside it."></picture>
+    <picture><source media="(max-width:700px)" srcset="assets/shots/m-find.webp" width="740" height="1287"><img class="shot" src="assets/shots/find.webp" width="1284" height="897" loading="lazy" alt="The results for “how databases choose a query plan”: lecture_09.docx, and the sentence about query optimisation inside it."></picture>
   </div>
 </section>
 
@@ -73,12 +73,12 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
   <div class="wrap">
     <div class="lead">
       <h2>You see every change first</h2>
-      <p class="sub">Tell Syami what to do. It shows you what will change. Nothing moves until you click the button.</p>
+      <p class="sub">Tell Syami what to do and check the list. Nothing moves until you click.</p>
     </div>
     <ol class="three">
-      <li><img class="shot" src="assets/shots/tell.webp" width="738" height="600" loading="lazy" alt="The chat. “Sort the files in Inbox by type” is answered with a plan for 13 files."><h3>1. Tell it what to do</h3><p>“Sort the files in Inbox by type.”</p></li>
-      <li><img class="shot" src="assets/shots/check.webp" width="868" height="706" loading="lazy" alt="The plan: 13 files would go into three new folders. Nothing has changed yet. Two buttons: Sort 13 files, and Cancel."><h3>2. Check the list</h3><p>See where each file will go. Untick the ones you want to leave, then click Sort.</p></li>
-      <li><img class="shot" src="assets/shots/undo.webp" width="868" height="706" loading="lazy" alt="After the change: Sorted 13 files by type, with an Undo button."><h3>3. Undo it if you want</h3><p>You can undo a change for 30 days.</p></li>
+      <li><img class="shot" src="assets/shots/tell.webp" width="742" height="643" loading="lazy" alt="The chat. “Sort the files in Inbox by type” is answered with a plan for 13 files."><h3>1. Tell it what to do</h3><p>“Sort the files in Inbox by type.”</p></li>
+      <li><img class="shot" src="assets/shots/check.webp" width="960" height="829" loading="lazy" alt="The plan: 13 files would go into three new folders. Nothing has changed yet. Two buttons: Sort 13 files, and Cancel."><h3>2. Check the list</h3><p>Untick what should stay. Then click Sort.</p></li>
+      <li><img class="shot" src="assets/shots/undo.webp" width="960" height="829" loading="lazy" alt="After the change: Sorted 13 files by type, with an Undo button."><h3>3. Undo it if you want</h3><p>You can undo a change for 30 days.</p></li>
     </ol>
   </div>
 </section>
@@ -88,7 +88,7 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
     <img src="assets/shots/quick.webp" width="1356" height="650" loading="lazy" alt="The small search window. “wheels of the robot” finds four files.">
     <div>
       <h2>Quick search from anywhere</h2>
-      <p>Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in any program, search for whatever you want, and open the file. Syami just has to be running.</p>
+      <p>Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in any program, type a few words, and open the file. It works while Syami is running.</p>
     </div>
   </div>
 </section>
@@ -97,9 +97,9 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
   <div class="wrap split">
     <div>
       <h2>Or just pick the options</h2>
-      <p>Type <kbd>/plan</kbd> in the chat. Pick the files, pick what to do with them, and check the list. You don’t have to write a full sentence.</p>
+      <p>Type <kbd>/plan</kbd> in the chat. Pick the files, pick what to do, and check the list.</p>
     </div>
-    <picture><source media="(max-width:700px)" srcset="assets/shots/m-planner.webp" width="740" height="1180"><img class="shot" src="assets/shots/planner.webp" width="1226" height="1192" loading="lazy" alt="A new plan. Files: word files in Recipes. Actions to pick from: Move, Copy, Rename, Sort and Delete. Two files are ticked."></picture>
+    <picture><source media="(max-width:700px)" srcset="assets/shots/m-planner.webp" width="740" height="1196"><img class="shot" src="assets/shots/planner.webp" width="1224" height="1208" loading="lazy" alt="A new plan. Files: word files in Recipes. Actions to pick from: Move, Copy, Rename, Sort and Delete. Two files are ticked."></picture>
   </div>
 </section>
 
@@ -107,8 +107,8 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
   <div class="wrap halves">
     <div>
       <h2>Your files stay on your PC</h2>
-      <p class="sub">Syami reads and searches your files on your own computer. It never uploads them, and you don’t need an account.</p>
-      <p class="sub">It uses the internet for three things only: to install, to check for a new version, and to download an extra model if you ask for one.</p>
+      <p class="sub">Syami reads and searches them on your own computer. It never uploads them, and you don’t need an account.</p>
+      <p class="sub">It uses the internet only to install, to look for a new version, and to download an extra model if you ask.</p>
     </div>
     <ul class="facts">
       <li><b>It reads only the folders you choose</b>You can leave out any file or folder</li>
@@ -123,13 +123,13 @@ if (/^#(setup|learn|s-|[lcwd]-)/.test(location.hash)) location.replace('guide.ht
   <div class="wrap qa">
     <h2>Questions</h2>
     <div>
-      <details><summary>Will it run on my PC?</summary><p>Yes, if it has 64-bit Windows 10 or 11 and 8 GB of memory. No graphics card needed. It needs Python 3.12, and setup can install that for you. Keep about 11 GB of disk space free.</p></details>
-      <details><summary>Does anything leave my PC?</summary><p>No. Your files, and what you search for, stay on your PC. To see if there is a new version, Syami reads one small file on GitHub. It sends nothing about you or your files, and you can turn this off in Settings.</p></details>
-      <details><summary>Can it move or delete files by itself?</summary><p>No. It shows you the list first, and nothing changes until you click the button. It never replaces a file that is already there, and deleted files go to the Recycle Bin.</p></details>
-      <details><summary>How long before I can search?</summary><p>You can search right away, and you get more results as it reads. A few hundred documents take minutes. Tens of thousands of files take hours. You can close the window and let it finish in the background.</p></details>
-      <details><summary>Which files can it read?</summary><p>PDF, Word, PowerPoint, Excel, text, code, e-mail files, e-books and many more. It also reads the text in screenshots and scanned pages. It finds all other files by their name.</p></details>
-      <details><summary>What can’t it do?</summary><p>It doesn’t change what is inside a file, so it can’t edit, convert, zip or send files. It can also miss a file or show a wrong one. If that happens, <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener">tell us about it</a>.</p></details>
-      <details><summary>How do I remove it?</summary><p>Open Windows Settings, then Apps, and uninstall Syami Desktop. It asks if you want to keep your search data, settings and models for later. Your own files stay as they are.</p></details>
+      <details><summary>Will it run on my PC?</summary><p>Yes, with 64-bit Windows 10 or 11, 8 GB of memory and about 11 GB of free disk space. No graphics card needed. If Python 3.12 is missing, setup installs it for you.</p></details>
+      <details><summary>Does anything leave my PC?</summary><p>No. Your files and searches stay on your PC. To look for a new version, Syami reads one small file on GitHub. That sends nothing about you or your files, and you can turn it off in Settings.</p></details>
+      <details><summary>Can it move or delete files by itself?</summary><p>No. You see the list first, and nothing changes until you click. It never replaces a file that is already there, and deleted files go to the Recycle Bin.</p></details>
+      <details><summary>How long before I can search?</summary><p>Right away, and you get more results as it reads. A few hundred documents take minutes, tens of thousands of files take hours. You can close the window and let it finish in the background.</p></details>
+      <details><summary>Which files can it read?</summary><p>PDF, Word, PowerPoint, Excel, text, code, e-mails, e-books and many more, and the text in screenshots and scanned pages. It finds all other files by name.</p></details>
+      <details><summary>What can’t it do?</summary><p>It can’t edit, convert, zip or send files. It can also miss a file or show a wrong one. If that happens, <a href="https://github.com/SynshAmi/Syami/issues" target="_blank" rel="noopener">tell us about it</a>.</p></details>
+      <details><summary>How do I remove it?</summary><p>Open Windows Settings, then Apps, and uninstall Syami Desktop. It asks whether to keep your search data, settings and models. Your own files stay as they are.</p></details>
     </div>
   </div>
 </section>
