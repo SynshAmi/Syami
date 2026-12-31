@@ -271,6 +271,16 @@ def test_the_edge_of_a_panel_lights_up_only_while_it_is_dragged(app, panel, key,
     assert app.js(f"S.settings.{key}") != before
 
 
+def test_the_dragon_sits_on_the_line_in_every_place(app):  # noqa: F811
+    app.js("setting({dragon: true, dragon_home: true, right_open: true}); go('den'); 0")
+    app.until("document.querySelector('.start .fs') && document.querySelector('.perch canvas')")
+    over = "Math.round(document.querySelector('{}').getBoundingClientRect().bottom - document.querySelector('{}').getBoundingClientRect().top)"
+    assert app.js(over.format(".perch canvas", ".start .fs")) == 7  # its feet end 7 pixels above the picture's edge
+    app.js("go('home'); 0")
+    app.until("document.querySelector('.stat .dragon canvas').getBoundingClientRect().height")
+    assert app.js(over.format(".stat .dragon canvas", "#composer")) == 7
+
+
 def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811
     env = app.env
     for i in range(3):

@@ -223,7 +223,7 @@ textarea{display:block;position:relative;width:100%;height:64px;background:none;
 #toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);max-width:min(620px,80vw);background:var(--plum);border:1px solid var(--line);border-radius:12px;padding:10px 16px;z-index:20;overflow-wrap:anywhere}#toast:empty{display:none}
 
 /* the dragon (dragon.js): one seat, and only ever repeating what the words beside it say */
-.dragon{flex:none;width:134px;height:104px;margin:-6px -12px -9px 0;position:relative}.dragon canvas{position:absolute;bottom:0;right:0;width:134px;height:118px}
+.dragon{flex:none;width:134px;height:104px;margin:-6px -12px -7px 0;position:relative}.dragon canvas{position:absolute;bottom:0;right:0;width:134px;height:118px}
 /* Its light: warm on what is around it, weak while it sleeps, gone with it. */
 .stat .dragon::before{content:"";position:absolute;z-index:-1;width:205px;height:300px;right:-3px;bottom:-108px;background:radial-gradient(150px 150px at 150px 50%,var(--glow),var(--glow2) 48%,transparent);pointer-events:none;transition:transform .3s cubic-bezier(.2,.7,.3,1),opacity .6s}
 /* carried, it is a small glow at the flame, whole wherever it goes; at the seat it ends with the panel */
@@ -235,9 +235,9 @@ textarea{display:block;position:relative;width:100%;height:64px;background:none;
 .vw:has(>.start){padding:0}.start{min-height:100%;overflow:hidden;display:grid;place-items:center;padding:28px 24px 60px}.start .col{width:min(680px,100%)}
 .start h1{font-size:30px;margin:0 0 6px}.start .sub{color:var(--soft);margin:0 0 22px;font-size:15px}.start h2{margin:32px 0 10px;padding-left:18px;font-size:14px;color:var(--soft)}.start .fs{max-width:none}.start .egs{margin:12px 0 0;padding-left:18px;clip-path:inset(-6px -6px -6px 8px);min-height:26px}
 .greet{position:relative;min-height:90px;padding:0 150px 0 18px;display:flex;flex-direction:column;justify-content:flex-end}
-.perch{position:absolute;right:26px;bottom:-4px;width:134px;height:118px;margin:0;z-index:1}.perch::before{content:"";position:absolute;inset:-70px -90px -60px;background:radial-gradient(closest-side,var(--glow),transparent);opacity:.55;z-index:-1;pointer-events:none;transition:transform .3s cubic-bezier(.2,.7,.3,1),opacity .6s}
+.perch{position:absolute;right:26px;bottom:-7px;width:134px;height:118px;margin:0;z-index:1}.perch::before{content:"";position:absolute;inset:-70px -90px -60px;background:radial-gradient(closest-side,var(--glow),transparent);opacity:.55;z-index:-1;pointer-events:none;transition:transform .3s cubic-bezier(.2,.7,.3,1),opacity .6s}
 /* carried, its light shrinks to the flame and goes with it, as beside the chat; a popover then, so that nothing cuts it off */
-.perch[popover]{display:block;inset:auto 26px -4px auto;border:0;padding:0;background:none;overflow:visible;color:inherit}.perch:popover-open{position:fixed;inset:var(--y) auto auto var(--x)}
+.perch[popover]{display:block;inset:auto 26px -7px auto;border:0;padding:0;background:none;overflow:visible;color:inherit}.perch:popover-open{position:fixed;inset:var(--y) auto auto var(--x)}
 .perch.loose::before{background:radial-gradient(closest-side,var(--glow),var(--glow2) 48%,transparent);transform:translate(15px,31px) scale(.62);opacity:.95}.homealone :is(.perch[popover],.globe .dragon){display:none}.homealone .greet{padding-right:0}body:has(.atset) #model{display:none}
 .where{flex:none;display:flex;align-items:center;gap:5px;height:32px;max-width:46%;padding:0 11px;border-radius:99px;font-size:13.5px;color:var(--soft);background:var(--plum);white-space:nowrap}.where b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis}.where i{flex:none;border:4px solid transparent;border-bottom:0;border-top:5px solid var(--soft);margin-left:3px}button.where:hover{background:var(--sel)}
 .ctx [aria-checked=true]{background:var(--sel);font-weight:600}.ctx .it svg{margin-left:auto;flex:none}

@@ -34,7 +34,7 @@ function SyamiDragon(el, woken, loose) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     g.imageSmoothingEnabled = false;
-    if (!to.air) { g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(OX + 108, OY + 190, 78 + hop * 1.5, 7, 0, 0, 7); g.fill(); }
+    if (!to.air && !loose) { g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(OX + 108, OY + 190, 78 + hop * 1.5, 7, 0, 0, 7); g.fill(); }
     g.translate(OX + (to.shake && !still && age < 520 ? Math.round(Math.sin(age / 26)) * 2 : 0), OY + Math.round(hop));
     if (pose.squash > .5) { g.translate(0, 193); g.scale(1, 1 - pose.squash / 100); g.translate(0, -193); }
     part("tail", 64, 170, still ? 0 : Math.sin(s * 1.4) * (asleep ? 1 : 3));
