@@ -39,8 +39,8 @@ class Programs:
         key = _key(folder)
         if key not in self._top:
             parent = os.path.dirname(folder)
-            above = self._outermost(parent) if key not in self._stops and _key(parent) != key else None
-            self._top[key] = above or (folder if key not in self._stops and self.is_program(folder) else None)
+            own = key in self._stops or _key(parent) == key  # a drive is no program: Windows keeps pagefile.sys and others right on it
+            self._top[key] = None if own else self._outermost(parent) or (folder if self.is_program(folder) else None)
         return self._top[key]
 
     def is_program(self, folder: str) -> bool:

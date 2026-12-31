@@ -58,7 +58,9 @@ def test_only_program_files_match_and_nothing_is_planned(desktop, program):  # n
 
 
 def test_identical_files_are_shown_together_with_one_to_keep(desktop, program):  # noqa: F811
+    desktop.coordinator.tasks.set_workspace_roots(())  # the first request after a start (2026-12-31)
     reply = desktop.ask("find duplicates")
+    assert desktop.coordinator.tasks.env.workspace_roots
     assert "\\" not in reply["text"] and "R1" not in reply["text"] and reply["text"].startswith("I found ")
     group = next(g for g in reply["open"]["same"] if any(f["name"] == "third.txt" for f in g["files"]))
     assert len(group["files"]) == 3 and not any("Installer" in f["path"] for f in group["files"])

@@ -300,6 +300,18 @@ def test_every_page_has_one_left_edge_and_one_right_edge(app):  # noqa: F811
     assert app.js(edges + "([['.duo input', 'box'], ['.duo button', 'box']])") <= 1 and app.js(edges + "([['.duo label b'], ['.duo div b']])") <= 1
 
 
+def test_the_match_is_never_cut_off_and_narrow_settings_never_scroll_sideways(app):  # noqa: F811
+    cut = """(cols => { const n = document.createElement('div'); n.className = 'ranked'; n.style.cssText = 'display:grid;width:700px;grid-template-columns:var(--cols)';
+      n.innerHTML = '<i></i><i></i><i></i><div style="padding:0 10px;white-space:nowrap"></div>'; n.lastChild.append(...pips(2)); document.querySelector('#view').append(n);
+      const e = n.lastChild, over = e.scrollWidth - e.clientWidth; n.remove(); return over; })()"""
+    app.js("go('home'); 0")
+    app.until("document.querySelector('#view .fs')")
+    assert app.js(cut) <= 0
+    app.js("local('settings', 'Settings'); 0")
+    app.until("document.querySelector('#view .caps')")
+    assert app.js("(() => { const c = [...document.querySelectorAll('#view .caps')].sort((a, b) => b.offsetWidth - a.offsetWidth)[0]; c.style.width = '150px'; const over = c.scrollWidth - c.clientWidth; c.style.width = ''; return over; })()") <= 0
+
+
 def test_ticks_change_the_one_plan_and_a_yes_waits_for_them(app):  # noqa: F811
     env = app.env
     for i in range(3):

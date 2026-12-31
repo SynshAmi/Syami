@@ -24,3 +24,9 @@ def test_a_programs_folder_is_named_from_the_outside_and_the_users_own_folders_n
 
 def test_a_folder_that_is_gone_belongs_to_no_program(tmp_path):
     assert Programs([str(tmp_path)]).folder_of(str(tmp_path / "gone" / "x.txt")) is None
+
+
+def test_a_drive_is_never_a_program(monkeypatch):
+    """Windows keeps three .sys files right on C: (2026-12-31: "inside a program's folder ()")."""
+    monkeypatch.setattr("syami.application.programs._looks_like_one", lambda folder: folder == "C:\\")
+    assert Programs([]).folder_of("C:\\Papers\\one.pdf") is None

@@ -2773,6 +2773,7 @@ class SessionCoordinator:
         from syami.domain.tasks import ItemRef, Selection, TaskSpec, TaskType
 
         items = tuple(ItemRef(r.document.path) for r in made.items if r.document is not None)
+        self.tasks.set_workspace_roots(tuple(root.path for w in ws.list_workspaces(self.db_path) for root in w.roots))
         preview = self.tasks.preview(TaskSpec(TaskType.RECYCLE, Selection(items, "handle", made.handle, "complete"), without=tuple(without)))
         with self._lock:
             self._task_question = None
