@@ -21,9 +21,10 @@ Then open <http://localhost:8080>.
 | `css/site.css` | Everything about the look. The colours are the Desktop app's own dark ones |
 | `js/site.js` | Both pages: the menu, the dragon, copy buttons, larger pictures, arrow keys for Back and Next |
 | `js/den.js` | The cave and the hoard at the end of the front page, relit by one number. `cave()` in `js/site.js` puts the dragon there |
-| `js/choice.js` | Guide: Desktop app or Command line, remembered. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
-| `js/setup.js` | Guide: the guided setup, one card per step. The written version is in `guide.html` |
-| `js/learn.js` | Guide: the lessons (`CLI`, `DESKTOP`) and one topic at a time. A lesson names the entry in `guide.html` it shows |
+| `js/choice.js` | Guide: the app or the command line, remembered. Text for one of them has `data-for="cli"` or `data-for="desktop"` |
+| `js/walk.js` | Guide: the layout of both guided parts: the picture, what to read, Back and Next, the steps. A step without a picture is an error |
+| `js/setup.js` | Guide: the steps of "Set it up". The Windows pictures are drawn here. The written version is in `guide.html` |
+| `js/learn.js` | Guide: the lessons (`CLI`, `DESKTOP`) and, folded below, every entry. A lesson names the entry in `guide.html` it shows, and the entry needs a picture or an example |
 | `js/dragon.js` | The dragon: poses, gaze, props. `SyamiDragon(button)` gives `set`, `react`, `prop`. It can be picked up, and flies back |
 | `assets/dragon.png` | The app's own dragon (`src/syami/interface/mascot/art.txt`), cut into parts |
 | `assets/shots/` | (`preview.webp` is for the README on GitHub.) Captures of Syami 1.0.1 with invented files. `d-*` are for the guide; `m-*` are for phones: the app at phone width, not a cut picture |

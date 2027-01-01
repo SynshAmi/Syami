@@ -29,3 +29,12 @@ def test_every_download_is_of_the_same_version():
     links = re.findall(r"releases/download/v([\d.]+)/Syami-(?:Desktop-)?v([\d.]+)-Windows\.zip", text)
     versions = {v for link in links for v in link} | set(re.findall(r"(?:Version |Desktop |Syami |syami-)(\d+\.\d+\.\d+)", text)) - {"0.1.0"}  # the guide says how to remove that one
     assert len(links) >= 5 and len(versions) == 1
+
+
+def test_every_lesson_shows_a_picture_or_an_example():
+    """A lesson without one once showed the word "null"."""
+    lessons = re.findall(r"^    \['[^']+', '([cd]-[a-z]+)'", read("js/learn.js"), re.M)
+    entries = dict(re.findall(r'<details id="([cd]-[a-z]+)">(.*?)</details>', read("guide.html"), re.S))
+    assert len(lessons) > 20
+    for name in lessons:
+        assert "<figure>" in entries[name] or 'class="term"' in entries[name], name

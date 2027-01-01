@@ -44,33 +44,23 @@
 <main id="main">
 <section class="setup" id="setup">
   <div class="wrap">
-    <div class="head">
-      <div>
-        <h2>Set it up</h2>
-        <p>It takes a few minutes. Most of that is waiting for the download.</p>
+    <div class="top"><h2>Set it up</h2><p class="other" hidden><span data-for="desktop">Prefer typing? <button type="button" data-ui-go="cli">See the command line</button></span><span data-for="cli"><button type="button" data-ui-go="desktop">Back to the app</button></span></p></div>
+
+    <div class="walk" id="walk" hidden>
+      <div class="pane"></div>
+      <div class="talk">
+        <div class="bubble" aria-live="polite"></div>
+        <div class="steer">
+          <button class="pet" type="button" aria-label="Syami the dragon"></button>
+          <button class="btn quiet" id="step-back" type="button">Back</button>
+          <button class="btn" id="step-next" type="button">Next</button>
+        </div>
       </div>
-      <div class="switches">
-      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
-      <div class="switch" id="setup-mode" role="group" aria-label="How to set up" hidden>
-        <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
-        <button type="button" data-mode="free" aria-pressed="false">I’ll do it myself</button>
-      </div>
-      </div>
+      <ol class="stops" aria-label="Setup steps"></ol>
     </div>
 
-    <div class="stage" id="walk" hidden>
-      <div class="card" id="step-card"></div>
-      <div class="guide">
-        <div class="bubble" id="step-bubble" aria-live="polite"><h3 id="step-title"></h3><p id="step-text"></p></div>
-        <button class="pet" id="step-pet" type="button" aria-label="Syami the dragon"></button>
-      </div>
-      <div class="steer">
-        <button class="btn quiet" id="step-back" type="button">Back</button>
-        <button class="btn" id="step-next" type="button">Next</button>
-        <ol class="stops" id="step-stops" aria-label="Setup steps"></ol>
-      </div>
-    </div>
-
+    <details class="every" id="setup-all" open>
+      <summary>All the steps on one page</summary>
     <div class="cols" id="written">
       <aside class="rail">
         <ol id="rail">
@@ -166,6 +156,7 @@
         </section>
       </div>
     </div>
+    </details>
 
     <div class="more" id="more">
       <h3>If you need help</h3>
@@ -235,34 +226,23 @@
 
 <section class="learn" id="learn">
   <div class="wrap">
-    <div class="head">
-      <div>
-        <h2>Learn to use it</h2>
-        <p data-for="desktop">The app’s window, one part at a time.</p>
-        <p data-for="cli">What you can type, one command at a time.</p>
+    <div class="top"><h2>Learn to use it</h2><p class="other" hidden><span data-for="desktop">Prefer typing? <button type="button" data-ui-go="cli">See the command line</button></span><span data-for="cli"><button type="button" data-ui-go="desktop">Back to the app</button></span></p></div>
+
+    <div class="walk" id="lesson" hidden>
+      <div class="pane"></div>
+      <div class="talk">
+        <div class="bubble" aria-live="polite"></div>
+        <div class="steer">
+          <button class="pet" type="button" aria-label="Syami the dragon"></button>
+          <button class="btn quiet" id="lesson-back" type="button">Back</button>
+          <button class="btn" id="lesson-next" type="button">Next</button>
+        </div>
       </div>
-      <div class="switches">
-      <div class="switch ui" role="group" aria-label="Desktop app or Command line" hidden><button type="button" data-ui-pick="desktop">Desktop app</button><button type="button" data-ui-pick="cli">Command line</button></div>
-      <div class="switch" id="learn-mode" role="group" aria-label="How to learn the commands" hidden>
-        <button type="button" data-mode="guide" aria-pressed="true">Guide me</button>
-        <button type="button" data-mode="free" aria-pressed="false">I’ll look around</button>
-      </div>
-      </div>
+      <ol class="stops" aria-label="Lessons"></ol>
     </div>
 
-    <div class="stage" id="lesson" hidden>
-      <div class="card" id="lesson-card"></div>
-      <div class="guide">
-        <div class="bubble" id="lesson-bubble" aria-live="polite"><h3 id="lesson-title"></h3><p id="lesson-text"></p></div>
-        <button class="pet" id="lesson-pet" type="button" aria-label="Syami the dragon"></button>
-      </div>
-      <div class="steer">
-        <button class="btn quiet" id="lesson-back" type="button">Back</button>
-        <button class="btn" id="lesson-next" type="button">Next</button>
-        <ol class="stops" id="lesson-stops" aria-label="Lessons"></ol>
-      </div>
-    </div>
-
+    <details class="every" id="learn-all" open>
+      <summary><span data-for="desktop">Every part of the app</span><span data-for="cli">Every command</span></summary>
     <div class="cols" id="commands">
       <aside class="rail">
         <ul id="topics">
@@ -384,6 +364,7 @@
           <h3>Themes and settings</h3>
           <details id="d-themes">
             <summary><strong>Themes</strong><span>Files that belong together</span></summary>
+            <figure><a href="assets/shots/d-themes.webp"><img src="assets/shots/d-themes.webp" width="1700" height="1015" loading="lazy" alt="Themes at the bottom of the overview: six groups of files with similar text, such as baking, a robot and a trip."></a></figure>
             <dl>
               <div><dt>What it is</dt><dd>Groups of files with similar text, at the bottom of the overview. No file is moved.</dd></div>
               <div><dt>What you can do</dt><dd>Open one as a list, close the section, or hide a theme. You can bring hidden ones back.</dd></div>
@@ -843,6 +824,7 @@ R1 · Hoard · 3 matches
     </div>
     <p class="also" data-for="desktop">The screenshots are of the Desktop app, with a folder of invented files.</p>
     <p class="also" data-for="cli">The examples are real answers from Syami, shortened to fit. The <a href="https://github.com/SynshAmi/Syami/blob/master/docs/USER_GUIDE.md" target="_blank" rel="noopener">user guide</a> goes deeper.</p>
+    </details>
   </div>
 </section>
 </main>
@@ -866,6 +848,7 @@ R1 · Hoard · 3 matches
 <p class="sr" id="note" role="status"></p>
 <script defer src="js/choice.js"></script>
 <script defer src="js/dragon.js"></script>
+<script defer src="js/walk.js"></script>
 <script defer src="js/setup.js"></script>
 <script defer src="js/learn.js"></script>
 <script defer src="js/site.js"></script>

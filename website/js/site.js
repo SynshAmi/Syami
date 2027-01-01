@@ -55,7 +55,7 @@
     if (!/^Arrow(Left|Right)$/.test(e.key) || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || viewer.open || ownArrows(e.target)) return;
     const seen = g => { const r = g.stage.getBoundingClientRect(); return Math.min(r.bottom, innerHeight * .75) - Math.max(r.top, innerHeight * .25); };
     const here = guided.reduce((a, b) => seen(b) > seen(a) ? b : a), button = here[e.key];
-    if (here.stage.hidden || seen(here) <= 0 || button.disabled || !/^(Next|Back)$/.test(button.textContent)) return;   // the last step's button leads elsewhere
+    if (here.stage.hidden || seen(here) <= 0 || button.disabled) return;
     e.preventDefault(); button.click();
   });
 

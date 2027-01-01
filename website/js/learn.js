@@ -1,5 +1,5 @@
-/* Explore Syami: the commands are written once, in the page. "Explore myself" shows one topic of them at a time; the
-   guided mode walks through some of the same entries, with Syami talking. */
+/* "Learn to use it": the lessons of the guided walk (walk.js). The commands and the parts of the app are written once, in the page; a lesson
+   names the entry it shows. Below it, all of them, one topic at a time. */
 (() => {
   const $ = id => document.getElementById(id);
   const CLI = [
@@ -28,49 +28,23 @@
     ['Themes', 'd-themes', 'I noticed something', 'These files seem to belong together. I could be wrong, so I leave them where they are.', 'curious', 'page'],
     ['Settings', 'd-status', 'Make me yours', 'That’s the whole app. If something seems off, look here first.', 'idle', null],
   ];
-  let LESSONS;
-  const lesson = $('lesson'), commands = $('commands'), modes = $('learn-mode'), card = $('lesson-card'), bubble = $('lesson-bubble'), next = $('lesson-next'), back = $('lesson-back'), strip = $('lesson-stops'), pet = SyamiDragon($('lesson-pet'));
-  const topics = [...$('topics').querySelectorAll('a')], sections = [...commands.querySelectorAll('section')];
-  let at = 0;
+  const every = $('learn-all'), commands = $('commands'), topics = [...$('topics').querySelectorAll('a')], sections = [...commands.querySelectorAll('section')];
+  // the entry's picture or example on the left; what happens and what is good to know beside Syami
+  const steps = (list, tips) => list.map(([name, id, title, text, mood, prop]) => {
+    const entry = $(id), picture = entry.querySelector('figure, .term'), said = [...entry.querySelectorAll('dd')].map(dd => dd.innerHTML);
+    return [name, title, `<p>${text}</p><p>${said[1]}</p>` + (tips ? `<p class="tip">${said[2]}</p>` : ''), mood, prop, picture && picture.outerHTML];
+  });
+  SyamiWalk($('lesson'), { desktop: steps(DESKTOP, true), cli: steps(CLI, false) });
 
-  // --- guided
-  let stops;
-  for (const [, id] of [...CLI, ...DESKTOP]) {
-    const entry = $(id), page = document.createElement('div'), title = document.createElement('h3'), what = document.createElement('p');
-    page.dataset.entry = id; title.append(entry.querySelector('summary > :first-child').cloneNode(true)); what.textContent = entry.querySelector('summary span').textContent;
-    page.append(title, what, ...[...entry.children].slice(1).map(el => el.cloneNode(true))); card.append(page);
-  }
-  function show(i, moved = true) {
-    at = Math.max(0, Math.min(LESSONS.length - 1, i)); const [, id, title, text, mood, prop] = LESSONS[at];
-    for (const c of card.children) c.hidden = c.dataset.entry !== id;
-    $('lesson-title').textContent = title; $('lesson-text').textContent = text;
-    stops.forEach((li, j) => { li.classList.toggle('done', j < at); const b = li.firstChild; j === at ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'); });
-    const li = stops[at]; if (strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: li.offsetLeft - strip.clientWidth / 2 + li.clientWidth / 2, behavior: 'smooth' });
-    back.disabled = at === 0; next.textContent = at === LESSONS.length - 1 ? 'See the rest' : 'Next';
-    if (!moved) return;
-    bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop'); pet.prop(prop); mood === 'idle' ? pet.set('idle') : pet.react(mood, 1800);
-    const top = lesson.getBoundingClientRect().top; if (top < 80) scrollBy({ top: top - 90 });
-  }
-  next.onclick = () => { if (at === LESSONS.length - 1) { mode(true); topics.find(a => a.offsetParent).focus({ preventScroll: true }); $('learn').scrollIntoView(); } else show(at + 1); };
-  back.onclick = () => { const held = document.activeElement === back; show(at - 1); if (held && back.disabled) next.focus({ preventScroll: true }); };
-  strip.onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.lesson); };
-
-  // --- on your own: one topic at a time
   function topic(id) {
     sections.forEach(s => { s.hidden = s.id !== id; });
     topics.forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
     const list = [...$(id).querySelectorAll('details')]; if (!list.some(d => d.open)) list[0].open = true;
   }
   $('topics').onclick = e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); topic(a.getAttribute('href').slice(1)); const top = commands.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 90 }); };
-  function mode(free) { lesson.hidden = free; commands.hidden = !free; for (const b of modes.children) b.setAttribute('aria-pressed', String((b.dataset.mode === 'free') === free)); }
-  modes.onclick = e => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode === 'free'); };
-
   // a link to a topic or a command opens it
-  function reveal(hash) { const el = /^#[lcwd]-[a-z]+$/.test(hash) && $(hash.slice(1)); if (!el || !commands.contains(el)) return; SyamiChoice.set(/^#[lc]/.test(hash) ? 'cli' : 'desktop'); mode(true); topic(el.closest('section').id); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); }
+  function reveal(hash) { const el = /^#[lcwd]-[a-z]+$/.test(hash) && $(hash.slice(1)); if (!el || !commands.contains(el)) return; SyamiChoice.set(/^#[lc]/.test(hash) ? 'cli' : 'desktop'); every.open = true; topic(el.closest('section').id); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); }
   addEventListener('hashchange', () => reveal(location.hash));
-  function load(ui) {
-    LESSONS = ui === 'desktop' ? DESKTOP : CLI; topic(ui === 'desktop' ? 'w-home' : 'l-start');
-    strip.innerHTML = LESSONS.map(([name], i) => `<li><button type="button" data-lesson="${i}">${name}</button></li>`).join(''); stops = [...strip.children]; show(0, false);
-  }
-  modes.hidden = false; mode(false); load(SyamiChoice.now); SyamiChoice.heard(load); reveal(location.hash);
+  const load = ui => topic(ui === 'desktop' ? 'w-home' : 'l-start');
+  every.open = false; load(SyamiChoice.now); SyamiChoice.heard(load); reveal(location.hash);
 })();
